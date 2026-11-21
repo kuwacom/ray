@@ -99,6 +99,7 @@
 #include "/lib/light/floodfill.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/trace.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_select.glsl"
@@ -133,7 +134,11 @@ const float RSM_MIN_DIST2 = 1.0;      // 近接 VPL の 1/d^2 の発散を抑え
 const float RSM_SKY_MIN_COS = 0.2;    // 空の光の分で VPL の面積を太陽への投影から戻す時の下限 (かすめ角の発散を抑える)
 const float SSGI_DISTANCE = 16.0;
 const int SSGI_STEPS = 16;
+#if VOXEL_RAY_LOD_MODE > 0
+const float VOXEL_GI_DISTANCE = float(VOXEL_RAY_LOD_GI_DISTANCE);
+#else
 const float VOXEL_GI_DISTANCE = 32.0;
+#endif
 
 #if AO_MODE == 2
 float gtao(vec3 viewPos, vec3 viewNormal, vec2 noise) {

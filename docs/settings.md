@@ -34,6 +34,12 @@
 | 設定 | 既定 | 値の候補 |
 |---|---|---|
 | VOXEL_VOLUME | 2 | 0, 1, 2, 3 |
+| VOXEL_RAY_LOD_MODE | 0 | 0, 1, 2 |
+| VOXEL_RAY_LOD_NEAR | 32 | 16, 24, 32, 48, 64, 96 |
+| VOXEL_RAY_LOD_FAR | 64 | 32, 48, 64, 96, 128 |
+| VOXEL_RAY_LOD_LEVELS | 2 | 1, 2, 3 |
+| VOXEL_RAY_LOD_BAND | 8 | 0, 4, 8, 16, 32 |
+| VOXEL_RAY_LOD_GI_DISTANCE | 32 | 32, 48, 64, 96, 128 |
 | FLOODFILL | ON | ON / OFF |
 | FLOODFILL_STRENGTH | 0.25 | 0.0, 0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8, 1.0, 1.25, 1.5, 2.0 |
 | BLOCKLIGHT_BOUNCE | 0.5 | 0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0 |

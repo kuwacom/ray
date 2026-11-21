@@ -429,7 +429,15 @@ bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, fl
 vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm, bool useSceneColor) {
     vec3 hitVoxel, hitNormal;
     int hitBlock;
+#if VOXEL_RAY_LOD_MODE > 0
+    // GI だけ距離の LOD で辿る。反射は鏡像の形が崩れるので細かいまま。段の境目のずらしはレイの向きから作る (向きは画素とフレームごとに乱数)
+    bool hit = useSceneColor ? traceVoxelRay(playerToVoxel(originPlayer), dir, maxDist, hitVoxel, hitNormal, hitBlock)
+        : traceVoxelRayLod(playerToVoxel(originPlayer), dir, maxDist, voxelRayLodOffset(fract(dot(dir, vec3(12.9898, 78.233, 37.719)) * 43758.5453)),
+                           hitVoxel, hitNormal, hitBlock);
+    if (!hit) return vec4(0.0);
+#else
     if (!traceVoxelRay(playerToVoxel(originPlayer), dir, maxDist, hitVoxel, hitNormal, hitBlock)) return vec4(0.0);
+#endif
     vec3 hitPlayer = voxelToPlayer(hitVoxel);
     vec3 albedo = getBlockAlbedo(hitBlock, hitNormal);
     ivec2 screenTexel = ivec2(-1);

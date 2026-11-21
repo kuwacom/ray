@@ -6,11 +6,14 @@
  */
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_VOXEL_BLOCK
+// レイの LOD の印 (VOXEL_RAY_LOD_MODE が 0 なら書かない)
+#define IMG_VOXEL_ENTITY
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/floodfill.glsl"
 //@include "/lib/light/voxel.glsl"
+//@include "/lib/light/voxel_lod.glsl"
 //@include "/lib/common/shadow_space.glsl"
 //@include "/lib/surface/waving.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -43,6 +46,7 @@
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
+#include "/lib/light/voxel_lod.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/surface/waving.glsl"
 // END GENERATED includes
@@ -117,6 +121,10 @@ void main() {
         if (testLight != LIGHT_NONE && testLight != LIGHT_LAVA) voxelBlockId = BLOCK_SOLID;
 #endif
         if (!waterloggedLight) voxelizeTerrainVertex(playerPos, at_midBlock.xyz / 64.0, voxelBlockId, emission);
+    #if VOXEL_RAY_LOD_MODE > 0
+        // 四角形の 4 頂点は同じブロックの同じ印を書くので 1 頂点だけで書く (面のある全ブロックに 1 つ以上の四角形がある)
+        if (!waterloggedLight && (gl_VertexID & 3) == 0) voxelizeTerrainLod(playerPos, at_midBlock.xyz / 64.0, voxelBlockId);
+    #endif
     }
 #ifdef PROGRAM_SHADOW_FALLBACK
     vPlayerPos = playerPos;

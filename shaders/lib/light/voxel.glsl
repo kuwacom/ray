@@ -42,6 +42,13 @@ bool isVoxelOpaque(int voxelId) {
     return light != LIGHT_NONE && (getLightDef(light).info.x & LIGHT_FLAG_OCCLUDES) != 0u;
 }
 
+// 部分形状のうち、形状判定なしでも完全なブロックとして遮るもの (階段は 3/4 が埋まっている。閉じたドア・トラップドアは薄いが光は遮る)
+bool isShapeOccluderWithoutTrace(int voxelId) {
+    return (voxelId >= BLOCK_STAIRS_FIRST && voxelId <= BLOCK_STAIRS_LAST)
+        || (voxelId >= BLOCK_STAIRS_INNER_FIRST && voxelId <= BLOCK_STAIRS_INNER_LAST)
+        || (voxelId >= BLOCK_PANEL_CLOSED_FIRST && voxelId <= BLOCK_PANEL_CLOSED_LAST);
+}
+
 /*
  * floodfill が 1 セル通過する時の透過率。葉は光を弱める (バニラも葉で 1 段減衰する)
  * 部分形状は方向によらず通す (ハーフブロックの下に光が回り込まないと不自然に暗くなるため)
