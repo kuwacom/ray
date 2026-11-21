@@ -366,53 +366,15 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 
 #if VOXEL_RAY_LOD_MODE > 0
 /*
- * 遠い着色点の光源の影 (VOXEL_RAY_LOD_MODE、lib/light/voxel_lod.glsl)。近い着色点の traceVisibility とは別の関数にして、
- * 近い所のコードとレジスタを main と同じに保つ。呼ぶのは deferred1 の着色点ごとの分岐だけ
- * フル: 1 ブロックの DDA のまま、空の 2³ を飛ばす。エンティティ・形・色付けは見ない (遮るブロックと葉だけ。レジスタを近い所の経路より増やさない)
+ * 遠い着色点の光源の影 (VOXEL_RAY_LOD_MODE、lib/light/voxel_lod.glsl)。呼ぶのは deferred1 の着色点ごとの分岐だけ
+ * フル: 呼ばない (deferred1 が traceVisibility のフラグを外して、エンティティ・形・色付けを省く。2 つ目の DDA を inline するとレイの経路のレジスタが増えた)
  * LOD: 粗いセルの DDA
  */
-vec3 traceVisibilityFar(vec3 fromVoxel, vec3 toVoxel, float lodOffset) {
 #if VOXEL_RAY_LOD_MODE == 2
+vec3 traceVisibilityFar(vec3 fromVoxel, vec3 toVoxel, float lodOffset) {
     return traceVisibilityLod(fromVoxel, toVoxel, lodOffset, TRACE_MAX_STEPS);
-#else
-    vec3 delta = toVoxel - fromVoxel;
-    float len = length(delta);
-    if (len < 1e-4) return vec3(1.0);
-    vec3 dir = delta / len;
-    ivec3 cell = ivec3(floor(fromVoxel));
-    ivec3 endCell = ivec3(floor(toVoxel));
-    if (cell == endCell) return vec3(1.0);
-    ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
-    vec3 tDelta = 1.0 / max(abs(dir), vec3(1e-7));
-    vec3 rdInv = vec3(stepDir) * tDelta;
-    vec3 fr = fromVoxel - vec3(cell);
-    vec3 tMax = mix(fr, 1.0 - fr, vec3(greaterThan(stepDir, ivec3(0)))) * tDelta;
-    ivec3 skipBlock = ivec3(-1 << 20);
-    uint skipMask = 0u;
-    float transmit = 1.0;
-    for (int i = 0; i < TRACE_MAX_STEPS && cell != endCell; i++) {
-        float tEnter = minOf(tMax);
-        if (tEnter >= len) break;
-        if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; }
-        else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; }
-        else { cell.z += stepDir.z; tMax.z += tDelta.z; }
-        if (cell == endCell || !isInVoxelVolume(cell)) break;
-    #ifdef VOXEL_RAY_STEP_DEBUG
-        voxelRayStepCount++;
-    #endif
-        if (isVoxelLodEmpty(cell, skipBlock, skipMask)) {
-            voxelLodSkipBlock(fromVoxel, dir, rdInv, stepDir, cell, tMax);
-            continue;
-        }
-        int id = fetchVoxelBlockId(cell);
-        if (id == BLOCK_LEAVES) transmit *= TRACE_LEAVES_TRANSMITTANCE;
-        else if (isVoxelLodOccluder(id)) return vec3(0.0);
-        if (transmit < TRACE_MIN_TRANSMITTANCE) return vec3(0.0);
-    }
-    return vec3(transmit);
-#endif
 }
-
+#endif
 // LOD の時、近い着色点の GI のレイを細かいセルで辿る長さ (ブロック)。その先は粗いセル
 const float VOXEL_LOD_GI_FINE_DISTANCE = 32.0;
 

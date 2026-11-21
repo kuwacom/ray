@@ -142,9 +142,14 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
     // 片面の光源 (かまど) は口の面のすぐ内側にあり、揺らした終点が口の前のセルへ出る。トレースは終点のセルを判定しないので、
     // 口の前を塞いだ石の向こうの床まで照らしていた。終点を光源のセルの中に留める
     if (L.colorSize.a < 0.0) target = clamp(target, floor(lp) + LIGHT_ONE_SIDED_CELL_MARGIN, floor(lp) + (1.0 - LIGHT_ONE_SIDED_CELL_MARGIN));
-#if VOXEL_RAY_LOD_MODE > 0
+#if VOXEL_RAY_LOD_MODE == 2
     vec3 vis = pixelLodTier > 0 ? traceVisibilityFar(fromVoxel, target, pixelLodOffset)
                                 : traceVisibility(fromVoxel, target, flags, dither, skipStart, lightEntitySkip(L));
+#elif VOXEL_RAY_LOD_MODE == 1
+    // 遠くはエンティティ・形・色付けを見ない (遮るブロックと葉と遮光ガラスだけ)。同じ関数をフラグだけ替えて 1 回呼ぶ
+    vec3 vis = traceVisibility(fromVoxel, target, pixelLodTier > 0 ? 0u : flags, dither, skipStart, lightEntitySkip(L));
+#endif
+#if VOXEL_RAY_LOD_MODE > 0
     // 遠くの接触影は画素より細かいので付けない
     contact = contact && pixelLodTier == 0;
 #else
@@ -278,7 +283,7 @@ void main() {
         pixelLodOffset = voxelRayLodOffset(fract(bn.w + 0.25));
         pixelLodTier = voxelRayLodTier(fromVoxel, fract(bn.w + 0.25));
         int rayDiv = pixelLodTier == 0 ? 1 : (pixelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE);
-        vec3 untracedE = vec3(0.0);
+        int detRays = max(DET_COUNT / rayDiv, 1);
     #endif
 
     #ifdef TRACE_SPLIT
@@ -334,10 +339,7 @@ void main() {
         for (int j = 0; j < DET_COUNT; j++) {
             if (topIdx[j] < 0) break;
     #if VOXEL_RAY_LOD_MODE > 0
-            if (j >= max(DET_COUNT / rayDiv, 1)) {
-                untracedE += topE[j];
-                continue;
-            }
+            if (j >= detRays) break;
     #endif
             vec2 xi = fract(bn.xy + r2Sequence(j));
             float dither = fract(bn.z + DITHER_STEP * float(j));
@@ -375,6 +377,12 @@ void main() {
         }
     #endif
     #if VOXEL_RAY_LOD_MODE > 0
+        // 追わなかった上位の光源 (遠い着色点) は、追った光源の可視率 (照度の輝度で重み付け) で近似する
+        // 足すのはループの後で、ループの間に生きる値を増やさない (レイの経路のレジスタが増える)
+        vec3 untracedE = vec3(0.0);
+        for (int j = 1; j < DET_COUNT; j++) {
+            if (j >= detRays && topIdx[j] >= 0) untracedE += topE[j];
+        }
         shadowed += untracedE * (luminance(shadowed) / max(luminance(unshadowed), EPS));
         unshadowed += untracedE;
     #endif
