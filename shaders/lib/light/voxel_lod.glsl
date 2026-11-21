@@ -26,6 +26,11 @@ const float VOXEL_LOD_END_CELLS = 1.5;
 // 段を切り替える時にセルを決める点を、境目からレイの先へずらす量 (ブロック)
 const float VOXEL_LOD_EPS = 1e-3;
 
+#ifdef VOXEL_RAY_STEP_DEBUG
+// 光源の影のレイが辿ったセルの数 (DEBUG_VIEW 12 で deferred1 が書く)
+int voxelRayStepCount = 0;
+#endif
+
 // 2x2x2 の子 c (各成分 0 か 1) の bit (下位 8 bit の並び)
 uint voxelLodChildBit(ivec3 c) { return 1u << uint(c.x + c.y * 2 + c.z * 4); }
 
@@ -163,6 +168,9 @@ float traceVoxelLod(vec3 o, vec3 dir, float tStart, float tEnd, float lodOffset,
     vec3 n = vec3(0.0);
     float t = tStart;
     for (int i = 0; i < maxSteps && t < tEnd; i++) {
+#ifdef VOXEL_RAY_STEP_DEBUG
+        voxelRayStepCount++;
+#endif
         vec3 p = o + dir * (t + VOXEL_LOD_EPS);
         int want = (t < fineStart || t > fineEnd) ? 1 : voxelLodLevelAt(length(p - cam) + lodOffset);
         if (want != lvl) {

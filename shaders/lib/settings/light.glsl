@@ -3,10 +3,11 @@
 
 // ブロックライト / ボクセル (light モジュール)
 #define VOXEL_VOLUME 2 // [0 1 2 3] 0=128x64x128 1=192x96x192 2=256x128x256 3=384x128x384
-#define VOXEL_RAY_LOD_MODE 0 // [0 1 2] ボクセルのレイ (光源の影・ボクセル GI) を遠くの着色点で簡素にする 0=なし 1=フル (1 ブロックのまま判定を省き、空きを飛ばす) 2=LOD (遠くを粗いセルで辿る)
+#define VOXEL_RAY_LOD_MODE 0 // [0 1 2] ボクセルのレイ (光源の影・ボクセル GI) を遠くの着色点で減らして簡素にする 0=なし 1=フル (1 ブロックのまま判定を省き、空きを飛ばす) 2=LOD (遠くを粗いセルで辿る)
 #define VOXEL_RAY_LOD_NEAR 32 // [16 24 32 48 64 96] これより遠い着色点のレイを簡素にする (ブロック)
 #define VOXEL_RAY_LOD_FAR 64 // [32 48 64 96 128] 2 段目の始まり (ブロック)。フルは形と色付けも省き、LOD は 4 ブロックのセル (その先は 2 倍ごとに 1 段粗く)
 #define VOXEL_RAY_LOD_LEVELS 2 // [1 2 3] LOD の粗いセルの段の数 1=2 ブロックだけ 2=4 ブロックまで 3=8 ブロックまで
+#define VOXEL_RAY_LOD_RAY_SCALE 2 // [1 2 4] 遠い着色点の光源の影とボクセル GI のレイの本数を、段ごとにこの数で割る (1 で減らさない)
 #define VOXEL_RAY_LOD_BAND 8 // [0 4 8 16 32] 段の境目を画素ごとにずらす幅 (ブロック)。0 で境目が線になる
 #define VOXEL_RAY_LOD_GI_DISTANCE 32 // [32 48 64 96 128] VOXEL_RAY_LOD_MODE が 1 以上の時のボクセル GI のレイの長さ (ブロック、GI_MODE 3)。LOD は 32 より先を粗いセルで辿る
 #define FLOODFILL // 色付き floodfill (間接光のベース)

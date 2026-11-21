@@ -114,6 +114,17 @@ const float LIGHT_CONTACT_LENGTH = 1.25;
 const float DITHER_STEP = 0.618034;
 const int LIGHT_CONTACT_STEPS = 8;
 
+#if VOXEL_RAY_LOD_MODE > 0
+// 着色点のカメラからの距離の段 (lib/light/voxel_lod.glsl)。0 は main と同じ、1 以上は光源の影のレイを簡素にして本数も減らす
+int pixelLodTier = 0;
+float pixelLodOffset = 0.0;
+#endif
+#ifdef VOXEL_RAY_STEP_DEBUG
+layout(rgba16f) uniform image2D debugImg;
+// 表示の 1.0 に当たる辿ったセルの数 (1 画素の全部のレイの和)
+const float STEP_DEBUG_SCALE = 512.0;
+#endif
+
 /*
  * 光源 1 つの可視率 (色付き)。終点を光源半径の円板上で揺らして半影を作る
  */
@@ -131,7 +142,14 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
     // 片面の光源 (かまど) は口の面のすぐ内側にあり、揺らした終点が口の前のセルへ出る。トレースは終点のセルを判定しないので、
     // 口の前を塞いだ石の向こうの床まで照らしていた。終点を光源のセルの中に留める
     if (L.colorSize.a < 0.0) target = clamp(target, floor(lp) + LIGHT_ONE_SIDED_CELL_MARGIN, floor(lp) + (1.0 - LIGHT_ONE_SIDED_CELL_MARGIN));
+#if VOXEL_RAY_LOD_MODE > 0
+    vec3 vis = pixelLodTier > 0 ? traceVisibilityFar(fromVoxel, target, pixelLodOffset)
+                                : traceVisibility(fromVoxel, target, flags, dither, skipStart, lightEntitySkip(L));
+    // 遠くの接触影は画素より細かいので付けない
+    contact = contact && pixelLodTier == 0;
+#else
     vec3 vis = traceVisibility(fromVoxel, target, flags, dither, skipStart, lightEntitySkip(L));
+#endif
 #ifdef LIGHT_CONTACT_SHADOWS
     if (contact && maxOf(vis) > 0.0) {
         // 光源自身の形 (たいまつの棒・ランタンの枠) で遮らないよう手前で止める
@@ -255,6 +273,13 @@ void main() {
         }
         vec4 bn = blueNoise(low);
         dominant = topIdx[0];
+    #if VOXEL_RAY_LOD_MODE > 0
+        // 遠い着色点ほど、確定で追う光源を減らし (追わない光源は追った光源の可視率で近似)、1 本のトレースも簡素にする
+        pixelLodOffset = voxelRayLodOffset(fract(bn.w + 0.25));
+        pixelLodTier = voxelRayLodTier(fromVoxel, fract(bn.w + 0.25));
+        int rayDiv = pixelLodTier == 0 ? 1 : (pixelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE);
+        vec3 untracedE = vec3(0.0);
+    #endif
 
     #ifdef TRACE_SPLIT
         // 動くエンティティは下のくじを引かない決まった光源の扱いのまま
@@ -277,9 +302,15 @@ void main() {
                     }
                 }
             }
-            float pickScale = restSum / float(SPLIT_RAYS - det);
+        #if VOXEL_RAY_LOD_MODE > 0
+            int lotteryRays = max((SPLIT_RAYS - det) / rayDiv, 1);
+        #else
+            int lotteryRays = SPLIT_RAYS - det;
+        #endif
+            float pickScale = restSum / float(lotteryRays);
             // くじの枠は同じ分布で独立なので、レイ r には枠 r を使う (r - det で引くと添字が実行時に決まり、配列がローカルメモリに落ちる)
             for (int r = 0; r < SPLIT_RAYS; r++) {
+                if (r >= det + lotteryRays) break;
                 int li;
                 vec3 e;
                 if (r < det) {
@@ -302,6 +333,12 @@ void main() {
     #endif
         for (int j = 0; j < DET_COUNT; j++) {
             if (topIdx[j] < 0) break;
+    #if VOXEL_RAY_LOD_MODE > 0
+            if (j >= max(DET_COUNT / rayDiv, 1)) {
+                untracedE += topE[j];
+                continue;
+            }
+    #endif
             vec2 xi = fract(bn.xy + r2Sequence(j));
             float dither = fract(bn.z + DITHER_STEP * float(j));
             vec3 vis = traceBlockLight(topIdx[j], fromVoxel, playerPos, geoNormal, flags, skipStart, xi, dither, j < CONTACT_SHADOW_LIGHTS && !plant);
@@ -337,6 +374,10 @@ void main() {
             unshadowed += farE;
         }
     #endif
+    #if VOXEL_RAY_LOD_MODE > 0
+        shadowed += untracedE * (luminance(shadowed) / max(luminance(unshadowed), EPS));
+        unshadowed += untracedE;
+    #endif
     #ifdef TRACE_SPLIT
         }
     #endif
@@ -344,4 +385,17 @@ void main() {
 
     imageStore(STORE_BLOCKLIGHT_RAW, low, vec4(shadowed, -viewPos.z));
     imageStore(blockLightAuxImg, low, vec4(unshadowed, encodeLightIndex(dominant)));
+#ifdef VOXEL_RAY_STEP_DEBUG
+    // r = 1 画素の光源の影のレイが辿ったセルの数の和 / STEP_DEBUG_SCALE、g = 距離の段 / 2。低解像度の 1 テクセルが受け持つ画素を全部塗る
+    #if VOXEL_RAY_LOD_MODE > 0
+    float tierShade = float(pixelLodTier) * 0.5;
+    #else
+    float tierShade = 0.0;
+    #endif
+    for (int y = 0; y < LIGHT_TRACE_RES; y++) {
+        for (int x = 0; x < LIGHT_TRACE_RES; x++) {
+            imageStore(debugImg, low * LIGHT_TRACE_RES + ivec2(x, y), vec4(float(voxelRayStepCount) / STEP_DEBUG_SCALE, tierShade, 0.0, 1.0));
+        }
+    }
+#endif
 }

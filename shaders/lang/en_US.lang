@@ -100,7 +100,7 @@ value.VOXEL_VOLUME.1=192x96x192
 value.VOXEL_VOLUME.2=256x128x256
 value.VOXEL_VOLUME.3=384x128x384
 option.VOXEL_RAY_LOD_MODE=Voxel Ray Distance LOD
-option.VOXEL_RAY_LOD_MODE.comment=Simplifies the light shadow and voxel GI rays of distant surfaces to make them lighter. Full keeps the 1-block voxels, skips entity, shape and colored glass tests farther away, and jumps over empty voxels. LOD walks distant rays in coarse cells (2, 4, 8 blocks): slabs and colored glass let light through, leaves block it. Nearby surfaces look the same in both.
+option.VOXEL_RAY_LOD_MODE.comment=Traces fewer and simpler light shadow and voxel GI rays for distant surfaces to make them lighter. Full keeps the 1-block voxels, skips entity, shape and colored glass tests farther away, and jumps over empty voxels. LOD walks distant rays in coarse cells (2, 4, 8 blocks): slabs and colored glass let light through, leaves block it. Nearby surfaces look the same in both.
 value.VOXEL_RAY_LOD_MODE.0=Off
 value.VOXEL_RAY_LOD_MODE.1=Full
 value.VOXEL_RAY_LOD_MODE.2=LOD
@@ -110,6 +110,8 @@ option.VOXEL_RAY_LOD_FAR=Second Step From
 option.VOXEL_RAY_LOD_FAR.comment=Start of the second step (blocks). Full also drops shape and colored glass tests, LOD uses 4-block cells (one step coarser every doubling of the distance after that).
 option.VOXEL_RAY_LOD_LEVELS=LOD Steps
 option.VOXEL_RAY_LOD_LEVELS.comment=How many coarse cell steps LOD uses. 1 = 2-block cells only (shadows of solid blocks match the fine rays), 2 = up to 4 blocks, 3 = up to 8 blocks. Coarser is lighter and tends to darken light that skims along the floor.
+option.VOXEL_RAY_LOD_RAY_SCALE=Distant Ray Count Divisor
+option.VOXEL_RAY_LOD_RAY_SCALE.comment=Divides the number of light shadow and voxel GI rays of distant surfaces by this per step (squared in the second step). Lights not traced use the shadowing of the traced ones. Higher is lighter and mixes distant shadows more coarsely. 1 keeps the count.
 option.VOXEL_RAY_LOD_BAND=Step Blend Width
 option.VOXEL_RAY_LOD_BAND.comment=Width in blocks over which the step boundaries are jittered per pixel. Wider hides the boundary lines, 0 leaves a visible line.
 option.VOXEL_RAY_LOD_GI_DISTANCE=Voxel GI Ray Length

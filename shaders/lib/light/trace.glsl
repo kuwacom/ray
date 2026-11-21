@@ -211,19 +211,6 @@ bool traceSubcells(uint mask, vec3 ro, vec3 dir, vec3 rdInv, ivec3 stepDir, floa
  * 体積の外に出たら以降は遮蔽なしとみなす
  */
 vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd) {
-#if VOXEL_RAY_LOD_MODE == 2
-    // 遠くの着色点は粗いセルで辿る (lib/light/voxel_lod.glsl)
-    float lodOffset = voxelRayLodOffset(dither);
-    if (voxelRayLodDistance(fromVoxel) + lodOffset >= float(VOXEL_RAY_LOD_NEAR)) return traceVisibilityLod(fromVoxel, toVoxel, lodOffset, TRACE_MAX_STEPS);
-#elif VOXEL_RAY_LOD_MODE == 1
-    // 遠くの着色点ほど判定を省く。エンティティを見ないレイは空の 2³ を飛ばす (エンティティは印に入れていない)
-    int lodTier = voxelRayLodTier(fromVoxel, dither);
-    if (lodTier >= 1) flags &= ~(TRACE_ENTITIES | TRACE_PLAYER);
-    if (lodTier >= 2) flags &= ~(TRACE_TINT | TRACE_SHAPES);
-    bool skipEmpty = (flags & (TRACE_ENTITIES | TRACE_PLAYER)) == 0u;
-    ivec3 skipBlock = ivec3(-1 << 20);
-    uint skipMask = 0u;
-#endif
     vec3 delta = toVoxel - fromVoxel;
     float len = length(delta);
     if (len < 1e-4) return vec3(1.0);
@@ -273,11 +260,8 @@ vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, flo
         else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; }
         else { cell.z += stepDir.z; tMax.z += tDelta.z; }
         if (cell == endCell || !isInVoxelVolume(cell)) break;
-#if VOXEL_RAY_LOD_MODE == 1
-        if (skipEmpty && isVoxelLodEmpty(cell, skipBlock, skipMask)) {
-            voxelLodSkipBlock(fromVoxel, dir, rdInv, stepDir, cell, tMax);
-            continue;
-        }
+#ifdef VOXEL_RAY_STEP_DEBUG
+        voxelRayStepCount++;
 #endif
         float tLeave = min(minOf(tMax), len);
 
@@ -345,10 +329,6 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         }
     }
 
-#if VOXEL_RAY_LOD_MODE == 1
-    ivec3 skipBlock = ivec3(-1 << 20);
-    uint skipMask = 0u;
-#endif
     for (int i = 0; i < maxSteps; i++) {
         float tEnter = minOf(tMax);
         if (tEnter >= maxDist) return false;
@@ -357,13 +337,6 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; axis = vec3(0.0, 1.0, 0.0); }
         else { cell.z += stepDir.z; tMax.z += tDelta.z; axis = vec3(0.0, 0.0, 1.0); }
         if (!isInVoxelVolume(cell)) return false;
-#if VOXEL_RAY_LOD_MODE == 1
-        // 空の 2³ を飛ばす (結果は変わらない)
-        if (isVoxelLodEmpty(cell, skipBlock, skipMask)) {
-            voxelLodSkipBlock(originVoxel, dir, rdInv, stepDir, cell, tMax);
-            continue;
-        }
-#endif
 
         int id = fetchVoxelBlockId(cell);
         if (id == BLOCK_AIR) continue;
@@ -392,27 +365,73 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 }
 
 #if VOXEL_RAY_LOD_MODE > 0
+/*
+ * 遠い着色点の光源の影 (VOXEL_RAY_LOD_MODE、lib/light/voxel_lod.glsl)。近い着色点の traceVisibility とは別の関数にして、
+ * 近い所のコードとレジスタを main と同じに保つ。呼ぶのは deferred1 の着色点ごとの分岐だけ
+ * フル: 1 ブロックの DDA のまま、空の 2³ を飛ばす。エンティティ・形・色付けは見ない (遮るブロックと葉だけ。レジスタを近い所の経路より増やさない)
+ * LOD: 粗いセルの DDA
+ */
+vec3 traceVisibilityFar(vec3 fromVoxel, vec3 toVoxel, float lodOffset) {
+#if VOXEL_RAY_LOD_MODE == 2
+    return traceVisibilityLod(fromVoxel, toVoxel, lodOffset, TRACE_MAX_STEPS);
+#else
+    vec3 delta = toVoxel - fromVoxel;
+    float len = length(delta);
+    if (len < 1e-4) return vec3(1.0);
+    vec3 dir = delta / len;
+    ivec3 cell = ivec3(floor(fromVoxel));
+    ivec3 endCell = ivec3(floor(toVoxel));
+    if (cell == endCell) return vec3(1.0);
+    ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
+    vec3 tDelta = 1.0 / max(abs(dir), vec3(1e-7));
+    vec3 rdInv = vec3(stepDir) * tDelta;
+    vec3 fr = fromVoxel - vec3(cell);
+    vec3 tMax = mix(fr, 1.0 - fr, vec3(greaterThan(stepDir, ivec3(0)))) * tDelta;
+    ivec3 skipBlock = ivec3(-1 << 20);
+    uint skipMask = 0u;
+    float transmit = 1.0;
+    for (int i = 0; i < TRACE_MAX_STEPS && cell != endCell; i++) {
+        float tEnter = minOf(tMax);
+        if (tEnter >= len) break;
+        if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; }
+        else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; }
+        else { cell.z += stepDir.z; tMax.z += tDelta.z; }
+        if (cell == endCell || !isInVoxelVolume(cell)) break;
+    #ifdef VOXEL_RAY_STEP_DEBUG
+        voxelRayStepCount++;
+    #endif
+        if (isVoxelLodEmpty(cell, skipBlock, skipMask)) {
+            voxelLodSkipBlock(fromVoxel, dir, rdInv, stepDir, cell, tMax);
+            continue;
+        }
+        int id = fetchVoxelBlockId(cell);
+        if (id == BLOCK_LEAVES) transmit *= TRACE_LEAVES_TRANSMITTANCE;
+        else if (isVoxelLodOccluder(id)) return vec3(0.0);
+        if (transmit < TRACE_MIN_TRANSMITTANCE) return vec3(0.0);
+    }
+    return vec3(transmit);
+#endif
+}
+
 // LOD の時、近い着色点の GI のレイを細かいセルで辿る長さ (ブロック)。その先は粗いセル
 const float VOXEL_LOD_GI_FINE_DISTANCE = 32.0;
 
 /*
- * ボクセル GI のレイ (VOXEL_RAY_LOD_MODE)。フルは traceVoxelRay のまま (空きの飛ばしだけ)。
- * LOD は、近い着色点は VOXEL_LOD_GI_FINE_DISTANCE まで細かく辿ってから、遠い着色点は始点から、粗いセルで maxDist まで辿る
- * 粗いセルの当たりは形を見ないので、ハーフブロックなどは素通りする
- * lodOffset: 段の境目のずらし (voxelRayLodOffset)
+ * ボクセル GI のレイ (VOXEL_RAY_LOD_MODE)。近い着色点は traceVoxelRay と同じ結果
+ * フル: 遠い着色点は 1 ブロックの DDA で空の 2³ を飛ばし、形は見ない (階段・閉じた扉は箱、ハーフブロックなどは素通り)
+ * LOD: 遠い着色点は始点から、近い着色点は 32 ブロックより先を粗いセルで辿る。粗いセルの当たりも形は見ない
  */
-bool traceVoxelRayLod(vec3 originVoxel, vec3 dir, float maxDist, float lodOffset, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
-#if VOXEL_RAY_LOD_MODE == 2
-    bool nearOrigin = voxelRayLodDistance(originVoxel) + lodOffset < float(VOXEL_RAY_LOD_NEAR);
-    float fine = nearOrigin ? min(maxDist, VOXEL_LOD_GI_FINE_DISTANCE) : 0.0;
-    if (fine > 0.0 && traceVoxelRay(originVoxel, dir, fine, hitVoxel, hitNormal, hitBlockId)) return true;
+bool traceVoxelRayLod(vec3 originVoxel, vec3 dir, float maxDist, int tier, float lodOffset, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     hitVoxel = originVoxel;
     hitNormal = vec3(0.0, 1.0, 0.0);
     hitBlockId = 0;
+#if VOXEL_RAY_LOD_MODE == 2
+    float fine = tier == 0 ? min(maxDist, VOXEL_LOD_GI_FINE_DISTANCE) : 0.0;
+    if (fine > 0.0 && traceVoxelRay(originVoxel, dir, fine, hitVoxel, hitNormal, hitBlockId)) return true;
     if (fine >= maxDist) return false;
     dir = normalize(dir);
     // 近い着色点は細かく辿った後なので始点の段 1 は要らない
-    float ends = nearOrigin ? 0.0 : VOXEL_LOD_END_CELLS * float(1 << VOXEL_RAY_LOD_LEVELS);
+    float ends = tier == 0 ? 0.0 : VOXEL_LOD_END_CELLS * float(1 << VOXEL_RAY_LOD_LEVELS);
     vec3 n;
     float t = traceVoxelLod(originVoxel, dir, fine, maxDist, lodOffset, ends, 1e9, ivec3(floor(originVoxel)), ivec3(-1 << 20),
                             min(int(maxDist * TRACE_STEPS_PER_BLOCK) + 2, TRACE_STEPS_CAP), n);
@@ -427,7 +446,39 @@ bool traceVoxelRayLod(vec3 originVoxel, vec3 dir, float maxDist, float lodOffset
     hitBlockId = fetchVoxelLodHitBlock(hitVoxel, n);
     return true;
 #else
-    return traceVoxelRay(originVoxel, dir, maxDist, hitVoxel, hitNormal, hitBlockId);
+    if (tier == 0) return traceVoxelRay(originVoxel, dir, maxDist, hitVoxel, hitNormal, hitBlockId);
+    dir = normalize(dir);
+    ivec3 cell = ivec3(floor(originVoxel));
+    ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
+    vec3 tDelta = 1.0 / max(abs(dir), vec3(1e-7));
+    vec3 rdInv = vec3(stepDir) * tDelta;
+    vec3 fr = originVoxel - vec3(cell);
+    vec3 tMax = mix(fr, 1.0 - fr, vec3(greaterThan(stepDir, ivec3(0)))) * tDelta;
+    int maxSteps = min(int(maxDist * TRACE_STEPS_PER_BLOCK) + 2, TRACE_STEPS_CAP);
+    ivec3 skipBlock = ivec3(-1 << 20);
+    uint skipMask = 0u;
+    for (int i = 0; i < maxSteps; i++) {
+        float tEnter = minOf(tMax);
+        if (tEnter >= maxDist) return false;
+        vec3 axis;
+        if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; axis = vec3(1.0, 0.0, 0.0); }
+        else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; axis = vec3(0.0, 1.0, 0.0); }
+        else { cell.z += stepDir.z; tMax.z += tDelta.z; axis = vec3(0.0, 0.0, 1.0); }
+        if (!isInVoxelVolume(cell)) return false;
+        if (isVoxelLodEmpty(cell, skipBlock, skipMask)) {
+            voxelLodSkipBlock(originVoxel, dir, rdInv, stepDir, cell, tMax);
+            continue;
+        }
+        int id = fetchVoxelBlockId(cell);
+        // 遠い着色点では形を見ず、遮る形は箱として当てる (光源の影の段 2 と同じ扱い)
+        if (isVoxelLodOccluder(id)) {
+            hitVoxel = originVoxel + dir * tEnter;
+            hitNormal = -vec3(stepDir) * axis;
+            hitBlockId = id;
+            return true;
+        }
+    }
+    return false;
 #endif
 }
 #endif

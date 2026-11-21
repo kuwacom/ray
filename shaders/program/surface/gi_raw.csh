@@ -323,13 +323,25 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
     float gate = skylightCurve(skyLm);
 #endif
     vec3 ground = giGroundRadiance(gate);
+#if VOXEL_RAY_LOD_MODE > 0
+    // 遠い着色点ほどレイの本数を減らし、1 本も簡素に辿る (lib/light/trace.glsl traceVoxelRayLod)
+    giVoxelLodTier = voxelRayLodTier(playerToVoxel(origin), noise.z);
+    giVoxelLodOffset = voxelRayLodOffset(noise.z);
+    int samples = max(GI_SAMPLES / (giVoxelLodTier == 0 ? 1 : (giVoxelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE)), 1);
+#else
+    const int samples = GI_SAMPLES;
+#endif
     for (int i = 0; i < GI_SAMPLES; i++) {
+#if VOXEL_RAY_LOD_MODE > 0
+        if (i >= samples) break;
+#endif
         vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
         if (dot(dir, geoNormal) <= 0.0) continue;
         vec4 hit = traceVoxelRadiance(origin, dir, VOXEL_GI_DISTANCE, skyLm, false);
+
         sum += hit.a > 0.5 ? giBounceGrade(hit.rgb) : giMissRadiance(dir, ground, gate);
     }
-    return sum * (PI * edge / float(GI_SAMPLES));
+    return sum * (PI * edge / float(samples));
 }
 #endif
 
