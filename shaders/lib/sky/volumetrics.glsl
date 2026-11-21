@@ -242,7 +242,9 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
         aerialWeight += aerialStep;
         aerialShaded += aerialStep * (1.0 - saturate(sunShadow));
         vec3 hazeLight = fogHazeRadiance(fl, sunShadow, ambientVisibility);
-        vec3 mistLight = (fl.light * shadow * (fl.phaseMist * sunVisibility * FOG_VL_STRENGTH) + fl.ambient * ambientVisibility) * FOG_ALBEDO;
+        // 霧の直射は霧の自己遮蔽で減らす (低い太陽の光は霧の上面だけを照らす)
+        float selfShadow = density.y > 0.0 ? fogDropletSunTransmittance(medium, p.y + cameraPosition.y, fl.lightY) : 1.0;
+        vec3 mistLight = (fl.light * shadow * (fl.phaseMist * sunVisibility * selfShadow * FOG_VL_STRENGTH) + fl.ambient * ambientVisibility) * FOG_ALBEDO;
         vec3 light = (density.x * hazeLight + density.y * mistLight) / extinction;
 #else
         float phase = (density.x * fl.phaseHaze + density.y * fl.phaseMist) / extinction;
