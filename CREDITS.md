@@ -33,6 +33,7 @@
 | 遠方区間と画面空間の光芒 | Mitchell, "Volumetric Light Scattering as a Post-Process", GPU Gems 3, 2007 | lib/sky/volumetrics.glsl, lib/sky/godrays.glsl |
 | 時間帯・天気・バイオームで切り替えるフォグの構成と、太陽側で強く光る霧 (Bliss 風のスタイル) | Bliss Shaders (X0nk) の見え方と考え方を参考に独自実装 (コードは不使用) | lib/sky/fog.glsl, fog_styles.glsl |
 | 2 成分のもやと朝の霧の構成 (Nostalgia 風のスタイル) | Nostalgia Shader (RRe36) の見え方と考え方を参考に独自実装 (コードは不使用) | lib/sky/fog_styles.glsl |
+| 地表の霧の塊と浸食 (2D の被覆で塊を作り 3D ノイズの閾値を被覆で動かす)、霧の自己遮蔽、手前を抜く立ち上げ | Schneider, "The Real-time Volumetric Cloudscapes of Horizon Zero Dawn", SIGGRAPH 2015 / Bauer, "Creating the Atmospheric World of Red Dead Redemption 2", SIGGRAPH 2019 Advances / Epic Games, Unreal Engine の Volumetric Fog (Near Fade In Distance) の考え方。自己遮蔽の閉形式は独自に導出 | lib/sky/fog.glsl, lib/sky/volumetrics.glsl |
 | 体積雲のレイマーチと天気マップ | Schneider, "The Real-time Volumetric Cloudscapes of Horizon Zero Dawn", SIGGRAPH 2015 | lib/sky/cloud_weather.glsl, cloud_march.glsl, program/sky/cloud_weather.csh, cloud_march.fsh, cloud_upscale.fsh |
 | 大気の高さ分布 | Kasten & Young, "Revised optical air mass tables and approximation formula", Applied Optics 1989 | lib/sky/atmosphere.glsl |
 | 月面の反射 | Lommel-Seeliger の法則 | lib/sky/celestial.glsl |

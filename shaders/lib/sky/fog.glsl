@@ -68,18 +68,48 @@ const float FOG_LAYER_COVER_RAIN = 0.7;
 // 塊の縁の柔らかさ (雲量の閾値の幅)
 const float FOG_LAYER_EDGE = 0.18;
 /*
- * 地表の霧 (放射霧・谷霧): 海面から FOG_T_GROUND_TOP までに溜まる。夜に増え、明け方に最大、日の出から約 2 時間 (sunAngle 0.08) で消える
+ * 地表の霧 (放射霧・谷霧・朝の雲海): 海面から FOG_T_GROUND_TOP までに溜まる。夜に増え、明け方に最大、日の出から約 2 時間 (sunAngle 0.08) で消える
  * 晴れて湿った日ほど濃い (日替わりの湿度)
+ * 明け方の濃さ: 上から見下ろして雲海になるには板の縦の光学的厚さが 1 前後要る (現実の 100-200 m の放射霧で視程 数百 m)。
+ * 6e-3 では縦に 0.1 も無く、見下ろすと谷が薄く白むだけだった
  */
-const float FOG_GROUND_DAWN = 6.0e-3;
+const float FOG_GROUND_DAWN = 2.5e-2;
 const float FOG_GROUND_EVENING = 2.0e-3;
-const float FOG_GROUND_NIGHT = 4.0e-3;
+const float FOG_GROUND_NIGHT = 1.0e-2;
 const float FOG_GROUND_RAIN = 3.0e-3;
 const float FOG_GROUND_BURN_OFF = 0.08;  // 日の出からこの sunAngle で消える
 // 3D ノイズの濃淡で薄い所が抜けるので、ノイズの閾値を超えた所の濃さはこの倍率にする (平均で上の値に近くなる)
 const float FOG_GROUND_PEAK = 2.0;
-// ノイズの濃淡を含めた地表の霧の平均の割合 (解析積分で使う)
-const float FOG_GROUND_NOISE_MEAN = 0.35;
+/*
+ * ノイズの濃淡を含めた地表の霧の平均の割合 (解析積分で使う)
+ * 3D ノイズの閾値の下げ幅 (塊の芯 0.2、縁 -0.1) での平均を数値で求めた値 (芯 0.82、縁 0.15) の中ほど
+ */
+const float FOG_GROUND_NOISE_MEAN = 0.55;
+/*
+ * 霧の塊 (雲海のむら): 2D の値ノイズを雲量で切った被覆 (0..1、平均はほぼ雲量) に FOG_GROUND_PATCH_GAIN を掛ける
+ * 塊の芯は 3D ノイズの閾値を下げて埋め、縁と上の方はちぎれる (綿のような塊と、地面や木の透ける隙間)
+ * FOG_GROUND_PATCH_SCALE: 塊の大きさ (ブロック), FOG_GROUND_PATCH_DRIFT: 流れる速さ (ブロック/秒)
+ * FOG_GROUND_TOP_SWELL: 塊ごとに上端を上下させる幅 (上端の柔らかさに対する倍率。霧の海の上面をうねらせる)
+ * FOG_GROUND_ERODE_CORE / EDGE: 3D ノイズの閾値の下げ幅 (塊の芯 / 縁)
+ */
+const float FOG_GROUND_PATCH_SCALE = 110.0;
+const float FOG_GROUND_PATCH_DRIFT = 0.25;
+const float FOG_GROUND_PATCH_EDGE = 0.22;
+const float FOG_GROUND_PATCH_GAIN = 1.4;
+const float FOG_GROUND_TOP_SWELL = 1.5;
+const float FOG_GROUND_ERODE_CORE = 0.2;
+const float FOG_GROUND_ERODE_EDGE = -0.1;
+// 霧の塊の雲量 (明け方 / 消える間際 / 夜)。日の出の後は一様に薄まるのではなく、塊がちぎれて減りながら消える
+const float FOG_GROUND_COVER_DAWN = 0.7;
+const float FOG_GROUND_COVER_BURN = 0.2;
+const float FOG_GROUND_COVER_NIGHT = 0.5;
+/*
+ * 明け方の上端の上がり幅 (テンプレートの海面から上端までの厚みに対する倍率) と、夜のうちの割合
+ * 雲海の上面は逆転層の高さで平ら。テンプレートの上端 (バニラ y 71) のままでは川と海の上にしか溜まらず、
+ * 高い所から見下ろしても平地や谷の大半が霧の上に出た
+ */
+const float FOG_GROUND_TOP_DAWN_RISE = 1.5;
+const float FOG_GROUND_TOP_NIGHT_RISE = 0.5;
 // 夕方の地表の霧が出始める太陽の高さ (sin 6 度)。放射霧は日没の後にできるので、夕日の当たる時間には出さない
 const float FOG_GROUND_EVENING_SUN_Y = 0.1;
 /*
@@ -219,6 +249,8 @@ struct FogMedium {
     float layer;
     float layerCover;
     float mist;
+    float mistCover;  // 地表の霧の塊の雲量 (0..1)
+    float mistTop;    // 地表の霧の上端 (y)。明け方に上がる
 };
 
 FogMedium fogMedium() {
@@ -261,15 +293,25 @@ FogMedium fogMedium() {
 #ifdef FOG_MIST
     // 朝の側の日中は日の出からの時間で消える。日の出前 (sunAngle が 1 に近い) は夜の側の値を使う
     float sinceSunrise = sunAngle < 0.5 ? sunAngle : 0.0;
+    float burn = smoothstep(0.0, FOG_GROUND_BURN_OFF, sinceSunrise);
     float eveningMist = 1.0 - smoothstep(0.0, FOG_GROUND_EVENING_SUN_Y, sunY);
-    float dayMist = rising > 0.5 ? FOG_GROUND_DAWN * (1.0 - smoothstep(0.0, FOG_GROUND_BURN_OFF, sinceSunrise)) : FOG_GROUND_EVENING * FS_GROUND_EVENING * eveningMist;
+    float dayMist = rising > 0.5 ? FOG_GROUND_DAWN * (1.0 - burn) : FOG_GROUND_EVENING * FS_GROUND_EVENING * eveningMist;
     float ground = mix(dayMist, mix(FOG_GROUND_NIGHT * FS_GROUND_NIGHT, FOG_GROUND_DAWN, dawn), night);
     // 放射霧は晴れて湿った夜にでき、雨の後の朝は濃い
     ground *= mix(0.25, 1.5, humidity) * (1.0 + 0.5 * climateClearDay()) * (1.0 + 0.5 * rainWetness);
     ground += FOG_GROUND_RAIN * rain;
-    m.mist = ground * FOG_GROUND_PEAK * LOOK_FOG_DENSITY * region.z * biome.z * FS_GROUND;
+    m.mist = ground * FOG_GROUND_PEAK * LOOK_FOG_DENSITY * region.z * biome.z * FS_GROUND * FOG_MIST_DENSITY;
+    float coverDay = rising > 0.5 ? mix(FOG_GROUND_COVER_DAWN, FOG_GROUND_COVER_BURN, burn) : FOG_GROUND_COVER_NIGHT;
+    float mistCover = mix(coverDay, mix(FOG_GROUND_COVER_NIGHT, FOG_GROUND_COVER_DAWN, dawn), night);
+    // 湿った日と雨の後は一面に広がる
+    m.mistCover = saturate(mix(mistCover * mix(0.8, 1.2, humidity), 1.0, max(rain, 0.5 * rainWetness)));
+    // 冷気の層は夜のうちに厚くなり、明け方に最も高い。高さは日ごとに湿度で変わる
+    float rise = mix(rising > 0.5 ? 1.0 - burn : 0.0, mix(FOG_GROUND_TOP_NIGHT_RISE, 1.0, dawn), night);
+    m.mistTop = FOG_T_GROUND_TOP + (FOG_T_GROUND_TOP - FOG_T_SEA) * FOG_GROUND_TOP_DAWN_RISE * rise * mix(0.5, 1.5, humidity);
 #else
     m.mist = 0.0;
+    m.mistCover = 0.0;
+    m.mistTop = FOG_T_GROUND_TOP;
 #endif
     return m;
 }
@@ -311,16 +353,28 @@ float fogHazeProfileMean(float y0, float y1, float top) {
     return (layer + free) / (y1 - y0) * fogCaveScale(0.5 * (y0 + y1));
 }
 
-const float FOG_GROUND_SCALE_HEIGHT = max(FOG_T_GROUND_TOP - FOG_T_SEA, 4.0) * FOG_GROUND_SCALE_SHARE;
-
 // 地表の霧の底ほど濃い重み (fogMistHeightFade に掛ける)
-float fogMistGradient(float y) { return exp(-max(y - FOG_T_SEA, 0.0) / FOG_GROUND_SCALE_HEIGHT); }
+float fogMistGradient(FogMedium m, float y) { return exp(-max(y - FOG_T_SEA, 0.0) / (max(m.mistTop - FOG_T_SEA, 4.0) * FOG_GROUND_SCALE_SHARE)); }
 
-// 地表の霧の高さの範囲 (テンプレートの上端で頭打ち、谷に溜まる。海面より深い洞窟には入れない)
-float fogMistHeightFade(float y) {
-    return fogLogistic(y, FOG_T_GROUND_TOP, FOG_T_GROUND_SOFT) * smoothstep(FOG_T_SEA - FOG_GROUND_FADE_FAR, FOG_T_SEA - FOG_GROUND_FADE_NEAR, y)
-         * fogMistGradient(y);
+// 地表の霧の高さの範囲 (テンプレートの上端 + topShift で頭打ち、谷に溜まる。海面より深い洞窟には入れない)
+float fogMistHeightFade(FogMedium m, float y, float topShift) {
+    return fogLogistic(y, m.mistTop + topShift, FOG_T_GROUND_SOFT) * smoothstep(FOG_T_SEA - FOG_GROUND_FADE_FAR, FOG_T_SEA - FOG_GROUND_FADE_NEAR, y);
 }
+
+// 霧の塊の被覆 (0..1)。霧の層の塊 (fogLayerCoverAt) と同じく、2 オクターブの値ノイズを雲量から決めた閾値で切る
+float fogMistPatch(vec2 worldXZ, float cover) {
+    if (cover >= 0.999) return 1.0;
+    vec2 q = (worldXZ + frameTimeCounter * FOG_GROUND_PATCH_DRIFT * vec2(1.0, 0.5)) / FOG_GROUND_PATCH_SCALE;
+    float n = valueNoise3d(vec3(q, 2.5)) * 0.7 + valueNoise3d(vec3(q * 2.7 + 3.1, 3.5)) * 0.3;
+    float threshold = 0.5 + (0.5 - cover) * 0.6;
+    return smoothstep(threshold - FOG_GROUND_PATCH_EDGE, threshold + FOG_GROUND_PATCH_EDGE, n);
+}
+
+// 塊とノイズを平均した地表の霧の濃さの割合 (解析積分と自己遮蔽で使う。被覆の平均はほぼ雲量)
+float fogMistMeanShare(FogMedium m) { return FOG_GROUND_NOISE_MEAN * FOG_GROUND_PATCH_GAIN * m.mistCover; }
+
+// 塊の被覆を上の上端の上げ下げ (ブロック) に写す。芯は上へ盛り上がり、縁は低い
+float fogMistTopShift(float patchCover) { return (2.0 * patchCover - 1.0) * FOG_GROUND_TOP_SWELL * FOG_T_GROUND_SOFT; }
 
 // 距離 t0..t1 で、手前 L まで 0 から線形に立ち上がる濃さの道のり (濃さ 1 の長さに直した値)
 float fogNearRampLength(float t0, float t1, float L) {
@@ -345,12 +399,18 @@ vec2 fogDensityAt(vec3 playerPos, FogMedium m) {
     }
 #endif
 #ifdef FOG_MIST
-    float fade = fogMistHeightFade(y);
-    float mist = m.mist;
-    if (mist > 0.0 && fade > 0.01) {
-        vec3 p = playerPos + cameraPosition + vec3(frameTimeCounter * 0.7, 0.0, frameTimeCounter * 0.35);
-        float n = valueNoise3d(p * 0.035) * 0.65 + valueNoise3d(p * 0.09 + 13.0) * 0.35;
-        density.y += mist * fade * smoothstep(0.38, 0.72, n + fade * 0.2) * fogMistNearFade(length(playerPos));
+    // 塊で上端が最も上がった所より上と、洞窟の深さでは読まない
+    if (m.mist > 0.0 && fogMistHeightFade(m, y, FOG_GROUND_TOP_SWELL * FOG_T_GROUND_SOFT) > 0.01) {
+        float patchCover = fogMistPatch(playerPos.xz + cameraPosition.xz, m.mistCover);
+        float shape = patchCover > 0.01 ? fogMistHeightFade(m, y, fogMistTopShift(patchCover)) : 0.0;
+        if (shape > 0.01) {
+            vec3 p = playerPos + cameraPosition + vec3(frameTimeCounter * 0.7, 0.0, frameTimeCounter * 0.35);
+            float n = valueNoise3d(p * 0.035) * 0.65 + valueNoise3d(p * 0.09 + 13.0) * 0.35;
+            // 塊の芯は閾値を下げて埋め、塊の縁と上端の近くはちぎれる
+            float erode = mix(FOG_GROUND_ERODE_EDGE, FOG_GROUND_ERODE_CORE, patchCover * shape);
+            density.y += m.mist * FOG_GROUND_PATCH_GAIN * patchCover * shape * fogMistGradient(m, y)
+                       * smoothstep(0.38, 0.72, n + erode) * fogMistNearFade(length(playerPos));
+        }
     }
 #endif
     return density;
@@ -374,9 +434,9 @@ float fogLocalDepth(FogMedium m, float y0, float y1, float len, float mistLen) {
 #endif
 #ifdef FOG_MIST
     float yMid = 0.5 * (y0 + y1);
-    float ground = fogLogisticMean(y0, y1, FOG_T_GROUND_TOP, FOG_T_GROUND_SOFT) * smoothstep(FOG_T_SEA - FOG_GROUND_FADE_FAR, FOG_T_SEA - FOG_GROUND_FADE_NEAR, yMid)
-                 * fogMistGradient(yMid);
-    od += m.mist * FOG_GROUND_NOISE_MEAN * ground * mistLen;
+    float ground = fogLogisticMean(y0, y1, m.mistTop, FOG_T_GROUND_SOFT) * smoothstep(FOG_T_SEA - FOG_GROUND_FADE_FAR, FOG_T_SEA - FOG_GROUND_FADE_NEAR, yMid)
+                 * fogMistGradient(m, yMid);
+    od += m.mist * fogMistMeanShare(m) * ground * mistLen;
 #endif
     return od;
 }
@@ -393,10 +453,31 @@ float fogDropletColumn(FogMedium m, float y) {
 #endif
 #ifdef FOG_MIST
     // 高さの重みは点と上端の中ほどの値で代える
-    float column = FOG_T_GROUND_SOFT * fogSoftplus((FOG_T_GROUND_TOP - y) / FOG_T_GROUND_SOFT);
-    od += m.mist * FOG_GROUND_NOISE_MEAN * column * fogMistGradient(0.5 * (y + FOG_T_GROUND_TOP));
+    float column = FOG_T_GROUND_SOFT * fogSoftplus((m.mistTop - y) / FOG_T_GROUND_SOFT);
+    od += m.mist * fogMistMeanShare(m) * column * fogMistGradient(m, 0.5 * (y + m.mistTop));
 #endif
     return od;
+}
+
+/*
+ * 解析区間の地表の霧の塊のむら (平均 1 に対する倍率)。区間のうち霧の板の中を通る部分の中ほどの塊を 1 回だけ読み、
+ * その部分が塊より長いほど平均へ寄せる (遠くの雲海にもむらを残し、水平の長い視線では縞にしない)
+ */
+float fogMistSegmentPatch(FogMedium m, vec3 dir, float startDist, float endDist) {
+#ifdef FOG_MIST
+    if (m.mist <= 0.0 || m.mistCover >= 0.999) return 1.0;
+    float top = m.mistTop + FOG_T_GROUND_SOFT;
+    float camY = cameraPosition.y;
+    float tTop = abs(dir.y) > 1e-4 ? (top - camY) / dir.y : (camY < top ? 1e9 : -1e9);
+    float t0 = startDist, t1 = endDist;
+    if (dir.y < 0.0) t0 = max(t0, tTop); else t1 = min(t1, camY < top ? tTop : -1.0);
+    if (t1 <= t0) return 1.0;
+    float tMid = 0.5 * (t0 + t1);
+    float share = fogMistPatch(dir.xz * tMid + cameraPosition.xz, m.mistCover) / max(m.mistCover, 0.05);
+    return mix(1.0, share, saturate(FOG_GROUND_PATCH_SCALE / (t1 - t0)));
+#else
+    return 1.0;
+#endif
 }
 
 // 霧の中の点に届く直射の割合 (自己遮蔽)。lightY: 光源の方向の y
@@ -553,7 +634,7 @@ vec4 fogAnalyticSegment(vec3 dir, float startDist, float endDist, FogLighting fl
     float scenicLen = fogScenicDistance(endDist, invD) - fogScenicDistance(startDist, invD);
     FogMedium m = fogMedium();
     float odHaze = m.haze * scenicLen * fogHazeProfileMean(y0, y1, m.hazeTop);
-    float odMist = fogLocalDepth(m, y0, y1, len, fogNearRampLength(startDist, endDist, FOG_GROUND_NEAR_CLEAR));
+    float odMist = fogLocalDepth(m, y0, y1, len, fogNearRampLength(startDist, endDist, FOG_GROUND_NEAR_CLEAR) * fogMistSegmentPatch(m, dir, startDist, endDist));
     float od = odHaze + odMist;
     if (od <= 1e-6) return vec4(0.0, 0.0, 0.0, 1.0);
     float transmittance = exp(-od);

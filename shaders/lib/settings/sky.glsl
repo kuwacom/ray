@@ -99,6 +99,7 @@
 #define FOG_LAYER // 中くらいの高さの霧の層
 #define FOG_MIST // 地表の霧
 #define FOG_MIST_ALTITUDE 72 // [32 48 63 64 72 80 96 128 160 192 256]
+#define FOG_MIST_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0] 地表の霧 (朝の雲海) の濃さの倍率 (どのスタイルでも効く)
 #define VL // ボリューメトリックライト (光芒)
 #define VL_SAMPLES 8 // [4 6 8 12 16 24 32]
 #define VL_RES 2 // [1 2 4] VL 解像度の分母
