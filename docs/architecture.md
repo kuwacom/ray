@@ -194,7 +194,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | イメージ / サンプラー | フォーマット | サイズ | クリア | モジュール | 内容 |
 |---|---|---|---|---|---|
 | voxelBlockImg / voxelBlockSampler | R16UI | VOXEL_SIZE | 毎フレーム | light | bits 0-11 ブロック ID (0 空気, 1 未登録固体), 12-15 発光レベル (1 の発光 2 以上は GENERIC_LIGHT の光源) |
-| voxelEntityImg / voxelEntitySampler | R32UI | VOXEL_SIZE | 毎フレーム | light | bits 0-7 エンティティ占有 (2x2x2 サブセル), 8-15 自分の占有 |
+| voxelEntityImg / voxelEntitySampler | R32UI | VOXEL_SIZE | 毎フレーム | light | bits 0-7 エンティティ占有 (2x2x2 サブセル), 8-15 自分の占有, 16-23 レイの距離 LOD の印 (VOXEL_RAY_LOD_MODE、揃えたセルの texel だけ。`lib/light/voxel_lod.glsl`) |
 | voxelEmitImg / voxelEmitSampler | R32UI | VOXEL_SIZE | 毎フレーム | light | エンティティ光源キー `(level<<8)|lightIndex` を atomicMax |
 | floodImgA / B (floodSamplerA / B) | R11F_G11F_B10F | VOXEL_SIZE | 永続 | light | floodfill ピンポン (偶数フレームは A に書く) |
 | skyTransmittanceImg | RGBA16F | 256x64 | 永続 | sky | 透過率 LUT |
@@ -222,7 +222,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | マクロ | image | 定義しているプログラム |
 |---|---|---|
 | IMG_VOXEL_BLOCK | voxelBlockImg | shadow.vsh, deferred.csh |
-| IMG_VOXEL_ENTITY | voxelEntityImg | shadow_entities.gsh / shadow_block.gsh |
+| IMG_VOXEL_ENTITY | voxelEntityImg | shadow_entities.gsh / shadow_block.gsh, shadow_terrain.vsh (レイの LOD の印) |
 | IMG_VOXEL_EMIT | voxelEmitImg | shadow_entities.gsh / shadow_block.gsh, surface/gbuffers_solid.vsh (GBUF_ENTITIES), deferred.csh |
 | IMG_FLOOD | floodImgA + floodImgB | deferred.csh |
 | IMG_SKY_TRANSMITTANCE / IMG_SKY_MULTISCATTER / IMG_SKY_VIEW | 大気 LUT | setup1 / setup2 / prepare |
@@ -383,6 +383,9 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | 発光 | 地形の発光は voxelBlockImg の ID + 発光レベル。エンティティ光源は voxelEmitImg (atomicMax で重複排除) |
 | ON/OFF | プレイヤー: LIGHT_PLAYER_OCCLUSION、他エンティティ・ブロックエンティティ: LIGHT_ENTITY_OCCLUSION。shadowEntities / shadowBlockEntities は shaders.properties で必要な時だけ ON |
 | 前フレームとの対応 | セル c の前フレーム値は `c + getVoxelFrameOffset()` (floodfill・履歴の再投影に使う) |
+| レイの距離 LOD | VOXEL_RAY_LOD_MODE (`lib/light/voxel_lod.glsl`)。着色点のカメラからの距離で光源の影とボクセル GI のレイを簡素にする。1 = フル: 1 ブロックのまま、遠いほどエンティティ・形・色付けの判定を省き、4³ の中の 2³ ごとの「空気でない」の印で空を飛ばす (飛ばしは結果を変えない)。2 = LOD: 段 l (2^l ブロック) の子 8 個の「光を遮る」の印で粗く辿り、段はレイの点のカメラからの距離で選ぶ。印は地形の頂点が四角形に 1 回 `imageAtomicOr` で voxelEntityImg の bit 16-23 に書く。近い着色点は main と同じ関数を通し、反射と水の屈折は細かいまま |
+
+レイの LOD で守ること: 粗いセルは「子が 1 つでも遮れば遮る」(平均の被覆で遮ると 1 ブロックの壁から漏れる)。粗いセルではレイの両端 (最も粗いセル 1.5 個分) を段 1 (子が 1 ブロックで正確) で辿り、段 1 では両端のセルの bit を消す (粗いと着色点の床や光源の付いた壁で自分を遮る)。空の飛ばしは DDA を 2³ の中の出口のセルに置き直す (外のセルにずれると 1 セル抜けて光が漏れる)。voxelEntityImg の生の値を読む所は下位 16 bit をマスクする (`entityOccupancyForFlags`、final のデバッグ表示)。印はエンティティを含まないので、エンティティを判定するレイは飛ばさない
 
 ---
 
