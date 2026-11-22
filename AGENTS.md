@@ -41,6 +41,7 @@ glslang は `RAY_GLSLANG`、PATH、`tools/glslang/bin/glslang.exe` の順に探�
 - ローダーの版で分けるときは、`tools/capabilities.py` の表に能力 (`CAP_*`) と機能 (`FX_*`) を足して `uv run tools/gen_capabilities.py` で生成し、本体は `FX_*` だけを見る (`//@include "/lib/settings/capabilities.glsl"`)。`MC_VERSION` / `IRIS_VERSION` / `MAX_COLOR_BUFFERS` を生成物の外に書くと validate_shaders.py が落とす
 - 古い Iris (1.7) と Oculus でも読めるように書く。新しく使う colortex は 0〜15、`bufferObject` の添字は 8 まで、image の pixel type は Iris 1.7 の列挙にあるもの。validate_shaders.py がローダーごとに検査する (colortex16 以上は失敗)。時間で分け合う colortex は lib/buffers/slots.glsl の論理名と区間で使う
 - カスタム image (`image.*`) は Iris の上限 16 個をすべて使っている。足すときは既存のものを分け合うか、colortex か SSBO で代える
+- 大きなパス (composite2 など) は NVIDIA のコンパイラの最適化の打ち切りの限度に近い。超えるとループの解析と定数の配列の畳み込みが全体で止まり、数 ms 遅くなる。Iris の印字し直しで結果が変わるので、素の本文の検査では見つからない。重い関数を呼ぶ所ごとに展開しない。確かめ方と避け方は docs/shader-guidelines.md の「最適化の打ち切り」、検査は `gl_compile_check.py --iris-print`
 - 設定で決まる分岐は `#if` / `const` で書き、uniform で分岐しない (実行しない側もリンクされ、レジスタも両側の多いほうになる)
 - グローバルの `const` を uniform で初期化しない。NVIDIA は通すが仕様では誤りで、他社のドライバでは落ちる
 - 書き方の判断 (パスを分けるかまとめるか、表の置き場所、リンクの時間、資源の上限、エラーの行の調べ方) は [docs/shader-guidelines.md](docs/shader-guidelines.md)
