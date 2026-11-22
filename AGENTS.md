@@ -22,6 +22,7 @@ uv run tools/validate_shaders.py --env 1.7.6   # ローダーを 1 つだけ (la
 uv run tools/gl_compile_check.py --env 1.7.6   # 同じローダーの本文を実機のドライバで (既定は latest)
 uv run tools/gen_capabilities.py --check  # 能力と機能の生成物が最新か (validate_shaders.py も見る)
 uv run tools/check_slots.py --intervals --all  # colortex の論理名の区間の外の使用
+uv run tools/gl_compile_check.py --iris-print --gpu 1070 --ray --margin 32   # 大きなパスを変えたとき。Iris の印字の本文で NVIDIA の最適化の打ち切りと余裕 (警告が出たら直す)
 ```
 
 glslang は `RAY_GLSLANG`、PATH、`tools/glslang/bin/glslang.exe` の順に探す
