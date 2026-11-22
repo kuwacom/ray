@@ -3,8 +3,8 @@
  * 細かい窓 (voxelBlockImg) の外まで、2・4・8・16 ブロックのセルの段をカメラ中心の立方体で重ねる。各段 256³ セル、1 セル 1 bit
  * セルの bit = その立方体の中に光を遮るブロック (isVoxelLodOccluder) が 1 つでもある (保守的。平均で遮ると薄い壁から漏れる)
  * 置き場所: debugImg の枠を R32UI の 3D (64 x 128L x 64) に替える (shaders.properties)。1 texel = 4x2x4 セル、段 l は y を (l-1)*128 から
- * 書き込みは shadow パスの地形の頂点 (四角形に 1 回)。毎フレームクリアして全部書き直す。影パスが段の範囲を全周描くよう、
- * voxelDistance と shadowDistanceRenderMul を lib/settings/internal.glsl で段の半径に合わせる
+ * 書き込み: 細かい窓の外は shadow パスの地形の頂点 (四角形に 1 回)、窓の中は deferred の floodfill が細かい窓から作る。毎フレームクリアして全部書き直す
+ * 影パスが段の範囲を全周描くよう、voxelDistance を lib/settings/internal.glsl で段の半径に合わせる (影の距離と描画距離が上限)
  * 座標: 「カメラのブロックからの相対のブロック」 rel = 細かい窓のセル - VOXEL_HALF。段 l のセル = ((cameraBlock & (2^l - 1)) + rel) >> l + 128
  * (cameraBlock >> l を引いた形。カメラが動くと段ごとに 2^l ブロック単位でずれる)
  */
@@ -46,7 +46,7 @@ bool fetchVoxelClip(ivec3 c, int lvl) {
 }
 
 /*
- * 地形の頂点から粗い段へ書く (shadow_terrain.vsh、四角形の 1 頂点だけ)。cell は細かい窓の座標のセル (窓の外でもよい)
+ * 地形の頂点から粗い段へ書く (shadow_terrain.vsh、四角形の 1 頂点だけ、細かい窓の外のブロック)。cell は細かい窓の座標のセル
  * 呼ぶプログラムは IMG_VOXEL_CLIP を定義する
  */
 #ifdef IMG_VOXEL_CLIP

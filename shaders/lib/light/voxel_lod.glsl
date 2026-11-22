@@ -1,11 +1,11 @@
 /*
  * ボクセルのレイの距離 LOD (light モジュール, VOXEL_RAY_LOD_MODE)
- * 印は voxelEntityImg の予備の bit 16-23 に置く (メモリと image を増やさない)。下位 16 bit のエンティティの占有とは texel を共有する
- *   フル (1): 4 揃えのセル + (1,0,0) の texel に、その 4³ の中の 2³ ごとに「空気でないブロックがある」の 8 bit。遠い着色点のボクセル GI の空きの飛ばしだけに使う
- *   LOD (2): 段 l (セル 2^l ブロック) の子 8 個 (2^(l-1) ブロック) ごとに「光を遮るブロックがある」の 8 bit。段 1 は 2 揃えのセル、段 2 は 4 揃え + (0,1,0)、段 3 は 8 揃え + (0,0,1) の texel
- *   (同じ texel を 2 つの印が使わないよう、揃えたセルからずらしてある)
+ * LOD (2) の印は voxelEntityImg の予備の bit 16-23 に置く (メモリと image を増やさない)。下位 16 bit のエンティティの占有とは texel を共有する
+ *   段 l (セル 2^l ブロック) の子 8 個 (2^(l-1) ブロック) ごとに「光を遮るブロックがある」の 8 bit。段 1 は 2 揃えのセル、段 2 は 4 揃え + (0,1,0)、
+ *   段 3 は 8 揃え + (0,0,1) の texel (同じ texel を 2 つの印が使わないよう、揃えたセルからずらしてある)
  * 粗いセルは「子が 1 つでも遮れば遮る」(保守的)。平均の被覆で遮ると 1 ブロックの壁から光が漏れる
- * 印は shadow パスの地形の頂点が imageAtomicOr で書く (毎フレームクリアされる voxelEntityImg と一緒に消える)
+ * 印は deferred の floodfill (program/light/floodfill.csh) が細かい窓から作る。影パスの頂点で書くと、印の atomic だけで極限が 2〜5 ms 重くなった
+ * フル (1) は印を使わない (同じ DDA をフラグを外して呼ぶ)
  */
 #ifndef LIGHT_VOXEL_LOD_GLSL
 #define LIGHT_VOXEL_LOD_GLSL
@@ -20,7 +20,6 @@
 //@include "/lib/light/voxel.glsl"
 
 const uint VOXEL_LOD_SHIFT = 16u;
-const ivec3 VOXEL_LOD_SKIP_TEXEL = ivec3(1, 0, 0);
 // 両端をこのセル数 (最も粗いセルの大きさの倍数) だけ段 1 で辿る。粗いセルだと着色点の床や光源の付いた壁で自分を遮る
 const float VOXEL_LOD_END_CELLS = 1.5;
 // 段を切り替える時にセルを決める点を、境目からレイの先へずらす量 (ブロック)
@@ -44,71 +43,17 @@ ivec3 voxelLodTexel(ivec3 base, int lvl) {
     return base + (lvl == 2 ? ivec3(0, 1, 0) : (lvl == 3 ? ivec3(0, 0, 1) : ivec3(0)));
 }
 
-/*
- * 地形の頂点から印を書く (shadow_terrain.vsh)。呼ぶ側は四角形の 1 頂点だけで呼ぶ (同じ値の atomic を 4 回出さない)
- * 呼ぶプログラムは IMG_VOXEL_ENTITY を定義する
- */
-#ifdef IMG_VOXEL_ENTITY
-void voxelizeTerrainLod(vec3 playerPos, vec3 midOffset, int blockId) {
-#if VOXEL_RAY_LOD_MODE > 0
-    ivec3 cell = ivec3(floor(playerToVoxel(playerPos + midOffset)));
-    if (!isInVoxelVolume(cell)) return;
-    int voxelId = blockIdToVoxelId(blockId);
-    #if VOXEL_RAY_LOD_MODE == 1
-    if (voxelId == BLOCK_AIR) return;
-    imageAtomicOr(voxelEntityImg, ((cell >> 2) << 2) + VOXEL_LOD_SKIP_TEXEL, voxelLodChildBit((cell >> 1) & 1) << VOXEL_LOD_SHIFT);
-    #else
-    if (!isVoxelLodOccluder(voxelId)) return;
-    for (int l = 1; l <= VOXEL_RAY_LOD_LEVELS; l++) {
-        imageAtomicOr(voxelEntityImg, voxelLodTexel((cell >> l) << l, l), voxelLodChildBit((cell >> (l - 1)) & 1) << VOXEL_LOD_SHIFT);
-    }
-    #endif
-#endif
-}
-#endif
-
 // 着色点のカメラからの距離 (ブロック)
 float voxelRayLodDistance(vec3 voxelPos) { return length(voxelToPlayer(voxelPos)); }
 
 // 段の境目のずらし。dither は [0, 1) の画素ごとの乱数
 float voxelRayLodOffset(float dither) { return (dither - 0.5) * float(VOXEL_RAY_LOD_BAND); }
 
-// フル: 0 = 近 (main と同じ), 1 = 中 (エンティティを省く), 2 = 遠 (形と色付けも省く)
+// 0 = 近 (main と同じ), 1 = 中, 2 = 遠。光源の影と GI のレイの本数を段ごとに減らし、フルは判定を省き、LOD は粗いセルで辿る
 int voxelRayLodTier(vec3 voxelPos, float dither) {
     float d = voxelRayLodDistance(voxelPos) + voxelRayLodOffset(dither);
     return d >= float(VOXEL_RAY_LOD_FAR) ? 2 : (d >= float(VOXEL_RAY_LOD_NEAR) ? 1 : 0);
 }
-
-#if VOXEL_RAY_LOD_MODE == 1
-// cell を含む 2³ に空気でないブロックが無いか。block4 / mask4 は直前に読んだ 4³ (同じ 4³ の中では読み直さない)
-bool isVoxelLodEmpty(ivec3 cell, inout ivec3 block4, inout uint mask4) {
-    ivec3 b = cell >> 2;
-    if (b != block4) {
-        block4 = b;
-        mask4 = texelFetch(voxelEntitySampler, (b << 2) + VOXEL_LOD_SKIP_TEXEL, 0).r >> VOXEL_LOD_SHIFT;
-    }
-    return (mask4 & voxelLodChildBit((cell >> 1) & 1)) == 0u;
-}
-
-/*
- * 空の 2³ を飛ばす: DDA を 2³ の出口の面に接するセル (2³ の中) に置き直す。次の 1 歩で出口の面から 2³ の外へ出る
- * tMax は o からの距離 (traceVisibility / traceVoxelRay と同じ)
- * 出口の手前の点からセルを決めると、角の近くで 2³ の中の別のセルに入り、次の 1 歩が 2³ の中に戻って同じ飛ばしを繰り返した
- * (歩数の上限まで回って「見通せる」になり光が漏れる)。出口の軸はセルを面に接する側に決め、ほかの軸の境目は出口より後ろにする
- */
-void voxelLodSkipBlock(vec3 o, vec3 dir, vec3 rdInv, ivec3 stepDir, inout ivec3 cell, inout vec3 tMax) {
-    vec3 stepPos = vec3(greaterThan(stepDir, ivec3(0)));
-    ivec3 lo = (cell >> 1) << 1;
-    vec3 tFace = (vec3(lo) + 2.0 * stepPos - o) * rdInv;
-    float tExit = minOf(tFace);
-    ivec3 c = clamp(ivec3(floor(o + dir * tExit)), lo, lo + 1);
-    int axis = tFace.x == tExit ? 0 : (tFace.y == tExit ? 1 : 2);
-    c[axis] = stepDir[axis] > 0 ? lo[axis] + 1 : lo[axis];
-    tMax = max((vec3(c) + stepPos - o) * rdInv, vec3(tExit + VOXEL_LOD_EPS * 1e-2));
-    tMax[axis] = tExit;
-    cell = c;
-}
-#endif
 
 #if VOXEL_RAY_LOD_MODE == 2
 // 点のカメラからの距離で選ぶセルの段 (1〜VOXEL_RAY_LOD_LEVELS)。FAR から 2 倍ごとに 1 段

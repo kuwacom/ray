@@ -381,7 +381,7 @@ const float VOXEL_LOD_GI_FINE_DISTANCE = 32.0;
 
 /*
  * ボクセル GI のレイ (VOXEL_RAY_LOD_MODE)。近い着色点は traceVoxelRay と同じ結果
- * フル: 遠い着色点は 1 ブロックの DDA で空の 2³ を飛ばし、形は見ない (階段・閉じた扉は箱、ハーフブロックなどは素通り)
+ * フル: traceVoxelRay のまま (遠い着色点はレイの本数だけ減る)
  * LOD: 遠い着色点は始点から、近い着色点は 32 ブロックより先を粗いセルで辿る。粗いセルの当たりも形は見ない
  */
 bool traceVoxelRayLod(vec3 originVoxel, vec3 dir, float maxDist, int tier, float lodOffset, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
@@ -409,39 +409,7 @@ bool traceVoxelRayLod(vec3 originVoxel, vec3 dir, float maxDist, int tier, float
     hitBlockId = fetchVoxelLodHitBlock(hitVoxel, n);
     return true;
 #else
-    if (tier == 0) return traceVoxelRay(originVoxel, dir, maxDist, hitVoxel, hitNormal, hitBlockId);
-    dir = normalize(dir);
-    ivec3 cell = ivec3(floor(originVoxel));
-    ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
-    vec3 tDelta = 1.0 / max(abs(dir), vec3(1e-7));
-    vec3 rdInv = vec3(stepDir) * tDelta;
-    vec3 fr = originVoxel - vec3(cell);
-    vec3 tMax = mix(fr, 1.0 - fr, vec3(greaterThan(stepDir, ivec3(0)))) * tDelta;
-    int maxSteps = min(int(maxDist * TRACE_STEPS_PER_BLOCK) + 2, TRACE_STEPS_CAP);
-    ivec3 skipBlock = ivec3(-1 << 20);
-    uint skipMask = 0u;
-    for (int i = 0; i < maxSteps; i++) {
-        float tEnter = minOf(tMax);
-        if (tEnter >= maxDist) return false;
-        vec3 axis;
-        if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; axis = vec3(1.0, 0.0, 0.0); }
-        else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; axis = vec3(0.0, 1.0, 0.0); }
-        else { cell.z += stepDir.z; tMax.z += tDelta.z; axis = vec3(0.0, 0.0, 1.0); }
-        if (!isInVoxelVolume(cell)) return false;
-        if (isVoxelLodEmpty(cell, skipBlock, skipMask)) {
-            voxelLodSkipBlock(originVoxel, dir, rdInv, stepDir, cell, tMax);
-            continue;
-        }
-        int id = fetchVoxelBlockId(cell);
-        // 遠い着色点では形を見ず、遮る形は箱として当てる (光源の影の段 2 と同じ扱い)
-        if (isVoxelLodOccluder(id)) {
-            hitVoxel = originVoxel + dir * tEnter;
-            hitNormal = -vec3(stepDir) * axis;
-            hitBlockId = id;
-            return true;
-        }
-    }
-    return false;
+    return traceVoxelRay(originVoxel, dir, maxDist, hitVoxel, hitNormal, hitBlockId);
 #endif
 }
 #endif

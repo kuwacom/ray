@@ -15,27 +15,19 @@ const int noiseTextureResolution = 256;
 
 // reversed shadow culling の非カリング半径。ボクセル体積の水平半径に合わせる
 // shadowDistance がこれより小さいとボクセル化範囲が欠けるので、プロファイルでは常に shadowDistance >= voxelDistance にしている
-#if VOXEL_CLIPMAP_LEVELS > 0
-    /*
-     * 粗い段 (lib/light/voxel_clip.glsl) の半径まで影パスに全周を描かせる。Iris の SAFE_ZONE は全周の立方体 = voxelDistance x
-     * shadowDistanceRenderMul、外の立方体 = shadowDistance x shadowDistanceRenderMul なので、倍率を 16 にして voxelDistance = 半径 / 16。
-     * 影の投影 (shadowDistance) は変えないので太陽の影の細かさは変わらない。読み込んだチャンク (描画距離) より外は来ない
-     * エンティティは倍率に entityShadowDistanceMul が掛かるので、全周の立方体を 128 ブロックに戻す
-     */
-    const float shadowDistanceRenderMul = 16.0;
-    #if VOXEL_CLIPMAP_LEVELS == 1
-        const float voxelDistance = 16.0;
-        const float entityShadowDistanceMul = 0.5;
-    #elif VOXEL_CLIPMAP_LEVELS == 2
-        const float voxelDistance = 32.0;
-        const float entityShadowDistanceMul = 0.25;
-    #elif VOXEL_CLIPMAP_LEVELS == 3
-        const float voxelDistance = 64.0;
-        const float entityShadowDistanceMul = 0.125;
-    #else
-        const float voxelDistance = 128.0;
-        const float entityShadowDistanceMul = 0.0625;
-    #endif
+/*
+ * VOXEL_CLIPMAP_LEVELS: 粗い段 (lib/light/voxel_clip.glsl) の半径まで影パスに全周を描かせる (Iris の SAFE_ZONE の全周の立方体 = voxelDistance)
+ * 外の立方体 (shadowDistance) と読み込んだチャンク (描画距離) より外は来ないので、届く半径は 3 つの小さいほう
+ * shadowDistanceRenderMul で全周と外を一緒に広げる形も試したが、全周が広がらなかった (原因は未確認)。入れ子の #if にしない (確かめた形のまま)
+ */
+#if VOXEL_CLIPMAP_LEVELS == 1
+    const float voxelDistance = 256.0;
+#elif VOXEL_CLIPMAP_LEVELS == 2
+    const float voxelDistance = 512.0;
+#elif VOXEL_CLIPMAP_LEVELS == 3
+    const float voxelDistance = 1024.0;
+#elif VOXEL_CLIPMAP_LEVELS == 4
+    const float voxelDistance = 2048.0;
 #elif VOXEL_VOLUME == 0
     const float voxelDistance = 64.0;
 #elif VOXEL_VOLUME == 1

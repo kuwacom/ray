@@ -9,10 +9,15 @@
 #define IMG_VOXEL_BLOCK
 #define IMG_VOXEL_EMIT
 #define IMG_FLOOD
+// ボクセルの LOD の印 (VOXEL_RAY_LOD_MODE 2) と粗い段 (VOXEL_CLIPMAP_LEVELS) の窓の中の分を、細かい窓から作る
+#define IMG_VOXEL_ENTITY
+#define IMG_VOXEL_CLIP
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/block_data.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/light/light.glsl"
+//@include "/lib/light/voxel_lod.glsl"
+//@include "/lib/light/voxel_clip.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -243,8 +248,95 @@ vec3 entityLightCentroid(ivec3 cell, uint key) {
     return total > 0.0 ? sum / total : vec3(cell) + 0.5;
 }
 
+#if VOXEL_RAY_LOD_MODE == 2 || VOXEL_CLIPMAP_LEVELS > 0
+/*
+ * 8³ の作業グループで、細かい窓のセルから粗いセルの「遮るブロックがある」を作る (lib/light/voxel_lod.glsl, lib/light/voxel_clip.glsl)
+ * 共有メモリで束ねてから粗いセルごとに 1 回だけ書く。影パスの頂点ごとに atomic で書くと極限で 2〜5 ms 重かった
+ * LOD の段 1〜3 は作業グループの格子にそろう (窓の原点が 8 の倍数)。粗い段はワールドの格子なのでそろわず、1 軸に (8 >> l) + 1 個のセルにまたがる
+ */
+#if VOXEL_RAY_LOD_MODE == 2
+shared uint lodMask1[64];
+shared uint lodMask2[8];
+shared uint lodMask3;
+#endif
+#if VOXEL_CLIPMAP_LEVELS > 0
+// 段 1〜4 のセルの数: 5³ + 3³ + 2³ + 2³
+const int CLIP_GROUP_CELLS = 168;
+shared uint clipOcc[CLIP_GROUP_CELLS];
+int clipGroupSide(int l) { return l >= 3 ? 2 : (8 >> l) + 1; }
+int clipGroupOffset(int l) { return l == 1 ? 0 : (l == 2 ? 125 : (l == 3 ? 152 : 160)); }
+#endif
+
+void buildVoxelCoarse(ivec3 cell) {
+    uint lid = gl_LocalInvocationIndex;
+    ivec3 local = ivec3(gl_LocalInvocationID);
+#if VOXEL_RAY_LOD_MODE == 2
+    if (lid < 64u) lodMask1[lid] = 0u;
+    if (lid < 8u) lodMask2[lid] = 0u;
+    if (lid == 0u) lodMask3 = 0u;
+#endif
+#if VOXEL_CLIPMAP_LEVELS > 0
+    if (lid < uint(CLIP_GROUP_CELLS)) clipOcc[lid] = 0u;
+    ivec3 groupRel = ivec3(gl_WorkGroupID) * 8 - VOXEL_HALF;
+#endif
+    barrier();
+    if (isVoxelLodOccluder(unpackVoxelBlockId(imageLoad(voxelBlockImg, cell).r))) {
+#if VOXEL_RAY_LOD_MODE == 2
+        ivec3 l1 = local >> 1;
+        atomicOr(lodMask1[l1.x + l1.y * 4 + l1.z * 16], voxelLodChildBit(local & 1));
+        ivec3 l2 = local >> 2;
+        atomicOr(lodMask2[l2.x + l2.y * 2 + l2.z * 4], voxelLodChildBit((local >> 1) & 1));
+        atomicOr(lodMask3, voxelLodChildBit((local >> 2) & 1));
+#endif
+#if VOXEL_CLIPMAP_LEVELS > 0
+        for (int l = 1; l <= VOXEL_CLIPMAP_LEVELS; l++) {
+            ivec3 c = voxelClipCell(cell - VOXEL_HALF, l) - voxelClipCell(groupRel, l);
+            int side = clipGroupSide(l);
+            atomicOr(clipOcc[clipGroupOffset(l) + c.x + side * (c.y + side * c.z)], 1u);
+        }
+#endif
+    }
+    barrier();
+#if VOXEL_RAY_LOD_MODE == 2
+    // 印は揃えたセルの texel の上位 16 bit (下位はエンティティの占有。影パスの後なので書く者はほかにいない)
+    if (all(equal(local & 1, ivec3(0)))) {
+        uint m = lodMask1[(local.x >> 1) + (local.y >> 1) * 4 + (local.z >> 1) * 16];
+        if (m != 0u) imageAtomicOr(voxelEntityImg, cell, m << VOXEL_LOD_SHIFT);
+    }
+    #if VOXEL_RAY_LOD_LEVELS >= 2
+    if (all(equal(local & 3, ivec3(0, 1, 0)))) {
+        uint m = lodMask2[(local.x >> 2) + (local.y >> 2) * 2 + (local.z >> 2) * 4];
+        if (m != 0u) imageAtomicOr(voxelEntityImg, cell, m << VOXEL_LOD_SHIFT);
+    }
+    #endif
+    #if VOXEL_RAY_LOD_LEVELS >= 3
+    if (local == ivec3(0, 0, 1) && lodMask3 != 0u) imageAtomicOr(voxelEntityImg, cell, lodMask3 << VOXEL_LOD_SHIFT);
+    #endif
+#endif
+#if VOXEL_CLIPMAP_LEVELS > 0
+    // 粗いセルは隣の作業グループと重なるので atomic で足す (作業グループあたり高々 168 回)
+    if (lid < uint(CLIP_GROUP_CELLS) && clipOcc[lid] != 0u) {
+        int i = int(lid);
+        int l = i < 125 ? 1 : (i < 152 ? 2 : (i < 160 ? 3 : 4));
+        if (l <= VOXEL_CLIPMAP_LEVELS) {
+            int side = clipGroupSide(l);
+            int k = i - clipGroupOffset(l);
+            ivec3 c = voxelClipCell(groupRel, l) + ivec3(k % side, (k / side) % side, k / (side * side));
+            if (all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(VOXEL_CLIP_SIZE)))) {
+                imageAtomicOr(voxelClipImg, voxelClipTexel(c, l), voxelClipBit(c));
+            }
+        }
+    }
+#endif
+}
+#endif
+
 void main() {
     ivec3 cell = ivec3(gl_GlobalInvocationID);
+#if VOXEL_RAY_LOD_MODE == 2 || VOXEL_CLIPMAP_LEVELS > 0
+    // barrier があるので、体積の外で戻る前に全スレッドで呼ぶ (dispatch は体積ちょうどなので外のスレッドは無い)
+    buildVoxelCoarse(cell);
+#endif
     if (!isInVoxelVolume(cell)) return;
     ivec3 worldCell = getCameraBlock() - VOXEL_HALF + cell;
 
