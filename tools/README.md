@@ -109,6 +109,7 @@ uv run tools/check_slots.py --intervals --all       # colortex の論理名の�
 | `--time` | 検証の代わりに、プログラムごとのコンパイル時間を Iris と同じく 1 つずつ測ります。ドライバのキャッシュに当たらないよう、毎回違う `#define` を足します。`--reps N` で N 回測って中央値にします |
 | `--asm` | リンク後の NV のアセンブリの行・一時変数・ループの数を表示します (`--time` なしならアセンブリだけ)。時間は他の負荷で揺れますが、行数は揺れないので、変更の前後の比較に向きます。`--all-stages` で頂点・ジオメトリも数えます |
 | `--ray [PATH]` | 既定値の代わりに保存した設定 (`Ray.txt`) で検証・計測します。PATH を省くと `$RAY_MC_DIR/shaderpacks/Ray.txt` |
+| `--iris-print` | Iris と同じく glsl-transformer で印字し直した本文 (浮動小数に `f`、未使用の関数を消す) で `--asm` を取り、NVIDIA の最適化の打ち切り (回数が定数のループがあるのに `REP.S {n}` が 0 個) を警告します。`--margin N` で、手前のプログラムに無害な式を N 個まで足して越えるまでの余裕も出します。Iris の jar は `RAY_IRIS_JAR` か `$RAY_MC_DIR/mods/iris*.jar`、JDK (javac) は `RAY_JAVA_HOME` か `JAVA_HOME` か PATH から取ります |
 
 ## リファクタの前後を比べる
 

@@ -55,6 +55,8 @@ const uint SL_HAND_FILL = 1u << 6;
 const uint SL_BLOCK_SPECULAR = 1u << 7;
 const uint SL_CELESTIAL = 1u << 8;      // 太陽の影を取らなくても、影を掛ける前の太陽 / 月を celestial に返す
 const uint SL_BLOCK_SPECULAR_TRACED = 1u << 9; // 鏡面の光源を 1 つずつトレースして可視率を出す (colortex7 に無い半透明の面用)
+// 呼ぶ側が決めた終点 (p.extraTraceTarget) への遮りを同じトレースのループで辿り、extraVis に返す (p.extraTrace の点だけ。花火の光など)
+const uint SL_EXTRA_TRACE = 1u << 10;
 
 // 影マップの外での日向の判定 (スカイライトがこれ以上なら日向とみなす)
 const vec2 SHADOW_FALLBACK_SKYLIGHT = vec2(0.8, 0.97);
@@ -122,6 +124,9 @@ struct SurfacePoint {
     float specOcclusion;
     // 法線を上向きに固定した植物 (isUpNormalPlant)。SL_HAND の影の始点と画面空間の影を植物用にする (点の値)
     bool plant;
+    // SL_EXTRA_TRACE で辿るか (点の値) と終点 (ボクセル座標)。dither は p.dither を使う
+    bool extraTrace;
+    vec3 extraTraceTarget;
 };
 
 // 使う項だけ呼ぶ側が上書きする。ほかは項を使わない時の値
@@ -142,6 +147,8 @@ SurfacePoint surfacePoint(vec3 playerPos, vec3 normal) {
     p.blockSpecular = true;
     p.specOcclusion = 0.0;
     p.plant = false;
+    p.extraTrace = false;
+    p.extraTraceTarget = vec3(0.0);
     return p;
 }
 
@@ -161,6 +168,7 @@ struct SurfaceLights {
     float giSky;            // GI が空の光を運んでいる度合い (ボクセル RT の範囲の端で 0 へ落ちる)
     int blockSpecCount;
     LightSample blockSpec[BLOCKLIGHT_SPECULAR_LIGHTS];
+    vec3 extraVis;          // SL_EXTRA_TRACE の遮り (blockLightShadow 込み)。辿らなければ 1
 };
 
 /*
@@ -169,18 +177,23 @@ struct SurfaceLights {
  * 鏡面とビンの光源は始点・フラグ・dither・無視区間がすべて同じなので、番号 t から種類だけを決めて 1 か所で呼ぶ (結果を配列に溜めるとローカルメモリになるので、番号から都度作る)
  * 手持ち光源は別 (getHandLights)。フラグが違い (エンティティの遮蔽を使う)、同じループに混ぜるとエンティティの判定が実行時の分岐になって、
  * 設置光源のトレースの 1 ステップごとに残り、半透明のエンティティなど前方シェーディングの画素が遅くなった
- * 番号の並び: 鏡面 -> ビンの光源 (FORWARD_TRACED_LIGHTS 個トレースしたら打ち切るので最後)
- * specular / bins はリテラルでも実行時の値 (p.blockSpecular) でもよい
+ * 番号の並び: 呼ぶ側の終点 (extra) -> 鏡面 -> ビンの光源 (FORWARD_TRACED_LIGHTS 個トレースしたら打ち切るので最後)
+ * extra: 呼ぶ側が別に辿る 1 本 (花火の光など) も同じ呼ぶ所で辿る。別に traceVisibility を呼ぶと、大きなパス (composite2) では
+ * 展開の大きさが NVIDIA のコンパイラの限度を越え、最適化がプログラム全体で外れる (docs/shader-guidelines.md の表と配列)
+ * specular / bins / extra はリテラルでも実行時の値 (p.blockSpecular) でもよい
  */
-void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, inout SurfaceLights L) {
+void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extra, inout SurfaceLights L) {
     for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) L.blockSpec[j] = noLight();
     int bin = 0;
     int specCount = 0;
     int binCount = 0;
+    int extraCount = 0;
     int topIdx[BLOCKLIGHT_SPECULAR_LIGHTS];
     float specScale = 0.0;
     vec3 fromVoxel = playerToVoxel(p.playerPos + p.geoNormal * TRACE_NORMAL_OFFSET);
 #ifdef LIGHT_SHADOWS
+    // ボクセルの範囲の外の始点は遮りなし (extraVis = 1)
+    if (extra && isInVoxelVolume(fromVoxel)) extraCount = 1;
     if ((specular || bins) && isInVoxelVolume(fromVoxel)) {
         bin = lightBinIndex(ivec3(fromVoxel));
         uint n = lightBinCount(bin);
@@ -200,11 +213,14 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, inout Sur
     vec3 direct = vec3(0.0);
     vec3 bounce = vec3(0.0);
     int traced = 0;
-    int total = specCount + binCount;
+    int total = extraCount + specCount + binCount;
     for (int t = 0; t < total; t++) {
+        bool isExtra = extra && t < extraCount;
+        // 鏡面とビンの光源の番号 (extra の分を除く)
+        int u = t - extraCount;
         // 使わない種類の枝はリテラルの specular / bins で消す (残すと届かない添字の範囲外がリンクの誤りになる)
-        bool isSpec = specular && t < specCount;
-        vec3 target = vec3(0.0);
+        bool isSpec = specular && !isExtra && u < specCount;
+        vec3 target = isExtra ? p.extraTraceTarget : vec3(0.0);
         // トレースの前に影を掛ける前の光を求め、後は可視率を掛けて足すだけにする (光源の構造体をトレースの後まで持つとレジスタが増える)
         // cur: 鏡面は LightSample、ビンの光源は irradiance に影の前の直接光。box と bounceE はビンの光源だけ
         LightSample cur = noLight();
@@ -214,22 +230,25 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, inout Sur
 #if defined LIGHT_SPECULAR && defined LIGHT_SHADOWS
             // 配列の添字を実行時の値にするとローカルメモリに置かれるので、展開されるリテラルの回数のループで選ぶ
             int slot = 0;
-            for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) if (j == t) slot = topIdx[j];
+            for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) if (j == u) slot = topIdx[j];
             LightInstance B = lightBinLight(bin, uint(slot));
             cur = blockSpecularSample(B, voxelPos, specScale);
             target = B.posRadius.xyz;
 #endif
-        } else if (bins) {
+        } else if (bins && !isExtra) {
             if (traced >= FORWARD_TRACED_LIGHTS) break;
-            LightInstance B = lightBinLight(bin, uint(t - specCount));
+            LightInstance B = lightBinLight(bin, uint(u - specCount));
             if (distance(B.posRadius.xyz, fromVoxel) >= B.posRadius.w) continue;
             cur.irradiance = forwardEntityLightUnshadowed(B, fromVoxel, p.normal, p.geoNormal, box, bounceE);
             target = B.posRadius.xyz;
         }
-        vec3 w = blockLightShadow(traceVisibility(fromVoxel, target, flags, 0.5, 0.0, 0.0));
-        if (isSpec) {
+        // 呼ぶ側の終点は半影を p.dither で揺らす (設置光源は揺らさない)
+        vec3 w = blockLightShadow(traceVisibility(fromVoxel, target, flags, isExtra ? p.dither : 0.5, 0.0, 0.0));
+        if (isExtra) {
+            L.extraVis = w;
+        } else if (isSpec) {
             cur.irradiance *= w;
-            for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) if (j == t) L.blockSpec[j] = cur;
+            for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) if (j == u) L.blockSpec[j] = cur;
         } else if (bins) {
             direct += cur.irradiance * w + box;
             bounce += bounceE * w;
@@ -298,6 +317,7 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
     L.indirect = vec4(0.0, 0.0, 0.0, 1.0);
     L.giSky = 0.0;
     L.blockSpecCount = 0;
+    L.extraVis = vec3(1.0);
 
     if ((terms & SL_GI) != 0u) L.indirect = hdrFromStore(getIndirectLight(p.texel));
 
@@ -355,8 +375,9 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
     }
     // 設置光源のトレース (鏡面とビンの光源) は同じ呼び出しで集めるとトレースが 1 か所になる
     bool tracedBins = blockMode == SL_BLOCK_FORWARD_ENTITY;
-    if ((terms & SL_BLOCK_SPECULAR_TRACED) != 0u || tracedBins) {
-        gatherBlockTracedLights(p, (terms & SL_BLOCK_SPECULAR_TRACED) != 0u && p.blockSpecular, tracedBins, L);
+    if ((terms & (SL_BLOCK_SPECULAR_TRACED | SL_EXTRA_TRACE)) != 0u || tracedBins) {
+        gatherBlockTracedLights(p, (terms & SL_BLOCK_SPECULAR_TRACED) != 0u && p.blockSpecular, tracedBins,
+            (terms & SL_EXTRA_TRACE) != 0u && p.extraTrace, L);
     }
     if ((terms & SL_BLOCK_SPECULAR) != 0u) {
 #if defined LIGHT_SPECULAR && defined LIGHT_SHADOWS && defined LIGHT_SPECULAR_OCCLUSION

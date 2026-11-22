@@ -28,6 +28,7 @@ glslangValidator は仕様の文法しか見ないので、ドライバ固有の
     uv run tools/gl_compile_check.py --env 1.7.6        # ローダーを選ぶ (tools/capabilities.py の ENVS。既定 latest。能力が無くて読まれないプログラムは除く)
     uv run tools/gl_compile_check.py --asm --gpu 1070 --section gbuffers_hand_water   # NV のアセンブリの行数 (時間なし。--time を足すと時間も)
     uv run tools/gl_compile_check.py --asm --ray --gpu 1070                           # 保存した設定 (Ray.txt) で。パスも渡せる
+    uv run tools/gl_compile_check.py --iris-print --gpu 1070 --margin 64              # Iris の印字の後の本文で NVIDIA の最適化の打ち切りと余裕を見る
 
 必要なもの: glfw, PyOpenGL (uv sync で入る)
 """
@@ -53,6 +54,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import validate_shaders as vs  # noqa: E402 - 同じディレクトリの前処理を再利用する
+from lib import iris_print  # noqa: E402
 from lib.glsl_decls import stage_mismatches  # noqa: E402
 from lib.properties import disabled_programs, preprocess_properties  # noqa: E402
 
@@ -923,10 +925,57 @@ def asm_stats(stages: list[StageSource], all_stages: bool = False) -> str | None
         temps = sum(len(x.split(",")) for x in re.findall(r"^TEMP (R\d+(?:, R\d+)*);", a, re.M))
         lmem = sum(int(x) for x in re.findall(r"TEMP lmem\d+\[(\d+)\];", a))
         calls = len(re.findall(r"^\s*CAL", a, re.M))
-        rep = len(re.findall(r"^\s*REP", a, re.M))
+        rep, rep_n = iris_print.loop_marks(a)
         tex = len(re.findall(r"^\s*(?:TEX|TXL|TXF|TXD|TXG|TXB|LOAD|LDC)", a, re.M))
-        out.append(f"{m.group(1)} lines={a.count(chr(10))} temps={temps} lmem={lmem} CAL={calls} REP={rep} tex={tex}")
+        out.append(f"{m.group(1)} lines={a.count(chr(10))} temps={temps} lmem={lmem} CAL={calls} REP={rep} REPn={rep_n} tex={tex}")
     return "; ".join(out) or "no-asm"
+
+
+ASM_FIELD_RE = re.compile(r"^(fp|cp) .*?\blmem=(\d+) .*?\bREP=(\d+) REPn=(\d+)")
+
+
+def iris_stages(stages: list[StageSource], printer: iris_print.IrisPrinter, glslang: str, tmpdir: Path) -> list[StageSource] | None:
+    """glslang -E の後に Iris の glsl-transformer で印字し直した本文のステージ (ゲームのドライバが受け取る形)"""
+    pres = [glslang_preprocess(glslang, tmpdir, s, f"iris_{s.path.parent.name}_{s.path.name}") for s in stages]
+    if not all(pres):
+        return None
+    return [StageSource(s.path, s.stage, t, []) for s, t in zip(stages, printer.print_sources(pres))]
+
+
+def cliff_check(stages: list[StageSource], st: str, margin: int) -> tuple[str, str | None]:
+    """
+    ### cliff_check
+    NVIDIA のコンパイラの最適化の打ち切りを見る。本文が限度を越えるとプログラム全体でループの回数の解析と
+    定数の配列の畳み込みが外れ、回数が定数のループがあっても `REP.S {n}` が 0 個になり、lmem が増える
+
+    @param stages - Iris の印字の後のステージ
+    @param st - asm_stats の結果
+    @param margin - 0 より大きければ、打ち切りの手前のプログラムに無害な式を 1, 2, 4.. 個 (margin まで) 足し、越える数を測る
+    @returns (表示に足す文字列, 打ち切り側なら警告の文。手前なら None)
+    """
+    m = next((ASM_FIELD_RE.match(x) for x in st.split("; ") if ASM_FIELD_RE.match(x)), None)
+    main_stage = next((s for s in stages if s.stage in ("frag", "comp")), None)
+    if not m or main_stage is None:
+        return "", None
+    loops = iris_print.const_loops(main_stage.source)
+    rep, rep_n = int(m.group(3)), int(m.group(4))
+    # 打ち切り側では展開もされないので、ループは本文の定数のループ以上の数が残る (小さなプログラムで全部展開されて回数の分かる REP が無いのと分ける)
+    if loops and rep >= loops and not rep_n:
+        return f"cliff (定数のループ {loops}、REP.S {{n}} 0/{rep}、lmem {m.group(2)})", \
+            f"最適化の打ち切り側 (回数が定数のループ {loops} 個があるのに REP.S {{n}} が 0/{rep}、lmem {m.group(2)})"
+    if margin <= 0 or not rep_n:
+        return f"loops={loops}", None
+    k = 1
+    while k <= margin:
+        padded = iris_print.pad_source(main_stage.source, main_stage.stage, k)
+        if padded is None:
+            return f"loops={loops}", None
+        ps = asm_stats([StageSource(s.path, s.stage, padded, []) if s is main_stage else s for s in stages])
+        pm = next((ASM_FIELD_RE.match(x) for x in (ps or "").split("; ") if ASM_FIELD_RE.match(x)), None)
+        if pm and int(pm.group(4)) == 0:
+            return f"余裕 <{k} (足すと lmem {m.group(2)} -> {pm.group(2)})", None
+        k *= 2
+    return f"余裕 >={margin}", None
 
 
 def read_ray_settings(path: str) -> dict[str, str]:
@@ -946,15 +995,19 @@ def read_ray_settings(path: str) -> dict[str, str]:
 
 def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str, vs.Option], features: list[str],
                   flt: str, sections: list[str], all_programs: bool, reps: int = 1, asm: bool = False,
-                  all_stages: bool = False, env: vs.Env | None = None) -> int:
+                  all_stages: bool = False, env: vs.Env | None = None,
+                  printer: iris_print.IrisPrinter | None = None, glslang: str | None = None, margin: int = 0) -> int:
     """
     --time / --asm: 有効なプログラムのコールドのコンパイル時間とアセンブリの統計を表示する。同じ本文は 1 回の実行の中で 1 回だけ測る
     reps が 2 以上なら回ごとに nonce を変えて繰り返し、時間は中央値 (リンクは全回の値も表示)。0 ならアセンブリだけ
+    printer があれば (--iris-print) Iris の印字の後の本文で測り、最適化の打ち切りを見る
     """
     nonce = uuid.uuid4().hex[:12]
     seen: set[str] = set()
     total = 0.0
     count = failed = 0
+    cliffs: list[str] = []
+    tmpdir = Path(tempfile.mkdtemp(prefix="ray_glcheck_"))
     t_all = time.perf_counter()
     for cfg_name, ov, worlds in configs:
         disabled = unread_programs(ov, options, env)
@@ -971,6 +1024,14 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
                 if key in seen:
                     continue
                 seen.add(key)
+                line = f"[{(env or vs.ENVS[0]).name}/{cfg_name}] {prog_key:36s} "
+                if printer:
+                    printed = iris_stages(stages, printer, glslang or "", tmpdir)
+                    if printed is None:
+                        failed += 1
+                        print(line + " FAIL (glslang -E)", flush=True)
+                        continue
+                    stages = printed
                 comps, links, ok = [], [], True
                 for i in range(reps):
                     c, l, o = cold_build_time(stages, f"{nonce}{i}")
@@ -983,12 +1044,20 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
                 total += comp + link
                 count += 1
                 failed += not ok
-                line = f"[{(env or vs.ENVS[0]).name}/{cfg_name}] {prog_key:36s} "
                 if reps:
                     line += f"{comp + link:7.2f}s (compile {comp:6.2f} link {link:6.2f}"
                     line += (" all " + " ".join(f"{x:.2f}" for x in links) if reps > 1 else "") + ")"
-                print(line + ("" if ok else "  FAIL") + (f"  [{st}]" if st else ""), flush=True)
-    print(f"\n{count} programs, cold sum {total:.1f}s, wall {time.perf_counter() - t_all:.1f}s, {failed} failed")
+                note = ""
+                if printer and st:
+                    note, warn = cliff_check(stages, st, margin)
+                    if warn:
+                        cliffs.append(f"[{cfg_name}] {prog_key}: {warn}")
+                print(line + ("" if ok else "  FAIL") + (f"  [{st}]" if st else "") + (f"  {note}" if note else ""), flush=True)
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    for c in cliffs:
+        print(f"[warn] {c}")
+    print(f"\n{count} programs, cold sum {total:.1f}s, wall {time.perf_counter() - t_all:.1f}s, {failed} failed"
+          + (f", {len(cliffs)} cliff" if printer else ""))
     return 1 if failed else 0
 
 
@@ -1011,6 +1080,11 @@ def main() -> int:
     ap.add_argument("--reps", type=int, default=1, help="--time で同じ本文を回ごとに nonce を変えて繰り返す回数 (中央値を出す)")
     ap.add_argument("--asm", action="store_true", help="リンク後の NV のアセンブリの行・一時変数・ループの数も出す (--time なしならアセンブリだけ)")
     ap.add_argument("--all-stages", action="store_true", help="--asm で頂点・ジオメトリも数える")
+    ap.add_argument("--iris-print", action="store_true",
+                    help="Iris の glsl-transformer で印字し直した本文 (ゲームと同じ形) で --asm を取り、NVIDIA の最適化の打ち切りの印があれば警告 "
+                         "(Iris の jar は RAY_IRIS_JAR か $RAY_MC_DIR/mods、JDK は RAY_JAVA_HOME か JAVA_HOME)")
+    ap.add_argument("--margin", type=int, default=0, metavar="N",
+                    help="--iris-print で、打ち切りの手前のプログラムに無害な式を N 個まで足して、越えるまでの余裕を測る")
     ap.add_argument("--ray", nargs="?", const="", metavar="Ray.txt", help="既定値の代わりに保存した設定 (Ray.txt) を当てる (パス省略で $RAY_MC_DIR/shaderpacks/Ray.txt)")
     ap.add_argument("--shaders", type=Path, help="検査するシェーダーのフォルダ (既定: このリポジトリの shaders/)")
     ap.add_argument("--env", help=f"ローダー (tools/capabilities.py の ENVS の名前。既定 {vs.ENVS[0].name})")
@@ -1033,7 +1107,10 @@ def main() -> int:
     win = open_context(args.gpu)
     limits = query_limits()
     # 時間を測る時は Iris と同じく逐次にする
-    measuring = args.time or args.asm
+    measuring = args.time or args.asm or args.iris_print
+    printer = iris_print.IrisPrinter() if args.iris_print else None
+    if printer and glslang is None:
+        sys.exit("--iris-print には glslang が要る")
     parallel = False if measuring else enable_parallel_compile(args.jobs)
     print(f"GL: {gl_string(GL.GL_VENDOR)} / {gl_string(GL.GL_RENDERER)} / {gl_string(GL.GL_VERSION)}")
     print(f"ローダー: {env.name} {env.macros}")
@@ -1065,7 +1142,8 @@ def main() -> int:
     if measuring:
         try:
             return time_programs(configs, options, features, args.filter, sections, args.all_programs,
-                                 args.reps if args.time else 0, args.asm, args.all_stages, env)
+                                 args.reps if args.time else 0, args.asm or args.iris_print, args.all_stages, env,
+                                 printer, glslang, args.margin)
         finally:
             glfw.destroy_window(win)
             glfw.terminate()
