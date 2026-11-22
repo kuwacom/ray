@@ -802,9 +802,38 @@ void reflectionFogTerms(vec3 surfacePlayer, vec3 R, float surfaceDist, float len
 #endif
 }
 
+/*
+ * 空への反射 (len は描画距離) のフォグ。空中遠近ともやだけで、地表の霧と霧の層は掛けない
+ * composite2 は全画素のパスで、reflectionFogTerms の地表の霧と霧の層の分 (reflectionAt が引く applyReflectionFog にも入る) を足すと
+ * ローカルメモリの配列が +260 バイト増え、水の無い画素も含めて +6 ms 以上遅くなった。composite2 は REFLECTION_FOG_SKY_ONLY を定義して
+ * applyReflectionFog もこの軽い版にする。composite2 に足す時は asm の lmem (gl_compile_check.py --asm) を見る
+ */
+void reflectionFogTermsSky(vec3 surfacePlayer, vec3 R, float surfaceDist, float len, out vec3 T, out vec3 S) {
+    T = vec3(1.0);
+    S = vec3(0.0);
+#if defined HAS_SKY
+    float outdoor = 1.0 - getCaveFactor();
+    FogLighting fl = fogLightingSetup(R);
+    float y0 = cameraPosition.y + surfacePlayer.y;
+    float y1 = y0 + R.y * len;
+    float invD = fogScenicInvD();
+    float scenic = fogScenicDistance(surfaceDist + len, invD) - fogScenicDistance(surfaceDist, invD);
+    T = exp(-fogAerialExtinction(y0, y1) * scenic * mix(AERIAL_OUTDOOR_MIN, 1.0, outdoor));
+    S = fl.air * (1.0 - T) * outdoor;
+    FogMedium m = fogMedium();
+    float hazeT = exp(-m.haze * scenic * fogHazeProfileMean(y0, y1, m.hazeTop));
+    T *= hazeT;
+    S = S * hazeT + fogHazeRadiance(fl, outdoor, max(outdoor, 0.05)) * (1.0 - hazeT);
+#endif
+}
+
 vec3 applyReflectionFog(vec3 radiance, vec3 surfacePlayer, vec3 R, float surfaceDist, float len) {
     vec3 T, S;
+#ifdef REFLECTION_FOG_SKY_ONLY
+    reflectionFogTermsSky(surfacePlayer, R, surfaceDist, len, T, S);
+#else
     reflectionFogTerms(surfacePlayer, R, surfaceDist, len, T, S);
+#endif
     return radiance * T + S;
 }
 

@@ -12,6 +12,8 @@
  *       平らな板ガラスは光線が平行にずれるだけなので屈折させない。厚い氷・スライムだけ少し歪める
  * それ以外 (パーティクル・手持ちの半透明・雨): 乗算済みアルファでそのまま重ねる
  */
+// 反射のフォグは空中遠近ともやだけ (lib/sky/fog.glsl の reflectionFogTermsSky)
+#define REFLECTION_FOG_SKY_ONLY
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/joint_bilateral.glsl"
 //@include "/lib/surface/surface.glsl"
@@ -327,7 +329,7 @@ void main() {
         vec3 fallback = below ? vec3(0.0) : skyReflectionFallback(R, lmT.y, 0.0);
         // 空の映り込みにも描画距離までのフォグを掛ける (物の映り込みは composite / composite1 が当たりまでの距離で掛けた)
         vec3 fogT = vec3(1.0), fogS = vec3(0.0);
-        if (!below && isEyeInWater == 0) reflectionFogTerms(surfPlayer, R, dist, fogRenderDistance(), fogT, fogS);
+        if (!below && isEyeInWater == 0) reflectionFogTermsSky(surfPlayer, R, dist, fogRenderDistance(), fogT, fogS);
         fallback = fallback * fogT + fogS;
         if (rs.a > 0.0) {
             vec3 sky = skyWeight > 0.0 && R.y > 0.0 ? waterSkyReflection(R0, roughVar, lmT.y, lod.roughFar) * fogT + fogS : fallback;
