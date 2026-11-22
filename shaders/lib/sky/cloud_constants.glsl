@@ -188,7 +188,9 @@ const float CLOUD_BASE_RAMP = 60.0;       // m: 雲底の立ち上がり (持ち
 // 雲底の高さの地域差 (m)。凝結高度は湿りで変わるので、遠くの雲ほど底の高さがずれて、平らな底が段々に並んで見えない
 const float CLOUD_BASE_VARIATION = 110.0;
 // 雲底の乱流 (m): curl で雲底の高さを上下に揺らし、下だけちぎれた底にする (雲頂ほど弱い)
-const float CLOUD_BASE_RAGGED = 70.0 * CS_BASE_RAGGED;
+// 見上げた時の底の面にひだ (起伏) が出るよう 2.5 倍にしてある (70 m では底が平らな一枚の面に見えた)
+const float CLOUD_BASE_RAGGED_GAIN = 2.5;
+const float CLOUD_BASE_RAGGED = 70.0 * CS_BASE_RAGGED * CLOUD_BASE_RAGGED_GAIN;
 const float CLOUD_STRATUS_UNDULATION = 150.0; // m: 層状の雲の底の波打ち
 // 積雲の大きさの分布 (べき乗則): 被覆を大中小のセルに分ける割合。小さい雲ほど数が多く (セルが 2.3 倍 / 4 倍細かい)、
 // 面積の割合は小さい。全部同じ大きさの綿が並ぶのが一番偽物に見える
