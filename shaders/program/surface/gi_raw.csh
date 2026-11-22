@@ -333,6 +333,10 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
 #else
     int sampleDiv = 1;
 #endif
+#if VOXEL_FAR_RANGE > 0 && VOXEL_FAR_RAY_SCALE > 1
+    // 細かい窓の外の着色点もレイの本数を減らす (block_light_trace.csh と同じ)
+    if (!isInVoxelVolume(playerToVoxel(origin))) sampleDiv *= VOXEL_FAR_RAY_SCALE;
+#endif
     int samples = max(GI_SAMPLES / sampleDiv, 1);
     for (int i = 0; i < GI_SAMPLES; i++) {
         if (i >= samples) break;

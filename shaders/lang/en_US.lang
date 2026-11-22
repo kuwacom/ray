@@ -103,6 +103,8 @@ value.VOXEL_VOLUME.4=256x256x256 (cube)
 option.VOXEL_FAR_RANGE=Far Voxel Range
 option.VOXEL_FAR_RANGE.comment=Keeps a 1-bit voxel per block outside the voxel area, in a cube around the camera (the same up and down), with this radius in blocks. Placed lights out there get traced direct light and shadows, and voxel GI rays keep going, so it reaches the ground when looking down from high up. Out there slabs, colored glass and water let light through and the indirect light is the vanilla light level. The reach is the smallest of this radius, the shadow distance and the render distance. Heavier, since the shadow pass draws the whole range and distant surfaces trace too. Memory: 256 = 16 MB, 384 = 54 MB, 512 = 128 MB. While on, the debug image (debug view 12) is unavailable.
 value.VOXEL_FAR_RANGE.0=Off
+option.VOXEL_FAR_RAY_SCALE=Far Ray Count Divisor
+option.VOXEL_FAR_RAY_SCALE.comment=Divides the number of light shadow and voxel GI rays of surfaces outside the voxel area by this. Lights not traced use the shadowing of the traced ones. Higher is lighter and mixes distant shadows more coarsely. 1 keeps the count.
 option.VOXEL_RAY_LOD_MODE=Voxel Ray Distance LOD
 option.VOXEL_RAY_LOD_MODE.comment=Traces fewer and simpler light shadow and voxel GI rays for distant surfaces to make them lighter. Full keeps the 1-block voxels and skips entity, shape and colored glass tests farther away (voxel GI also jumps over empty voxels). LOD walks distant rays in coarse cells (2, 4, 8 blocks): slabs and colored glass let light through, leaves block it. Nearby surfaces look the same in both.
 value.VOXEL_RAY_LOD_MODE.0=Off

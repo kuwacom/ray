@@ -117,8 +117,8 @@ const float LIGHT_CONTACT_LENGTH = 1.25;
 const float DITHER_STEP = 0.618034;
 const int LIGHT_CONTACT_STEPS = 8;
 
-// 確定で追う光源とくじの本数を着色点ごとに割る (VOXEL_RAY_LOD_MODE の遠い段)
-#if VOXEL_RAY_LOD_MODE > 0
+// 確定で追う光源とくじの本数を着色点ごとに割る (VOXEL_RAY_LOD_MODE の遠い段、VOXEL_FAR_RAY_SCALE の細かい窓の外)
+#if VOXEL_RAY_LOD_MODE > 0 || (VOXEL_FAR_RANGE > 0 && VOXEL_FAR_RAY_SCALE > 1)
     #define TRACE_RAY_DIV
 #endif
 #if VOXEL_RAY_LOD_MODE > 0
@@ -292,6 +292,10 @@ void main() {
         pixelLodOffset = voxelRayLodOffset(fract(bn.w + 0.25));
         pixelLodTier = voxelRayLodTier(fromVoxel, fract(bn.w + 0.25));
         rayDiv = pixelLodTier == 0 ? 1 : (pixelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE);
+        #endif
+        #if VOXEL_FAR_RANGE > 0 && VOXEL_FAR_RAY_SCALE > 1
+        // 細かい窓の外の着色点も確定で追う光源を減らす (遠くは 1 画素が広く、追わない光源は同じく可視率で近似する)
+        if (!isInVoxelVolume(fromVoxel)) rayDiv *= VOXEL_FAR_RAY_SCALE;
         #endif
         int detRays = max(DET_COUNT / rayDiv, 1);
     #endif
