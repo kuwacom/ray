@@ -157,9 +157,13 @@ float cloudLowSkyOD(CloudContext ctx, CloudColumn col, vec2 rel, float altitude)
     for (int i = 0; i < CLOUD_SKY_STEPS; i++) {
         float a = altitude + t + stepLength * 0.5;
         if (a > ctx.lowTop) break;
-        od += cloudLowDensity(ctx, col, rel, a, false, false) * stepLength;
+        float density = cloudLowDensity(ctx, col, rel, a, false, false);
+        od += density * stepLength;
         t += stepLength;
         stepLength *= 3.0;
+        // 2 歩目 (層の厚さの 6% より上) から先で雲の外に出たら、雲の頂を抜けた空なので打ち切る
+        // (真上の光の道が上の別の雲に入り直すことはほとんど無い。1 歩目は縁のこぶの隙間のことがあるので続ける)
+        if (density <= 0.0 && i >= 1) break;
     }
     // 視線の密度で読んでいるので、スタイルの濃さ CS_DENSITY は光源方向と同じ割合に直す
 #ifdef CLOUD_RAIN_KEEPS_SHAPE
