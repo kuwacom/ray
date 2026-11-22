@@ -262,7 +262,8 @@ vec3 fogBiomeScale() {
     vec3 s = vec3(1.0);
     s = mix(s, vec3(1.3, 1.5, optFogBiomeSwamp), saturate(fogSwamp));
     s = mix(s, vec3(1.5, 1.5, optFogBiomeJungle), saturate(fogJungle));
-    s = mix(s, vec3(1.0, 1.0, optFogBiomeWater), saturate(waterRiver));
+    // 川辺は地表の霧だけ (もやと霧の層は変えない)
+    s.z = mix(s.z, optFogBiomeWater, saturate(waterRiver));
     s = mix(s, vec3(1.2, 0.3, optFogBiomeDesert), saturate(distantSand));
     s = mix(s, vec3(0.6, 0.8, optFogBiomeSnow), saturate(distantSnow));
     s = mix(s, vec3(1.1, 1.0, 0.5), saturate(distantOcean));
