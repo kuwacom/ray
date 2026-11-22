@@ -14,6 +14,8 @@
  */
 // 反射のフォグは空中遠近ともやだけ (lib/sky/fog.glsl の reflectionFogTermsSky)
 #define REFLECTION_FOG_SKY_ONLY
+// 媒質の量は main の先頭で 1 回だけ求める (lib/sky/fog.glsl の FOG_MEDIUM_ONCE。呼ぶ所ごとに展開すると最適化が打ち切られる)
+#define FOG_MEDIUM_ONCE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/joint_bilateral.glsl"
 //@include "/lib/surface/surface.glsl"
@@ -176,6 +178,7 @@ vec4 fireworkSparkReflection(vec3 surfPlayer, vec3 R) {
 #endif
 
 void main() {
+    fogMediumInit();
     ivec2 texel = ivec2(gl_FragCoord.xy);
     vec4 sceneIn = hdrFromStore(texelFetch(colortex0, texel, 0));
     vec3 scene = sceneIn.rgb;

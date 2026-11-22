@@ -355,9 +355,39 @@
 | FOG_C_LAYER_BASE | 70.0 | 64.0, 66.0, 70.0, 75.0, 80.0, 90.0, 100.0, 120.0, 160.0, 200.0, 300.0, 500.0 |
 | FOG_C_LAYER_THICKNESS | 35.0 | 8.0, 16.0, 24.0, 35.0, 50.0, 75.0, 110.0, 160.0, 250.0, 340.0, 500.0 |
 | FOG_LAYER | ON | ON / OFF |
+| FOG_LAYER_MODE | 0 | 0, 1 |
+| FOG_LAYER_DENSITY | 1.0 | 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 |
+| FOG_MOUNTAIN | ON | ON / OFF |
+| FOG_MOUNTAIN_STRENGTH | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 |
+| FOG_MOUNTAIN_DEPTH | 24 | 8, 16, 24, 32, 48, 64 |
+| FOG_WEATHER | ON | ON / OFF |
+| FOG_RAIN_STRENGTH | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 |
+| FOG_THUNDER_STRENGTH | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 |
+| FOG_SNOW_STRENGTH | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 |
+| FOG_BIOME_SWAMP | 2.5 | 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0 |
+| FOG_BIOME_WATER | 1.5 | 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0 |
+| FOG_BIOME_JUNGLE | 1.5 | 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0 |
+| FOG_BIOME_SNOW | 1.2 | 0.0, 0.5, 1.0, 1.2, 1.5, 2.0, 3.0, 4.0 |
+| FOG_BIOME_DESERT | 0.0 | 0.0, 0.25, 0.5, 1.0, 1.5, 2.0 |
 | FOG_MIST | ON | ON / OFF |
 | FOG_MIST_ALTITUDE | 72 | 32, 48, 63, 64, 72, 80, 96, 128, 160, 192, 256 |
 | FOG_MIST_DENSITY | 1.0 | 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0 |
+| FOG_MIST_MODE | 0 | 0, 1 |
+| FOG_MIST_VISIBILITY | 100 | 20, 30, 40, 50, 75, 100, 150, 200, 300, 500, 1000 |
+| FOG_MIST_COVER | 1.0 | 0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5 |
+| FOG_MIST_TOP_OFFSET | 0 | -8, -4, 0, 4, 8, 16, 32 |
+| FOG_MIST_THICKNESS | 1.0 | 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0 |
+| FOG_NEAR_CLEAR | 12 | 0, 4, 8, 12, 16, 24, 32 |
+| FOG_SEA | ON | ON / OFF |
+| FOG_SEA_MODE | 0 | 0, 1 |
+| FOG_SEA_FREQUENCY | 0.25 | 0.0, 0.1, 0.2, 0.25, 0.33, 0.5, 0.75, 1.0 |
+| FOG_SEA_DENSITY | 1.0 | 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0 |
+| FOG_SEA_VISIBILITY | 60 | 20, 30, 40, 50, 60, 75, 100, 150, 200, 300 |
+| FOG_SEA_COVER | 1.0 | 0.25, 0.5, 0.75, 1.0, 1.25, 1.5 |
+| FOG_SEA_TOP_OFFSET | 0 | -16, -8, 0, 8, 16, 32, 64 |
+| FOG_SEA_THICKNESS | 1.0 | 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 |
+| FOG_MULTISCATTER | 2 | 1, 2, 3 |
+| FOG_INSIDE_EXPOSURE | 0.0 | 0.0, 0.25, 0.5, 0.75, 1.0 |
 | VL | ON | ON / OFF |
 | VL_SAMPLES | 8 | 4, 6, 8, 12, 16, 24, 32 |
 | VL_RES | 2 | 1, 2, 4 |

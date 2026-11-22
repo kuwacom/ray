@@ -8,6 +8,7 @@
  *   FOG_T_HAZE_FREE:   もやの上の薄い残りの減衰長
  *   FOG_T_LAYER_BASE / FOG_T_LAYER_TOP: 中くらいの高さの霧の層
  *   FOG_T_GROUND_TOP / FOG_T_GROUND_SOFT: 地表の霧 (放射霧・谷霧) の上端
+ *   FOG_T_SEA_TOP / FOG_T_SEA_SOFT: 雲海 (谷と低地を埋める厚い霧) の上端。逆転層の高さで、地表の霧より高い
  *   FOG_T_LIGHT_SCALE: 1 ブロックが現実の何 m か (空中遠近のエアロゾルが高さで減る速さ)
  */
 #ifndef SKY_FOG_TEMPLATE_GLSL
@@ -39,6 +40,8 @@
     const float FOG_T_LAYER_TOP = FOG_C_LAYER_BASE + FOG_C_LAYER_THICKNESS;
     const float FOG_T_GROUND_TOP = float(FOG_MIST_ALTITUDE);
     const float FOG_T_GROUND_SOFT = max((FOG_T_GROUND_TOP - FOG_T_SEA) / 4.0, 3.0);
+    const float FOG_T_SEA_TOP = FOG_T_GROUND_TOP + max(3.0 * (FOG_T_GROUND_TOP - FOG_T_SEA), 16.0);
+    const float FOG_T_SEA_SOFT = max((FOG_T_SEA_TOP - FOG_T_SEA) / 6.0, 4.0);
     // 混合層の厚み (現実の昼 約 1.1 km) がもやの厚みになる縮尺
     const float FOG_T_LIGHT_SCALE = 1078.0 / max(FOG_T_HAZE_TOP - FOG_T_SEA, 16.0);
 #elif defined FOG_T_FROM_CLOUDS
@@ -51,9 +54,11 @@
     const float FOG_T_LAYER_TOP = FOG_T_LAYER_BASE + max(340.0 / CLOUD_KH, 35.0);
     const float FOG_T_GROUND_TOP = FOG_T_SEA + max(30.0 / CLOUD_KH, 8.0);
     const float FOG_T_GROUND_SOFT = max(10.0 / CLOUD_KH, 4.0);
+    const float FOG_T_SEA_TOP = FOG_T_SEA + max(200.0 / CLOUD_KH, 30.0);
+    const float FOG_T_SEA_SOFT = max(25.0 / CLOUD_KH, 5.0);
     const float FOG_T_LIGHT_SCALE = CLOUD_KH;
 #elif FOG_T_INDEX == 0
-    // バニラ (-64..320): もや y 63-143 (雲底 y 170 の 3/4)、霧の層 y 70-105、地表の霧は海面から 8 ブロック
+    // バニラ (-64..320): もや y 63-143 (雲底 y 170 の 3/4)、霧の層 y 70-105、地表の霧は海面から 8 ブロック、雲海 y 96 まで
     const float FOG_T_SEA = 63.0;
     const float FOG_T_HAZE_TOP = 143.0;
     const float FOG_T_HAZE_SOFT = 12.0;
@@ -62,6 +67,8 @@
     const float FOG_T_LAYER_TOP = 105.0;
     const float FOG_T_GROUND_TOP = 71.0;
     const float FOG_T_GROUND_SOFT = 4.0;
+    const float FOG_T_SEA_TOP = 96.0;
+    const float FOG_T_SEA_SOFT = 5.0;
     const float FOG_T_LIGHT_SCALE = 14.0;
 #elif FOG_T_INDEX == 1
     // 高さ拡張 (頂 2000 前後): 雲底 y 520 に合わせる
@@ -73,9 +80,11 @@
     const float FOG_T_LAYER_TOP = 200.0;
     const float FOG_T_GROUND_TOP = 78.0;
     const float FOG_T_GROUND_SOFT = 6.0;
+    const float FOG_T_SEA_TOP = 130.0;
+    const float FOG_T_SEA_SOFT = 8.0;
     const float FOG_T_LIGHT_SCALE = 3.3;
 #else
-    // 実寸 (1 ブロック = 1 m): 混合層 1.1 km、霧の層 100-440 m、放射霧 30 m
+    // 実寸 (1 ブロック = 1 m): 混合層 1.1 km、霧の層 100-440 m、放射霧 30 m、雲海 200 m
     const float FOG_T_SEA = 63.0;
     const float FOG_T_HAZE_TOP = 1141.0;
     const float FOG_T_HAZE_SOFT = 150.0;
@@ -84,6 +93,8 @@
     const float FOG_T_LAYER_TOP = 500.0;
     const float FOG_T_GROUND_TOP = 93.0;
     const float FOG_T_GROUND_SOFT = 10.0;
+    const float FOG_T_SEA_TOP = 263.0;
+    const float FOG_T_SEA_SOFT = 25.0;
     const float FOG_T_LIGHT_SCALE = 1.0;
 #endif
 
