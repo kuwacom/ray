@@ -272,6 +272,9 @@ const float CLOUD_CURL_TOP = 0.15;        // 雲頂での歪みの残り (底に
 // 縁の浸食の距離 LOD (m)。細かいオクターブほど近くで消す (画素より細かい浸食は縁のざらつき・ちらつきになる)
 const vec2 CLOUD_DETAIL_FADE_FINE = vec2(2000.0, 6000.0);
 const vec2 CLOUD_DETAIL_FADE = vec2(6000.0, 18000.0);
+// 近く (CLOUD_DETAIL_FADE_FINE の手前) だけ足す、さらに 3 倍細かい (周期 CLOUD_DETAIL_PERIOD / 9) 浸食の振れ幅。
+// 見上げた近い雲の面が 160 m 以下の凹凸の無いなめらかなもやに見えたので足した (細かさの数字は 0.03 -> 0.05、実写 0.06-0.11)
+const float CLOUD_DETAIL_FINEST = 0.5;
 const float CLOUD_MID_PATCH_SOFTNESS = 0.45; // 中層の群れの被覆の立ち上がり幅
 const float CLOUD_MID_EDGE_WIDTH = 0.85;  // 中層の密度の立ち上がり幅 (薄い小塊なので低層より柔らかく。狭いと粒の輪郭が硬く見える)
 const float CLOUD_MID_GRAIN_THIN = 0.25;  // 小さな粒 (群れの縁) の密度の割合
