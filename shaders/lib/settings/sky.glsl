@@ -102,6 +102,12 @@
 #define FOG_MIST // 地表の霧
 #define FOG_MIST_ALTITUDE 72 // [32 48 63 64 72 80 96 128 160 192 256]
 #define FOG_MIST_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0] 地表の霧 (朝の雲海) の濃さの倍率 (どのスタイルでも効く)
+#define FOG_MIST_MODE 0 // [0 1] 0=時刻・天候・バイオームで出る 1=常に出す
+#define FOG_MIST_VISIBILITY 100 // [20 30 40 50 75 100 150 200 300 500 1000] 常に出す時の塊の芯の視程 (ブロック、2% まで霞む距離)
+#define FOG_MIST_COVER 1.0 // [0.1 0.25 0.5 0.75 1.0 1.25 1.5] 地表の霧の塊の被覆の倍率 (小さいほどまばら)
+#define FOG_MIST_TOP_OFFSET 0 // [-8 -4 0 4 8 16 32] 地表の霧の上端の補正 (ブロック)
+#define FOG_MIST_THICKNESS 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0] 地表の霧の底に溜まる尺度の倍率 (小さいほど地面すれすれ)
+#define FOG_NEAR_CLEAR 12 // [0 4 8 12 16 24 32] 地表の霧と雲海の手前を抜く距離 (ブロック)
 #define VL // ボリューメトリックライト (光芒)
 #define VL_SAMPLES 8 // [4 6 8 12 16 24 32]
 #define VL_RES 2 // [1 2 4] VL 解像度の分母

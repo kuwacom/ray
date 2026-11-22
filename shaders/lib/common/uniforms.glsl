@@ -117,6 +117,12 @@ uniform float optShutterSpeed;   // SHUTTER_SPEED (秒)
 uniform float optExposureIso;    // EXPOSURE_ISO
 uniform float optFNumber;        // DOF_F_NUMBER
 uniform float optCameraPlRotation; // CAMERA_PL_ROTATION (度)
+uniform float optFogMistDensity;    // FOG_MIST_DENSITY
+uniform float optFogMistVisibility; // FOG_MIST_VISIBILITY (ブロック)
+uniform float optFogMistCover;      // FOG_MIST_COVER
+uniform float optFogMistTopOffset;  // FOG_MIST_TOP_OFFSET (ブロック)
+uniform float optFogMistThickness;  // FOG_MIST_THICKNESS
+uniform float optFogNearClear;      // FOG_NEAR_CLEAR (ブロック)
 uniform float thunderStrength;
 uniform vec4 lightningBoltPosition;
 uniform int worldTime;

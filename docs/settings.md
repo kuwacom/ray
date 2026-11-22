@@ -358,6 +358,12 @@
 | FOG_MIST | ON | ON / OFF |
 | FOG_MIST_ALTITUDE | 72 | 32, 48, 63, 64, 72, 80, 96, 128, 160, 192, 256 |
 | FOG_MIST_DENSITY | 1.0 | 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0 |
+| FOG_MIST_MODE | 0 | 0, 1 |
+| FOG_MIST_VISIBILITY | 100 | 20, 30, 40, 50, 75, 100, 150, 200, 300, 500, 1000 |
+| FOG_MIST_COVER | 1.0 | 0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5 |
+| FOG_MIST_TOP_OFFSET | 0 | -8, -4, 0, 4, 8, 16, 32 |
+| FOG_MIST_THICKNESS | 1.0 | 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0 |
+| FOG_NEAR_CLEAR | 12 | 0, 4, 8, 12, 16, 24, 32 |
 | VL | ON | ON / OFF |
 | VL_SAMPLES | 8 | 4, 6, 8, 12, 16, 24, 32 |
 | VL_RES | 2 | 1, 2, 4 |

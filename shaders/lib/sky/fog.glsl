@@ -120,10 +120,13 @@ const float FOG_GROUND_EVENING_SUN_Y = 0.1;
  */
 const float FOG_GROUND_SCALE_SHARE = 0.6;
 /*
- * 地表の霧の手前を抜く距離 (ブロック)。0 から線形に立ち上げる
+ * 地表の霧の手前を抜く距離 (ブロック、FOG_NEAR_CLEAR)。0 から線形に立ち上げる
  * 霧の中に立つと、数ブロック先のブロックまで霧の色で覆われ (朝夕は前方散乱で太陽の色に光る)、手前の物の色が消えた
+ * 0 の時に割らないよう下限を置く
  */
-const float FOG_GROUND_NEAR_CLEAR = 12.0;
+#define FOG_GROUND_NEAR_CLEAR max(optFogNearClear, 1e-3)
+// 視程の定義 (Koschmieder、物が背景に対して 2% まで霞む距離): σ = FOG_VISIBILITY_CONTRAST / 視程
+const float FOG_VISIBILITY_CONTRAST = 3.912;
 /*
  * 霧 (地表の霧と霧の層) の自己遮蔽: 点から太陽の方向へ霧の上までの光学的深さで直射を減らす
  * 低い太陽の光は霧の中を長く通って消えるので、霧の上面だけが朝日に光り、中は空の光の灰色になる (雲海の見え方)
@@ -344,6 +347,12 @@ FogMedium fogMedium() {
 #endif
 
 #ifdef FOG_MIST
+    #if FOG_MIST_MODE == 1
+    // 常に出す: 時刻・天候・湿度・バイオームを見ず、塊の芯の視程から濃さを決める。塊と上端は明け方の値
+    m.mist.sigma = FOG_VISIBILITY_CONTRAST / (max(optFogMistVisibility, 1.0) * FOG_GROUND_PATCH_GAIN);
+    m.mist.cover = FOG_GROUND_COVER_DAWN;
+    m.mist.top = FOG_T_GROUND_TOP + (FOG_T_GROUND_TOP - FOG_T_SEA) * FOG_GROUND_TOP_DAWN_RISE;
+    #else
     // 朝の側の日中は日の出からの時間で消える。日の出前 (sunAngle が 1 に近い) は夜の側の値を使う
     float sinceSunrise = sunAngle < 0.5 ? sunAngle : 0.0;
     float burn = smoothstep(0.0, FOG_GROUND_BURN_OFF, sinceSunrise);
@@ -353,7 +362,7 @@ FogMedium fogMedium() {
     // 放射霧は晴れて湿った夜にでき、雨の後の朝は濃い
     ground *= mix(0.25, 1.5, humidity) * (1.0 + 0.5 * climateClearDay()) * (1.0 + 0.5 * rainWetness);
     ground += FOG_GROUND_RAIN * rain;
-    m.mist.sigma = ground * FOG_GROUND_PEAK * LOOK_FOG_DENSITY * region.z * biome.z * FS_GROUND * FOG_MIST_DENSITY;
+    m.mist.sigma = ground * FOG_GROUND_PEAK * LOOK_FOG_DENSITY * region.z * biome.z * FS_GROUND * optFogMistDensity;
     float coverDay = rising > 0.5 ? mix(FOG_GROUND_COVER_DAWN, FOG_GROUND_COVER_BURN, burn) : FOG_GROUND_COVER_NIGHT;
     float mistCover = mix(coverDay, mix(FOG_GROUND_COVER_NIGHT, FOG_GROUND_COVER_DAWN, dawn), night);
     // 湿った日と雨の後は一面に広がる
@@ -361,8 +370,12 @@ FogMedium fogMedium() {
     // 冷気の層は夜のうちに厚くなり、明け方に最も高い。高さは日ごとに湿度で変わる
     float rise = mix(rising > 0.5 ? 1.0 - burn : 0.0, mix(FOG_GROUND_TOP_NIGHT_RISE, 1.0, dawn), night);
     m.mist.top = FOG_T_GROUND_TOP + (FOG_T_GROUND_TOP - FOG_T_SEA) * FOG_GROUND_TOP_DAWN_RISE * rise * mix(0.5, 1.5, humidity);
+    #endif
+    // 被覆の倍率 1 を超えると塊の隙間が埋まり、一様な霧に近づく
+    m.mist.cover = saturate(m.mist.cover * optFogMistCover);
+    m.mist.top += optFogMistTopOffset;
     m.mist.soft = FOG_T_GROUND_SOFT;
-    m.mist.scale = max(m.mist.top - FOG_T_SEA, 4.0) * FOG_GROUND_SCALE_SHARE;
+    m.mist.scale = max(m.mist.top - FOG_T_SEA, 4.0) * FOG_GROUND_SCALE_SHARE * optFogMistThickness;
     m.mist.patchSize = FOG_GROUND_PATCH_SCALE;
     m.mist.patchSeed = FOG_MIST_PATCH_SEED;
     m.mist.erodeCore = FOG_GROUND_ERODE_CORE;
