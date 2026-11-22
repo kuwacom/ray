@@ -12,6 +12,8 @@
 
 #ifdef FLOODFILL
 #endif
+#ifdef LIGHT_VANILLA_BLOCKLIGHT
+#endif
 #ifdef LIGHT_FLICKER
 #endif
 #ifdef DECOR_LAPIS
@@ -77,6 +79,8 @@
 #ifdef BLOCK_ENTITY_SHADOWS
 #endif
 #ifdef SCREEN_SPACE_SHADOWS
+#endif
+#ifdef GI_VANILLA_SKYLIGHT
 #endif
 #ifdef GI_HIT_REUSE
 #endif

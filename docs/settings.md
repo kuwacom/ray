@@ -35,6 +35,7 @@
 |---|---|---|
 | VOXEL_VOLUME | 2 | 0, 1, 2, 3 |
 | FLOODFILL | ON | ON / OFF |
+| LIGHT_VANILLA_BLOCKLIGHT | ON | ON / OFF |
 | FLOODFILL_STRENGTH | 0.25 | 0.0, 0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8, 1.0, 1.25, 1.5, 2.0 |
 | BLOCKLIGHT_BOUNCE | 0.5 | 0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0 |
 | BLOCKLIGHT_BRIGHTNESS | 1.0 | 0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0 |
@@ -131,6 +132,7 @@
 | GI_BLOCK_BOUNCE_STRENGTH | 1.25 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0 |
 | GI_BLOCK_BOUNCE_SATURATION | 1.3 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0, 2.5, 3.0 |
 | GI_SKY_OCCLUSION | 0.5 | 0.0, 0.25, 0.5, 0.75, 1.0 |
+| GI_VANILLA_SKYLIGHT | ON | ON / OFF |
 | GI_GROUND_REPLACE | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0 |
 | GI_RES | 2 | 1, 2 |
 | GI_DENOISE | 2 | 0, 1, 2 |

@@ -15,6 +15,7 @@
  *        ので、壁越しの漏れはスカイライトで抑える
  *   SSGI: 余弦重みの半球レイを深度バッファで辿り、当たった面を G バッファから照らし直す (前フレームの画像に頼らない)
  *   ボクセル RT: 同じレイをボクセルで辿る (画面外・厚みの問題が無い)。当たった面が画面に映っていればそのアルベドを使う
+ * 空の光 (GI_RAY_SKY = GI_VANILLA_SKYLIGHT が OFF): バニラのスカイライトでなくボクセルのレイが運ぶ (lib/surface/gi.glsl)
  */
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_GI_RAW
@@ -254,6 +255,13 @@ vec3 rsmIndirect(vec3 playerPos, vec3 normal, float rotation) {
 }
 #endif
 
+#if GI_MODE == 2 || GI_MODE == 3 || defined GI_SKY_RAYS
+float giToGround(vec3 dir) { return smoothstep(0.0, 0.1, -dir.y); }
+
+// 空へ抜けたレイの空の放射 (SH と同じ強さ・彩度の調整、地平線から地面へ移る分は除く)
+vec3 giSkyMissRadiance(vec3 dir) { return shSkyGrade(getSkyRadiance(dir)) * (1.0 - giToGround(dir)); }
+#endif
+
 #if GI_MODE == 2 || GI_MODE == 3
 /*
  * 何にも当たらなかったレイの放射
@@ -267,21 +275,52 @@ vec3 giGroundRadiance(float gate) {
 }
 
 vec3 giMissRadiance(vec3 dir, vec3 groundRadiance, float gate) {
-    float toGround = smoothstep(0.0, 0.1, -dir.y);
-    vec3 r = groundRadiance * toGround;
-#ifdef GI_TRACES_SKY
-    r += shSkyGrade(getSkyRadiance(dir)) * ((1.0 - toGround) * gate * LOOK_GI_SKY_OCCLUSION);
+    vec3 r = groundRadiance * giToGround(dir);
+    // GI_RAY_SKY の空の光は GI_STRENGTH を掛けない別の合計で運ぶ (main)
+#if defined GI_TRACES_SKY && !defined GI_RAY_SKY
+    r += giSkyMissRadiance(dir) * (gate * LOOK_GI_SKY_OCCLUSION);
 #endif
     return r;
 }
 #endif
 
+#ifdef GI_SKY_RAYS
+/*
+ * 空だけを見るボクセルのレイ (RSM / SSGI / GI なしで GI_RAY_SKY の時)。余弦重みの半球レイを GI_SKY_RAY_DISTANCE まで辿り、
+ * 何にも当たらず抜けたレイだけが空の放射を運ぶ。当たった面は照らさない (照り返しは RSM / SSGI の受け持ち)
+ * rgb = 空の照度 (GI_STRENGTH を掛けない。体積の端の重みは掛けた)、a = 空の見える割合 (RSM と SSGI の地面の絞りに使う。
+ * 体積の外はバニラのスカイライト skyLm へ移る)
+ */
+const int GI_SKY_RAY_SAMPLES = max(GI_SAMPLES / 2, 1);
+vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise) {
+    vec3 originPlayer = voxelRayOrigin(playerPos, geoNormal);
+    float edge = giVoxelWeight(originPlayer);
+    float lmOpen = skylightCurve(skyLm);
+    if (edge <= 0.0) return vec4(0.0, 0.0, 0.0, lmOpen);
+    mat3 basis = tbnFromNormal(geoNormal);
+    vec3 origin = playerToVoxel(originPlayer);
+    vec3 sum = vec3(0.0);
+    float open = 0.0;
+    for (int i = 0; i < GI_SKY_RAY_SAMPLES; i++) {
+        vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
+        if (dot(dir, geoNormal) <= 0.0) continue;
+        vec3 hitVoxel, hitNormal;
+        int hitBlock;
+        if (traceVoxelRay(origin, dir, GI_SKY_RAY_DISTANCE, hitVoxel, hitNormal, hitBlock)) continue;
+        sum += giSkyMissRadiance(dir);
+        open += 1.0;
+    }
+    float n = float(GI_SKY_RAY_SAMPLES);
+    return vec4(sum * (PI * edge / n), mix(lmOpen, open / n, edge));
+}
+#endif
+
 #if GI_MODE == 2
-vec3 ssgiIndirect(vec3 viewPos, vec3 normal, float skyLm, vec4 noise) {
+// gate: 画面外へ抜けたレイの空と地面に掛ける絞り (スカイライトの曲線。GI_RAY_SKY は空だけを見るボクセルのレイの見える割合)
+vec3 ssgiIndirect(vec3 viewPos, vec3 normal, float gate, vec4 noise) {
     mat3 basis = tbnFromNormal(normal);
     vec3 start = viewPos + playerToViewDir(normal) * (0.05 - viewPos.z * 0.002);
     vec3 sum = vec3(0.0);
-    float gate = skylightCurve(skyLm);
     vec3 ground = giGroundRadiance(gate);
     for (int i = 0; i < GI_SAMPLES; i++) {
         vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
@@ -296,7 +335,12 @@ vec3 ssgiIndirect(vec3 viewPos, vec3 normal, float skyLm, vec4 noise) {
         vec3 hitPlayer = screenToPlayer(hit.xyz);
         vec3 prev = GI_MULTI_BOUNCE > 0.0 ? giHistoryAtPlayer(hitPlayer) : vec3(-1.0);
         vec3 blockE = secondaryHitBlockLight(hitPlayer, h.normal, ht, handLightIndirectScale(), false) * SECONDARY_BLOCKLIGHT_GAIN;
-        sum += giBounceGrade(shadeSecondaryHitGi(hitPlayer, h.normal, h.albedo, h.lightmap.y, prev, blockE)
+#ifdef GI_RAY_SKY
+        float hitSkyLm = 0.0;
+#else
+        float hitSkyLm = h.lightmap.y;
+#endif
+        sum += giBounceGrade(shadeSecondaryHitGi(hitPlayer, h.normal, h.albedo, hitSkyLm, prev, blockE)
             + h.albedo * screenHitEmission(h, hitPlayer));
     }
     // 余弦重みサンプルの照度の推定量 E = pi / N * sum(L)
@@ -305,13 +349,16 @@ vec3 ssgiIndirect(vec3 viewPos, vec3 normal, float skyLm, vec4 noise) {
 #endif
 
 #if GI_MODE == 3
-vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec4 noise) {
+// skyIrr: GI_RAY_SKY の時の空の光の照度 (GI_STRENGTH を掛けない別の合計)。そうでなければ 0
+vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec4 noise, out vec3 skyIrr) {
     mat3 basis = tbnFromNormal(normal);
     vec3 origin = voxelRayOrigin(playerPos, geoNormal);
+    skyIrr = vec3(0.0);
     // ボクセル体積の外はレイを追えないので 0 (deferred30 が空の SH の環境光を使う)。端は GI_VOXEL_FADE の幅で 0 へ落とす
     float edge = giVoxelWeight(origin);
     if (edge <= 0.0) return vec3(0.0);
     vec3 sum = vec3(0.0);
+    vec3 skySum = vec3(0.0);
 #ifdef GI_TRACES_SKY
     float gate = giVoxelSkyGate(skyLm);
 #else
@@ -322,8 +369,20 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
         vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
         if (dot(dir, geoNormal) <= 0.0) continue;
         vec4 hit = traceVoxelRadiance(origin, dir, VOXEL_GI_DISTANCE, skyLm, false);
+#ifdef GI_RAY_SKY
+        // a = 2: 照り返しが届く距離の外の当たり。空は遮るが照り返しは返さない
+        if (hit.a > 1.5) continue;
+        if (hit.a > 0.5) {
+            sum += giBounceGrade(hit.rgb);
+        } else {
+            sum += giMissRadiance(dir, ground, gate);
+            skySum += giSkyMissRadiance(dir);
+        }
+#else
         sum += hit.a > 0.5 ? giBounceGrade(hit.rgb) : giMissRadiance(dir, ground, gate);
+#endif
     }
+    skyIrr = skySum * (PI * edge / float(GI_SAMPLES));
     return sum * (PI * edge / float(GI_SAMPLES));
 }
 #endif
@@ -379,18 +438,34 @@ void main() {
     ao = pow(ao, AO_STRENGTH);
 
     vec3 gi = vec3(0.0);
-#if GI_MODE > 0
+#if GI_MODE > 0 || defined GI_RAY_SKY
     vec4 giNoise = giRayNoise(low);
+#endif
+    // GI_RAY_SKY: 空の光 (GI_STRENGTH を掛けない)。skyOpen は空の見える割合で、RSM と SSGI のスカイライトの絞りの代わり
+    vec3 skyIrr = vec3(0.0);
+    float skyOpen = 1.0;
+#ifdef GI_SKY_RAYS
+    vec4 skyRays = voxelSkyIrradiance(playerPos, g.geoNormal, g.lightmap.y, giNoise);
+    skyIrr = skyRays.rgb;
+    skyOpen = skyRays.a;
 #endif
 #if GI_MODE == 1 && defined HAS_SUN_SHADOWS
     // RSM は可視性を見ないので、空の見えない屋内・洞窟へ壁越しに漏れないようスカイライトで絞る
+    #ifdef GI_RAY_SKY
+    gi = rsmIndirect(playerPos, g.geoNormal, giNoise.z * TAU) * smoothstep(RSM_SKYLIGHT_MIN, RSM_SKYLIGHT_MAX, skyOpen);
+    #else
     gi = rsmIndirect(playerPos, g.geoNormal, giNoise.z * TAU) * smoothstep(RSM_SKYLIGHT_MIN, RSM_SKYLIGHT_MAX, g.lightmap.y);
+    #endif
 #elif GI_MODE == 2
-    gi = ssgiIndirect(viewPos, g.geoNormal, g.lightmap.y, giNoise);
+    #ifdef GI_RAY_SKY
+    gi = ssgiIndirect(viewPos, g.geoNormal, skyOpen, giNoise);
+    #else
+    gi = ssgiIndirect(viewPos, g.geoNormal, skylightCurve(g.lightmap.y), giNoise);
+    #endif
 #elif GI_MODE == 3
-    gi = voxelIndirect(playerPos, g.geoNormal, g.geoNormal, g.lightmap.y, giNoise);
+    gi = voxelIndirect(playerPos, g.geoNormal, g.geoNormal, g.lightmap.y, giNoise, skyIrr);
 #endif
-    gi *= GI_EFFECTIVE_STRENGTH;
+    gi = gi * GI_EFFECTIVE_STRENGTH + skyIrr * GI_RAY_SKY_GAIN;
 #ifdef REFLECTOR_LIGHT
     // 鏡像の光はレイの方式の補正を受けない (反射率と設定の強さだけで決まる)
     gi += reflectorLight(voxelRayOrigin(playerPos, g.geoNormal), g.geoNormal);
