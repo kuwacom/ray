@@ -142,6 +142,8 @@
 #endif
 #ifdef CLOUD_CHECKERBOARD
 #endif
+#ifdef CLOUD_LIGHT_EARLY_EXIT
+#endif
 #ifdef CLOUD_CIRRUS
 #endif
 #ifdef CLOUD_CUMULONIMBUS

@@ -153,10 +153,16 @@ float cloudLowLightOD(CloudContext ctx, CloudColumn col, vec2 rel, float altitud
         float sampleT = t + stepLength * dither;
         float a = altitude + lightDir.y * sampleT;
         if (a > ctx.lowTop || a < CLOUD_R_BASE) break;
-        od += cloudLowDensity(ctx, col, rel + lightDir.xz * sampleT, a, i < 2, true) * stepLength;
+        float density = cloudLowDensity(ctx, col, rel + lightDir.xz * sampleT, a, i < 2, true);
+        od += density * stepLength;
         t += stepLength;
         stepLength *= 2.0;
         if (i == CLOUD_LOBE_STEPS - 1) odNear = od;
+#ifdef CLOUD_LIGHT_EARLY_EXIT
+        // こぶの範囲より先の粗い歩で雲の外に出たら打ち切る (光源が高い時だけ。上へ抜けた光の道が別の雲に入り直すことは少ないが、
+        // 入り直す所では上の雲が落とす陰が消えるので設定にする)
+        if (density <= 0.0 && i >= CLOUD_LOBE_STEPS && lightDir.y > CLOUD_LIGHT_EXIT_Y) break;
+#endif
     }
     if (odNear < 0.0) odNear = od;
     const float scale = CLOUD_LOW_SHADE_SIGMA * CLOUD_LIGHT_OD_SCALE;
@@ -172,9 +178,13 @@ float cloudLowSkyOD(CloudContext ctx, CloudColumn col, vec2 rel, float altitude)
     for (int i = 0; i < CLOUD_SKY_STEPS; i++) {
         float a = altitude + t + stepLength * 0.5;
         if (a > ctx.lowTop) break;
-        od += cloudLowDensity(ctx, col, rel, a, false, false) * stepLength;
+        float density = cloudLowDensity(ctx, col, rel, a, false, false);
+        od += density * stepLength;
         t += stepLength;
         stepLength *= 3.0;
+        // 2 歩目 (層の厚さの 6% より上) から先で雲の外に出たら、雲の頂を抜けた空なので打ち切る
+        // (真上の光の道が上の別の雲に入り直すことはほとんど無い。1 歩目は縁のこぶの隙間のことがあるので続ける)
+        if (density <= 0.0 && i >= 1) break;
     }
     // 視線の密度で読んでいるので、スタイルの濃さ CS_DENSITY は光源方向と同じ割合に直す
 #ifdef CLOUD_RAIN_KEEPS_SHAPE
