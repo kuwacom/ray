@@ -144,6 +144,12 @@ const float FOG_DROPLET_SUN_MAX_PATH = 0.5 * FOG_GROUND_PATCH_SCALE;
     #define FOG_MS_OCTAVES 2
 #endif
 const float FOG_MS_G_EFF = 0.655;  // 霧粒の位相の平均 cos (参照解の値)
+/*
+ * 多重散乱の項に入る光の彩度の落とし方 (0 で太陽の色のまま、1 で無彩色)。係数 (c, a, b) は参照解のままにして色だけを変える
+ * 多重散乱の光は粒の間を何度も通った拡散光なので、直達の項 (太陽の周りの金色) より白に寄せる
+ * 低い太陽の橙をそのまま入れると、霧の中の色が実写 (R/B 1.0-1.4) より暖かい 1.7 まで寄った
+ */
+const float FOG_MS_SUN_DESAT = 0.5;
 #if FOG_MS_OCTAVES >= 3
     const float FOG_MS_A = 0.239;
     const float FOG_MS_B = 0.283;
@@ -543,10 +549,11 @@ float netherFogPathLength(float t0, float t1) { return fogNearRampLength(t0, t1,
  */
 struct FogLighting {
     vec3 light;
+    vec3 lightMs;  // 多重散乱の項に入る光の色 (light の彩度を落としたもの)
     float lightY;  // 光源の方向の y (霧の自己遮蔽の道のり)
     float phaseHaze;
     float phaseMist;
-    vec2 phaseMs;  // 多重散乱のオクターブ 1, 2 の位相 (fogDropletSunScatter)
+    vec2 phaseMs;  // 多重散乱のオクターブ 1, 2 の位相 (fogDropletSunLight)
     vec3 ambient;
     vec3 air;      // 景色の成分の飽和した放射 (同じ方位の空の色。地平線より下は地平線の色)
     vec3 airSun;   // air のうち太陽の単散乱の分 (影の中で引く)
@@ -613,15 +620,14 @@ FogLighting fogLightingSetup(vec3 dir) {
     LightSample celestial = getCelestialLight();
     float cosTheta = dot(dir, celestial.direction);
     f.light = celestial.irradiance;
+    f.lightMs = mix(celestial.irradiance, vec3(luminance(celestial.irradiance)), FOG_MS_SUN_DESAT);
     f.lightY = celestial.direction.y;
     f.phaseHaze = fogPhaseHaze(cosTheta);
     f.phaseMist = fogPhaseDroplet(cosTheta);
     f.phaseMs = vec2(phaseHG(cosTheta, FOG_MS_G_EFF * FOG_MS_B), phaseHG(cosTheta, FOG_MS_G_EFF * FOG_MS_B * FOG_MS_B));
 #if defined HAS_SKY
     // 上半球 (空) と下半球 (地面の照り返し) から等方に入る光: (E_up + E_down) / 2pi
-    vec3 skyUp = shEvalIrradiance(vec3(0.0, 1.0, 0.0));
-    vec3 skyDown = shEvalIrradiance(vec3(0.0, -1.0, 0.0));
-    f.ambient = (skyUp + skyDown) * (SH_LOOK_UNDO / TAU);
+    f.ambient = shEvalIrradianceUpDown() * (SH_LOOK_UNDO / TAU);
     // SH は日陰の見た目のために彩度を落としてあるので、霧の光としては空の彩度に戻す (灰色の霧にしない)
     float ambientLum = luminance(f.ambient);
     f.ambient = max(vec3(ambientLum) + (f.ambient - ambientLum) / max(SH_SKY_SATURATION, 0.05), 0.0);
@@ -647,17 +653,17 @@ FogLighting fogLightingSetup(vec3 dir) {
  * 影マップ・洞窟・光芒の強さは呼び出し側が掛ける
  * y: 点の高さ, slabDepth: 霧の板の縦の光学的厚さ (fogDropletSlabDepth。視線ごとに 1 回)
  */
-float fogDropletSunScatter(FogLighting fl, FogMedium m, float y, float slabDepth) {
+vec3 fogDropletSunLight(FogLighting fl, FogMedium m, float y, float slabDepth) {
     float depth = fogDropletColumn(m, y);
     // 霧の塊は横に限りがあり、低い太陽の光は塊の間の隙間から横に入る。点の濃さで FOG_DROPLET_SUN_MAX_PATH ブロック分を上限にする
     float tauSun = min(depth / max(fl.lightY, FOG_DROPLET_SUN_MIN_Y), fogDropletMean(m, y) * FOG_DROPLET_SUN_MAX_PATH);
-    float j = fl.phaseMist * exp(-tauSun);
+    float direct = fl.phaseMist * exp(-tauSun);
     float f = (1.0 - exp(-FOG_MS_K1 * slabDepth)) * (1.0 - 0.5 * exp(-FOG_MS_K2 * depth));
-    j += f * FOG_MS_C * exp(-FOG_MS_A * tauSun) * fl.phaseMs.x;
+    float ms = f * FOG_MS_C * exp(-FOG_MS_A * tauSun) * fl.phaseMs.x;
 #if FOG_MS_OCTAVES >= 3
-    j += f * (FOG_MS_C * FOG_MS_C) * exp(-(FOG_MS_A * FOG_MS_A) * tauSun) * fl.phaseMs.y;
+    ms += f * (FOG_MS_C * FOG_MS_C) * exp(-(FOG_MS_A * FOG_MS_A) * tauSun) * fl.phaseMs.y;
 #endif
-    return j;
+    return fl.light * direct + fl.lightMs * ms;
 }
 
 /*
@@ -702,8 +708,8 @@ vec4 fogAnalyticPath(vec3 origin, vec3 dir, float startDist, float endDist, FogL
     float od = odHaze + odMist;
     if (od <= 1e-6) return vec4(0.0, 0.0, 0.0, 1.0);
     float transmittance = exp(-od);
-    float sunScatter = fogDropletSunScatter(fl, m, 0.5 * (y0 + y1), fogDropletSlabDepth(m));
-    vec3 mistRadiance = (fl.light * (sunScatter * sunVisibility * FOG_VL_STRENGTH) + fl.ambient * ambientVisibility) * FOG_ALBEDO;
+    vec3 sunScatter = fogDropletSunLight(fl, m, 0.5 * (y0 + y1), fogDropletSlabDepth(m));
+    vec3 mistRadiance = (sunScatter * (sunVisibility * FOG_VL_STRENGTH) + fl.ambient * ambientVisibility) * FOG_ALBEDO;
     vec3 radiance = (odHaze * fogHazeRadiance(fl, sunVisibility, ambientVisibility) + odMist * mistRadiance) / od;
     return vec4(radiance * (1.0 - transmittance), transmittance);
 #elif defined WORLD_END
