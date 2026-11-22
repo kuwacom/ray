@@ -129,6 +129,11 @@ const float FOG_GROUND_NEAR_CLEAR = 12.0;
  */
 const float FOG_DROPLET_SUN_MIN_Y = 0.03;
 /*
+ * 低い太陽の光が霧の中を通る道のりの上限 (ブロック。霧の塊の大きさの半分)
+ * 横に無限の板として扱うと、日の出の後の林の中の霧が直射をほとんど受けず、光芒が出なかった
+ */
+const float FOG_DROPLET_SUN_MAX_PATH = 0.5 * FOG_GROUND_PATCH_SCALE;
+/*
  * 霧の多重散乱 (オクターブ近似, Wrenninge 2013): J = 直達 + f Σ c^i exp(-a^i τ_sun) HG(g_eff b^i)
  * 直達だけでは霧の上面より下が空の光だけの灰色になり、実物の白く光る霧にならない。係数は水平に無限の一様な板の
  * モンテカルロの参照解 (霧粒の位相、太陽だけ、底は黒) への当てはめ (.work/fog466/fog_reference.py)
@@ -507,6 +512,18 @@ float fogMistSegmentPatch(FogMedium m, vec3 dir, float startDist, float endDist)
 #endif
 }
 
+// 高さ y の霧 (地表の霧と霧の層) の平均の消散係数 (塊とノイズは平均)
+float fogDropletMean(FogMedium m, float y) {
+    float sigma = 0.0;
+#ifdef FOG_LAYER
+    sigma += m.layer * m.layerCover * fogLayerBand(y);
+#endif
+#ifdef FOG_MIST
+    sigma += m.mist * fogMistMeanShare(m) * fogMistHeightFade(m, y, 0.0) * fogMistGradient(m, y);
+#endif
+    return sigma;
+}
+
 // 霧の板の縦の光学的厚さ (海面から上。多重散乱の板の厚みの係数に使う)
 float fogDropletSlabDepth(FogMedium m) { return fogDropletColumn(m, FOG_T_SEA); }
 
@@ -631,7 +648,8 @@ FogLighting fogLightingSetup(vec3 dir) {
  */
 float fogDropletSunScatter(FogLighting fl, FogMedium m, float y, float slabDepth) {
     float depth = fogDropletColumn(m, y);
-    float tauSun = depth / max(fl.lightY, FOG_DROPLET_SUN_MIN_Y);
+    // 霧の塊は横に限りがあり、低い太陽の光は塊の間の隙間から横に入る。点の濃さで FOG_DROPLET_SUN_MAX_PATH ブロック分を上限にする
+    float tauSun = min(depth / max(fl.lightY, FOG_DROPLET_SUN_MIN_Y), fogDropletMean(m, y) * FOG_DROPLET_SUN_MAX_PATH);
     float j = fl.phaseMist * exp(-tauSun);
     float f = (1.0 - exp(-FOG_MS_K1 * slabDepth)) * (1.0 - 0.5 * exp(-FOG_MS_K2 * depth));
     j += f * FOG_MS_C * exp(-FOG_MS_A * tauSun) * fl.phaseMs.x;
