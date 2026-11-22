@@ -327,6 +327,9 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
         float e = texture(cloudDetailTex, dp / CLOUD_DETAIL_PERIOD).r;
         float fine = saturate(detail * 2.0 - 1.0);
         if (fine > 0.0) e = mix(e, e * 0.7 + texture(cloudDetailTex, dp / (CLOUD_DETAIL_PERIOD / 3.0)).r * 0.3, fine);
+        // 近くの雲を見上げると 160 m より細かい凹凸が無く、なめらかなもやの面に見えるので、さらに 3 倍細かいオクターブを近くだけ足す
+        float finest = saturate(detail * 3.0 - 2.0);
+        if (finest > 0.0) e = saturate(e + (texture(cloudDetailTex, dp / (CLOUD_DETAIL_PERIOD / 9.0)).r - 0.5) * CLOUD_DETAIL_FINEST * finest);
         // Worley の谷を削って粒を残す (カリフラワー)。山を削る「ちぎれ」は薄い所に穴の網目 (蜂の巣模様) が透けるので使わず、
         // 底のちぎれは curl の歪みだけで作る
         // 縁 (密度の低い所) だけを削る。中まで削ると斜めの光でセル模様が透けて見える

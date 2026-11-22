@@ -188,7 +188,9 @@ const float CLOUD_BASE_RAMP = 60.0;       // m: 雲底の立ち上がり (持ち
 // 雲底の高さの地域差 (m)。凝結高度は湿りで変わるので、遠くの雲ほど底の高さがずれて、平らな底が段々に並んで見えない
 const float CLOUD_BASE_VARIATION = 110.0;
 // 雲底の乱流 (m): curl で雲底の高さを上下に揺らし、下だけちぎれた底にする (雲頂ほど弱い)
-const float CLOUD_BASE_RAGGED = 70.0 * CS_BASE_RAGGED;
+// 見上げた時の底の面にひだ (起伏) が出るよう 2.5 倍にしてある (70 m では底が平らな一枚の面に見えた)
+const float CLOUD_BASE_RAGGED_GAIN = 2.5;
+const float CLOUD_BASE_RAGGED = 70.0 * CS_BASE_RAGGED * CLOUD_BASE_RAGGED_GAIN;
 const float CLOUD_STRATUS_UNDULATION = 150.0; // m: 層状の雲の底の波打ち
 // 積雲の大きさの分布 (べき乗則): 被覆を大中小のセルに分ける割合。小さい雲ほど数が多く (セルが 2.3 倍 / 4 倍細かい)、
 // 面積の割合は小さい。全部同じ大きさの綿が並ぶのが一番偽物に見える
@@ -272,6 +274,9 @@ const float CLOUD_CURL_TOP = 0.15;        // 雲頂での歪みの残り (底に
 // 縁の浸食の距離 LOD (m)。細かいオクターブほど近くで消す (画素より細かい浸食は縁のざらつき・ちらつきになる)
 const vec2 CLOUD_DETAIL_FADE_FINE = vec2(2000.0, 6000.0);
 const vec2 CLOUD_DETAIL_FADE = vec2(6000.0, 18000.0);
+// 近く (CLOUD_DETAIL_FADE_FINE の手前) だけ足す、さらに 3 倍細かい (周期 CLOUD_DETAIL_PERIOD / 9) 浸食の振れ幅。
+// 見上げた近い雲の面が 160 m 以下の凹凸の無いなめらかなもやに見えたので足した (細かさの数字は 0.03 -> 0.05、実写 0.06-0.11)
+const float CLOUD_DETAIL_FINEST = 0.5;
 const float CLOUD_MID_PATCH_SOFTNESS = 0.45; // 中層の群れの被覆の立ち上がり幅
 const float CLOUD_MID_EDGE_WIDTH = 0.85;  // 中層の密度の立ち上がり幅 (薄い小塊なので低層より柔らかく。狭いと粒の輪郭が硬く見える)
 const float CLOUD_MID_GRAIN_THIN = 0.25;  // 小さな粒 (群れの縁) の密度の割合
@@ -365,8 +370,9 @@ const float CLOUD_AMBIENT_MS = 1.2;       // 環境光の多重散乱による�
 const float CLOUD_AMBIENT_DIFFUSION = 0.2;
 // 光源方向の光学的深さの倍率。消散係数を芯の実測の 1/3 にしても、雲の陰の側と底の陰影 (立体感) を残す
 // (視線方向だけ薄くして縁を透かし、自己遮蔽は濃いまま。1 では夜の雲が陰の無い平板な白になる)。
-// 3 で、濃さ 0.25 の既定でも塊の日の当たる頂と陰の側・底の明暗でもっこりした立体に見える
-const float CLOUD_LIGHT_OD_SCALE = 3.0;
+// 3 で、濃さ 0.25 の既定でも塊の日の当たる頂と陰の側・底の明暗でもっこりした立体に見える。3 では横から照らされた雲が、なめらかな明暗の粘土の塊に見えた
+// (フル解像度で目立つ)。4.5 で陰の側が締まり、こぶごとの明暗が出る (5 では陰が深すぎた)
+const float CLOUD_LIGHT_OD_SCALE = 4.5;
 // 光源方向と視線方向の消散係数の比 (スタイルの濃さ CS_DENSITY が視線をこれ以上濃くした時だけ、光源方向も濃くする)
 const float CLOUD_STYLE_LIGHT_SIGMA_RATIO = CLOUD_LOW_SHADE_SIGMA * CLOUD_LIGHT_OD_SCALE / CLOUD_LOW_SIGMA;
 // 低層の真上 (空の光) 方向の光学的深さの倍率。光源方向 (CLOUD_LIGHT_OD_SCALE) と同じく、雲の中へ入るほど空の青い光が減って
@@ -379,7 +385,9 @@ const float CLOUD_LIGHT_STEP0 = 24.0;     // m: 光方向マーチの最初の�
 const int CLOUD_LOBE_STEPS = 4;
 // 雲の暗い側 (p10) が明るい側の 0.3-0.46 程度の浅い陰を狙う (Bliss の普通のワールドの雲の見え方)。
 // 0.5 では 0.18-0.35 と深すぎ、望遠で背の高いこぶの側面に縦の明暗の境も出やすい
-const float CLOUD_LOBE_SHADE = CS_LOBE_SHADE;
+// スタイルの値のままでは、横から照らされた雲のこぶが同じ灰色に均されて粘土のように見えたので、2 倍にしてこぶごとの陰を出す (2.5 倍では陰が深すぎた)
+const float CLOUD_LOBE_SHADE_GAIN = 2.0;
+const float CLOUD_LOBE_SHADE = CS_LOBE_SHADE * CLOUD_LOBE_SHADE_GAIN;
 // 銀の縁: 太陽方向の光を後段で 1 + k HG(g) 倍する (iterationT の (hg*2+1))。位相関数の和だけでは
 // 光学的に薄い逆光の縁が際立たない。単散乱には全量、多重散乱には CLOUD_SILVER_MS の割合だけ掛ける
 const float CLOUD_SILVER_BOOST = 2.0 * CLOUD_SILVER_LINING;
@@ -393,6 +401,7 @@ const float CLOUD_POWDER_STRENGTH = min(0.4 * CLOUD_POWDER, 1.0); // 順光 (太
 // 暗く重い底: その雲の中の高さ (底 0 / 頂 1) で多重散乱と空の光を落とす。底の光は厚い雲を何度も散乱して
 // 横へ逃げながら届くので、光方向の光学的深さだけで見積もるより暗い (iterationT の底 0.15 + pow(h, 0.75) 相当)
 const float CLOUD_BOTTOM_REACH = 0.6;    // この高さで 1 に戻る
+const float CLOUD_BASE_SHADE_GAIN = 1.3; // 設定 CLOUD_BASE_SHADE (スタイルの値込み) に掛ける底の暗さの倍率。見上げた底が明るい綿に見えた
 
 #if CLOUD_QUALITY == 0
     const int CLOUD_LOW_STEPS = 24;

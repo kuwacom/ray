@@ -37,6 +37,7 @@ struct CloudLighting {
     float bottomLight;
     float bottomSun;
     float rainDeck;        // 雨雲の層の中にいる度合い (バニラの形の板を曇天の暗さへ寄せる割合)
+    float groundSunShare;  // 地面の照り返しのうち光源の直達光が占める割合 (雲の影に入る分)
 };
 
 // rain: 雲の中の光の雨天度 (CloudClimate.rainLight)。rainStrength (数秒で切り替わる) より少し遅く、被覆より早い
@@ -59,6 +60,8 @@ CloudLighting cloudLightingSetup(vec3 viewDir, float rain) {
     l.skyRadiance = skyUp * RCP_PI;
     vec3 groundIrradiance = frameData.sunIrradiance.rgb * max(getSunDir().y, 0.0) + frameData.moonIrradiance.rgb * max(getMoonDir().y, 0.0) + skyUp;
     l.groundRadiance = groundIrradiance * CLOUD_GROUND_ALBEDO * RCP_PI;
+    vec3 groundDirect = frameData.sunIrradiance.rgb * max(getSunDir().y, 0.0) + frameData.moonIrradiance.rgb * max(getMoonDir().y, 0.0);
+    l.groundSunShare = luminance(groundDirect) / max(luminance(groundIrradiance), 1e-6 * PHYSICAL_DARKEST);
     l.cosTheta = dot(viewDir, l.lightDir);
     l.overcastDiffuse = CLOUD_OVERCAST_DIFFUSE * rain;
     // 厚い雨雲の中の光は拡散しきっていて、こぶ単位の陰は見えない (雷雨の雲には陰を付けない)
@@ -74,6 +77,10 @@ CloudLighting cloudLightingSetup(vec3 viewDir, float rain) {
     l.powder = min(CLOUD_POWDER_STRENGTH * mix(1.0, CS_POWDER, style), 1.0);
     l.ambient = CLOUD_AMBIENT * mix(1.0, CS_AMBIENT, style);
     float baseShade = CLOUD_BASE_SHADE * mix(1.0, CS_BASE_SHADE, style);
+#ifndef CLOUD_VANILLA_SHAPE
+    // 見上げた底が明るい綿に見えたので、体積の底の暗さを 1.3 倍にする (バニラの形の段は VANILLA_CLOUD_BASE_SHADE で個別に決めてある)
+    baseShade *= CLOUD_BASE_SHADE_GAIN;
+#endif
     l.bottomLight = max(1.0 - 0.8 * baseShade, 0.0);
     l.bottomSun = max(1.0 - 0.25 * baseShade, 0.0);
 #ifdef CLOUD_RAIN_KEEPS_SHAPE
@@ -121,7 +128,15 @@ vec3 cloudInscatter(CloudLighting l, float extinction, float odLight, float odNe
     sun += l.overcastDiffuse * PHASE_ISOTROPIC / (1.0 + CLOUD_AMBIENT_DIFFUSION * odLight);
     // 空の光は上半球からの等方入射 = E / 2pi。地面の照り返しは雲の底ほど届く
     float sky = (1.0 + CLOUD_AMBIENT_MS * growth) / (1.0 + CLOUD_AMBIENT_DIFFUSION * odSky) * mix(0.6, 1.0, bottom);
-    vec3 ambient = (l.skyRadiance * 0.5 * sky + l.groundRadiance * 0.5 * groundVisibility) * l.ambient;
+    // 雲の真下の地面は自分の影の中にあるので、照り返しのうち日向の分は光源方向の厚みで遮る。
+    // 一様な照り返しを足すと、底が厚みによらず同じ灰色の平らな面になる (縁の薄い所ほど周りの日向の地面の照り返しが届き、底に縁から中への明暗が付く)
+    // バニラの形の段は個別に調整済みなので変えない
+#ifndef CLOUD_VANILLA_SHAPE
+    float groundScale = 1.0 - l.groundSunShare * (1.0 - cloudLightTransmittance(odLight));
+#else
+    const float groundScale = 1.0;
+#endif
+    vec3 ambient = (l.skyRadiance * 0.5 * sky + l.groundRadiance * 0.5 * groundVisibility * groundScale) * l.ambient;
     // 上の層の影は雲の表面だけにくっきり落ち、奥では光が拡散して均される (底に放射状の縞を作らない)
     float shadow = pow(upperT, exp(-0.2 * odLight));
     return l.lightIrradiance * (sun * shadow) + ambient;
