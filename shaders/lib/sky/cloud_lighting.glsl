@@ -77,6 +77,10 @@ CloudLighting cloudLightingSetup(vec3 viewDir, float rain) {
     l.powder = min(CLOUD_POWDER_STRENGTH * mix(1.0, CS_POWDER, style), 1.0);
     l.ambient = CLOUD_AMBIENT * mix(1.0, CS_AMBIENT, style);
     float baseShade = CLOUD_BASE_SHADE * mix(1.0, CS_BASE_SHADE, style);
+#ifndef CLOUD_VANILLA_SHAPE
+    // 見上げた底が明るい綿に見えたので、体積の底の暗さを 1.3 倍にする (バニラの形の段は VANILLA_CLOUD_BASE_SHADE で個別に決めてある)
+    baseShade *= CLOUD_BASE_SHADE_GAIN;
+#endif
     l.bottomLight = max(1.0 - 0.8 * baseShade, 0.0);
     l.bottomSun = max(1.0 - 0.25 * baseShade, 0.0);
 #ifdef CLOUD_RAIN_KEEPS_SHAPE

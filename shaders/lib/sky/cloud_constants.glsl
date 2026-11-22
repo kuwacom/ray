@@ -398,6 +398,7 @@ const float CLOUD_POWDER_STRENGTH = min(0.4 * CLOUD_POWDER, 1.0); // 順光 (太
 // 暗く重い底: その雲の中の高さ (底 0 / 頂 1) で多重散乱と空の光を落とす。底の光は厚い雲を何度も散乱して
 // 横へ逃げながら届くので、光方向の光学的深さだけで見積もるより暗い (iterationT の底 0.15 + pow(h, 0.75) 相当)
 const float CLOUD_BOTTOM_REACH = 0.6;    // この高さで 1 に戻る
+const float CLOUD_BASE_SHADE_GAIN = 1.3; // 設定 CLOUD_BASE_SHADE (スタイルの値込み) に掛ける底の暗さの倍率。見上げた底が明るい綿に見えた
 
 #if CLOUD_QUALITY == 0
     const int CLOUD_LOW_STEPS = 24;
