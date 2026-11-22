@@ -49,7 +49,8 @@ vec3 mirrorReflection(vec3 refl, vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, 
     if (hit.w > 0.5) {
         vec3 hitRadiance = reflectionHitRadiance(hit.xy);
         // 映り込みにも反射面から当たりまでのフォグを掛ける (composite19 はカメラから反射面までしか掛けない)
-        if (isEyeInWater == 0) {
+        // 不透明の鏡面には掛けない。composite2 の 2 か所の展開が花火の遮りのレイと重なるとローカルメモリが 56 -> 320 に増え、全画素が遅くなる
+        if (!opaque && isEyeInWater == 0) {
             float hitLen = distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos);
             hitRadiance = applyReflectionFog(hitRadiance, playerPos, R, dist, hitLen);
         }
