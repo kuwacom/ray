@@ -245,20 +245,29 @@ void main() {
     lp.lightmap = lmT;
     lp.texel = texel;
     lp.dither = dither;
-    SurfaceLights lights = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_NONE, 0u);
-    if (matT != MAT_WATER || isEyeInWater != 1) lights = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_NONE, SL_HAND | SL_BLOCK_SPECULAR_TRACED);
-    // 水の floodfill だけ別に足す (ガラスは使わない)
-    if (matT == MAT_WATER && isEyeInWater != 1) lights.block = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_FORWARD, 0u).block;
 #ifdef FIREWORK_LIGHT
     // 花火の爆発の光 (lib/light/firework_light.glsl): 鏡面と、水の内散乱 (照度は floodfill に足す)
     LightSample firework = noLight();
     // 面から花火が見える割合。遮られた水面には光の柱も火花の映り込みも出さない (lib/light/firework_shadow.glsl)
     float fireworkVis = 0.0;
     bool fireworkLit = hasFireworkLight() && (matT != MAT_WATER || isEyeInWater != 1);
+    int fireworkShadow = FIREWORK_SHADOW_PASS;
     if (fireworkLit) {
         firework = evalFireworkLight(surfPlayer, lmT.y);
+        // 遮りは設置光源の鏡面と同じループで辿る (traceVisibility を別に展開すると最適化の打ち切りの限度を越える)
+        fireworkShadow = fireworkShadowSetup(firework, surfPlayer, lightN, dither, lp.extraTraceTarget);
+        lp.extraTrace = fireworkShadow == FIREWORK_SHADOW_TRACE;
+    }
+#endif
+    SurfaceLights lights = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_NONE, 0u);
+    if (matT != MAT_WATER || isEyeInWater != 1) lights = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_NONE, SL_HAND | SL_BLOCK_SPECULAR_TRACED | SL_EXTRA_TRACE);
+    // 水の floodfill だけ別に足す (ガラスは使わない)
+    if (matT == MAT_WATER && isEyeInWater != 1) lights.block = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_FORWARD, 0u).block;
+#ifdef FIREWORK_LIGHT
+    if (fireworkLit) {
         float unshadowed = luminance(firework.irradiance);
-        firework = shadowFireworkLight(firework, surfPlayer, lightN, dither);
+        if (fireworkShadow == FIREWORK_SHADOW_BACK) firework = noLight();
+        else firework.irradiance *= lights.extraVis;
         fireworkVis = saturate(luminance(firework.irradiance) / max(unshadowed, 1e-12 * PHYSICAL_DARKEST));
         if (matT == MAT_WATER) lights.block += firework.irradiance * saturate(dot(lightN, firework.direction));
     }
