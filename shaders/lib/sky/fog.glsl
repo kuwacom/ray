@@ -181,11 +181,15 @@ const float FOG_DROPLET_SUN_MAX_PATH = 0.5 * FOG_GROUND_PATCH_SCALE;
  * 直達だけでは霧の上面より下が空の光だけの灰色になり、実物の白く光る霧にならない。係数は水平に無限の一様な板の
  * モンテカルロの参照解 (霧粒の位相、太陽だけ、底は黒) への当てはめ (.work/fog466/fog_reference.py)
  * f = (1 - exp(-k1 H)) (1 - 0.5 exp(-k2 depth)): 薄い板と上面の近くで多重散乱を過大にしない (H = 板の縦の光学的厚さ、depth = 上端までの縦の光学的深さ)
- * FOG_MS_OCTAVES: 直達を含む項の数 (2 か 3)。2 項は誤差の二乗平均平方根 0.83 段、3 項は 0.73 段
+ * FOG_MS_OCTAVES: 直達を含む項の数 (設定の FOG_MULTISCATTER、1〜3)。2 項は誤差の二乗平均平方根 0.83 段、3 項は 0.73 段、
+ * 1 項 (直達だけ) は 7.9 段で濃い霧が暗い
  */
-#ifndef FOG_MS_OCTAVES
-    #define FOG_MS_OCTAVES 2
-#endif
+#define FOG_MS_OCTAVES FOG_MULTISCATTER
+/*
+ * 霧の中の空の光の減り方: 点から上端までの縦の光学的深さ τ で exp(-FOG_SKY_DIFFUSE_PATH (1 - g) τ)
+ * 拡散光の平均の道のりの倍率 (1.66) と、前方散乱で光が奥へ進む分の相似変換 (1 - g)。濃い板の底ほど空の光が届かず暗い
+ */
+const float FOG_SKY_DIFFUSE_PATH = 1.66;
 const float FOG_MS_G_EFF = 0.655;  // 霧粒の位相の平均 cos (参照解の値)
 /*
  * 多重散乱の項に入る光の彩度の落とし方 (0 で太陽の色のまま、1 で無彩色)。係数 (c, a, b) は参照解のままにして色だけを変える
@@ -888,21 +892,27 @@ FogLighting fogLightingSetup(vec3 dir) {
 }
 
 /*
- * 霧 (地表の霧と霧の層) の点が受ける光源の光の位相込みの倍率: 直達 (自己遮蔽) + 多重散乱のオクターブ
+ * 霧 (地表の板・霧の層・山の霧) の点が受ける光源の光の位相込みの倍率: 直達 (自己遮蔽) + 多重散乱のオクターブ
  * 影マップ・洞窟・光芒の強さは呼び出し側が掛ける
  * y: 点の高さ, slabDepth: 霧の板の縦の光学的厚さ (fogDropletSlabDepth。視線ごとに 1 回)
+ * skyScale: 空の光の倍率 (上端までの深さで減る。FOG_SKY_DIFFUSE_PATH)
  */
-vec3 fogDropletSunLight(FogLighting fl, FogMedium m, float y, float slabDepth) {
+vec3 fogDropletSunLight(FogLighting fl, FogMedium m, float y, float slabDepth, out float skyScale) {
     float depth = fogDropletColumn(m, y);
+    skyScale = exp(-FOG_SKY_DIFFUSE_PATH * (1.0 - FOG_MS_G_EFF) * depth);
     // 霧の塊は横に限りがあり、低い太陽の光は塊の間の隙間から横に入る。点の濃さで FOG_DROPLET_SUN_MAX_PATH ブロック分を上限にする
     float tauSun = min(depth / max(fl.lightY, FOG_DROPLET_SUN_MIN_Y), fogDropletMean(m, y) * FOG_DROPLET_SUN_MAX_PATH);
     float direct = fl.phaseMist * exp(-tauSun);
+#if FOG_MS_OCTAVES >= 2
     float f = (1.0 - exp(-FOG_MS_K1 * slabDepth)) * (1.0 - 0.5 * exp(-FOG_MS_K2 * depth));
     float ms = f * FOG_MS_C * exp(-FOG_MS_A * tauSun) * fl.phaseMs.x;
-#if FOG_MS_OCTAVES >= 3
+    #if FOG_MS_OCTAVES >= 3
     ms += f * (FOG_MS_C * FOG_MS_C) * exp(-(FOG_MS_A * FOG_MS_A) * tauSun) * fl.phaseMs.y;
-#endif
+    #endif
     return fl.light * direct + fl.lightMs * ms;
+#else
+    return fl.light * direct;
+#endif
 }
 
 /*
@@ -947,8 +957,9 @@ vec4 fogAnalyticPath(vec3 origin, vec3 dir, float startDist, float endDist, FogL
     float od = odHaze + odMist;
     if (od <= 1e-6) return vec4(0.0, 0.0, 0.0, 1.0);
     float transmittance = exp(-od);
-    vec3 sunScatter = fogDropletSunLight(fl, m, 0.5 * (y0 + y1), fogDropletSlabDepth(m));
-    vec3 mistRadiance = (sunScatter * (sunVisibility * FOG_VL_STRENGTH) + fl.ambient * ambientVisibility) * FOG_ALBEDO;
+    float skyScale;
+    vec3 sunScatter = fogDropletSunLight(fl, m, 0.5 * (y0 + y1), fogDropletSlabDepth(m), skyScale);
+    vec3 mistRadiance = (sunScatter * (sunVisibility * FOG_VL_STRENGTH) + fl.ambient * (ambientVisibility * skyScale)) * FOG_ALBEDO;
     vec3 radiance = (odHaze * fogHazeRadiance(fl, sunVisibility, ambientVisibility) + odMist * mistRadiance) / od;
     return vec4(radiance * (1.0 - transmittance), transmittance);
 #elif defined WORLD_END

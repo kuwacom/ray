@@ -625,6 +625,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | FOG_WEATHER | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | FOG_MIST | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | FOG_SEA | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| FOG_MULTISCATTER | 2 | 2 | 2 | 2 | 2 | 2 | **3** | **3** | **3** | **3** |
 | VL | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
 | VL_SAMPLES | 8 | **4** | **6** | **6** | 8 | 8 | **12** | **12** | **16** | **16** |
 | VL_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **1** |

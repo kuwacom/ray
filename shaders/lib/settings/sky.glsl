@@ -130,6 +130,7 @@
 #define FOG_SEA_COVER 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5] 雲海の塊の被覆の倍率
 #define FOG_SEA_TOP_OFFSET 0 // [-16 -8 0 8 16 32 64] 雲海の上端の補正 (ブロック)
 #define FOG_SEA_THICKNESS 1.0 // [0.5 0.75 1.0 1.5 2.0 3.0] 雲海の底に溜まる尺度の倍率
+#define FOG_MULTISCATTER 2 // [1 2 3] 霧の多重散乱のオクターブの数 (直達を含む)
 #define VL // ボリューメトリックライト (光芒)
 #define VL_SAMPLES 8 // [4 6 8 12 16 24 32]
 #define VL_RES 2 // [1 2 4] VL 解像度の分母
