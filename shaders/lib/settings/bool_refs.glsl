@@ -134,6 +134,8 @@
 #endif
 #ifdef CLOUD_TEMPORAL
 #endif
+#ifdef CLOUD_CHECKERBOARD
+#endif
 #ifdef CLOUD_CIRRUS
 #endif
 #ifdef CLOUD_CUMULONIMBUS
