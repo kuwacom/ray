@@ -383,10 +383,13 @@ void main() {
     /*
      * 隠れた光源の照り返しを光源ごとのトレースで消すのは、照り返しの目立つ面だけ (粗い誘電体は暗く広がるので共通の比のまま)
      * 誘電体はラフネスの範囲で重みをなめらかに下げる (2 値だと、テクスチャの中でラフネスが閾値をまたぐ模様で隠れた光源の照り返しが画素ごとに出たり消えたりする)
-     * 鏡面を捨てる植物と、一人称の手 (目の前の小物で、体のボクセルの中から辿る) はトレースしない
+     * 鏡面を捨てる植物はトレースしない
+     * 一人称の手も対象にする。手を外していたため、手に持った鉄・金のブロックに壁の裏の光源の鏡面が映った
+     * 手は自分の体のボクセルの中だが、この遮りは自分 (TRACE_PLAYER) を使わないので辿れる。手を除く書き方にしない
+     * 確かめ方: 壁の裏に光源ブロックのある部屋で、手に鉄・金のブロックを持って光源の方を向き、壁越しの四角が映らないか
      */
     float roughWeight = 1.0 - smoothstep(BLOCK_SPECULAR_TRACE_ROUGHNESS.x, BLOCK_SPECULAR_TRACE_ROUGHNESS.y, m.perceptualRoughness);
-    sp.specOcclusion = (plant || hand) ? 0.0 : max(max(m.metalness, roughWeight), puddleWeight);
+    sp.specOcclusion = plant ? 0.0 : max(max(m.metalness, roughWeight), puddleWeight);
     SurfaceLights S = gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_BLOCK_SPECULAR);
     int blockSpecCount = plant ? 0 : S.blockSpecCount;
     for (int j = 0; j < blockSpecCount; j++) directSpecular(m, g.normal, V, S.blockSpec[j], puddleVar, SPECULAR_BLOCK_STRENGTH, specSum);
