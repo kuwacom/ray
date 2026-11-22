@@ -359,7 +359,7 @@ struct FogMedium {
 // 板なし (濃さ 0。ほかの値は使われない)
 FogSheet fogSheetNone() { return FogSheet(0.0, 0.0, FOG_T_GROUND_TOP, FOG_T_GROUND_SOFT, 1.0, FOG_GROUND_PATCH_SCALE, 0.0, 0.0); }
 
-FogMedium fogMedium() {
+FogMedium fogMediumEval() {
     FogMedium m;
     float sunY = getSunDir().y;
     // 日の出から正午までと、真夜中から日の出までを「朝の側」とする (切り替わる正午と真夜中では下の重みが 0 か 1 なので段差は出ない)
@@ -492,6 +492,20 @@ FogMedium fogMedium() {
 #endif
     return m;
 }
+
+/*
+ * FOG_MEDIUM_ONCE: 媒質の量を main の先頭の fogMediumInit() で 1 回だけ求め、fogMedium() はそれを返す
+ * 媒質は uniform だけで決まるが、呼ぶ所ごとに本文が展開される。全画素の反射の霧 (composite2) はそれで NVIDIA の
+ * コンパイラの最適化を打ち切る大きさを超え、ループの回数の解析と定数の配列の畳み込みが全部外れて
+ * ローカルメモリが 56 -> 344 になり、1 フレーム約 5 ms 遅くなった (docs/shader-guidelines.md の「最適化の打ち切り」)
+ */
+#ifdef FOG_MEDIUM_ONCE
+FogMedium fogMediumOnce;
+void fogMediumInit() { fogMediumOnce = fogMediumEval(); }
+FogMedium fogMedium() { return fogMediumOnce; }
+#else
+FogMedium fogMedium() { return fogMediumEval(); }
+#endif
 
 // 霧の層と山の霧の塊のノイズ (2 オクターブの値ノイズ。両方で 1 回だけ読む)
 float fogLayerNoise(vec2 worldXZ) {
