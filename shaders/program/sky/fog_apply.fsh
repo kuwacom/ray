@@ -291,7 +291,8 @@ void main() {
         color = max(color * fog.a + fog.rgb, 0.0);
         sparkle *= fog.a;
 #if defined HAS_SKY
-        vec2 localDensity = fogDensityAt(vec3(0.0), fogMedium());
+        // カメラの位置の霧の濃さ (光芒の量と散乱の係数)。地表の霧の手前の抜きは掛けない (掛けると霧の中で光芒が消える)
+        vec2 localDensity = fogDensityAt(vec3(0.0), fogMedium(), 1.0);
     #ifdef GODRAYS
         if (!isHandDepth(depth)) color += evalGodraysRadiance(texcoord, isSky, dist, localDensity.x + localDensity.y);
     #endif

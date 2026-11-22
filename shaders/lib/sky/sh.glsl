@@ -40,4 +40,15 @@ vec3 shEvalIrradiance(vec3 n) {
     return max(e, 0.0);
 }
 
+/*
+ * 真上と真下を向く面の照度の和。方向が決まっているので基底を配列に作らず係数を直に使う
+ * (配列を介すとローカルメモリに落ち、composite2 など重いパスの全画素が遅くなった)
+ */
+vec3 shEvalIrradianceUpDown() {
+    vec3 axial = frameData.skySH[0].rgb * (SH_Y0 * SH_COS_A0)
+              - (frameData.skySH[6].rgb * SH_Y2_ZZ + frameData.skySH[8].rgb * SH_Y2_XX_YY) * SH_COS_A2;
+    vec3 tilt = frameData.skySH[1].rgb * (SH_Y1 * SH_COS_A1);
+    return max(axial + tilt, 0.0) + max(axial - tilt, 0.0);
+}
+
 #endif
