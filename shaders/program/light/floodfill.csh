@@ -52,6 +52,7 @@
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/light/voxel_read.glsl"
+#include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/buffers/entity_tris.glsl"
@@ -140,8 +141,11 @@ vec3 floodBounce(ivec3 cell) {
         ivec3 n = cell;
         n[i >> 1] += (i & 1) == 0 ? 1 : -1;
         if (!isInVoxelVolume(n)) continue;
-        int id = unpackVoxelBlockId(imageLoad(voxelBlockImg, n).r);
-        if (isVoxelOpaque(id)) reflectance += wallBounceReflectance(id);
+        uint data = imageLoad(voxelBlockImg, n).r;
+        // 光を受けるのは隣のセルの自分を向く面 (下の隣なら上面)
+        vec3 faceNormal = vec3(0.0);
+        faceNormal[i >> 1] = (i & 1) == 0 ? -1.0 : 1.0;
+        if (isVoxelOpaque(unpackVoxelBlockId(data))) reflectance += wallBounceReflectance(data, faceNormal);
     }
     return reflectance * self;
 }

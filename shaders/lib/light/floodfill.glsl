@@ -14,6 +14,8 @@
 //@include "/lib/buffers/images.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/voxel.glsl"
+//@include "/lib/light/voxel_color.glsl"
+//@include "/lib/light/voxel_read.glsl"
 
 bool floodWritesA() { return (frameCounter & 1) == 0; }
 
@@ -115,8 +117,9 @@ const float BOUNCE_MAX_REFLECTANCE = 0.9;
  */
 const float FLOOD_BOUNCE_STRENGTH = BLOCKLIGHT_BOUNCE * GI_BLOCK_BOUNCE_STRENGTH;
 
-vec3 wallBounceReflectance(int voxelId) {
-    vec3 albedo = min(applySaturation(getBlockAlbedo(voxelId), GI_BLOCK_BOUNCE_SATURATION), 1.0);
+// voxelData: 壁のセルの voxelBlockImg の値、faceNormal: 光を受ける壁の面の向き (上向きなら上面の色)
+vec3 wallBounceReflectance(uint voxelData, vec3 faceNormal) {
+    vec3 albedo = min(applySaturation(readVoxelAlbedo(voxelData, unpackVoxelBlockId(voxelData), faceNormal), GI_BLOCK_BOUNCE_SATURATION), 1.0);
     return min(albedo * FLOOD_BOUNCE_STRENGTH, vec3(BOUNCE_MAX_REFLECTANCE));
 }
 
@@ -138,9 +141,11 @@ vec3 localWallBounce(vec3 playerPos, vec3 geoNormal) {
         for (int d = 0; d < int(BOUNCE_LOCAL_REACH); d++) {
             if (dist >= BOUNCE_LOCAL_REACH) break;
             c[a] += s;
-            int id = unpackVoxelBlockId(readVoxelBlock(c));
-            if (isVoxelOpaque(id)) {
-                sum += wallBounceReflectance(id) * (1.0 - dist / BOUNCE_LOCAL_REACH);
+            uint data = readVoxelBlock(c);
+            if (isVoxelOpaque(unpackVoxelBlockId(data))) {
+                vec3 faceNormal = vec3(0.0);
+                faceNormal[a] = float(-s);
+                sum += wallBounceReflectance(data, faceNormal) * (1.0 - dist / BOUNCE_LOCAL_REACH);
                 break;
             }
             dist += 1.0;

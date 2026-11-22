@@ -53,7 +53,7 @@ float waterSelfDepth(vec3 playerPos) {
         int id = unpackVoxelBlockId(data);
         if (id == BLOCK_WATER || id == BLOCK_UNDERWATER_PLANT) {
             top = k;
-            flowing = (data >> 12u) == VOXEL_WATER_FLOWING;
+            flowing = ((data >> 12u) & 15u) == VOXEL_WATER_FLOWING;
         } else if (id != BLOCK_AIR && !(k == 0 && feet)) {
             break;
         }
@@ -78,7 +78,7 @@ float waterSelfHeight(vec3 playerPos) {
         int id = unpackVoxelBlockId(data);
         if (id == BLOCK_WATER || id == BLOCK_UNDERWATER_PLANT) {
             // 上に水のある水のセルはボクセルで空気なので、水のセルが見つかればそれが一番上
-            if ((data >> 12u) == VOXEL_WATER_FLOWING) return -1.0;
+            if (((data >> 12u) & 15u) == VOXEL_WATER_FLOWING) return -1.0;
             return v.y - (float(c.y) + WATER_SELF_SURFACE);
         }
         if (id != BLOCK_AIR) break;

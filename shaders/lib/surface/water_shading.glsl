@@ -24,6 +24,7 @@
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
+//@include "/lib/light/voxel_color.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/composite_specular.glsl"
@@ -190,7 +191,8 @@ bool waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, fl
         } else {
             // まっすぐ見た水底の像をそのまま使うと、屈折先が画面に無い所が屈折していない像になった
             // 像は明るさの基準にだけ使い、色はブロックの表の色を照らして作る (模様は写さない)
-            vec3 lit = shadeSecondaryHitReflectedFrom(E, P, N, getBlockAlbedo(block, N), ivec2(-1));
+            vec3 albedo = readVoxelAlbedo(readVoxelBlock(ivec3(floor(playerToVoxel(P - N * VOXEL_HIT_INSET)))), block, N);
+            vec3 lit = shadeSecondaryHitReflectedFrom(E, P, N, albedo, ivec2(-1));
             if (i == 2) voxelColor = lit;
             else Efloor = lit;
         }

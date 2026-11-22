@@ -27,6 +27,8 @@
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
+//@include "/lib/light/voxel.glsl"
+//@include "/lib/light/voxel_color.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
@@ -97,12 +99,12 @@ float reflectorSpread(int kind) {
 }
 
 // 面の受ける光の cosI での反射の色。材質ごとの強さを掛け済み
-vec3 reflectorReflectance(int kind, int id, float cosI) {
+vec3 reflectorReflectance(int kind, int id, ivec3 cell, float cosI) {
     if (kind == REFLECTOR_KIND_METAL) {
-        return fresnelSchlick(metalReflectance(getBlockAlbedo(id)), cosI) * REFLECTOR_METAL_STRENGTH;
+        return fresnelSchlick(metalReflectance(readVoxelAlbedo(readVoxelBlock(cell), id)), cosI) * REFLECTOR_METAL_STRENGTH;
     }
     if (kind == REFLECTOR_KIND_GEM) {
-        vec3 a = getBlockAlbedo(id);
+        vec3 a = readVoxelAlbedo(readVoxelBlock(cell), id);
         vec3 tint = mix(vec3(1.0), a / max(maxOf(a), 1e-3), REFLECTOR_GEM_TINT);
         return fresnelSchlick(vec3(REFLECTOR_GEM_F0), cosI) * tint * REFLECTOR_GEM_STRENGTH;
     }
@@ -357,7 +359,7 @@ vec3 reflectorSun(vec3 xVox, vec3 N, LightSample sun) {
             vec3 qPlayer = voxelToPlayer(h.q);
             float sunVis = reflectorSunVisibility(qPlayer, n) * getCloudShadow(qPlayer);
             if (sunVis <= 0.0) break;
-            sum += sun.irradiance * reflectorReflectance(h.kind, h.id, cosI) * (vis * (sunVis * cover * cosR * reflectorPattern(h.kind, h.id, a, n[a], h.q, path, path, SUN_ANGULAR_RADIUS)));
+            sum += sun.irradiance * reflectorReflectance(h.kind, h.id, h.cell, cosI) * (vis * (sunVis * cover * cosR * reflectorPattern(h.kind, h.id, a, n[a], h.q, path, path, SUN_ANGULAR_RADIUS)));
             break;
         }
     }
@@ -434,7 +436,7 @@ vec3 reflectorBlockLights(vec3 xVox, vec3 N) {
                 // 点光源から面までの距離 D と面から受ける点までの距離 d1 では、光源の広がりの分だけ集光の効きが d1 D / (d1 + D) になる
                 float d1 = length(h.q - xVox);
                 float pattern = reflectorPattern(h.kind, h.id, a, n[a], h.q, d1 * (dist - d1) / dist, d1, 0.0);
-                sum += L.colorSize.rgb * lightFalloff(dist, reach) * lightOneSidedGate(L, h.q) * reflectorReflectance(h.kind, h.id, cosI) * (vis * (cosR * cover * pattern));
+                sum += L.colorSize.rgb * lightFalloff(dist, reach) * lightOneSidedGate(L, h.q) * reflectorReflectance(h.kind, h.id, h.cell, cosI) * (vis * (cosR * cover * pattern));
                 break;
             }
         }
