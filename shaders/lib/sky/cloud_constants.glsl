@@ -370,8 +370,9 @@ const float CLOUD_AMBIENT_MS = 1.2;       // 環境光の多重散乱による�
 const float CLOUD_AMBIENT_DIFFUSION = 0.2;
 // 光源方向の光学的深さの倍率。消散係数を芯の実測の 1/3 にしても、雲の陰の側と底の陰影 (立体感) を残す
 // (視線方向だけ薄くして縁を透かし、自己遮蔽は濃いまま。1 では夜の雲が陰の無い平板な白になる)。
-// 3 で、濃さ 0.25 の既定でも塊の日の当たる頂と陰の側・底の明暗でもっこりした立体に見える
-const float CLOUD_LIGHT_OD_SCALE = 3.0;
+// 3 で、濃さ 0.25 の既定でも塊の日の当たる頂と陰の側・底の明暗でもっこりした立体に見える。3 では横から照らされた雲が、なめらかな明暗の粘土の塊に見えた
+// (フル解像度で目立つ)。5 で陰の側が締まり、こぶごとの明暗が出る
+const float CLOUD_LIGHT_OD_SCALE = 5.0;
 // 光源方向と視線方向の消散係数の比 (スタイルの濃さ CS_DENSITY が視線をこれ以上濃くした時だけ、光源方向も濃くする)
 const float CLOUD_STYLE_LIGHT_SIGMA_RATIO = CLOUD_LOW_SHADE_SIGMA * CLOUD_LIGHT_OD_SCALE / CLOUD_LOW_SIGMA;
 // 低層の真上 (空の光) 方向の光学的深さの倍率。光源方向 (CLOUD_LIGHT_OD_SCALE) と同じく、雲の中へ入るほど空の青い光が減って
@@ -384,7 +385,9 @@ const float CLOUD_LIGHT_STEP0 = 24.0;     // m: 光方向マーチの最初の�
 const int CLOUD_LOBE_STEPS = 4;
 // 雲の暗い側 (p10) が明るい側の 0.3-0.46 程度の浅い陰を狙う (Bliss の普通のワールドの雲の見え方)。
 // 0.5 では 0.18-0.35 と深すぎ、望遠で背の高いこぶの側面に縦の明暗の境も出やすい
-const float CLOUD_LOBE_SHADE = CS_LOBE_SHADE;
+// スタイルの値のままでは、横から照らされた雲のこぶが同じ灰色に均されて粘土のように見えたので、2.5 倍にしてこぶごとの陰を出す
+const float CLOUD_LOBE_SHADE_GAIN = 2.5;
+const float CLOUD_LOBE_SHADE = CS_LOBE_SHADE * CLOUD_LOBE_SHADE_GAIN;
 // 銀の縁: 太陽方向の光を後段で 1 + k HG(g) 倍する (iterationT の (hg*2+1))。位相関数の和だけでは
 // 光学的に薄い逆光の縁が際立たない。単散乱には全量、多重散乱には CLOUD_SILVER_MS の割合だけ掛ける
 const float CLOUD_SILVER_BOOST = 2.0 * CLOUD_SILVER_LINING;
