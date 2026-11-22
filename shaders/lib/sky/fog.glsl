@@ -73,8 +73,9 @@ const float FOG_LAYER_EDGE = 0.18;
  * 湿った日 (湿度 FOG_MOUNTAIN_HUMID_START から) と雨で出る。昼も消えない
  */
 const float FOG_MOUNTAIN_SIGMA = 1.2e-2;
-const float FOG_MOUNTAIN_HUMID_START = 0.55;
-const float FOG_MOUNTAIN_HUMID_FULL = 0.9;
+const float FOG_MOUNTAIN_HUMID_START = 0.7;
+const float FOG_MOUNTAIN_HUMID_FULL = 0.95;
+const float FOG_MOUNTAIN_NOON_SHARE = 0.3;  // 雨の無い日の太陽の高い間の割合
 const float FOG_MOUNTAIN_COVER_MIN = 0.35;
 const float FOG_MOUNTAIN_COVER_MAX = 0.9;
 /*
@@ -407,8 +408,9 @@ FogMedium fogMedium() {
 #endif
 
 #ifdef FOG_MOUNTAIN
-    // 湿った日と雨の日に、雲底の少し下の帯が斜面を包む
-    float mountainGate = saturate(smoothstep(FOG_MOUNTAIN_HUMID_START, FOG_MOUNTAIN_HUMID_FULL, humidity) + rain);
+    // 湿った日と雨の日に、雲底の少し下の帯が斜面を包む。晴れた日の昼は日射で混ざって薄い
+    float humidMountain = smoothstep(FOG_MOUNTAIN_HUMID_START, FOG_MOUNTAIN_HUMID_FULL, humidity) * mix(FOG_MOUNTAIN_NOON_SHARE, 1.0, max(lowSun, night));
+    float mountainGate = saturate(humidMountain + rain);
     m.mountain = FOG_MOUNTAIN_SIGMA * mountainGate * LOOK_FOG_DENSITY * region.y * optFogMountainStrength;
     m.mountainCover = mix(FOG_MOUNTAIN_COVER_MIN, FOG_MOUNTAIN_COVER_MAX, mountainGate);
     m.mountainBase = CLOUD_BASE - max(optFogMountainDepth, 1.0);
