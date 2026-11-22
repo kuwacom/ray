@@ -373,6 +373,9 @@ const float CLOUD_STYLE_LIGHT_SIGMA_RATIO = CLOUD_LOW_SHADE_SIGMA * CLOUD_LIGHT_
 // 塊の下側と奥が沈むようにする (1 では濃さ 0.25 の雲の陰の側が空の光で明るく均され、立体感が出ない)
 const float CLOUD_SKY_OD_SCALE = 2.5;
 const float CLOUD_LIGHT_STEP0 = 24.0;     // m: 光方向マーチの最初の歩幅 (毎回 2 倍)
+// 光源方向の歩きを、こぶの範囲より先で雲の外に出た所で打ち切る光源の高さ (参照空間の光源方向の y)。
+// 低い光源の光の道は雲の隙間を抜けて隣の雲や同じ雲の別の塊に入るので打ち切らない (0.5 では日の高さ 35 度で陰の側が 5% 明るくなった)
+const float CLOUD_LIGHT_EXIT_Y = 0.75;
 // こぶの陰。多重散乱のオクターブは光学的深さを 0.45 倍ずつ薄めて読むので、こぶ 1 つ分の自己遮蔽がほぼ消え、
 // 日の当たるこぶと陰のこぶが同じ灰色に均される。光源方向の先頭 CLOUD_LOBE_STEPS 歩 (24 + 48 + 96 + 192 m = こぶの大きさ)
 // の光学的深さ odNear で、多重散乱にも exp(-CLOUD_LOBE_SHADE x odNear) の陰を付ける。遠くの厚み (雲全体の陰) はオクターブごとに薄めて読む

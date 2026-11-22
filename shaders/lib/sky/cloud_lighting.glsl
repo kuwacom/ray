@@ -138,10 +138,13 @@ float cloudLowLightOD(CloudContext ctx, CloudColumn col, vec2 rel, float altitud
         float sampleT = t + stepLength * dither;
         float a = altitude + lightDir.y * sampleT;
         if (a > ctx.lowTop || a < CLOUD_R_BASE) break;
-        od += cloudLowDensity(ctx, col, rel + lightDir.xz * sampleT, a, i < 2, true) * stepLength;
+        float density = cloudLowDensity(ctx, col, rel + lightDir.xz * sampleT, a, i < 2, true);
+        od += density * stepLength;
         t += stepLength;
         stepLength *= 2.0;
         if (i == CLOUD_LOBE_STEPS - 1) odNear = od;
+        // こぶの範囲より先の粗い歩で雲の外に出たら打ち切る (光源が高い時だけ。上へ抜けた光の道が別の雲に入り直すことは少ない)
+        if (density <= 0.0 && i >= CLOUD_LOBE_STEPS && lightDir.y > CLOUD_LIGHT_EXIT_Y) break;
     }
     if (odNear < 0.0) odNear = od;
     const float scale = CLOUD_LOW_SHADE_SIGMA * CLOUD_LIGHT_OD_SCALE;
