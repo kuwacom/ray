@@ -774,6 +774,19 @@ float fogDropletMean(FogMedium m, float y) {
     return sigma;
 }
 
+/*
+ * カメラが濃い霧や雲の中にいる度合い (0..1)。霧の消散係数を視程に直し、FOG_INSIDE_VIS_OUT ブロックで 0、
+ * FOG_INSIDE_VIS_IN ブロックで 1 (対数の smoothstep)。cloudInside: 雲の中の濃さ (frameData.skyParams[4].a)
+ * 自動露出が FOG_INSIDE_EXPOSURE を掛けて露出を上げる (白い媒体の中で平均の輝度が上がり、画が暗く沈むのを抑える)
+ */
+const float FOG_INSIDE_VIS_OUT = 2000.0;
+const float FOG_INSIDE_VIS_IN = 50.0;
+float fogInsideAmount(float cloudInside) {
+    float sigma = fogDensityAt(vec3(0.0), fogMedium(), 1.0).y;
+    float fog = smoothstep(log(FOG_VISIBILITY_CONTRAST / FOG_INSIDE_VIS_OUT), log(FOG_VISIBILITY_CONTRAST / FOG_INSIDE_VIS_IN), log(max(sigma, 1e-8)));
+    return max(fog, saturate(cloudInside));
+}
+
 // 霧の板の縦の光学的厚さ (海面から上。多重散乱の板の厚みの係数に使う)
 float fogDropletSlabDepth(FogMedium m) { return fogDropletColumn(m, FOG_T_SEA); }
 

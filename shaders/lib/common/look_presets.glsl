@@ -384,7 +384,11 @@
  */
 #define LOOK_SATURATION float(SATURATION * LK_SATURATION)
 #define LOOK_CONTRAST float(CONTRAST * LK_CONTRAST)
-#define LOOK_EXPOSURE_BIAS float(optExposureBias + LK_EXPOSURE_EV)
+// 露出の補正に足す値 (自動露出のパスが霧と雲の中の持ち上げを入れる。ほかのパスは 0)
+#ifndef LOOK_EXPOSURE_EXTRA
+    #define LOOK_EXPOSURE_EXTRA 0.0
+#endif
+#define LOOK_EXPOSURE_BIAS float(optExposureBias + LK_EXPOSURE_EV + LOOK_EXPOSURE_EXTRA)
 #define LOOK_BLOOM_STRENGTH float(BLOOM_STRENGTH * LK_BLOOM)
 #define LOOK_BLOOM_FOG float(BLOOM_FOG * LK_BLOOM_FOG)
 #define LOOK_GI_SKY_OCCLUSION_SETTING min(float(GI_SKY_OCCLUSION * LK_SKY_OCCLUSION), 1.0)

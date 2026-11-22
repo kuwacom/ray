@@ -11,7 +11,10 @@
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_FRAME_DATA_WRITE
+// 霧と雲の中の露出の持ち上げ (FOG_INSIDE_EXPOSURE) を露出の補正 (LOOK_EXPOSURE_BIAS) に足す。main の先頭で 1 回求める
+#define LOOK_EXPOSURE_EXTRA exposureFogLift
 //@include "/lib/common/common.glsl"
+//@include "/lib/sky/fog.glsl"
 //@include "/lib/common/celestial_shape.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/buffers/frame_data.glsl"
@@ -39,20 +42,35 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
-#include "/lib/common/transforms.glsl"
-#include "/lib/common/celestial_shape.glsl"
 #include "/lib/common/color.glsl"
+#include "/lib/common/look_presets.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/common/phase.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/sky/atmosphere.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/sky/sh.glsl"
+#include "/lib/common/celestial_shape.glsl"
+#include "/lib/common/polarizer.glsl"
+#include "/lib/sky/celestial.glsl"
+#include "/lib/common/frame_offset.glsl"
+#include "/lib/sky/cloud_styles.glsl"
+#include "/lib/common/pre_exposure.glsl"
+#include "/lib/sky/clouds.glsl"
+#include "/lib/sky/sky_color.glsl"
+#include "/lib/sky/fog_template.glsl"
+#include "/lib/sky/climate.glsl"
+#include "/lib/sky/fog_styles.glsl"
+#include "/lib/sky/fog.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
-#include "/lib/buffers/frame_data.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/common/voxel_space.glsl"
-#include "/lib/buffers/images.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/post/velocity.glsl"
-#include "/lib/common/look_presets.glsl"
 #include "/lib/post/tonemap.glsl"
 #include "/lib/post/post.glsl"
 #include "/lib/post/post_constants.glsl"
@@ -63,28 +81,29 @@
 #include "/lib/post/camera.glsl"
 #include "/lib/post/grading.glsl"
 #include "/lib/buffers/slots.glsl"
-#include "/lib/common/pre_exposure.glsl"
 #include "/lib/post/bloom.glsl"
-#include "/lib/common/noise.glsl"
 #include "/lib/post/lens_optics.glsl"
 #include "/lib/post/lens_ghosts.glsl"
 #include "/lib/post/lens_flare.glsl"
 #include "/lib/post/lens.glsl"
 #include "/lib/post/post_internal.glsl"
-#include "/lib/common/polarizer.glsl"
-#include "/lib/common/phase.glsl"
-#include "/lib/sky/atmosphere.glsl"
-#include "/lib/sky/celestial.glsl"
-#include "/lib/common/frame_offset.glsl"
-#include "/lib/sky/cloud_styles.glsl"
-#include "/lib/sky/clouds.glsl"
-#include "/lib/sky/sh.glsl"
-#include "/lib/sky/sky_color.glsl"
 #include "/lib/post/camera_info.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 16, local_size_y = 16) in;
 const ivec3 workGroups = ivec3(1, 1, 1);
+
+// 霧と雲の中の露出の持ち上げ (EV、LOOK_EXPOSURE_EXTRA)
+float exposureFogLift = 0.0;
+float fogInsideEv() {
+#if defined HAS_SKY
+    // 設定が 0 なら霧を読まない (定数の分岐なので消える)
+    if (FOG_INSIDE_EXPOSURE <= 0.0) return 0.0;
+    return FOG_INSIDE_EXPOSURE * fogInsideAmount(frameData.skyParams[4].a);
+#else
+    return 0.0;
+#endif
+}
 
 const int METER_GRID = 64;
 const int METER_PER_THREAD = METER_GRID / 16;
@@ -785,6 +804,7 @@ void main() {
 
     if (index != 0u) return;
 
+    exposureFogLift = fogInsideEv();
     float dt = clamp(frameTime, 0.0, 0.5);
     bool initialized = frameData.postParams[0].z == EXPOSURE_INIT_MARKER;
 
