@@ -10,6 +10,10 @@
 // 天気図 (水平位置は参照空間)
 vec2 cloudMapCenter() { return floor(cameraPosition.xz * CLOUD_KH / CLOUD_MAP_TEXEL) * CLOUD_MAP_TEXEL; }
 
+// 天気図の端の外を埋める値 (r 低層, b 中層, a 上層)
+// 端の外は晴れにするが、雲が雨雲へ変わる空は一面の雨雲のまま (0 にすると地平線の手前に陽の当たる雲と直線の縁の晴れ間が出た)
+vec3 cloudMapEdgeFill() { return vec3(0.9, 0.85, 0.3) * max(rainStrength, rainWetness) * cloudRainReshape(); }
+
 // カメラ基準の水平位置 rel の天気図。手動バイリニア (カスタムイメージのサンプラーのフィルタ設定に依存しない)
 vec4 cloudMapFetch(vec2 rel) {
     // カメラから天気図の原点までの端数は畳んで求める (CLOUD_KH 倍の大きな座標どうしの引き算で桁落ちさせない)
@@ -24,10 +28,51 @@ vec4 cloudMapFetch(vec2 rel) {
     vec4 d = texelFetch(cloudWeatherSampler, j, 0);
     vec4 map = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
     vec2 edge = abs(p - (CLOUD_MAP_RES * 0.5 - 0.5)) / (CLOUD_MAP_RES * 0.5);
-    // 端の外は晴れにするが、雲が雨雲へ変わる空は一面の雨雲のまま (0 にすると地平線の手前に陽の当たる雲と直線の縁の晴れ間が出た)
-    vec3 edgeFill = vec3(0.9, 0.85, 0.3) * max(rainStrength, rainWetness) * cloudRainReshape();
-    map.rba = mix(map.rba, edgeFill, smoothstep(0.85, 0.99, max(edge.x, edge.y)));
+    map.rba = mix(map.rba, cloudMapEdgeFill(), smoothstep(0.85, 0.99, max(edge.x, edge.y)));
     return map;
+}
+
+/*
+ * cloudMapFetch の要るチャンネルだけを読む版。4 テクセルを 1 チャンネルずつ textureGather で読む (同じ手動バイリニアで値は同じ)。
+ * マーチの歩ごとと光の積分ごとに読むので、4 回の texelFetch を 1〜2 回に減らす
+ */
+struct CloudMapTap {
+    vec2 uv;    // 4 テクセル (i, i + 1) の境目
+    vec2 f;
+    float fill; // 端の外を埋める割合
+};
+CloudMapTap cloudMapTap(vec2 rel) {
+    vec2 p = (rel + cloudFoldCamera(vec2(0.0), CLOUD_MAP_TEXEL)) / CLOUD_MAP_TEXEL + (CLOUD_MAP_RES * 0.5 - 0.5);
+    p = clamp(p, vec2(0.0), vec2(CLOUD_MAP_RES - 1.0));
+    vec2 i = floor(p);
+    vec2 edge = abs(p - (CLOUD_MAP_RES * 0.5 - 0.5)) / (CLOUD_MAP_RES * 0.5);
+    // 端 (i = RES - 1) では gather の右・上が範囲の外になるが、その重み f は 0
+    return CloudMapTap((i + 1.0) / CLOUD_MAP_RES, p - i, smoothstep(0.85, 0.99, max(edge.x, edge.y)));
+}
+// gather の並び: x = (i, j), y = (j, j), z = (j, i), w = (i, i)
+float cloudMapBilinear(vec4 g, vec2 f) { return mix(mix(g.w, g.z, f.x), mix(g.x, g.y, f.x), f.y); }
+
+// 低層の被覆と雲種 (r, g)
+vec2 cloudMapFetchLow(vec2 rel) {
+    CloudMapTap tap = cloudMapTap(rel);
+    float r = cloudMapBilinear(textureGather(cloudWeatherSampler, tap.uv, 0), tap.f);
+    float g = cloudMapBilinear(textureGather(cloudWeatherSampler, tap.uv, 1), tap.f);
+    return vec2(mix(r, cloudMapEdgeFill().x, tap.fill), g);
+}
+// 低層の雲種 (g) だけ
+float cloudMapFetchType(vec2 rel) {
+    CloudMapTap tap = cloudMapTap(rel);
+    return cloudMapBilinear(textureGather(cloudWeatherSampler, tap.uv, 1), tap.f);
+}
+// 中層の被覆 (b)
+float cloudMapFetchMid(vec2 rel) {
+    CloudMapTap tap = cloudMapTap(rel);
+    return mix(cloudMapBilinear(textureGather(cloudWeatherSampler, tap.uv, 2), tap.f), cloudMapEdgeFill().y, tap.fill);
+}
+// 上層の被覆 (a)
+float cloudMapFetchHigh(vec2 rel) {
+    CloudMapTap tap = cloudMapTap(rel);
+    return mix(cloudMapBilinear(textureGather(cloudWeatherSampler, tap.uv, 3), tap.f), cloudMapEdgeFill().z, tap.fill);
 }
 
 // 地域テンプレート (CLOUD_REGION_PRESET)・気候 (天気・日替わり・時刻) と風

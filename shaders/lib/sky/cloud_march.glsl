@@ -120,7 +120,7 @@ CloudAccum cloudMarchLow(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
             float altitude = cloudRefAltitude(y, slope);
             vec2 rel = dir.xz * (t * CLOUD_KH);
             float tRef = cloudRefDistance(ctx, dir, t, altitude);
-            CloudColumn col = cloudLowColumn(cloudMapFetch(rel));
+            CloudColumn col = cloudLowColumn(cloudMapFetchLow(rel));
             float cloudHeight;
             float density = cloudLowDensity(ctx, col, rel, altitude, cloudDetailLod(tRef), false, cloudHeight);
             if (density <= 0.0) continue;
@@ -322,7 +322,7 @@ CloudAccum cloudMarchMid(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
         float altitude = cloudRefAltitude(y, slope);
         vec2 rel = dir.xz * (t * CLOUD_KH);
         float tRef = cloudRefDistance(ctx, dir, t, altitude);
-        float cover = cloudMapFetch(rel).b * CLOUD_COVER_RANGE;
+        float cover = cloudMapFetchMid(rel) * CLOUD_COVER_RANGE;
         float grainHeight;
         float density = cloudMidDensity(ctx, cover, rel, altitude, tRef < CLOUD_DETAIL_FADE.y, grainHeight);
         if (density <= 0.0) continue;
@@ -364,7 +364,7 @@ CloudAccum cloudMarchHigh(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg,
     float stepScale = clamp(segLength / ((CLOUD_HIGH_TOP - CLOUD_HIGH_BASE) * 2.0), 1.0, 1.5);
     int steps = int(float(CLOUD_HIGH_STEPS) * stepScale);
     // 上層の被覆は天気図の規模 (数十 km) でしか変わらないので、層の中ほどで 1 回だけ読む
-    float cover = cloudMapFetch(dir.xz * ((seg.x + 0.5 * segLength) * CLOUD_KH)).a * CLOUD_COVER_RANGE;
+    float cover = cloudMapFetchHigh(dir.xz * ((seg.x + 0.5 * segLength) * CLOUD_KH)) * CLOUD_COVER_RANGE;
     float dt = segLength / float(steps);
     float t = seg.x + dt * dither;
     float y0 = cameraPosition.y;
@@ -430,7 +430,7 @@ CloudAccum cloudMarchShaft(CloudContext ctx, CloudLighting l, vec3 dir, float ma
         float fall = CLOUD_R_BASE - altitude;
         // 雨は風下へ流されながら落ちる (柱が斜めに傾く)
         vec2 rel = dir.xz * (t * CLOUD_KH) - CLOUD_WIND_DIR * (fall * CLOUD_SHAFT_SLANT);
-        float type = cloudMapFetch(rel).g;
+        float type = cloudMapFetchType(rel);
         float core = cloudStormCore(type) * cloudCumulonimbusWeight(type);
         if (core <= 0.0) continue;
         // 雨の強弱の筋と、地面に近いほど少し蒸発して薄れる
@@ -633,7 +633,7 @@ float cloudShadowTransmittance(CloudContext ctx, vec2 relWorld, vec3 lightDirWor
     float pathLength = min(depth / ly, depth * 4.0);
     float dt = pathLength / float(SHADOW_STEPS);
     // 天気図は粗いので、光の通り道の手前寄りの 1 点で代表させる
-    CloudColumn col = cloudLowColumn(cloudMapFetch(rel + lightDir.xz * (0.3 * pathLength)));
+    CloudColumn col = cloudLowColumn(cloudMapFetchLow(rel + lightDir.xz * (0.3 * pathLength)));
     float od = 0.0;
     for (int i = 0; i < SHADOW_STEPS; i++) {
         float t = (float(i) + dither) * dt;

@@ -200,7 +200,7 @@ float cloudUpperTransmittance(CloudContext ctx, vec2 rel, float altitude, vec3 l
         // 粒単位の影は下の雲に斑点を作るだけなので、群れの粗い被覆で柔らかく落とす。
         // 途切れた層の平均の透過率は「隙間の割合 + 雲の割合 x 雲 1 つの透過率」(密度を均してから Beer にすると暗くなりすぎる)
         vec2 p = rel + lightDir.xz * ((CLOUD_R_MID_BASE + 0.5 * CLOUD_R_MID_DEPTH - altitude) / ly);
-        float fraction = cloudMidCoverage(ctx, cloudMapFetch(p).b * CLOUD_COVER_RANGE, p);
+        float fraction = cloudMidCoverage(ctx, cloudMapFetchMid(p) * CLOUD_COVER_RANGE, p);
         float cloudT = cloudLightTransmittance(CLOUD_MID_SIGMA * CLOUD_R_MID_DEPTH * CLOUD_MID_SHADOW / ly);
         transmittance *= 1.0 - fraction * (1.0 - cloudT);
     }
@@ -210,7 +210,7 @@ float cloudUpperTransmittance(CloudContext ctx, vec2 rel, float altitude, vec3 l
         float a = CLOUD_R_HIGH_BASE + 0.7 * CLOUD_R_HIGH_DEPTH;
         vec2 ph = rel + lightDir.xz * ((a - altitude) / ly);
         float veil;
-        float od = cloudHighExtinction(ctx, cloudMapFetch(ph).a * CLOUD_COVER_RANGE, ph * (CLOUD_KH_HIGH / CLOUD_KH), a, 0.0, false, veil) * (0.6 * CLOUD_R_HIGH_DEPTH);
+        float od = cloudHighExtinction(ctx, cloudMapFetchHigh(ph) * CLOUD_COVER_RANGE, ph * (CLOUD_KH_HIGH / CLOUD_KH), a, 0.0, false, veil) * (0.6 * CLOUD_R_HIGH_DEPTH);
         // 氷晶の散乱はほとんど前方なので、影としての減衰は光学的深さの一部だけ。
         // 夕方に細い筋の影が下の雲にくっきり縞を作らないよう、斜めの光路の伸びも抑える
         transmittance *= exp(-0.3 * od / max(ly, 0.3));

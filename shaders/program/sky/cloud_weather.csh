@@ -261,7 +261,7 @@ float cloudInteriorDensity(CloudContext ctx, vec3 offset) {
     float altitude = cloudRefAltitude(y);
     vec4 map = cloudMapFetch(rel);
     float cloudHeight;
-    float rho = cloudLowDensity(ctx, cloudLowColumn(map), rel, altitude, 0.0, false, cloudHeight);
+    float rho = cloudLowDensity(ctx, cloudLowColumn(map.rg), rel, altitude, 0.0, false, cloudHeight);
     #ifdef CLOUD_MID_LAYER
     rho = max(rho, cloudMidDensity(ctx, map.b * CLOUD_COVER_RANGE, rel, altitude, false) * CLOUD_INTERIOR_MID_SHARE);
     #endif

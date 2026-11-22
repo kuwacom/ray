@@ -15,10 +15,11 @@ struct CloudColumn {
     float type;
 };
 
-CloudColumn cloudLowColumn(vec4 map) {
+// map: 天気図の低層の被覆と雲種 (cloudMapFetchLow)
+CloudColumn cloudLowColumn(vec2 map) {
     CloudColumn col;
-    col.cover = map.r * CLOUD_COVER_RANGE;
-    col.type = map.g;
+    col.cover = map.x * CLOUD_COVER_RANGE;
+    col.type = map.y;
     return col;
 }
 
@@ -81,8 +82,8 @@ float cloudCumulonimbusShape(float core, vec2 rel, float hc, vec4 cells, float s
     if (hc > anvilBottom - 0.02 && hc < CLOUD_CB_ANVIL_TOP) {
         // 風上の芯を読んで風下へ伸ばす (かなとこは輪ではなく風下に長い)
         // 塔から風下の先まで切れ目なく続くよう、風上の 2 点を読む
-        float near = cloudStormCore(cloudMapFetch(rel - CLOUD_HIGH_WIND_DIR * (0.4 * CLOUD_CB_ANVIL_LENGTH)).g);
-        float upwind = cloudStormCore(cloudMapFetch(rel - CLOUD_HIGH_WIND_DIR * CLOUD_CB_ANVIL_LENGTH).g);
+        float near = cloudStormCore(cloudMapFetchType(rel - CLOUD_HIGH_WIND_DIR * (0.4 * CLOUD_CB_ANVIL_LENGTH)));
+        float upwind = cloudStormCore(cloudMapFetchType(rel - CLOUD_HIGH_WIND_DIR * CLOUD_CB_ANVIL_LENGTH));
         float spread = max(max(core, near * 0.95), upwind * 0.8) + (cells.g - 0.5) * 0.2;
         float anvil = linearStep(0.25, 0.55, spread) * linearStep(anvilBottom - 0.02, anvilBottom + 0.02, hc)
                     * (1.0 - linearStep(CLOUD_CB_ANVIL_TOP - 0.03, CLOUD_CB_ANVIL_TOP, hc));
@@ -262,7 +263,7 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
         float xCb;
         // 嵐の芯は天気図 (256 m の格子の双一次補間) のなめらかな面なので、そのまま等値面を取ると塔の側面に直線の縁の平らな面が出た。
         // curl で読む位置を揺らして面をうねらせる
-        stormCore = cloudStormCore(cloudMapFetch(rel + curl.xz * CLOUD_CB_WARP).g);
+        stormCore = cloudStormCore(cloudMapFetchType(rel + curl.xz * CLOUD_CB_WARP));
         float cb = cloudCumulonimbusShape(stormCore, rel, hc, cells, s.g, xCb) * wCb;
         // 塔の側面の大きなこぶ (0.6-1.5 km)。積雲のこぶ (200-400 m) は 15 km 先では画素以下になり、遠い塔がなめらかな塊に見えた
         float tower = texture(cloudShapeTex, p / (CLOUD_SHAPE_PERIOD * CLOUD_CB_LUMP_SCALE) + vec3(0.61, 0.27, 0.05)).r;
