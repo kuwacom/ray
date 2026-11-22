@@ -411,9 +411,9 @@ float fogMistNearFade(float t) { return saturate(t / FOG_GROUND_NEAR_CLEAR); }
 
 /*
  * ワールド位置での消散係数: x = もや, y = 霧
- * playerPos: player 空間 (ノイズの座標にはカメラ位置を足す)
+ * playerPos: player 空間 (ノイズの座標にはカメラ位置を足す), mistNear: 地表の霧の手前を抜く倍率 (fogMistNearFade)
  */
-vec2 fogDensityAt(vec3 playerPos, FogMedium m) {
+vec2 fogDensityAt(vec3 playerPos, FogMedium m, float mistNear) {
     float y = playerPos.y + cameraPosition.y;
     vec2 density = vec2(m.haze * fogHazeProfile(y, m.hazeTop), 0.0);
 #ifdef FOG_LAYER
@@ -433,12 +433,15 @@ vec2 fogDensityAt(vec3 playerPos, FogMedium m) {
             // 塊の芯は閾値を下げて埋め、塊の縁と上端の近くはちぎれる
             float erode = mix(FOG_GROUND_ERODE_EDGE, FOG_GROUND_ERODE_CORE, patchCover * shape);
             density.y += m.mist * FOG_GROUND_PATCH_GAIN * patchCover * shape * fogMistGradient(m, y)
-                       * smoothstep(0.38, 0.72, n + erode) * fogMistNearFade(length(playerPos));
+                       * smoothstep(0.38, 0.72, n + erode) * mistNear;
         }
     }
 #endif
     return density;
 }
+
+// 視線の上の点の消散係数 (地表の霧はカメラの手前を抜く)
+vec2 fogDensityAt(vec3 playerPos, FogMedium m) { return fogDensityAt(playerPos, m, fogMistNearFade(length(playerPos))); }
 
 // 区間の高さ y0..y1 での平均 (ロジスティックの閉形式)
 float fogLogisticMean(float y0, float y1, float top, float w) {
