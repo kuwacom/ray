@@ -494,18 +494,19 @@ float fogDropletColumn(FogMedium m, float y) {
 /*
  * 解析区間の地表の霧の塊のむら (平均 1 に対する倍率)。区間のうち霧の板の中を通る部分の中ほどの塊を 1 回だけ読み、
  * その部分が塊より長いほど平均へ寄せる (遠くの雲海にもむらを残し、水平の長い視線では縞にしない)
+ * origin: 距離 0 の点 (player 空間。カメラからの視線なら 0、反射の経路なら反射面から距離を延ばした仮の始点)
  */
-float fogMistSegmentPatch(FogMedium m, vec3 dir, float startDist, float endDist) {
+float fogMistSegmentPatch(FogMedium m, vec3 origin, vec3 dir, float startDist, float endDist) {
 #ifdef FOG_MIST
     if (m.mist <= 0.0 || m.mistCover >= 0.999) return 1.0;
     float top = m.mistTop + FOG_T_GROUND_SOFT;
-    float camY = cameraPosition.y;
+    float camY = cameraPosition.y + origin.y;
     float tTop = abs(dir.y) > 1e-4 ? (top - camY) / dir.y : (camY < top ? 1e9 : -1e9);
     float t0 = startDist, t1 = endDist;
     if (dir.y < 0.0) t0 = max(t0, tTop); else t1 = min(t1, camY < top ? tTop : -1.0);
     if (t1 <= t0) return 1.0;
     float tMid = 0.5 * (t0 + t1);
-    float share = fogMistPatch(dir.xz * tMid + cameraPosition.xz, m.mistCover) / max(m.mistCover, 0.05);
+    float share = fogMistPatch(origin.xz + dir.xz * tMid + cameraPosition.xz, m.mistCover) / max(m.mistCover, 0.05);
     return mix(1.0, share, saturate(FOG_GROUND_PATCH_SCALE / (t1 - t0)));
 #else
     return 1.0;
@@ -683,20 +684,21 @@ vec3 fogHazeRadiance(FogLighting fl, float sunVisibility, float ambientVisibilit
 
 /*
  * 解析的な高さフォグ (VL OFF の時と、VL のマーチ範囲より遠い区間)
- * dir: 視線, startDist/endDist: 区間, sunVisibility: 区間の太陽の見え方 (影マップが無いので洞窟度などで近似)
+ * origin: 距離 0 の点 (player 空間。fogMistSegmentPatch), dir: 視線, startDist/endDist: 区間,
+ * sunVisibility: 区間の太陽の見え方 (影マップが無いので洞窟度などで近似)
  * 戻り値: rgb = 内散乱, a = 透過率
  */
-vec4 fogAnalyticSegment(vec3 dir, float startDist, float endDist, FogLighting fl, float sunVisibility, float ambientVisibility) {
+vec4 fogAnalyticPath(vec3 origin, vec3 dir, float startDist, float endDist, FogLighting fl, float sunVisibility, float ambientVisibility) {
     float len = max(endDist - startDist, 0.0);
     if (len <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
 #if defined HAS_SKY
-    float y0 = cameraPosition.y + dir.y * startDist;
-    float y1 = cameraPosition.y + dir.y * endDist;
+    float y0 = cameraPosition.y + origin.y + dir.y * startDist;
+    float y1 = cameraPosition.y + origin.y + dir.y * endDist;
     float invD = fogScenicInvD();
     float scenicLen = fogScenicDistance(endDist, invD) - fogScenicDistance(startDist, invD);
     FogMedium m = fogMedium();
     float odHaze = m.haze * scenicLen * fogHazeProfileMean(y0, y1, m.hazeTop);
-    float odMist = fogLocalDepth(m, y0, y1, len, fogNearRampLength(startDist, endDist, FOG_GROUND_NEAR_CLEAR) * fogMistSegmentPatch(m, dir, startDist, endDist));
+    float odMist = fogLocalDepth(m, y0, y1, len, fogNearRampLength(startDist, endDist, FOG_GROUND_NEAR_CLEAR) * fogMistSegmentPatch(m, origin, dir, startDist, endDist));
     float od = odHaze + odMist;
     if (od <= 1e-6) return vec4(0.0, 0.0, 0.0, 1.0);
     float transmittance = exp(-od);
@@ -712,6 +714,10 @@ vec4 fogAnalyticSegment(vec3 dir, float startDist, float endDist, FogLighting fl
     float transmittance = exp(-netherFogExtinction() * netherFogPathLength(startDist, endDist));
     return vec4(fl.ambient * (1.0 - transmittance), transmittance);
 #endif
+}
+// カメラからの視線の区間 (fogAnalyticPath の距離 0 がカメラ)
+vec4 fogAnalyticSegment(vec3 dir, float startDist, float endDist, FogLighting fl, float sunVisibility, float ambientVisibility) {
+    return fogAnalyticPath(vec3(0.0), dir, startDist, endDist, fl, sunVisibility, ambientVisibility);
 }
 
 /*
@@ -763,6 +769,37 @@ vec3 applyAerialPerspective(vec3 color, vec3 playerPos) {
 #else
     return color;
 #endif
+}
+
+/*
+ * 反射の経路 (反射面から反射の先まで) のフォグ (空中遠近と高さフォグ)。radiance T + S で掛ける
+ * 画面を読む反射は composite19 のフォグより前の色を読み、composite19 はカメラから反射面までしか掛けないので、
+ * 霧で霞んだ景色の水面の映り込みだけがくっきりして上下で分かれて見えた
+ * surfacePlayer: 反射面, R: 反射の向き, surfaceDist: カメラから反射面までの距離 (景色の成分の写像は視線から続ける),
+ * len: 反射面から反射の先までの距離 (空へ抜けたら fogRenderDistance())。影は見ない (洞窟度で近似)
+ */
+void reflectionFogTerms(vec3 surfacePlayer, vec3 R, float surfaceDist, float len, out vec3 T, out vec3 S) {
+    T = vec3(1.0);
+    S = vec3(0.0);
+#if defined HAS_SKY
+    if (len <= 0.0) return;
+    float outdoor = 1.0 - getCaveFactor();
+    FogLighting fl = fogLightingSetup(R);
+    float y0 = cameraPosition.y + surfacePlayer.y;
+    float invD = fogScenicInvD();
+    float scenic = fogScenicDistance(surfaceDist + len, invD) - fogScenicDistance(surfaceDist, invD);
+    T = exp(-fogAerialExtinction(y0, y0 + R.y * len) * scenic * mix(AERIAL_OUTDOOR_MIN, 1.0, outdoor));
+    S = fl.air * (1.0 - T) * outdoor;
+    vec4 f = fogAnalyticPath(surfacePlayer - R * surfaceDist, R, surfaceDist, surfaceDist + len, fl, outdoor, max(outdoor, 0.05));
+    T *= f.a;
+    S = S * f.a + f.rgb;
+#endif
+}
+
+vec3 applyReflectionFog(vec3 radiance, vec3 surfacePlayer, vec3 R, float surfaceDist, float len) {
+    vec3 T, S;
+    reflectionFogTerms(surfacePlayer, R, surfaceDist, len, T, S);
+    return radiance * T + S;
 }
 
 // 描画距離端のフォグ率 [0,1] (1 = 完全に空へ溶ける)

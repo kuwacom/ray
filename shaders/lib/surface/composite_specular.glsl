@@ -21,6 +21,7 @@
 //@include "/lib/surface/material.glsl"
 //@include "/lib/surface/reflection.glsl"
 //@include "/lib/sky/clouds.glsl"
+//@include "/lib/sky/fog.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/surface_lights.glsl"
 
@@ -45,7 +46,15 @@ vec3 reflectionAt(ivec2 texel, float dist, vec3 R, float skyLm, float roughness,
 vec3 mirrorReflection(vec3 refl, vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dist, bool opaque, bool waterTop, float dither) {
 #if REFLECTIONS > 0
     vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, mirrorTraceDistance(), opaque, waterTop, dither);
-    if (hit.w > 0.5) refl = mix(refl, reflectionHitRadiance(hit.xy), hit.z);
+    if (hit.w > 0.5) {
+        vec3 hitRadiance = reflectionHitRadiance(hit.xy);
+        // 映り込みにも反射面から当たりまでのフォグを掛ける (composite19 はカメラから反射面までしか掛けない)
+        if (isEyeInWater == 0) {
+            float hitLen = distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos);
+            hitRadiance = applyReflectionFog(hitRadiance, playerPos, R, dist, hitLen);
+        }
+        refl = mix(refl, hitRadiance, hit.z);
+    }
 #endif
     return refl;
 }

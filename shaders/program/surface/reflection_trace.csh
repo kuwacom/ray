@@ -227,6 +227,8 @@ void main() {
     // 散らした水面は VNDF で既にぼけているので、空の SH へ寄せない
     vec3 radiance = underside ? vec3(0.0) : skyReflectionFallback(skyDir, s.skyLm, waterRough ? 0.0 : s.perceptualRoughness);
     bool skyMiss = false;
+    // 反射の先までの距離 (反射の経路のフォグ)。空とボクセルの当たりは距離が分からないので描画距離とボクセルの探索距離の半分で代える
+    float reflLen = fogRenderDistance();
 
     if (s.perceptualRoughness < SSR_ROUGHNESS_LIMIT || waterRough) {
         // 鏡面 (水・ガラス) と水面は遠くの島や岸も映るよう描画距離まで辿る
@@ -247,11 +249,17 @@ void main() {
             float voxelDist = mirror && R.y < VOXEL_FAR_MAX_SLOPE && !reflectDirOnScreen(R) ? mirrorTraceDistance() : VOXEL_REFLECTION_DISTANCE;
             // voxelRayOrigin は幾何法線の主軸で固体セルから押し出す前提 (テクスチャ法線だと横の床セルへ押し出すことがある)
             vec4 v = traceVoxelRadiance(voxelRayOrigin(playerPos, Ng), R, voxelDist, s.skyLm, true);
-            if (v.a > 0.5) radiance = v.rgb;
+            if (v.a > 0.5) {
+                radiance = v.rgb;
+                reflLen = 0.5 * voxelDist;
+            }
             found = found || v.a > 0.5;
         }
 #endif
-        if (edge > 0.0) radiance = mix(radiance, hdrFromStore(textureLod(colortex0, hit.xy, 0.0).rgb), edge);
+        if (edge > 0.0) {
+            radiance = mix(radiance, hdrFromStore(textureLod(colortex0, hit.xy, 0.0).rgb), edge);
+            reflLen = mix(reflLen, distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos), edge);
+        }
         // 何にも当たらず空へ抜けた鏡面の反射は、同じ方向の空の画素 (雲込み) を映す。空は無限遠なので面の位置によらず
         // カメラから見た R 方向の画素と同じ。LUT の空 (雲なし) のままだと、昼の水面の遠くが一様な水色の帯になり
         // 雲の映り込みが無かった
@@ -262,6 +270,10 @@ void main() {
             else radiance = skyPixelReflection(skyDir, s.skyLm, radiance);
         }
     }
+
+    // 反射に映る景色にも、反射面から反射の先までのフォグを掛ける (辿った反射だけ。水中の全反射と、composite2 が空を引き直す鏡の水面は除く)
+    bool traced = s.perceptualRoughness < SSR_ROUGHNESS_LIMIT || waterRough;
+    if (traced && !underside && !skyMiss && isEyeInWater == 0) radiance = applyReflectionFog(radiance, playerPos, R, dist, reflLen);
 
     if (s.perceptualRoughness >= MIRROR_ROUGHNESS) {
         float maxLum = REFLECTION_MAX_EXPOSED / getExposure();

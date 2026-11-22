@@ -325,8 +325,12 @@ void main() {
         float skyWeight;
         vec4 rs = sampleWaterReflection(texel, dist, skyWeight);
         vec3 fallback = below ? vec3(0.0) : skyReflectionFallback(R, lmT.y, 0.0);
+        // 空の映り込みにも描画距離までのフォグを掛ける (物の映り込みは composite / composite1 が当たりまでの距離で掛けた)
+        vec3 fogT = vec3(1.0), fogS = vec3(0.0);
+        if (!below && isEyeInWater == 0) reflectionFogTerms(surfPlayer, R, dist, fogRenderDistance(), fogT, fogS);
+        fallback = fallback * fogT + fogS;
         if (rs.a > 0.0) {
-            vec3 sky = skyWeight > 0.0 && R.y > 0.0 ? waterSkyReflection(R0, roughVar, lmT.y, lod.roughFar) : fallback;
+            vec3 sky = skyWeight > 0.0 && R.y > 0.0 ? waterSkyReflection(R0, roughVar, lmT.y, lod.roughFar) * fogT + fogS : fallback;
             refl = mix(fallback, (rs.rgb + sky * skyWeight) / rs.a, saturate(rs.a * 4.0));
         } else {
             refl = fallback;

@@ -514,7 +514,15 @@ void main() {
         vec3 R0 = reflect(-V, below ? N : waterReflectNormal(N, V));
         if (!below && !side) R0.y = abs(R0.y);
         vec4 hit = traceReflectionHit(surfView, surfPlayer, N, R0, dist, mirrorTraceDistance(), false, !below && !side, dither);
-        if (hit.w > 0.5) outMirror = vec4(reflectionHitRadiance(hit.xy), 1.0) * (hit.z * mirrorW);
+        if (hit.w > 0.5) {
+            vec3 hitRadiance = reflectionHitRadiance(hit.xy);
+            // 映り込みにも水面から当たりまでのフォグを掛ける (composite19 はカメラから水面までしか掛けない)
+            if (!below && isEyeInWater == 0) {
+                float hitLen = distance(screenToPlayer(vec3(hit.xy, texture(depthtex1, hit.xy).r)), surfPlayer);
+                hitRadiance = applyReflectionFog(hitRadiance, surfPlayer, R0, dist, hitLen);
+            }
+            outMirror = vec4(hitRadiance, 1.0) * (hit.z * mirrorW);
+        }
     #ifdef WATER_SELF_REFRACTION
         // 水面の裏に映る自分。SSR の当たりが体より手前ならそちら (体と水面の間の壁)
         if (selfT >= 0.0 && selfMirror) {
