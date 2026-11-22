@@ -86,23 +86,6 @@ float cloudNearBoost(CloudSteps s, float t) {
 #endif
 }
 
-// 光を後でまとめて求める密度のあるサンプルの数 (雲を抜けるまでに当たるサンプルは 1 画素で数個がほとんど)
-const int CLOUD_LIT_BATCH = 16;
-// 溜めるサンプル (低層と中層のマーチで同じ領域を使う。関数ごとに持つとローカルメモリが倍になって遅くなった)
-float cloudLitT[CLOUD_LIT_BATCH], cloudLitDensity[CLOUD_LIT_BATCH], cloudLitHeight[CLOUD_LIT_BATCH], cloudLitWeight[CLOUD_LIT_BATCH];
-vec2 cloudLitColumn[CLOUD_LIT_BATCH];
-
-// 低層の 1 サンプルの内散乱 x アルベド (光源・真上の積分と上の層の影)
-vec3 cloudLowInscatter(CloudContext ctx, CloudLighting l, CloudColumn col, vec2 rel, float altitude, float slope, float extinction, float cloudHeight, float dither) {
-    float h = saturate((altitude - CLOUD_R_BASE) / CLOUD_R_DEPTH);
-    vec3 lightDir = cloudRefDir(l.lightDir, CLOUD_KH, slope);
-    float odNear;
-    float odLight = cloudLowLightOD(ctx, col, rel, altitude, lightDir, dither, odNear);
-    float odSky = cloudLowSkyOD(ctx, col, rel, altitude);
-    float upperT = cloudUpperTransmittance(ctx, rel, altitude, lightDir);
-    return cloudInscatter(l, extinction, odLight, odNear, odSky, sqr(1.0 - h), upperT, cloudHeight) * CLOUD_ALBEDO;
-}
-
 // share: 区間を分けて呼ぶ時のこの区間の歩数の割合 (分けない時 1)
 CloudAccum cloudMarchLow(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, vec2 dither, float share) {
     CloudAccum acc = CloudAccum(vec3(0.0), 1.0, 0.0, 0.0);
@@ -114,66 +97,39 @@ CloudAccum cloudMarchLow(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
     CloudSteps walk = cloudStepsSetup(seg, steps);
     float y0 = cameraPosition.y;
     vec3 sums = vec3(0.0); // 距離 x 重み, 高度 x 重み, 重み
-    /*
-     * 光 (光源・真上の積分と上の層の影) は密度のあるサンプルでだけ求めるが、ワープの中で画素ごとに雲に当たる歩が違うので、
-     * 歩きの中で求めると、どれか 1 画素でも雲に当たった歩ごとにワープ全体が光の積分を待つ (1 画素あたり数歩でも、ワープでは数十歩分になる)。
-     * 重みは透過率だけで決まり光に依らないので、歩きでは密度のあるサンプルを CLOUD_LIT_BATCH 個まで溜め、歩きを抜けてから
-     * 全画素そろって光を求める。溜めきれない画素だけ、続きの歩きをもう一周する
-     */
-    // カメラが層の中にいる時は、どの画素も手前から雲の中を歩き、ワープの画素がそろって雲に当たるので、溜めずにその場で求める
-    // (溜めると、ずれの無い所でローカルメモリの読み書きだけが増えて 1 割ほど遅くなった)
-    bool litNow = seg.x <= 0.0;
-    int i = 0;
-    bool done = false;
-    while (!done) {
-        int count = 0;
-        for (; i < steps && count < CLOUD_LIT_BATCH; i++) {
-            float dt;
-            float t = cloudStepAt(walk, i, dither.x, dt);
-            float y = cloudAltitudeAt(y0, dir.y, t, yMid);
-            float slope;
-            float altitude = cloudRefAltitude(y, slope);
-            vec2 rel = dir.xz * (t * CLOUD_KH);
-            float tRef = cloudRefDistance(ctx, dir, t, altitude);
-            CloudColumn col = cloudLowColumn(cloudMapFetchLow(rel));
-            float cloudHeight;
-            float density = cloudLowDensity(ctx, col, rel, altitude, cloudDetailLod(tRef), false, cloudHeight);
-            if (density <= 0.0) continue;
+    for (int i = 0; i < steps; i++) {
+        float dt;
+        float t = cloudStepAt(walk, i, dither.x, dt);
+        float y = cloudAltitudeAt(y0, dir.y, t, yMid);
+        float slope;
+        float altitude = cloudRefAltitude(y, slope);
+        vec2 rel = dir.xz * (t * CLOUD_KH);
+        float tRef = cloudRefDistance(ctx, dir, t, altitude);
+        CloudColumn col = cloudLowColumn(cloudMapFetchLow(rel));
+        float cloudHeight;
+        float density = cloudLowDensity(ctx, col, rel, altitude, cloudDetailLod(tRef), false, cloudHeight);
+        if (density <= 0.0) continue;
 
-            float extinction = density * CLOUD_LOW_SIGMA * cloudNearBoost(walk, t);
-            // 芯の奥は実物の芯ほど濃くする (CLOUD_DEEP_GAIN)。厚い雲の向こうの地面や空が透けない
-            float deepGain = mix(CLOUD_DEEP_GAIN, 1.0, smoothstep(CLOUD_DEEP_T.x, CLOUD_DEEP_T.y, acc.transmittance));
-            float stepT = exp(-extinction * deepGain * dt * cloudRefStretch(dir, CLOUD_KH, slope));
-            float weight = acc.transmittance * (1.0 - stepT);
-            if (litNow) {
-                acc.scattering += cloudLowInscatter(ctx, l, col, rel, altitude, slope, extinction, cloudHeight, dither.y) * weight;
-            } else {
-                cloudLitT[count] = t;
-                cloudLitDensity[count] = density;
-                cloudLitHeight[count] = cloudHeight;
-                cloudLitWeight[count] = weight;
-                cloudLitColumn[count] = vec2(col.cover, col.type);
-                count++;
-            }
-            sums += vec3(tRef, altitude, 1.0) * weight;
-            acc.transmittance *= stepT;
-            if (acc.transmittance < CLOUD_MIN_TRANSMITTANCE) {
-                // 打ち切った残りを 0 にする (残りの数 % でも太陽円盤や星は雲より桁違いに明るく、厚い雲を透けて見えてしまう)
-                acc.transmittance = 0.0;
-                done = true;
-                break;
-            }
-        }
-        if (i >= steps) done = true;
-        for (int k = 0; k < count; k++) {
-            float t = cloudLitT[k];
-            float y = cloudAltitudeAt(y0, dir.y, t, yMid);
-            float slope;
-            float altitude = cloudRefAltitude(y, slope);
-            vec2 rel = dir.xz * (t * CLOUD_KH);
-            CloudColumn col = CloudColumn(cloudLitColumn[k].x, cloudLitColumn[k].y);
-            float extinction = cloudLitDensity[k] * CLOUD_LOW_SIGMA * cloudNearBoost(walk, t);
-            acc.scattering += cloudLowInscatter(ctx, l, col, rel, altitude, slope, extinction, cloudLitHeight[k], dither.y) * cloudLitWeight[k];
+        float extinction = density * CLOUD_LOW_SIGMA * cloudNearBoost(walk, t);
+        float h = saturate((altitude - CLOUD_R_BASE) / CLOUD_R_DEPTH);
+        vec3 lightDir = cloudRefDir(l.lightDir, CLOUD_KH, slope);
+        float odNear;
+        float odLight = cloudLowLightOD(ctx, col, rel, altitude, lightDir, dither.y, odNear);
+        float odSky = cloudLowSkyOD(ctx, col, rel, altitude);
+        float upperT = cloudUpperTransmittance(ctx, rel, altitude, lightDir);
+        vec3 inscatter = cloudInscatter(l, extinction, odLight, odNear, odSky, sqr(1.0 - h), upperT, cloudHeight);
+
+        // 芯の奥は実物の芯ほど濃くする (CLOUD_DEEP_GAIN)。厚い雲の向こうの地面や空が透けない
+        float deepGain = mix(CLOUD_DEEP_GAIN, 1.0, smoothstep(CLOUD_DEEP_T.x, CLOUD_DEEP_T.y, acc.transmittance));
+        float stepT = exp(-extinction * deepGain * dt * cloudRefStretch(dir, CLOUD_KH, slope));
+        float weight = acc.transmittance * (1.0 - stepT);
+        acc.scattering += inscatter * CLOUD_ALBEDO * weight;
+        sums += vec3(tRef, altitude, 1.0) * weight;
+        acc.transmittance *= stepT;
+        if (acc.transmittance < CLOUD_MIN_TRANSMITTANCE) {
+            // 打ち切った残りを 0 にする (残りの数 % でも太陽円盤や星は雲より桁違いに明るく、厚い雲を透けて見えてしまう)
+            acc.transmittance = 0.0;
+            break;
         }
     }
     cloudAccumFinish(acc, sums, ctx, dir, seg.x);
@@ -326,62 +282,40 @@ CloudAccum cloudMarchMid(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
     CloudSteps walk = cloudStepsSetup(seg, steps);
     float y0 = cameraPosition.y;
     vec3 sums = vec3(0.0);
-    // 光は低層 (cloudMarchLow) と同じく、密度のあるサンプルを溜めて歩きの後にまとめて求める
-    int i = 0;
-    bool done = false;
-    while (!done) {
-        int count = 0;
-        for (; i < steps && count < CLOUD_LIT_BATCH; i++) {
-            float dt;
-            float t = cloudStepAt(walk, i, dither.x, dt);
-            float y = cloudAltitudeAt(y0, dir.y, t, yMid);
-            float slope;
-            float altitude = cloudRefAltitude(y, slope);
-            vec2 rel = dir.xz * (t * CLOUD_KH);
-            float tRef = cloudRefDistance(ctx, dir, t, altitude);
-            float cover = cloudMapFetchMid(rel) * CLOUD_COVER_RANGE;
-            float grainHeight;
-            float density = cloudMidDensity(ctx, cover, rel, altitude, tRef < CLOUD_DETAIL_FADE.y, grainHeight);
-            if (density <= 0.0) continue;
+    for (int i = 0; i < steps; i++) {
+        float dt;
+        float t = cloudStepAt(walk, i, dither.x, dt);
+        float y = cloudAltitudeAt(y0, dir.y, t, yMid);
+        float slope;
+        float altitude = cloudRefAltitude(y, slope);
+        vec2 rel = dir.xz * (t * CLOUD_KH);
+        float tRef = cloudRefDistance(ctx, dir, t, altitude);
+        float cover = cloudMapFetchMid(rel) * CLOUD_COVER_RANGE;
+        float grainHeight;
+        float density = cloudMidDensity(ctx, cover, rel, altitude, tRef < CLOUD_DETAIL_FADE.y, grainHeight);
+        if (density <= 0.0) continue;
 
-            float extinction = density * CLOUD_MID_SIGMA * cloudNearBoost(walk, t);
-            float stepT = exp(-extinction * dt * cloudRefStretch(dir, CLOUD_KH, slope));
-            float weight = acc.transmittance * (1.0 - stepT);
-            cloudLitT[count] = t;
-            cloudLitDensity[count] = density;
-            cloudLitHeight[count] = grainHeight;
-            cloudLitWeight[count] = weight;
-            cloudLitColumn[count].x = cover;
-            count++;
-            sums += vec3(tRef, altitude, 1.0) * weight;
-            acc.transmittance *= stepT;
-            if (acc.transmittance < CLOUD_MIN_TRANSMITTANCE) {
-                // 打ち切った残りを 0 にする (残りの数 % でも太陽円盤や星は雲より桁違いに明るく、厚い雲を透けて見えてしまう)
-                acc.transmittance = 0.0;
-                done = true;
-                break;
-            }
-        }
-        if (i >= steps) done = true;
-        for (int k = 0; k < count; k++) {
-            float t = cloudLitT[k];
-            float y = cloudAltitudeAt(y0, dir.y, t, yMid);
-            float slope;
-            float altitude = cloudRefAltitude(y, slope);
-            vec2 rel = dir.xz * (t * CLOUD_KH);
-            float cover = cloudLitColumn[k].x;
-            float extinction = cloudLitDensity[k] * CLOUD_MID_SIGMA * cloudNearBoost(walk, t);
-            float h = saturate((altitude - CLOUD_R_MID_BASE) / CLOUD_R_MID_DEPTH);
-            vec3 lightDir = cloudRefDir(l.lightDir, CLOUD_KH, slope);
-            float odLight = cloudMidLightOD(ctx, cover, rel, altitude, lightDir, dither.y);
-            // 真上は層の上端までの 1 歩で足りる
-            float above = CLOUD_R_MID_TOP - altitude;
-            float odSky = cloudMidDensity(ctx, cover, rel, altitude + above * 0.5, false) * above * CLOUD_MID_SIGMA;
-            float upperT = cloudUpperTransmittance(ctx, rel, altitude, lightDir);
-            // 地面の照り返しは低層の雲にさえぎられるので弱める
-            // 粒の下側を沈めて、粒ごとに陰影を付ける (層の中の高さだけで沈めると、陰の無い白い粒が並んで見える)
-            vec3 inscatter = cloudInscatter(l, extinction, odLight, 0.0, odSky, 0.3 * (1.0 - h), upperT, CLOUD_MID_GRAIN_SHADE + (1.0 - CLOUD_MID_GRAIN_SHADE) * cloudLitHeight[k]);
-            acc.scattering += inscatter * CLOUD_ALBEDO * cloudLitWeight[k];
+        float extinction = density * CLOUD_MID_SIGMA * cloudNearBoost(walk, t);
+        float h = saturate((altitude - CLOUD_R_MID_BASE) / CLOUD_R_MID_DEPTH);
+        vec3 lightDir = cloudRefDir(l.lightDir, CLOUD_KH, slope);
+        float odLight = cloudMidLightOD(ctx, cover, rel, altitude, lightDir, dither.y);
+        // 真上は層の上端までの 1 歩で足りる
+        float above = CLOUD_R_MID_TOP - altitude;
+        float odSky = cloudMidDensity(ctx, cover, rel, altitude + above * 0.5, false) * above * CLOUD_MID_SIGMA;
+        float upperT = cloudUpperTransmittance(ctx, rel, altitude, lightDir);
+        // 地面の照り返しは低層の雲にさえぎられるので弱める
+        // 粒の下側を沈めて、粒ごとに陰影を付ける (層の中の高さだけで沈めると、陰の無い白い粒が並んで見える)
+        vec3 inscatter = cloudInscatter(l, extinction, odLight, 0.0, odSky, 0.3 * (1.0 - h), upperT, CLOUD_MID_GRAIN_SHADE + (1.0 - CLOUD_MID_GRAIN_SHADE) * grainHeight);
+
+        float stepT = exp(-extinction * dt * cloudRefStretch(dir, CLOUD_KH, slope));
+        float weight = acc.transmittance * (1.0 - stepT);
+        acc.scattering += inscatter * CLOUD_ALBEDO * weight;
+        sums += vec3(tRef, altitude, 1.0) * weight;
+        acc.transmittance *= stepT;
+        if (acc.transmittance < CLOUD_MIN_TRANSMITTANCE) {
+            // 打ち切った残りを 0 にする (残りの数 % でも太陽円盤や星は雲より桁違いに明るく、厚い雲を透けて見えてしまう)
+            acc.transmittance = 0.0;
+            break;
         }
     }
     cloudAccumFinish(acc, sums, ctx, dir, seg.x);
