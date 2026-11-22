@@ -153,9 +153,9 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
     // 3D の座標。上ほど風下へずらす (風のシアで雲頂が傾く)
     vec3 p = vec3(q.x, altitude, q.y) + ctx.evolve;
     p.xz -= CLOUD_WIND_DIR * (h * CLOUD_R_DEPTH * CLOUD_SHEAR);
-    vec3 curl = texture(cloudDetailTex, p / CLOUD_CURL_PERIOD).gba * 2.0 - 1.0;
+    vec3 curl = cloudTexLod(cloudDetailTex, p / CLOUD_CURL_PERIOD).gba * 2.0 - 1.0;
     // 2D の被覆を高さごとに少しずらして読み、セルの縁が垂直な壁にならないようにする (側面がふくらみながら上る)
-    vec4 cells = texture(cloudNoiseTex, (q + curl.xz * CLOUD_FOOTPRINT_WARP) / CLOUD_CELL_PERIOD);
+    vec4 cells = cloudTexLod(cloudNoiseTex, (q + curl.xz * CLOUD_FOOTPRINT_WARP) / CLOUD_CELL_PERIOD);
     float wStrat = cloudStratusWeight(col.type);
 
     // 雲底の高さ: 地域ごとの凝結高度の差 (天気図の規模でゆっくり変わる) + 層状の雲の底の波打ち + 雲底の近くだけの乱流
@@ -173,7 +173,7 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
     // 底の近くの、視線方向のサンプル (detail > 0) だけで読む。ちぎれは雲底に集中させた curl の浸食で作る
     float raggedRange = (2.0 * CLOUD_BASE_RAGGED + CLOUD_BASE_RAMP) / CLOUD_R_DEPTH;
     if (detail > 0.0 && hb < raggedRange) {
-        float ragged = texture(cloudNoiseTex, q / (CLOUD_CELL_PERIOD / 16.0) + vec2(0.29, 0.61)).g * (2.0 * CLOUD_BASE_RAGGED / CLOUD_R_DEPTH);
+        float ragged = cloudTexLod(cloudNoiseTex, q / (CLOUD_CELL_PERIOD / 16.0) + vec2(0.29, 0.61)).g * (2.0 * CLOUD_BASE_RAGGED / CLOUD_R_DEPTH);
         bottom = linearStep(ragged, ragged + CLOUD_BASE_RAMP / CLOUD_R_DEPTH, hb);
     }
 
@@ -184,12 +184,12 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
     float rainLook = smoothstep(CLOUD_HAZE_RAIN.x, CLOUD_HAZE_RAIN.y, ctx.rain);
     // 視線方向のサンプル (detail > 0) だけで作る。薄いので光・空の光学的深さと雲影への寄与は省く (断片雲のコストを半分ほどに)
     if (CLOUD_FRACTUS_AMOUNT > 0.0 && detail > 0.0 && h < 1.0 && hb < CLOUD_FRACTUS_TOP) {
-        vec4 group = texture(cloudNoiseTex, q / CLOUD_CELL_PERIOD + vec2(0.5, 0.25));
+        vec4 group = cloudTexLod(cloudNoiseTex, q / CLOUD_CELL_PERIOD + vec2(0.5, 0.25));
         // 晴れ間の真ん中 (被覆 0) と一面の雲の中には出さない
         float amount = CLOUD_FRACTUS_COVER * (0.75 + 0.25 * CLOUD_FRACTUS_AMOUNT) * linearStep(CLOUD_FRACTUS_GROUP.x, CLOUD_FRACTUS_GROUP.y, group.g)
                      * smoothstep(0.03, 0.2, col.cover) * (1.0 - smoothstep(0.8, 1.15, col.cover));
         if (amount > 0.0) {
-            float n = texture(cloudShapeTex, p / CLOUD_FRACTUS_PERIOD * CLOUD_FRACTUS_STRETCH + vec3(0.21, 0.47, 0.83)).r * 0.75 + cells.a * 0.25;
+            float n = cloudTexLod(cloudShapeTex, p / CLOUD_FRACTUS_PERIOD * CLOUD_FRACTUS_STRETCH + vec3(0.21, 0.47, 0.83)).r * 0.75 + cells.a * 0.25;
             float frag = linearStep(1.0 - amount, 1.0 - amount + 0.2, n);
             // 小片ほど平たい。上へ細りながら消える
             float fractusX = hb / (CLOUD_FRACTUS_TOP * (0.35 + 0.65 * frag));
@@ -198,7 +198,7 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
             fractusHeight = mix(0.5, 1.0, saturate(fractusX));
             if (f > 0.0 && detail > 0.0) {
                 // 縁は細かい浸食でほつれさせる (底の巻き上がりと同じ curl の歪み)
-                float e = texture(cloudDetailTex, (p + curl * CLOUD_CURL_AMOUNT) / CLOUD_DETAIL_PERIOD).r;
+                float e = cloudTexLod(cloudDetailTex, (p + curl * CLOUD_CURL_AMOUNT) / CLOUD_DETAIL_PERIOD).r;
                 f -= (1.0 - e) * (0.6 * CLOUD_LOW_EROSION) * min(detail * 2.5, 1.0);
             }
             // 縁の浸食が弱まる 8-13 km で消す (遠くで急に途切れないように。12-18 km まで残すと、ほつれの無い滑らかな小片が
@@ -219,7 +219,7 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
         float cumulus = -CLOUD_HAZE_REACH, cumulusX = 1.0, cumulusSize = 1.0;
         if (wStrat < 1.0) {
             // 塔の塊のノイズはここで読み、下の塔の削りでも使う
-            turret = texture(cloudShapeTex, p / (CLOUD_SHAPE_PERIOD * CLOUD_TURRET_SCALE) + CLOUD_TURRET_NOISE_OFFSET).g;
+            turret = cloudTexLod(cloudShapeTex, p / (CLOUD_SHAPE_PERIOD * CLOUD_TURRET_SCALE) + CLOUD_TURRET_NOISE_OFFSET).g;
             float lumpV = (turret - 0.5) * CLOUD_LUMP_V;
             // 対流の強さの 2 乗で伸ばす: 晴れた日の積雲はふつう背より幅が広い扁平雲・並雲で、雄大雲は対流がかなり強い時だけ
             // (一次だと並の日でも 1.5 km 級の丸い塊が並び、綿玉のように見えた)
@@ -240,7 +240,7 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
             // 層積雲: 片方向に引き伸ばしたセルとなめらかな fbm を混ぜ、ロール状の塊とその間の隙間を作る
             // ロールも積雲のセルと同じく高さごとに揺らして読む (2D のままだと側面が垂直な壁になり、
             // 雷雨の日に平らな頂と直線の縁の明るい面が見えた)
-            float roll = texture(cloudNoiseTex, (q + curl.xz * CLOUD_FOOTPRINT_WARP) / CLOUD_ROLL_PERIOD).r;
+            float roll = cloudTexLod(cloudNoiseTex, (q + curl.xz * CLOUD_FOOTPRINT_WARP) / CLOUD_ROLL_PERIOD).r;
             float v = mix(cells.r, roll * 0.7 + cells.g * 0.3, wStrat);
             float footprint = linearStep(1.0 - col.cover, 1.0 - col.cover + CLOUD_COVER_SOFTNESS, v);
             // 頂は縁ほど低い (足跡のまま一定の高さだと、上から見て垂直な壁の箱が並んだ)。小さなセルで頂を波打たせる
@@ -258,7 +258,7 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
     float stormCore = 0.0;
     vec2 s = vec2(-1.0);
     if (wCb > 0.0) {
-        s = texture(cloudShapeTex, p / CLOUD_SHAPE_PERIOD).rg;
+        s = cloudTexLod(cloudShapeTex, p / CLOUD_SHAPE_PERIOD).rg;
         float hc = (altitude - CLOUD_R_BASE - lift * CLOUD_R_DEPTH) / (CLOUD_R_CB_TOP - CLOUD_R_BASE);
         float xCb;
         // 嵐の芯は天気図 (256 m の格子の双一次補間) のなめらかな面なので、そのまま等値面を取ると塔の側面に直線の縁の平らな面が出た。
@@ -266,7 +266,7 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
         stormCore = cloudStormCore(cloudMapFetchType(rel + curl.xz * CLOUD_CB_WARP));
         float cb = cloudCumulonimbusShape(stormCore, rel, hc, cells, s.g, xCb) * wCb;
         // 塔の側面の大きなこぶ (0.6-1.5 km)。積雲のこぶ (200-400 m) は 15 km 先では画素以下になり、遠い塔がなめらかな塊に見えた
-        float tower = texture(cloudShapeTex, p / (CLOUD_SHAPE_PERIOD * CLOUD_CB_LUMP_SCALE) + vec3(0.61, 0.27, 0.05)).r;
+        float tower = cloudTexLod(cloudShapeTex, p / (CLOUD_SHAPE_PERIOD * CLOUD_CB_LUMP_SCALE) + vec3(0.61, 0.27, 0.05)).r;
         cb -= (1.0 - tower) * CLOUD_CB_LUMP_EROSION * (1.0 - 0.6 * smoothstep(0.55, 0.8, hc));
         if (cb > max(cloudiness, 0.0)) {
             cloudiness = cb;
@@ -289,9 +289,9 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
     if (cloudiness <= -hazeReach) { cloudHeight = fractusHeight; return fractus; }
 
 #ifdef CLOUD_CB
-    if (s.x < 0.0) s = texture(cloudShapeTex, p / CLOUD_SHAPE_PERIOD).rg;
+    if (s.x < 0.0) s = cloudTexLod(cloudShapeTex, p / CLOUD_SHAPE_PERIOD).rg;
 #else
-    vec2 s = texture(cloudShapeTex, p / CLOUD_SHAPE_PERIOD).rg;
+    vec2 s = cloudTexLod(cloudShapeTex, p / CLOUD_SHAPE_PERIOD).rg;
 #endif
     // 積雲は Worley 寄りのもこもこ、層積雲は Perlin 寄りのなめらかな塊
     float shape = mix(s.r, s.g, (1.0 - wStrat) * 0.7);
@@ -305,12 +305,12 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
     if (d <= -hazeReach) { cloudHeight = fractusHeight; return fractus; }
     // 塔: 積雲の上半分を数百 m の丸い塊 (上昇気流の泡) の積み重なりにする。2D の足跡を縦に伸ばした側面は
     // 縦の幕の筋に見えるので、3D の Worley の塊で側面と頂を区切り、こぶごとに陰を作る (平らな底は残す)
-    if (turret < 0.0) turret = texture(cloudShapeTex, p / (CLOUD_SHAPE_PERIOD * CLOUD_TURRET_SCALE) + CLOUD_TURRET_NOISE_OFFSET).g;
+    if (turret < 0.0) turret = cloudTexLod(cloudShapeTex, p / (CLOUD_SHAPE_PERIOD * CLOUD_TURRET_SCALE) + CLOUD_TURRET_NOISE_OFFSET).g;
     d -= cloudLobeErosion(turret, coreBody) * CLOUD_TURRET_EROSION * mix(CLOUD_TURRET_BASE, 1.0, smoothstep(0.0, 0.6, x)) * (1.0 - wStrat) * (1.0 - wCb);
     if (d <= -hazeReach) { cloudHeight = fractusHeight; return fractus; }
     // 中間スケールのこぶ (200-400 m): 大きな塊の表面にカリフラワーの段を付ける。
     // 光のマーチにも効くので、こぶごとに陰ができて立体に見える
-    float billow = texture(cloudShapeTex, p / (CLOUD_SHAPE_PERIOD * CLOUD_BILLOW_SCALE) + vec3(0.37, 0.11, 0.73)).g;
+    float billow = cloudTexLod(cloudShapeTex, p / (CLOUD_SHAPE_PERIOD * CLOUD_BILLOW_SCALE) + vec3(0.37, 0.11, 0.73)).g;
     // 雲頂ほど強く削り、上へ盛り上がるこぶの段を際立たせる (底の近くは平らなまま)
     float billowAmount = CLOUD_BILLOW_EROSION * mix(CLOUD_BILLOW_PROFILE.x, CLOUD_BILLOW_PROFILE.y, smoothstep(0.2, 0.9, x));
 #ifdef CLOUD_CB
@@ -325,9 +325,9 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
         float curlWeight = mix(1.0, CLOUD_CURL_TOP, smoothstep(0.0, 0.6, x));
         vec3 dp = p + curl * (CLOUD_CURL_AMOUNT * curlWeight);
         // 周期の違う 2 オクターブを重ねて Worley のセルの規則性を崩す。細かいオクターブは近くだけ
-        float e = texture(cloudDetailTex, dp / CLOUD_DETAIL_PERIOD).r;
+        float e = cloudTexLod(cloudDetailTex, dp / CLOUD_DETAIL_PERIOD).r;
         float fine = saturate(detail * 2.0 - 1.0);
-        if (fine > 0.0) e = mix(e, e * 0.7 + texture(cloudDetailTex, dp / (CLOUD_DETAIL_PERIOD / 3.0)).r * 0.3, fine);
+        if (fine > 0.0) e = mix(e, e * 0.7 + cloudTexLod(cloudDetailTex, dp / (CLOUD_DETAIL_PERIOD / 3.0)).r * 0.3, fine);
         // Worley の谷を削って粒を残す (カリフラワー)。山を削る「ちぎれ」は薄い所に穴の網目 (蜂の巣模様) が透けるので使わず、
         // 底のちぎれは curl の歪みだけで作る
         // 縁 (密度の低い所) だけを削る。中まで削ると斜めの光でセル模様が透けて見える
@@ -376,11 +376,11 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
     return density;
 #else
     // 2D 押し出し: 平面の被覆をそのまま縦に伸ばし、断面を角の丸い箱にする
-    vec4 cells = texture(cloudNoiseTex, q / CLOUD_CELL_PERIOD);
+    vec4 cells = cloudTexLod(cloudNoiseTex, q / CLOUD_CELL_PERIOD);
     float footprint = linearStep(1.0 - col.cover, 1.0 - col.cover + CLOUD_COVER_SOFTNESS, cells.r);
     cloudHeight = h;
     float d = footprint - cloud2dShoulder(h);
-    if (detail > 0.0) d -= (1.0 - texture(cloudNoiseTex, q / (CLOUD_CELL_PERIOD / 12.0)).a) * 0.2 * detail;
+    if (detail > 0.0) d -= (1.0 - cloudTexLod(cloudNoiseTex, q / (CLOUD_CELL_PERIOD / 12.0)).a) * 0.2 * detail;
     return saturate(d * 2.5) * ctx.densityScale;
 #endif
 }
@@ -419,13 +419,13 @@ float cloudMidDensity(CloudContext ctx, float cover, vec2 rel, float altitude, b
     // 雨の前後に増える中層は一様な高層雲として広げる (雨上がりの rainWetness が残る間に高積雲の粒のまま増やすと、
     // 低層の雲の周りに縁のくっきりした白い欠片が散らばって見えた)
     float stratus = max(smoothstep(0.6, 1.0, cover), linearStep(CLOUD_MID_RAIN_VEIL.x, CLOUD_MID_RAIN_VEIL.y, ctx.reshapeLight));
-    vec4 n = texture(cloudNoiseTex, q / CLOUD_MID_PERIOD);
+    vec4 n = cloudTexLod(cloudNoiseTex, q / CLOUD_MID_PERIOD);
     float patches = linearStep(1.0 - cover, 1.0 - cover + CLOUD_MID_PATCH_SOFTNESS, n.g);
     // 高積雲: 細かいセルの一つ一つを、中心ほど背の高い小さなドームにする (うろこ状の小塊。壁のような縁を作らない)
     // 被覆が増えるほど粒どうしをつなげて、でこぼこした一枚の層にする (粒の隙間が穴の模様として透けないように)
     // 粒は風と直交する向きに伸ばして列 (さざ波) に並べ、なめらかな fbm を混ぜて Worley のセルの角張った輪郭を丸める
     // (セルのままだと角張った小片が散らばる点描に見えた)。倍率 0.5 は CLOUD_MID_TILE の畳みで継ぎ目が出ない値
-    float cell = texture(cloudNoiseTex, q / CLOUD_MID_PERIOD * vec2(1.0, 0.5)).a;
+    float cell = cloudTexLod(cloudNoiseTex, q / CLOUD_MID_PERIOD * vec2(1.0, 0.5)).a;
     float grain = smoothstep(mix(0.25, -0.3, stratus), mix(0.85, 0.5, stratus), cell * 0.75 + n.g * 0.25) * patches;
     float x = (h - CLOUD_AC_BASE) / (0.6 * grain + 1e-3);
     float altocumulus = grain * linearStep(CLOUD_AC_BASE, CLOUD_AC_BASE + 0.05, h) * saturate(1.0 - x * x);
@@ -437,11 +437,11 @@ float cloudMidDensity(CloudContext ctx, float cover, vec2 rel, float altitude, b
     grainHeight = mix(saturate(x), h, stratus);
 
     vec3 p = vec3(q.x, altitude, q.y) + ctx.evolve * 0.5;
-    float d = cloudiness - (1.0 - texture(cloudShapeTex, p / CLOUD_MID_SHAPE_PERIOD).g) * mix(CLOUD_MID_ERODE.x, 0.3, stratus) * CLOUD_MID_EROSION;
+    float d = cloudiness - (1.0 - cloudTexLod(cloudShapeTex, p / CLOUD_MID_SHAPE_PERIOD).g) * mix(CLOUD_MID_ERODE.x, 0.3, stratus) * CLOUD_MID_EROSION;
     if (d <= 0.0) return 0.0;
     if (detail) {
         float edge = 1.0 - smoothstep(0.0, CLOUD_DETAIL_REACH, d);
-        d -= (1.0 - texture(cloudDetailTex, p / CLOUD_MID_DETAIL_PERIOD).r) * edge * (CLOUD_MID_ERODE.y * CLOUD_MID_EROSION);
+        d -= (1.0 - cloudTexLod(cloudDetailTex, p / CLOUD_MID_DETAIL_PERIOD).r) * edge * (CLOUD_MID_ERODE.y * CLOUD_MID_EROSION);
         if (d <= 0.0) return 0.0;
     }
     // 低層 (縁で急に立ち上げる 3 乗) より柔らかく立ち上げる。遠い薄い小塊は輪郭がぼやけて見える
@@ -461,7 +461,7 @@ float cloudMidDensity(CloudContext ctx, float cover, vec2 rel, float altitude, b
 
 // 中層が空に占める割合 (粒を均した粗い被覆)。下の層に落とす影に使う
 float cloudMidCoverage(CloudContext ctx, float cover, vec2 rel) {
-    float g = texture(cloudNoiseTex, (rel + ctx.midOrigin) / CLOUD_MID_PERIOD).g;
+    float g = cloudTexLod(cloudNoiseTex, (rel + ctx.midOrigin) / CLOUD_MID_PERIOD).g;
     float stratus = max(smoothstep(0.6, 1.0, cover), linearStep(CLOUD_MID_RAIN_VEIL.x, CLOUD_MID_RAIN_VEIL.y, ctx.reshapeLight));
     float patches = linearStep(1.0 - cover, 1.0 - cover + CLOUD_MID_PATCH_SOFTNESS, g);
     float altostratus = linearStep(0.3, 0.8, cover * (0.75 + 0.5 * g));
@@ -482,7 +482,7 @@ float cloudHighExtinction(CloudContext ctx, float cover, vec2 rel, float altitud
     vec2 q = rel + ctx.highOrigin;
     // 低い所ほど風下の房から落ちてきた氷晶を読む = 筋が房から風上側へ傾いて垂れる
     q += CLOUD_HIGH_WIND_DIR * ((1.0 - h) * CLOUD_CIRRUS_FALL_SHEAR);
-    vec4 broad = texture(cloudNoiseTex, q / CLOUD_HIGH_PATCH_PERIOD);
+    vec4 broad = cloudTexLod(cloudNoiseTex, q / CLOUD_HIGH_PATCH_PERIOD);
     // 巻雲は空一面ではなく群れで現れる
     float patches = linearStep(0.45, 0.85, broad.g + 0.35 * (cover - 0.5));
     // 風向き (2, 1) に回した座標 (x 風下, y 横)。東西のままだと朝夕に筋が太陽へ放射状に集まって光線のように見える。
@@ -492,7 +492,7 @@ float cloudHighExtinction(CloudContext ctx, float cover, vec2 rel, float altitud
     if (patches > 0.0) {
         // 房: 3D Perlin-Worley を風下に伸ばして読む。高さでも形が変わるので、層を抜ける視線ごとに違う断面が積まれる
         vec3 pc = vec3(wq.x / CLOUD_CIRRUS_ALONG, altitude / CLOUD_CIRRUS_VERTICAL, wq.y / CLOUD_CIRRUS_ACROSS);
-        vec2 s = texture(cloudShapeTex, pc).rg;
+        vec2 s = cloudTexLod(cloudShapeTex, pc).rg;
         float threshold = 1.0 - 0.6 * cover;
         float tuft = s.r * 0.75 + broad.g * 0.25;
         float body = smoothstep(threshold, threshold + 0.22, tuft) * patches;
@@ -502,7 +502,7 @@ float cloudHighExtinction(CloudContext ctx, float cover, vec2 rel, float altitud
             // 繊維: 細かい Worley を風下に伸ばし、房の形状ノイズで曲げて密度に掛ける (輪郭は房の柔らかいまま、中に糸の濃淡)
             vec3 warp = vec3(s.g - 0.5, 0.0, s.r - 0.5) * 2.0;
             vec3 pf = vec3(wq.x / CLOUD_CIRRUS_FIBER_ALONG, altitude / CLOUD_CIRRUS_FIBER_VERTICAL, wq.y / CLOUD_CIRRUS_FIBER_ACROSS) + warp * CLOUD_CIRRUS_FIBER_CURL;
-            float fiber = texture(cloudDetailTex, pf).r;
+            float fiber = cloudTexLod(cloudDetailTex, pf).r;
             // 遠くは繊維が画素より細かくちらつくので均す
             fiber = mix(fiber, 0.6, smoothstep(CLOUD_CIRRUS_FIBER_FADE_NEAR, CLOUD_CIRRUS_FIBER_DIST, dist));
             cirrus *= mix(CLOUD_CIRRUS_FIBER_MIN, 1.0, fiber);
@@ -515,7 +515,7 @@ float cloudHighExtinction(CloudContext ctx, float cover, vec2 rel, float altitud
     float ccPatch = linearStep(0.9 - 0.1 * cover, 1.05 - 0.1 * cover, broad.r + 0.1 * (broad.g - 0.5));
     float cirrocumulus = 0.0;
     if (ccPatch > 0.0) {
-        float grain = texture(cloudNoiseTex, q / CLOUD_CC_PERIOD * vec2(1.0, 2.0)).a;
+        float grain = cloudTexLod(cloudNoiseTex, q / CLOUD_CC_PERIOD * vec2(1.0, 2.0)).a;
         float grainFade = smoothstep(CLOUD_CC_GRAIN_FADE_NEAR, CLOUD_CC_GRAIN_FADE_FAR, dist);
         cirrocumulus = mix(mix(0.3, 1.0, smoothstep(0.15, 0.85, grain)), 0.6, grainFade) * sqr(ccPatch) * smoothstep(0.65, 0.8, h) * (1.0 - smoothstep(0.92, 1.0, h));
     }

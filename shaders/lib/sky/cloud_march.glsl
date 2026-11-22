@@ -434,7 +434,7 @@ CloudAccum cloudMarchShaft(CloudContext ctx, CloudLighting l, vec3 dir, float ma
         float core = cloudStormCore(type) * cloudCumulonimbusWeight(type);
         if (core <= 0.0) continue;
         // 雨の強弱の筋と、地面に近いほど少し蒸発して薄れる
-        float streak = 0.5 + texture(cloudNoiseTex, (rel + ctx.lowOrigin) / (CLOUD_CELL_PERIOD * 0.5) * vec2(1.0, 3.0)).g;
+        float streak = 0.5 + cloudTexLod(cloudNoiseTex, (rel + ctx.lowOrigin) / (CLOUD_CELL_PERIOD * 0.5) * vec2(1.0, 3.0)).g;
         float tRef = cloudRefDistance(ctx, dir, t, altitude);
         // 手前の打ち切り (CLOUD_SHAFT_NEAR) から距離をかけて濃くする。急に始めると、雲底がその距離より近くなる仰角を境に
         // 雨の幕の有無が切り替わり、幕の向こうの積乱雲に直線の縁の明るい面が出た
