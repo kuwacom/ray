@@ -33,7 +33,8 @@
 
 | 設定 | 既定 | 値の候補 |
 |---|---|---|
-| VOXEL_VOLUME | 2 | 0, 1, 2, 3 |
+| VOXEL_VOLUME | 2 | 0, 1, 2, 3, 4 |
+| VOXEL_CLIPMAP_LEVELS | 0 | 0, 1, 2, 3, 4 |
 | VOXEL_RAY_LOD_MODE | 0 | 0, 1, 2 |
 | VOXEL_RAY_LOD_NEAR | 32 | 16, 24, 32, 48, 64, 96 |
 | VOXEL_RAY_LOD_FAR | 64 | 32, 48, 64, 96, 128 |
@@ -623,4 +624,4 @@
 | ANALOG_CHROMA | ON | ON / OFF |
 | ANALOG_C_CHROMA_STRENGTH | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0 |
 | ANALOG_C_CHROMA_UPSAMPLE_MODE | 0 | 0, 1 |
-| DEBUG_VIEW | 0 | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 |
+| DEBUG_VIEW | 0 | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 |

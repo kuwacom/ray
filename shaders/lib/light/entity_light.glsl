@@ -35,8 +35,8 @@ const float ENTITY_ACC_SCALE = 256.0;  // セル内位置の固定小数点倍�
 bool entityLightsClosed() { return frameData.lightStats.z != 0u; }
 
 uint entityCellKey(ivec3 cell) {
-    // x, z は最大 384 (9bit), y は最大 128 (7bit)。0 を空きの印にするため +1
-    return (uint(cell.x) | (uint(cell.y) << 9u) | (uint(cell.z) << 16u)) + 1u;
+    // x, z は最大 384 (9bit), y は最大 256 (8bit、立方体の窓)。0 を空きの印にするため +1
+    return (uint(cell.x) | (uint(cell.y) << 9u) | (uint(cell.z) << 17u)) + 1u;
 }
 
 uint entityAccSlot(uint h, int i) {

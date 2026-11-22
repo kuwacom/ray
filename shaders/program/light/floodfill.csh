@@ -53,6 +53,7 @@
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_clip.glsl"
 #include "/lib/light/trace.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/light/light_select.glsl"
@@ -73,6 +74,8 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
     const ivec3 workGroups = ivec3(24, 12, 24);
 #elif VOXEL_VOLUME == 2
     const ivec3 workGroups = ivec3(32, 16, 32);
+#elif VOXEL_VOLUME == 4
+    const ivec3 workGroups = ivec3(32, 32, 32);
 #else
     const ivec3 workGroups = ivec3(48, 16, 48);
 #endif

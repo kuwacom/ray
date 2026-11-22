@@ -106,6 +106,7 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_clip.glsl"
 #include "/lib/light/trace.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_select.glsl"

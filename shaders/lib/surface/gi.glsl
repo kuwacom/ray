@@ -108,7 +108,15 @@ float giVoxelSkyGate(float skyLm) { return smoothstep(0.0, GI_SKY_GATE_LIGHTMAP,
  * 幅は各軸の長さの 3/8 まで (voxelEdgeFade)
  */
 #if GI_MODE == 3
+#if VOXEL_CLIPMAP_LEVELS > 0
+// 粗い段 (lib/light/voxel_clip.glsl) があれば、その最も粗い段の端で溶かす (立方体なので上下も同じ)
+float giVoxelWeight(vec3 playerPos) {
+    float r = float(128 << VOXEL_CLIPMAP_LEVELS) - float(2 << VOXEL_CLIPMAP_LEVELS);
+    return saturate((r - maxOf(abs(playerPos))) / float(GI_VOXEL_FADE));
+}
+#else
 float giVoxelWeight(vec3 playerPos) { return voxelEdgeFade(playerToVoxel(playerPos), float(GI_VOXEL_FADE)); }
+#endif
 #endif
 
 // RSM は可視性を見ないので、スカイライトがこの範囲で 0 -> 1 になるように絞る (deferred10)。deferred30 が SH から引く地面の分も同じ絞り

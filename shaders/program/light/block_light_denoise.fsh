@@ -63,6 +63,7 @@
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_clip.glsl"
 #include "/lib/light/trace.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/buffers/global_lights.glsl"

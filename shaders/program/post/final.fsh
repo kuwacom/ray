@@ -23,6 +23,7 @@
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/floodfill.glsl"
 //@include "/lib/light/voxel.glsl"
+//@include "/lib/light/voxel_clip.glsl"
 //@include "/lib/buffers/formats.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/surface/gi.glsl"
@@ -87,6 +88,8 @@
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_clip.glsl"
 #include "/lib/buffers/formats.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/surface/gi.glsl"
@@ -152,6 +155,23 @@ vec3 debugView(ivec2 texel, vec3 color) {
     return vec3(abs(vel) * 0.25, texelFetch(colortex15, texel, 0).a * 0.5);
 #elif DEBUG_VIEW == 12
     return texelFetch(debugSampler, texel, 0).rgb;
+#elif DEBUG_VIEW == 13 && VOXEL_CLIPMAP_LEVELS > 0
+    // 粗い段 (lib/light/voxel_clip.glsl)。横に段を並べ、上半分は真上から見た各列の有無 (高さ方向にどこかが遮るか)、
+    // 下半分はカメラを通る南北の縦の断面。中心の十字がカメラ
+    int lvl = 1 + int(texcoord.x * float(VOXEL_CLIPMAP_LEVELS));
+    vec2 uvl = vec2(fract(texcoord.x * float(VOXEL_CLIPMAP_LEVELS)), fract(texcoord.y * 2.0));
+    ivec2 a = ivec2(uvl * float(VOXEL_CLIP_SIZE));
+    bool top = texcoord.y >= 0.5;
+    bool occupied = false;
+    if (top) {
+        for (int y = 0; y < VOXEL_CLIP_SIZE; y++) {
+            if (fetchVoxelClip(ivec3(a.x, y, a.y), lvl)) { occupied = true; break; }
+        }
+    } else {
+        occupied = fetchVoxelClip(ivec3(VOXEL_CLIP_HALF, a.y, a.x), lvl);
+    }
+    bool axisLine = any(equal(a, ivec2(VOXEL_CLIP_HALF)));
+    return axisLine ? vec3(1.0, 0.2, 0.2) : vec3(occupied ? 0.85 : 0.05) * (0.6 + 0.4 * float(lvl & 1));
 #else
     return color;
 #endif

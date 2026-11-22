@@ -15,11 +15,32 @@ const int noiseTextureResolution = 256;
 
 // reversed shadow culling の非カリング半径。ボクセル体積の水平半径に合わせる
 // shadowDistance がこれより小さいとボクセル化範囲が欠けるので、プロファイルでは常に shadowDistance >= voxelDistance にしている
-#if VOXEL_VOLUME == 0
+#if VOXEL_CLIPMAP_LEVELS > 0
+    /*
+     * 粗い段 (lib/light/voxel_clip.glsl) の半径まで影パスに全周を描かせる。Iris の SAFE_ZONE は全周の立方体 = voxelDistance x
+     * shadowDistanceRenderMul、外の立方体 = shadowDistance x shadowDistanceRenderMul なので、倍率を 16 にして voxelDistance = 半径 / 16。
+     * 影の投影 (shadowDistance) は変えないので太陽の影の細かさは変わらない。読み込んだチャンク (描画距離) より外は来ない
+     * エンティティは倍率に entityShadowDistanceMul が掛かるので、全周の立方体を 128 ブロックに戻す
+     */
+    const float shadowDistanceRenderMul = 16.0;
+    #if VOXEL_CLIPMAP_LEVELS == 1
+        const float voxelDistance = 16.0;
+        const float entityShadowDistanceMul = 0.5;
+    #elif VOXEL_CLIPMAP_LEVELS == 2
+        const float voxelDistance = 32.0;
+        const float entityShadowDistanceMul = 0.25;
+    #elif VOXEL_CLIPMAP_LEVELS == 3
+        const float voxelDistance = 64.0;
+        const float entityShadowDistanceMul = 0.125;
+    #else
+        const float voxelDistance = 128.0;
+        const float entityShadowDistanceMul = 0.0625;
+    #endif
+#elif VOXEL_VOLUME == 0
     const float voxelDistance = 64.0;
 #elif VOXEL_VOLUME == 1
     const float voxelDistance = 96.0;
-#elif VOXEL_VOLUME == 2
+#elif VOXEL_VOLUME == 2 || VOXEL_VOLUME == 4
     const float voxelDistance = 128.0;
 #else
     const float voxelDistance = 192.0;
@@ -37,6 +58,10 @@ const int noiseTextureResolution = 256;
 #elif VOXEL_VOLUME == 2
     #define VOXEL_SIZE_X 256
     #define VOXEL_SIZE_Y 128
+    #define VOXEL_SIZE_Z 256
+#elif VOXEL_VOLUME == 4
+    #define VOXEL_SIZE_X 256
+    #define VOXEL_SIZE_Y 256
     #define VOXEL_SIZE_Z 256
 #else
     #define VOXEL_SIZE_X 384
@@ -122,7 +147,7 @@ const int noiseTextureResolution = 256;
 #endif
 
 // DEBUG_VIEW 12 で、光源の影のレイが辿ったセルの数を deferred1 が出す (program/light/block_light_trace.csh)
-#if DEBUG_VIEW == 12
+#if DEBUG_VIEW == 12 && VOXEL_CLIPMAP_LEVELS == 0
     #define VOXEL_RAY_STEP_DEBUG 1
 #endif
 

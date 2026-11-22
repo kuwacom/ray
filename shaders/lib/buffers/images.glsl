@@ -15,6 +15,8 @@
 #ifndef BUFFERS_IMAGES_GLSL
 #define BUFFERS_IMAGES_GLSL
 
+//@include "/lib/settings.glsl"
+
 // light: ボクセル (毎フレームクリア, VOXEL_SIZE)
 // bits 0-11 = ブロック ID (block.properties, 0=空気 1=未登録の固体), bits 12-15 = 発光レベル (at_midBlock.w)
 #ifdef IMG_VOXEL_BLOCK
@@ -89,6 +91,11 @@ uniform sampler2D fogHistorySampler;
 layout(rgba16f) uniform image2D debugImg;
 #endif
 uniform sampler2D debugSampler;
+// light: ボクセルの粗い段 (lib/light/voxel_clip.glsl)。VOXEL_CLIPMAP_LEVELS が 1 以上の時だけ debugImg の枠を使う (毎フレームクリア)
+#if defined IMG_VOXEL_CLIP && VOXEL_CLIPMAP_LEVELS > 0
+layout(r32ui) uniform uimage3D voxelClipImg;
+#endif
+uniform usampler3D voxelClipSampler;
 
 // colortex を compute から書くための image (フォーマットは formats.glsl と一致)
 // 時間で分け合う枠 (8・10・14。lib/buffers/slots.glsl) は区間を取り違えないよう、ここに置かない (使うなら slots.glsl に区間を足してから)

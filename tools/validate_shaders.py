@@ -139,6 +139,9 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     # ボクセルのレイの距離 LOD: フルと LOD をボクセル GI・反射と、LOD の段の端の値 (8 ブロックまで、境目のずらしなし、ボクセルのエンティティ遮蔽)
     "VOXEL_RAY_LOD_FULL": {"VOXEL_RAY_LOD_MODE": "1", "GI_MODE": "3", "REFLECTIONS": "3"},
     "VOXEL_RAY_LOD_LOD": {"VOXEL_RAY_LOD_MODE": "2", "GI_MODE": "3", "REFLECTIONS": "3", "VOXEL_RAY_LOD_GI_DISTANCE": "128"},
+    # 立方体の窓と粗い段 (ボクセル GI、粗い段の表示、LOD との組み合わせ、最も粗い段まで)
+    "VOXEL_CUBE_CLIP": {"VOXEL_VOLUME": "4", "VOXEL_CLIPMAP_LEVELS": "2", "GI_MODE": "3", "REFLECTIONS": "3", "DEBUG_VIEW": "13"},
+    "VOXEL_CLIP4_LOD": {"VOXEL_CLIPMAP_LEVELS": "4", "VOXEL_RAY_LOD_MODE": "2", "GI_MODE": "3", "VOXEL_RAY_LOD_GI_DISTANCE": "128"},
     "VOXEL_RAY_LOD_LOD3": {"VOXEL_RAY_LOD_MODE": "2", "VOXEL_RAY_LOD_LEVELS": "3", "VOXEL_RAY_LOD_BAND": "0", "LIGHT_OCCLUSION_MODE": "0"},
 }
 

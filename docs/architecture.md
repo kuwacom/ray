@@ -207,9 +207,9 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | giRawImg | RGBA16F | 画面 1.0 | 永続 | surface | deferred10 -> 11: GI / AO 生値 (rgb は P 倍)。composite1 -> 2: 水の画素のうち映り込みを散らさない凪の水面だけ、鏡面の映り込みのフル解像度の SSR (rgb = 当たりの色 x 画面端の重み, a = 重み、外れは 0)、REFLECTIONS > 0 |
 | reflectionImg | RGBA16F | 画面 1.0 | 永続 | surface | 反射。上の半分は半分の解像度の 2 面 (偶奇のフレームで交互、時間蓄積の履歴)、下の半分の左は空間でぼかした結果 |
 | fogHistoryImg | RGBA16F | 画面 1.0 | 永続 | sky | VL の時間蓄積 (rgb は P 倍) |
-| debugImg | RGBA16F | 画面 1.0 | 毎フレーム | 全員 | デバッグ出力。IMG_DEBUG を定義したプログラムが書き、DEBUG_VIEW=12 で表示 (現在書いているプログラムはない) |
+| debugImg | RGBA16F | 画面 1.0 | 毎フレーム | 全員 | デバッグ出力。IMG_DEBUG を定義したプログラムが書き、DEBUG_VIEW=12 で表示 (deferred1 が光源の影のレイの歩数を書く)。VOXEL_CLIPMAP_LEVELS > 0 の時は同じ枠を voxelClipImg (R32UI 3D、64 x 128L x 64、毎フレームクリア) に替える: ボクセルの粗い段 (`lib/light/voxel_clip.glsl`) |
 
-VOXEL_SIZE = VOXEL_VOLUME に応じて 128x64x128 / 192x96x192 / 256x128x256 / 384x128x384。
+VOXEL_SIZE = VOXEL_VOLUME に応じて 128x64x128 / 192x96x192 / 256x128x256 / 384x128x384 / 256x256x256 (4、立方体)。
 メモリ目安 (256x128x256): voxel 16MB + 32MB x2、flood 32MB x2 = 約 144MB。
 
 #### image の宣言は opt-in (プログラムごとに 8 個まで)
@@ -374,7 +374,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 
 | 項目 | 方式 |
 |---|---|
-| 範囲 | カメラ追従の直方体。VOXEL_VOLUME 0-3 = 128x64x128 / 192x96x192 / 256x128x256 / 384x128x384 ブロック。原点セル = `floor(camera) - VOXEL_HALF` (`lib/common/voxel_space.glsl`) |
+| 範囲 | カメラ追従の直方体。VOXEL_VOLUME 0-4 = 128x64x128 / 192x96x192 / 256x128x256 / 384x128x384 / 256x256x256 (立方体) ブロック。原点セル = `floor(camera) - VOXEL_HALF` (`lib/common/voxel_space.glsl`) |
 | 解像度 | 地形: 1 ブロック = 1 セル (部分形状は形状テーブルの AABB で精度を補う, Shrimple 方式)。エンティティ: 1 セルを 2x2x2 サブセル (0.5 ブロック) のビットマスクで表す |
 | 地形の更新 | shadow パスの頂点シェーダーで、`at_midBlock` からブロック中心を求めて `imageStore` (Photon / Shrimple 方式)。毎フレーム全量 (voxel イメージは毎フレームクリア)。`shadow.culling = reversed` + `voxelDistance` (= 水平半径) でカメラ周辺をカリングさせない |
 | エンティティ | Iris 1.8 の `shadow_entities` / `shadow_block` のジオメトリシェーダーで三角形をサブセル間隔でサンプルし `imageAtomicOr` (閉じた箱は表面を埋めれば十分)。地形には GS を使わないので重くならない (shadow_entities の無い Iris では shadow.gsh で同じ処理をし、地形も GS を通る)。RV の「ラスタライザ流用」より単純で、エンティティ限定なのでコストが小さい |
@@ -383,6 +383,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | 発光 | 地形の発光は voxelBlockImg の ID + 発光レベル。エンティティ光源は voxelEmitImg (atomicMax で重複排除) |
 | ON/OFF | プレイヤー: LIGHT_PLAYER_OCCLUSION、他エンティティ・ブロックエンティティ: LIGHT_ENTITY_OCCLUSION。shadowEntities / shadowBlockEntities は shaders.properties で必要な時だけ ON |
 | 前フレームとの対応 | セル c の前フレーム値は `c + getVoxelFrameOffset()` (floodfill・履歴の再投影に使う) |
+| 粗い段 (クリップマップ) | VOXEL_CLIPMAP_LEVELS 1-4 (`lib/light/voxel_clip.glsl`)。窓の外に 2・4・8・16 ブロックのセルの段を、各 256³ セル、カメラ中心の立方体 (上下も同じ) で重ねる (半径 256 / 512 / 1024 / 2048)。1 セル 1 bit で「中に遮るブロックが 1 つでもあれば遮る」。地形の頂点が四角形に 1 回、段ごとに `imageAtomicOr`。影パスが段の範囲を全周描くよう、`lib/settings/internal.glsl` で shadowDistanceRenderMul = 16、voxelDistance = 半径 / 16 にする (Iris の SAFE_ZONE は全周 = voxelDistance x 倍率、外 = shadowDistance x 倍率。影の投影は shadowDistance のまま)。エンティティは entityShadowDistanceMul で全周を 128 に戻す。今使うのはボクセル GI (窓を出たレイ、窓の外の着色点)。窓の外の設置光源と floodfill は無い |
 | レイの距離 LOD | VOXEL_RAY_LOD_MODE (`lib/light/voxel_lod.glsl`)。着色点のカメラからの距離の段 (NEAR / FAR) で、deferred1 の光源の影と gi_raw のボクセル GI だけを簡素にする。近い段は main と同じ関数をそのまま通す (近い所のコードとレジスタを増やさない)。遠い段はレイの本数を段ごとに VOXEL_RAY_LOD_RAY_SCALE で割り (追わない光源は追った光源の可視率で近似)、1 本も別の関数で辿る。1 = フル: 同じ 1 ブロックの DDA をフラグだけ外して呼び、エンティティ・形・色付けを見ない (2 つ目の DDA を inline するとレイの経路のレジスタが増えた)。遠い GI は 4³ の中の 2³ ごとの「空気でない」の印で空を飛ばす。2 = LOD: 段 l (2^l ブロック) の子 8 個の「光を遮る」の印で粗く辿り、セルの段はレイの点のカメラからの距離で選ぶ。印は地形の頂点が四角形に 1 回 `imageAtomicOr` で voxelEntityImg の bit 16-23 に書く (方式 0 では書かない)。反射・水の屈折・鏡面の遮り・半透明の光は細かいまま |
 
 レイの LOD で守ること: 粗いセルは「子が 1 つでも遮れば遮る」(平均の被覆で遮ると 1 ブロックの壁から漏れる)。粗いセルではレイの両端 (最も粗いセル 1.5 個分) を段 1 (子が 1 ブロックで正確) で辿り、段 1 では両端のセルの bit を消す (粗いと着色点の床や光源の付いた壁で自分を遮る)。空の飛ばしは DDA を 2³ の中の出口のセルに置き直す (外のセルにずれると 1 セル抜けて光が漏れる)。voxelEntityImg の生の値を読む所は下位 16 bit をマスクする (`entityOccupancyForFlags`、final のデバッグ表示)。印はエンティティを含まないので、エンティティを判定するレイは飛ばさない
@@ -533,6 +534,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | 設定 | 既定 | LOW | MEDIUM | HIGH_FASTEST | HIGH_FAST | HIGH | ULTRA | EXTREME_LITE | EXTREME_BALANCED | EXTREME |
 |---|---|---|---|---|---|---|---|---|---|---|
 | VOXEL_VOLUME | 2 | **0** | **1** | 2 | 2 | 2 | 2 | 2 | **3** | **3** |
+| VOXEL_CLIPMAP_LEVELS | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | VOXEL_RAY_LOD_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | FLOODFILL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | LIGHT_RANGE_MAJOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |

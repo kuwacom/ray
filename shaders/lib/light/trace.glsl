@@ -23,6 +23,7 @@
 //@include "/lib/light/entity_tri.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_lod.glsl"
+//@include "/lib/light/voxel_clip.glsl"
 
 // トレースのフラグ
 const uint TRACE_ENTITIES = 1u; // エンティティ占有で遮る (LIGHT_ENTITY_OCCLUSION)
@@ -440,6 +441,56 @@ bool traceVoxelRayLod(vec3 originVoxel, vec3 dir, float maxDist, int tier, float
             return true;
         }
     }
+    return false;
+#endif
+}
+#endif
+
+#if VOXEL_RAY_LOD_MODE > 0 || VOXEL_CLIPMAP_LEVELS > 0
+#if VOXEL_RAY_LOD_MODE > 0
+// GI の距離 LOD の段 (gi_raw.csh が着色点ごとに決める)
+int giVoxelLodTier = 0;
+float giVoxelLodOffset = 0.0;
+#endif
+#if VOXEL_CLIPMAP_LEVELS > 0
+// 細かい窓の外の着色点の GI のレイを粗い段で辿り始める距離 (始点の段のセルの数)。始点のセルは床そのもので遮るので飛ばす
+const float VOXEL_CLIP_START_CELLS = 1.0;
+#endif
+
+/*
+ * ボクセル GI のレイ。細かい窓の中は traceVoxelRay (VOXEL_RAY_LOD_MODE では traceVoxelRayLod)、
+ * 窓を出た所と窓の外の着色点は粗い段 (lib/light/voxel_clip.glsl) で続ける。粗い段の当たりは ID が分からないので 1 (未登録の固体)
+ */
+bool traceVoxelRayGi(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
+#if VOXEL_CLIPMAP_LEVELS > 0
+    bool inFine = isInVoxelVolume(originVoxel);
+    if (inFine) {
+#endif
+#if VOXEL_RAY_LOD_MODE > 0
+        if (traceVoxelRayLod(originVoxel, dir, maxDist, giVoxelLodTier, giVoxelLodOffset, hitVoxel, hitNormal, hitBlockId)) return true;
+#else
+        if (traceVoxelRay(originVoxel, dir, maxDist, hitVoxel, hitNormal, hitBlockId)) return true;
+#endif
+#if VOXEL_CLIPMAP_LEVELS > 0
+    }
+    hitVoxel = originVoxel;
+    hitNormal = vec3(0.0, 1.0, 0.0);
+    hitBlockId = 0;
+    dir = normalize(dir);
+    float t0 = inFine ? voxelVolumeExitT(originVoxel, dir) : VOXEL_CLIP_START_CELLS * float(1 << max(voxelClipLevelAt(originVoxel - vec3(VOXEL_HALF)), 1));
+    if (t0 >= maxDist) return false;
+    vec3 n;
+    float t = traceVoxelClip(originVoxel, dir, t0, maxDist, min(int(maxDist * TRACE_STEPS_PER_BLOCK) + 2, TRACE_STEPS_CAP), n);
+    if (t < 0.0) return false;
+    if (dot(n, n) < 0.5) {
+        vec3 a = abs(dir);
+        n = a.x >= a.y && a.x >= a.z ? vec3(-sign(dir.x), 0.0, 0.0) : (a.y >= a.z ? vec3(0.0, -sign(dir.y), 0.0) : vec3(0.0, 0.0, -sign(dir.z)));
+    }
+    hitVoxel = originVoxel + dir * t;
+    hitNormal = n;
+    hitBlockId = 1;
+    return true;
+#else
     return false;
 #endif
 }
