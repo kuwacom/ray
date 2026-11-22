@@ -142,6 +142,10 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
     wCb = cloudCumulonimbusWeight(col.type);
 #endif
     if (h >= 1.0 && wCb <= 0.0) return 0.0;
+#if CLOUDS == 3
+    // 被覆 0 の柱は積雲・層積雲・断片雲・もやのどれも 0 になるので、ノイズを読む前に抜ける (晴れ間の歩きと光・真上の積分が軽くなる)
+    if (col.cover <= 0.0 && wCb <= 0.0) return 0.0;
+#endif
     vec2 q = rel + ctx.lowOrigin;
 
 #if CLOUDS == 3
@@ -408,7 +412,8 @@ float cloudLowDensity(CloudContext ctx, CloudColumn col, vec2 rel, float altitud
 float cloudMidDensity(CloudContext ctx, float cover, vec2 rel, float altitude, bool detail, out float grainHeight) {
     grainHeight = 0.5;
     float h = (altitude - CLOUD_R_MID_BASE) / CLOUD_R_MID_DEPTH;
-    if (h <= 0.0 || h >= 1.0) return 0.0;
+    // 被覆 0 は高積雲の群れも高層雲も 0 (ノイズを読む前に抜ける)
+    if (h <= 0.0 || h >= 1.0 || cover <= 0.0) return 0.0;
     vec2 q = rel + ctx.midOrigin;
     // 雨の前後に増える中層は一様な高層雲として広げる (雨上がりの rainWetness が残る間に高積雲の粒のまま増やすと、
     // 低層の雲の周りに縁のくっきりした白い欠片が散らばって見えた)

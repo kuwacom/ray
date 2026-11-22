@@ -284,7 +284,27 @@ ivec2 cloudSampleOffset(int frame) {
 #endif
 }
 
-ivec2 cloudLowResSize() { return (ivec2(viewWidth, viewHeight) + CLOUD_RES - 1) / CLOUD_RES; }
+/*
+ * フル解像度 (CLOUD_RES 1) の半分の画素だけを毎フレーム描く (CLOUD_CHECKERBOARD)。チェッカー模様の片方を交互に描き、deferred21 が
+ * 3x3 の近傍の描いた画素で埋めて履歴に積む。低解像度のバッファは横を半分に詰める (画素の飛び飛びのままではワープが半分空いて軽くならない)
+ */
+#if CLOUD_RES == 1 && defined CLOUD_TEMPORAL && defined CLOUD_CHECKERBOARD
+    #define CLOUD_HALF_RATE
+#endif
+#ifdef CLOUD_HALF_RATE
+// フル解像度の画素 p を今フレーム描いたか
+bool cloudHalfDrawn(ivec2 p, int frame) { return (p.x & 1) == ((p.y + frame) & 1); }
+// 詰めたバッファのテクセル low が描くフル解像度の画素
+ivec2 cloudHalfPixel(ivec2 low, int frame) { return ivec2(2 * low.x + ((low.y + frame) & 1), low.y); }
+#endif
+
+ivec2 cloudLowResSize() {
+#ifdef CLOUD_HALF_RATE
+    return ivec2((int(viewWidth) + 1) / 2, int(viewHeight));
+#else
+    return (ivec2(viewWidth, viewHeight) + CLOUD_RES - 1) / CLOUD_RES;
+#endif
+}
 
 /*
  * 画面座標 texel の雲 (deferred21 の時間アップスケール済み結果 colortex11)

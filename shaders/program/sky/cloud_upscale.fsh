@@ -67,7 +67,12 @@ layout(location = 0) out vec4 outClouds;
 const float CLOUD_BLEND_EXACT = CLOUD_RES == 1 ? 0.05 : 0.6;
 const float CLOUD_BLEND_INTERPOLATED = 0.03;
 // 近傍クランプの箱をノイズ分だけ広げる割合 (狭いとディザのノイズで履歴が揺れる)
+#ifdef CLOUD_HALF_RATE
+// 半分の画素で描く時は箱を 4〜5 画素から作るので狭く、明るい縁の粒の履歴を削って暗く寄る。その分広げる
+const float CLOUD_CLAMP_EXPAND = 4.0;
+#else
 const float CLOUD_CLAMP_EXPAND = CLOUD_RES == 1 ? 1.0 : 0.5;
+#endif
 const vec4 CLOUD_CLAMP_PAD = vec4(vec3(1e-4), 0.01);
 #if CLOUD_MOTION > 0
 // 動き・雲の中 (CLOUD_MOTION): 視差で履歴の平均が許す画素数までしかずれないよう、今フレームの重みの下限を上げる (lagWeight)。
@@ -146,11 +151,15 @@ void main() {
     vec2 lowPos = (vec2(texel) - vec2(offset)) / float(CLOUD_RES);
     ivec2 base = ivec2(floor(lowPos));
     vec2 f = lowPos - vec2(base);
+    #ifdef CLOUD_HALF_RATE
+    vec4 current = vec4(0.0);
+    #else
     vec4 c00 = fetchLowRes(base);
     vec4 c10 = fetchLowRes(base + ivec2(1, 0));
     vec4 c01 = fetchLowRes(base + ivec2(0, 1));
     vec4 c11 = fetchLowRes(base + ivec2(1, 1));
     vec4 current = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+    #endif
 
     #ifdef CLOUD_TEMPORAL
         ivec2 nearest = ivec2(round(lowPos));
@@ -158,24 +167,49 @@ void main() {
         vec4 tent = vec4(0.0);
         float tentWeight = 0.0;
         bool centerSky = texelFetch(depthtex1, texel, 0).r >= 1.0;
+        #ifdef CLOUD_HALF_RATE
+        // 近傍の描いた画素がすべて空と地形の反対側の時の埋め合わせ
+        vec4 tentAll = vec4(0.0);
+        float tentAllWeight = 0.0;
+        #endif
         for (int y = -1; y <= 1; y++) {
             for (int x = -1; x <= 1; x++) {
-                vec4 s = fetchLowRes(nearest + ivec2(x, y));
+                #ifdef CLOUD_HALF_RATE
+                    // 今フレーム描いた画素 (チェッカーの片方) だけを読む。描いた画素は中心と斜め 4 つ、描いていない画素は上下左右 4 つ
+                    ivec2 p = clamp(texel + ivec2(x, y), ivec2(0), ivec2(viewSize()) - 1);
+                    if (!cloudHalfDrawn(p, frameCounter)) continue;
+                    vec4 s = fetchLowRes(ivec2(p.x >> 1, p.y));
+                #else
+                    vec4 s = fetchLowRes(nearest + ivec2(x, y));
+                #endif
                 lo = min(lo, s);
                 hi = max(hi, s);
                 #if CLOUD_RES == 1
                     // 空と地形の境目をまたいで混ぜない (地形の輪郭に雲がにじむ)
+                    #ifndef CLOUD_HALF_RATE
                     ivec2 p = clamp(texel + ivec2(x, y), ivec2(0), ivec2(viewSize()) - 1);
-                    float w = float((2 - abs(x)) * (2 - abs(y))) * float((texelFetch(depthtex1, p, 0).r >= 1.0) == centerSky);
+                    #endif
+                    float w = float((2 - abs(x)) * (2 - abs(y)));
+                    #ifdef CLOUD_HALF_RATE
+                    tentAll += s * w;
+                    tentAllWeight += w;
+                    #endif
+                    w *= float((texelFetch(depthtex1, p, 0).r >= 1.0) == centerSky);
                     tent += s * w;
                     tentWeight += w;
                 #endif
             }
         }
         vec4 pad = neighborBoxMargin(lo, hi, CLOUD_CLAMP_EXPAND, CLOUD_CLAMP_PAD);
+        #ifdef CLOUD_HALF_RATE
+        // どの画素も近傍の描いた画素で埋めるので、計算した画素と同じ重みで履歴に入れる
+        bool exact = true;
+        current = tentWeight > 0.0 ? tent / tentWeight : tentAll / max(tentAllWeight, 1.0);
+        #else
         bool exact = all(equal(texel, nearest * CLOUD_RES + offset));
         if (exact) current = fetchLowRes(nearest);
-        #if CLOUD_RES == 1
+        #endif
+        #if CLOUD_RES == 1 && !defined CLOUD_HALF_RATE
             // フル解像度は毎フレームの値がブルーノイズのディザで粗い (夜の雲で 1 フレーム 2 割ほど揺れる)。
             // 隣同士で逆向きに振れるので 3x3 のテントで均してから履歴に入れる (雲は柔らかいので 1 画素のぼけは目立たない)
             current = tent / max(tentWeight, 1.0);

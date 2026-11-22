@@ -69,6 +69,10 @@ void main() {
         return;
     }
 
+#ifdef CLOUD_HALF_RATE
+    ivec2 sampleTexel = min(cloudHalfPixel(lowTexel, frameCounter), fullSize - 1);
+    float depth = texelFetch(depthtex1, sampleTexel, 0).r;
+#else
     ivec2 blockOrigin = lowTexel * CLOUD_RES;
     ivec2 sampleTexel = min(blockOrigin + cloudSampleOffset(frameCounter), fullSize - 1);
 
@@ -79,6 +83,7 @@ void main() {
             depth = max(depth, texelFetch(depthtex1, min(blockOrigin + ivec2(x, y), fullSize - 1), 0).r);
         }
     }
+#endif
 
     vec2 uv = (vec2(sampleTexel) + 0.5) / viewSize();
     vec3 dir = normalize(viewToPlayerDir(screenToView(vec3(uv, 1.0))));
