@@ -103,6 +103,15 @@ const int noiseTextureResolution = 256;
     #define GI_HIT_DIRECT_REUSE 1
 #endif
 
+/*
+ * 空の光をバニラのスカイライトでなくボクセルのレイだけで決める (GI_VANILLA_SKYLIGHT が OFF、lib/surface/gi.glsl)
+ * レイを張る deferred10 が動く時 (GI か AO が有効) の、スカイライトのあるディメンション (オーバーワールド。lib/common/dimension.glsl の
+ * HAS_SKYLIGHT と同じ条件。設定の入口に dimension.glsl の読み込みを足さないよう、ここでは WORLD_* で書く) だけ。値付きにして Iris のブール設定として拾われないようにする
+ */
+#if !defined GI_VANILLA_SKYLIGHT && !defined WORLD_NETHER && !defined WORLD_END && (GI_MODE > 0 || AO_MODE > 0)
+    #define GI_RAY_SKY 1
+#endif
+
 // 光源の明るさを現実の比にする (lib/common/constants.glsl)。カメラの露出 (3 = M、4〜6 = P・A・S) の時だけ効かせる
 #if EXPOSURE_MODE >= 3 && defined EXPOSURE_PHYSICAL_LIGHT
     #define PHYSICAL_LIGHT_ACTIVE 1

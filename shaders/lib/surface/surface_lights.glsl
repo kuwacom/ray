@@ -70,8 +70,9 @@ const vec2 BLOCK_SPECULAR_TRACE_VIS = vec2(0.9, 0.98);
 // 影マップの外の推定 (SHADOW_FALLBACK_SKYLIGHT) は 0.8 未満で 0 なので、手には重ねて掛からない
 const vec2 SUN_SKYLIGHT_GATE = vec2(0.0, 2.0 / 15.0);
 
+// GI_RAY_SKY (スカイライトを使わない) では洞窟の判定にも使わず、影マップとボクセルの影だけで決める
 float sunSkylightGate(float skyLm) {
-#if defined CAVE_LEAK_PREVENTION && defined HAS_SKYLIGHT
+#if defined CAVE_LEAK_PREVENTION && defined HAS_SKYLIGHT && !defined GI_RAY_SKY
     return smoothstep(SUN_SKYLIGHT_GATE.x, SUN_SKYLIGHT_GATE.y, skyLm);
 #else
     return 1.0;
@@ -309,7 +310,12 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
     } else if (sunMode == SL_SUN_SHADOW_MAP_FALLBACK) {
         L.celestial = getCelestialLight();
         SunShadow ss = evalSunShadow(p.playerPos, p.geoNormal, p.sss, p.dither);
+#ifdef GI_RAY_SKY
+        // 影マップの外は日向とみなす (スカイライトを使わない)
+        float fallback = 1.0;
+#else
         float fallback = smoothstep(SHADOW_FALLBACK_SKYLIGHT.x, SHADOW_FALLBACK_SKYLIGHT.y, p.lightmap.y);
+#endif
         if (p.hand) {
             fallback = handSunVisibility(fallback);
             // SSS の厚さ (opaque_shading.fsh) も手の位置の影マップではなく推定から決める
@@ -371,30 +377,43 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
         vec3 skyE = getSkyIrradiance(p.normal);
         // GI が運ぶ空・地面の分を引く (二重に数えない)。一人称の手には GI が無いので引かない
         if ((terms & SL_GI) != 0u) {
-#if GI_MODE == 2 || GI_MODE == 3
+#if GI_MODE == 2 || GI_MODE == 3 || defined GI_SKY_RAYS
     #ifdef GI_TRACES_SKY
             // GI のレイが空の光を向きと遮蔽込みで運ぶので、空の環境光は置き換えない分 (GI_SKY_OCCLUSION, GI_GROUND_REPLACE) だけ残す
             // (lib/surface/gi.glsl)。ボクセル体積の外は GI が 0 なので空の環境光をそのまま使い、端 (GI_VOXEL_FADE) では GI と同じ重みで移る
-        #if GI_MODE == 3
+        #if GI_MODE == 3 || defined GI_RAY_SKY
             L.giSky = p.hand ? 0.0 : giVoxelWeight(p.playerPos + p.geoNormal * GI_VOLUME_TEST_OFFSET);
         #else
             L.giSky = p.hand ? 0.0 : 1.0;
         #endif
             if (L.giSky > 0.0) {
                 vec3 groundE = getSkyGroundIrradiance(p.normal);
-                vec3 replaced = max(skyE - groundE, 0.0) * (1.0 - LOOK_GI_SKY_OCCLUSION) + groundE * (1.0 - GI_GROUND_REPLACE);
+                // 地面の照り返しを GI に置き換える割合。RSM は影マップの中だけ、GI なしは置き換えない
+        #if GI_MODE == 1
+                float groundReplace = GI_GROUND_REPLACE * (sunMode == SL_SUN_SHADOW_MAP_FALLBACK ? L.sunShadow.fade : p.sunFade);
+        #elif GI_MODE == 0
+                const float groundReplace = 0.0;
+        #else
+                const float groundReplace = GI_GROUND_REPLACE;
+        #endif
+                vec3 replaced = max(skyE - groundE, 0.0) * (1.0 - LOOK_GI_SKY_OCCLUSION) + groundE * (1.0 - groundReplace);
                 skyE = mix(skyE, replaced, L.giSky);
             }
     #else
             if (!p.hand) skyE = max(skyE - getSkyGroundIrradiance(p.normal) * GI_GROUND_REPLACE, 0.0);
     #endif
-#elif GI_MODE == 1 && defined HAS_SUN_SHADOWS
+#elif GI_MODE == 1 && defined HAS_SUN_SHADOWS && !defined GI_SKY_RAYS
             // RSM が置き換えるのは影マップの中だけ (deferred10 と同じスカイライトの絞り)
             float sunFade = sunMode == SL_SUN_SHADOW_MAP_FALLBACK ? L.sunShadow.fade : p.sunFade;
             if (!p.hand) skyE = max(skyE - getSkyGroundIrradiance(p.normal) * (GI_GROUND_REPLACE * sunFade * smoothstep(RSM_SKYLIGHT_MIN, RSM_SKYLIGHT_MAX, p.lightmap.y)), 0.0);
 #endif
         }
+#ifdef GI_RAY_SKY
+        // 体積の中 (giSky = 1) の空の光はレイが決めるので、スカイライトで絞らない。端と外 (手も) はスカイライトのまま
+        L.sky = skyE * mix(skylightCurve(p.lightmap.y), 1.0, L.giSky);
+#else
         L.sky = skyE * skylightCurve(p.lightmap.y);
+#endif
     }
 
     if ((terms & SL_HAND_FILL) != 0u) L.handFill = getHandLightFill(p.playerPos);

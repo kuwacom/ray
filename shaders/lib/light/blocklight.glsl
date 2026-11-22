@@ -28,10 +28,14 @@
 
 // バニラのブロックライトマップ値 [0,1] からの照度 (体積外のフォールバック)
 vec3 blockLightmapFallback(float lm) {
+#ifndef LIGHT_VANILLA_BLOCKLIGHT
+    return vec3(0.0);
+#else
     vec3 c = srgbToLinear(fireSrgb());
     float x = saturate(lm);
     // バニラの 1 段 = 1/15 の線形減衰を、逆二乗っぽい見た目に寄せる
     return c * (x * x * x * x) * BLOCKLIGHT_ILLUMINANCE * BLOCKLIGHT_BRIGHTNESS;
+#endif
 }
 
 /*

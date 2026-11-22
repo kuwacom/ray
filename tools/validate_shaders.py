@@ -133,6 +133,11 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     "SHUTTER": {"SHUTTER": "true", "MOTION_BLUR": "false"},
     # 1 枚ずつ (SSBO 8 も確保する) とカメラの露出・アナログ
     "SHUTTER_FRAMES": {"SHUTTER": "true", "SHUTTER_MODE": "1", "EXPOSURE_MODE": "3", "ANALOG": "true"},
+    # バニラのスカイライトとブロックライトを使わない (GI の方式ごと。RSM・SSGI・AO だけは空だけを見るボクセルのレイ、ボクセル RT は GI のレイが運ぶ)
+    "NO_LIGHTMAP_RSM": {"GI_VANILLA_SKYLIGHT": "false", "LIGHT_VANILLA_BLOCKLIGHT": "false"},
+    "NO_LIGHTMAP_SSGI": {"GI_VANILLA_SKYLIGHT": "false", "GI_MODE": "2"},
+    "NO_LIGHTMAP_VOXEL": {"GI_VANILLA_SKYLIGHT": "false", "GI_MODE": "3", "REFLECTIONS": "3"},
+    "NO_LIGHTMAP_AO_ONLY": {"GI_VANILLA_SKYLIGHT": "false", "GI_MODE": "0"},
     # 平均測光 + DR、マニュアル露出で DR と古い方式を選んだ時 (自動でないので働かない経路)
     "EXPOSURE_AVERAGE_DR": {"EXPOSURE_MODE": "1", "EXPOSURE_DR": "true"},
     "EXPOSURE_MANUAL_DR": {"EXPOSURE_MODE": "0", "EXPOSURE_DR": "true", "EXPOSURE_RESPONSE_MODE": "1", "BLOOM": "false"},

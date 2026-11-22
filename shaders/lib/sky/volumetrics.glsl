@@ -151,8 +151,9 @@ vec2 vlFarScreenVisibility(vec3 dir, float nearDist, float farDist, float dither
 const float VL_CAVE_GATE = 3.0 / 15.0;
 
 // 目と視線の先の面のスカイライトの大きいほうで光芒の太陽を抑える。入口の外や縦穴の底の明るい面を見ている時は残す
+// GI_RAY_SKY (スカイライトを使わない) では面の太陽と同じく使わない (sunSkylightGate)
 float vlCaveGate(float surfaceSkyLm) {
-#if defined CAVE_LEAK_PREVENTION && defined HAS_SKYLIGHT
+#if defined CAVE_LEAK_PREVENTION && defined HAS_SKYLIGHT && !defined GI_RAY_SKY
     return smoothstep(0.0, VL_CAVE_GATE, max(float(eyeBrightnessSmooth.y) / 240.0, surfaceSkyLm));
 #else
     return 1.0;

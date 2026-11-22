@@ -100,6 +100,8 @@ value.VOXEL_VOLUME.2=256x128x256
 value.VOXEL_VOLUME.3=384x128x384
 option.FLOODFILL=色付き floodfill
 option.FLOODFILL.comment=ボクセルを伝わって広がる色付きの光。光源シャドウが ON のときは間接光として使う
+option.LIGHT_VANILLA_BLOCKLIGHT=バニラのブロックライト
+option.LIGHT_VANILLA_BLOCKLIGHT.comment=ON は、ボクセル体積の端より外と手の画素で、バニラのブロックライト (ライトマップ) を代わりに使う。OFF はそこにブロックライトを置かず、ボクセルの光 (floodfill と、トレースする光源) だけで照らす。体積の外の遠いたいまつは消える
 option.FLOODFILL_STRENGTH=floodfill 間接光の強さ
 option.FLOODFILL_STRENGTH.comment=光源シャドウ ON 時の floodfill の照り返しの強さ
 option.BLOCKLIGHT_BOUNCE=ブロックライトの壁の照り返し
@@ -278,6 +280,8 @@ option.GI_SKY_OCCLUSION=空の光の遮蔽
 option.GI_SKY_OCCLUSION.comment=空の光を GI のレイで遮る割合。1 = 空の見える向きだけから光が入る (軒下・洞窟の入り口・室内の奥が暗くなり、入り口の向きが分かる)。0 = スカイライトだけの遮蔽 (向きが無く、照り返しと二重に数える)。既定の 0.5 は室内・洞窟の入り口を暗くしすぎないため (1 では多重反射があっても暗すぎる)。スクリーンスペース / ボクセルレイトレースのみ。ルックのプリセットの値 (ナチュラルでは 1) に掛ける
 option.GI_GROUND_REPLACE=地面の照り返しの置き換え
 option.GI_GROUND_REPLACE.comment=空の環境光に含まれる灰色の地面の照り返しを、GI が拾う実際の地面の色 (草地なら緑) に置き換える割合。1 = 物理的に正しい (日陰・下向きの面が地面の色に染まり暗くなる)。0 = 灰色の地面の照り返しのまま (日陰が明るく灰色になり、照り返しを二重に数える)
+option.GI_VANILLA_SKYLIGHT=バニラのスカイライト
+option.GI_VANILLA_SKYLIGHT.comment=ON は、空の環境光・空の遮り・GI の重み・影マップの外の日向の判定にバニラのスカイライト (ライトマップ) を使う。スカイライトは角を回り込むので、外へ通じる穴の周りの洞窟が明るくなる。OFF は空の光をボクセルのレイだけで決める。レイは窓や穴から空を見て、壁や天井に遮られるので、角を回り込む光は無い。レイは 64 ブロックまで届き、ボクセル体積の外は追えない (端に向かってバニラのスカイライトへ移る)。水・ガラス・パーティクルなどの前方シェーディングと手は OFF でもスカイライトを使う。RSM・SSGI・AO だけのときは 1 画素あたり 1〜2 本のレイが増え、ボクセル RT ではレイが長くなる。オーバーワールドのみ
 option.GI_RES=GI の解像度
 value.GI_RES.1=フル
 value.GI_RES.2=1/2

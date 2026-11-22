@@ -92,22 +92,41 @@ vec3 giHistoryBounceAlbedo(vec3 albedo, vec3 skyE, vec3 blockE) {
  * 抜けたレイを 0 にして当たったレイの照り返しを空の光に足すと、軒下・洞窟の入り口・森の中で空の光の向きが無く、
  * 照り返しも二重になる。RSM (GI_MODE=1) は可視性を見ないので、空の環境光はスカイライトと AO のまま
  */
-#if (GI_MODE == 2 || GI_MODE == 3) && defined HAS_SKY
+#if ((GI_MODE == 2 || GI_MODE == 3) && defined HAS_SKY) || defined GI_RAY_SKY
     #define GI_TRACES_SKY
 #endif
 /*
+ * GI_VANILLA_SKYLIGHT が OFF の時 (GI_RAY_SKY) は、空の光をバニラのスカイライトでなくボクセルのレイだけで決める
+ * - ボクセル RT: GI のレイが空の光も運ぶ。当たりまでの距離の上限を GI_SKY_RAY_DISTANCE まで伸ばし、照り返しが届く距離 (VOXEL_GI_DISTANCE)
+ *   より遠い当たりは空を遮るだけにする (スカイライトが止めていた、届く距離より大きな洞窟の奥への空の光の漏れを、レイが空を見たかで止める)
+ * - それ以外 (RSM / SSGI / GI なしで AO だけ): 空だけを見るボクセルのレイ (GI_SKY_RAYS) を deferred10 が別に張る。
+ *   空の光はこのレイが運び、RSM と SSGI の地面の分と GI の照り返しは今までどおり
+ * レイが追えない体積の外 (端は GI_VOXEL_FADE の幅で移る) は、バニラのスカイライトで絞った空の環境光のまま
+ */
+#if defined GI_RAY_SKY && GI_MODE != 3
+    #define GI_SKY_RAYS
+#endif
+const float GI_SKY_RAY_DISTANCE = 64.0;
+/*
  * ボクセル RT の空へ抜けたレイに掛けるスカイライトの絞り。遮蔽はレイが見るので、スカイライトは
  * 届く距離 (VOXEL_GI_DISTANCE) より大きな洞窟の奥へ空の光が漏れるのを止めるだけに使う (スカイライト 0 で 0、5 段で 1)
+ * GI_RAY_SKY ではスカイライトを使わない
  */
 const float GI_SKY_GATE_LIGHTMAP = 0.35;
-float giVoxelSkyGate(float skyLm) { return smoothstep(0.0, GI_SKY_GATE_LIGHTMAP, skyLm); }
+float giVoxelSkyGate(float skyLm) {
+#ifdef GI_RAY_SKY
+    return 1.0;
+#else
+    return smoothstep(0.0, GI_SKY_GATE_LIGHTMAP, skyLm);
+#endif
+}
 
 /*
  * ボクセル RT の範囲 (カメラ追従の体積) の中での重み。体積の端から GI_VOXEL_FADE ブロックで 1 -> 0 に落とし、
  * 外の空の環境光 (スカイライトと SH) へ溶かす。レイが追えない外で GI が 0 になる境目が、空から降りる時に体積の下面が地面を横切る線として見えた
  * 幅は各軸の長さの 3/8 まで (voxelEdgeFade)
  */
-#if GI_MODE == 3
+#if GI_MODE == 3 || defined GI_RAY_SKY
 float giVoxelWeight(vec3 playerPos) { return voxelEdgeFade(playerToVoxel(playerPos), float(GI_VOXEL_FADE)); }
 #endif
 

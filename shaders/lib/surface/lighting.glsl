@@ -429,7 +429,19 @@ bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, fl
 vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm, bool useSceneColor) {
     vec3 hitVoxel, hitNormal;
     int hitBlock;
-    if (!traceVoxelRay(playerToVoxel(originPlayer), dir, maxDist, hitVoxel, hitNormal, hitBlock)) return vec4(0.0);
+    vec3 originVoxel = playerToVoxel(originPlayer);
+#if defined GI_RAY_SKY && GI_MODE == 3
+    // GI (反射でない呼び出し): 空を見たかをレイが決めるので、照り返しが届く距離 maxDist より遠くまで辿る。遠い当たりは空を遮るだけ (a = 2)
+    // 当たった面のスカイライトも使わない。画面に映る当たりは前フレームの GI の履歴 (空の光込み) が、映らない当たりは太陽と floodfill が受け持つ
+    float traceDist = useSceneColor ? maxDist : max(maxDist, GI_SKY_RAY_DISTANCE);
+    if (!useSceneColor) skyLm = 0.0;
+#else
+    float traceDist = maxDist;
+#endif
+    if (!traceVoxelRay(originVoxel, dir, traceDist, hitVoxel, hitNormal, hitBlock)) return vec4(0.0);
+#if defined GI_RAY_SKY && GI_MODE == 3
+    if (!useSceneColor && distance(hitVoxel, originVoxel) > maxDist) return vec4(0.0, 0.0, 0.0, 2.0);
+#endif
     vec3 hitPlayer = voxelToPlayer(hitVoxel);
     vec3 albedo = getBlockAlbedo(hitBlock, hitNormal);
     ivec2 screenTexel = ivec2(-1);
@@ -442,7 +454,9 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         albedo = srgbToLinear(texelFetch(colortex1, t, 0).rgb);
         // 空の光は当たった面のスカイライトで絞る (着色点のスカイライトだと、明るい屋外から洞窟の奥の壁に当たったレイが空に照らされる)。
         // 画面外の当たりは分からないので着色点の値のまま
+#ifndef GI_RAY_SKY
         skyLm = unpack2x8(texelFetch(colortex2, t, 0).a).y;
+#endif
         screenTexel = t;
         // 発光は画素が当たったブロックそのものの時だけ使う。壁の手前のたいまつの炎の画素を壁の発光として拾うと、
         // 登録した光源の判定 (hitBlock は壁) をすり抜け、たまに当たるレイだけが明るく跳ねて GI がノイズになった
