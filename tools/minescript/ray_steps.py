@@ -373,7 +373,7 @@ KEY_FUNCS = {
 }
 
 
-def run_step(step: dict):
+def _run_step_orig(step: dict):
     if "cmd" in step:
         cmd = step["cmd"].removeprefix("/")
         rules = GAMERULES.get(MC_VERSION)
@@ -615,6 +615,49 @@ def run_step(step: dict):
         return m.getblocklist([[int(v) for v in p] for p in step["blocks"]])
     raise ValueError(f"unknown step: {step}")
 
+
+def _fps_pre(step: dict) -> dict:
+    # fps ステップの前後だけ垂直同期を切る・前進 (+ ダッシュ) を押し続ける (albedotex 計測用の追加)
+    state: dict = {}
+    if step.get("vsync") is False:
+        with JavaScope() as j:
+            options, options_cls = j.options()
+            inst = j.call(options, options_cls, "enableVsync")
+            inst_cls = j.cls("net.minecraft.client.OptionInstance")
+            state["vsync"] = java_to_string(j.call(inst, inst_cls, "get")) == "true"
+            j.call(inst, inst_cls, "set", j.keep(java_bool(False)))
+    if step.get("move"):
+        m.player_press_forward(True)
+        m.player_press_sprint(True)
+        state["move"] = True
+    return state
+
+
+def _fps_post(state: dict) -> None:
+    if state.get("move"):
+        m.player_press_sprint(False)
+        m.player_press_forward(False)
+    if "vsync" in state:
+        with JavaScope() as j:
+            options, options_cls = j.options()
+            inst = j.call(options, options_cls, "enableVsync")
+            inst_cls = j.cls("net.minecraft.client.OptionInstance")
+            j.call(inst, inst_cls, "set", j.keep(java_bool(state["vsync"])))
+
+
+def run_step(step: dict):
+    if "vsync_get" in step:
+        with JavaScope() as j:
+            options, options_cls = j.options()
+            inst = j.call(options, options_cls, "enableVsync")
+            return java_to_string(j.call(inst, j.cls("net.minecraft.client.OptionInstance"), "get"))
+    if "fps" in step and (step.get("vsync") is False or step.get("move")):
+        state = _fps_pre(step)
+        try:
+            return _run_step_orig({k: v for k, v in step.items() if k not in ("vsync", "move")})
+        finally:
+            _fps_post(state)
+    return _run_step_orig(step)
 
 def run_job(job: dict) -> dict:
     results = []
