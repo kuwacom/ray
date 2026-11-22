@@ -47,6 +47,7 @@
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
+#include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/voxel_lod.glsl"
@@ -61,6 +62,7 @@
 
 in vec2 mc_Entity;
 in vec4 at_midBlock;
+in vec2 mc_midTexCoord;
 
 #ifdef PROGRAM_SHADOW_FALLBACK
 // shadow はジオメトリシェーダー (shadow.gsh) を通る。GS の出力と同じ名前は使えないので、入力側の名前に替える
@@ -128,7 +130,8 @@ void main() {
         int testLight = getBlockLightIndex(blockId);
         if (testLight != LIGHT_NONE && testLight != LIGHT_LAVA) voxelBlockId = BLOCK_SOLID;
 #endif
-        if (!waterloggedLight) voxelizeTerrainVertex(playerPos, at_midBlock.xyz / 64.0, voxelBlockId, emission);
+        if (!waterloggedLight) voxelizeTerrainVertex(playerPos, at_midBlock.xyz / 64.0, voxelBlockId, emission, texcoord, mc_midTexCoord,
+                                                     glcolor.rgb, normalPlayer.y > VOXEL_COLOR_UP_NORMAL_Y, renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT);
     #if VOXEL_FAR_RANGE > 0
         // 細かい窓の外のブロックだけ窓の外のボクセルへ書く (窓の中は細かい窓をそのまま読む)。四角形の 4 頂点は同じ値なので 1 頂点だけ
         if (!waterloggedLight && (gl_VertexID & 3) == 0) {

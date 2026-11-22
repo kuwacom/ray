@@ -6,6 +6,9 @@
 #define LIGHT_VOXEL_GLSL
 
 //@include "/lib/common/color.glsl"
+//@include "/lib/common/math.glsl"
+//@include "/lib/common/samplers.glsl"
+//@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/images.glsl"
 //@include "/lib/ids/block_ids.glsl"
@@ -13,6 +16,7 @@
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/voxel_read.glsl"
+//@include "/lib/light/voxel_color.glsl"
 
 const uint VOXEL_ENTITY_MASK = 0x00FFu; // 全エンティティ (自分を含む) の 2x2x2 サブセル占有
 const uint VOXEL_PLAYER_MASK = 0xFF00u; // 自分 (current_player) だけのサブセル占有
@@ -20,7 +24,8 @@ const uint VOXEL_PLAYER_MASK = 0xFF00u; // 自分 (current_player) だけのサ�
 uint packVoxelBlock(int voxelId, int emission) {
     return uint(voxelId & 0xFFF) | (uint(clamp(emission, 0, 15)) << 12u);
 }
-int unpackVoxelEmission(uint v) { return int(v >> 12u); }
+// 上位 16 bit は面の色 (lib/light/voxel_color.glsl) なので 4 bit で切る
+int unpackVoxelEmission(uint v) { return int((v >> 12u) & 15u); }
 
 // ボクセルのセルが、ID の無い発光ブロックの光源か (floodfill が種と光源リストに登録し、GI の発光には足さない)
 bool isGenericLightVoxel(uint v) { return isGenericEmitter(unpackVoxelBlockId(v), unpackVoxelEmission(v)); }
@@ -82,15 +87,57 @@ uint entitySubcellBit(vec3 voxelPos) {
 /*
  * 地形の頂点からボクセルへ書く (shadow.vsh)
  * playerPos: 頂点の player 空間位置 (揺れ適用前), midOffset: at_midBlock.xyz / 64
- * 同じブロックの全頂点が同じ値を書くので imageStore の競合は問題にならない
+ * 下位 16 bit (ID と発光) は同じブロックの全頂点が同じ値を書く。上位 16 bit の面の色 (lib/light/voxel_color.glsl) は面ごとに違うので、
+ * imageStore で書くと最後に描いた面がフレームごとに入れ替わってちらつく。不透明の段は imageAtomicMax で、上向きの面の色 (bit 15) を優先して
+ * 面の描く順によらず同じ値にする。半透明の段 (水・ガラス) は従来どおり上書きする (水は不透明の後に描かれ、浸かったブロックのセルを水にする)
  * 呼ぶプログラムは IMG_VOXEL_BLOCK を定義する (lib/buffers/images.glsl)
+ * vertexUv / midUv: 頂点の UV と面のスプライトの中心 (mc_midTexCoord)、tint: 頂点色 (草・葉・水のバイオームの色)、up: 上向きの面か
  */
 #ifdef IMG_VOXEL_BLOCK
-void voxelizeTerrainVertex(vec3 playerPos, vec3 midOffset, int blockId, float emissionLevel) {
+#ifdef GI_BOUNCE_TEXTURE
+// 面の平均の色を取る格子の 1 辺のタップ数。ミップが無い (ミップマップ 0) 時も 16 点の平均になる
+const int VOXEL_COLOR_TAPS = 4;
+// アルファの和がこれ未満の面 (ほぼ透明) は色を書かない
+const float VOXEL_COLOR_MIN_COVERAGE = 1e-3;
+// Iris 1.11 + Sodium 0.9 の mid UV の読み直し (gbuffers_solid.vsh と同じ。範囲外の値は float のビット列 / 32768)
+const float VOXEL_MID_UV_FIXED_SCALE = 32768.0;
+
+/*
+ * 面のテクスチャの平均の色 (線形、アルファで重み付け)。色が取れなければ a = 0
+ * 各タップは面を 4x4 に分けたマスの中心で、マスの大きさのミップを読む (16px のスプライトは lod 2 の 1 テクセル = 4x4 の平均)
+ */
+vec4 sampleTerrainFaceAlbedo(vec2 vertexUv, vec2 midUv, vec3 tint) {
+    if (any(greaterThan(midUv, vec2(2.0)))) midUv = uintBitsToFloat(uvec2(midUv * VOXEL_MID_UV_FIXED_SCALE)) / VOXEL_MID_UV_FIXED_SCALE;
+    vec2 halfUv = abs(vertexUv - midUv);
+    vec2 cellUv = halfUv * (2.0 / float(VOXEL_COLOR_TAPS));
+    float lod = log2(max(maxOf(cellUv * vec2(atlasSize)), 1.0));
+    vec4 sum = vec4(0.0);
+    for (int y = 0; y < VOXEL_COLOR_TAPS; y++) {
+        for (int x = 0; x < VOXEL_COLOR_TAPS; x++) {
+            vec2 uv = midUv - halfUv + cellUv * (vec2(x, y) + 0.5);
+            vec4 t = textureLod(gtexture, uv, lod);
+            sum += vec4(srgbToLinear(t.rgb * tint) * t.a, t.a);
+        }
+    }
+    return sum.a < VOXEL_COLOR_MIN_COVERAGE ? vec4(0.0) : vec4(sum.rgb / sum.a, 1.0);
+}
+#endif
+
+void voxelizeTerrainVertex(vec3 playerPos, vec3 midOffset, int blockId, float emissionLevel, vec2 vertexUv, vec2 midUv, vec3 tint, bool up, bool replace) {
     ivec3 cell = ivec3(floor(playerToVoxel(playerPos + midOffset)));
     if (!isInVoxelVolume(cell)) return;
     int voxelId = blockIdToVoxelId(blockId);
-    imageStore(voxelBlockImg, cell, uvec4(packVoxelBlock(voxelId, int(emissionLevel + 0.5))));
+    uint v = packVoxelBlock(voxelId, int(emissionLevel + 0.5));
+#ifdef GI_BOUNCE_TEXTURE
+    vec4 face = sampleTerrainFaceAlbedo(vertexUv, midUv, tint);
+    // 色の付いた固体の反射率 (ALBEDO_*_STRENGTH) を G バッファと同じく掛ける (テラコッタは表の平均の最大成分で同じ倍率)
+    if (face.a > 0.0) v |= packVoxelColor(applyColorBlockAlbedo(voxelId, face.rgb, colorBlockMeanMax(voxelId)), up) << VOXEL_COLOR_SHIFT;
+    if (!replace) {
+        imageAtomicMax(voxelBlockImg, cell, v);
+        return;
+    }
+#endif
+    imageStore(voxelBlockImg, cell, uvec4(v));
 }
 #endif
 

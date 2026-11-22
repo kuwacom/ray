@@ -29,6 +29,7 @@
 //@include "/lib/light/voxel_far.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_read.glsl"
+//@include "/lib/light/voxel_color.glsl"
 
 // 半影用に終点を動かす半径の上限 (ブロック)。光源セルの外に出ると光源の隣の壁で遮られてしまう
 const float LIGHT_JITTER_MAX_RADIUS = 0.45;
@@ -395,14 +396,15 @@ vec3 lightBoxTerms(LightInstance L, vec3 voxelPos, vec3 gateNormal, bool grid, o
     float power = luminance(L.colorSize.rgb) / max(lightLum, EPS) * LIGHT_LEVEL_MAX / max(d.color.a * d.params.z, EPS);
     // 面の色はブロックのテクスチャの色 (光源の表の色より鮮やかで、ブロックごとの色が根元に出る)。明るさは表の色に合わせる
     // 発光は明るい画素ほど強い (gbuffers の発光の推定) ので、平均色を 1.5 乗して明るく鮮やかな画素の色に寄せる
-    vec3 albedo = pow(getBlockAlbedo(voxelId), vec3(LIGHT_BOX_COLOR_POWER));
+    vec3 boxAlbedo = readVoxelAlbedo(readVoxelBlock(ivec3(boxCenter)), voxelId);
+    vec3 albedo = pow(boxAlbedo, vec3(LIGHT_BOX_COLOR_POWER));
     vec3 faceColor = albedo * (lightLum / max(luminance(albedo), EPS));
     // 向きのある光源は光るのが火の部分だけで、ブロックの平均の色 (かまどの灰色の石) ではなく光源の色で光る
     if (facing >= 0) faceColor = d.color.rgb;
     // 飾りの鉱物ブロックは光源の表の明るさがブロックの色と合わず (暗い赤のレッドストーンも他と同じ明るさになる)、
     // 根元ではブロック自身の色の明るさで光らせ、離れるほど光源の表の明るさへ戻す
     if (light >= LIGHT_DECOR_FIRST && light < LIGHT_DECOR_FIRST + LIGHT_DECOR_COUNT) {
-        float own = max(luminance(getBlockAlbedo(voxelId)) / max(lightLum, EPS), LIGHT_BOX_DECOR_LUM_MIN);
+        float own = max(luminance(boxAlbedo) / max(lightLum, EPS), LIGHT_BOX_DECOR_LUM_MIN);
         faceColor *= mix(own, 1.0, smoothstep(LIGHT_BOX_DECOR_LUM_FADE.x, LIGHT_BOX_DECOR_LUM_FADE.y, s));
         // power は表の明るさで割って打ち消すので、強さはここで掛ける。色の濃さは光源の表 (setup_tables) と同じ
         faceColor = applyVividSaturation(faceColor, decorSaturation(light - LIGHT_DECOR_FIRST)) * DECOR_BRIGHTNESS;

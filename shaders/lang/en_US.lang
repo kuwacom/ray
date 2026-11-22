@@ -300,6 +300,8 @@ option.GI_BLOCK_BOUNCE_STRENGTH=Block Light Bounce
 option.GI_BLOCK_BOUNCE_STRENGTH.comment=How much block light bounces off the surfaces GI rays hit and off the walls next to lit surfaces (multiplies Block Light Wall Bounce). 0 = no bounce of this light.
 option.GI_BLOCK_BOUNCE_SATURATION=Block Light Bounce Color
 option.GI_BLOCK_BOUNCE_SATURATION.comment=How strongly the color of the surface hit (a red carpet, a colored wall) tints the bounced block light. Brightness stays about the same. 0 = gray bounce.
+option.GI_BOUNCE_TEXTURE=Bounce Color from Textures
+option.GI_BOUNCE_TEXTURE.comment=Takes the bounce color of surfaces outside the screen (voxel ray hits, the walls next to block light, the faces of glowing blocks, metal and gem reflectors) from the current resource pack textures and biome colors. Off = the built-in color table made from the vanilla textures. The bounce brightness and color strength are set with Sky Light / Block Light Bounce and their Color settings.
 option.GI_SKY_OCCLUSION=Sky Light Occlusion
 option.GI_SKY_OCCLUSION.comment=How much of the sky light is occluded by the GI rays. 1 = light only comes from directions that see the sky (eaves, cave entrances and the back of rooms get darker, and openings show their direction). 0 = occlusion from the skylight level only (no direction, counted twice with the bounce). The default 0.5 keeps rooms and cave entrances from getting too dark (at 1 they are too dark even with multiple bounces). Screen-space and voxel ray tracing only. Multiplies the Look preset value (1 with Natural)
 option.GI_GROUND_REPLACE=Ground Bounce Replacement

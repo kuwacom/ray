@@ -28,6 +28,7 @@
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/block_data.glsl"
+//@include "/lib/light/voxel_color.glsl"
 //@include "/lib/light/floodfill.glsl"
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/light/light_select.glsl"
@@ -451,7 +452,8 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     if (!useSceneColor && distance(hitVoxel, originVoxel) > maxDist) return vec4(0.0, 0.0, 0.0, 2.0);
 #endif
     vec3 hitPlayer = voxelToPlayer(hitVoxel);
-    vec3 albedo = getBlockAlbedo(hitBlock, hitNormal);
+    ivec3 hitCell = ivec3(floor(hitVoxel - hitNormal * VOXEL_HIT_INSET));
+    vec3 albedo = readVoxelAlbedo(readVoxelBlock(hitCell), hitBlock, hitNormal);
     ivec2 screenTexel = ivec2(-1);
     float emission = getBlockLightIndex(hitBlock) == LIGHT_LAVA ? LAVA_HIT_EMISSION : 0.0;
     int hitMaterial = MAT_TERRAIN;
@@ -468,7 +470,6 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         screenTexel = t;
         // 発光は画素が当たったブロックそのものの時だけ使う。壁の手前のたいまつの炎の画素を壁の発光として拾うと、
         // 登録した光源の判定 (hitBlock は壁) をすり抜け、たまに当たるレイだけが明るく跳ねて GI がノイズになった
-        ivec3 hitCell = ivec3(floor(hitVoxel - hitNormal * VOXEL_HIT_INSET));
         if (all(equal(ivec3(floor(playerToVoxel(scenePlayer) - hitNormal * VOXEL_HIT_INSET)), hitCell))) {
             emission = unpack2x8(texelFetch(colortex3, t, 0).g).y;
             hitMaterial = readMaterialId(t);

@@ -18,9 +18,10 @@
 //@include "/lib/settings.glsl"
 
 // light: ボクセル (毎フレームクリア, VOXEL_SIZE)
-// bits 0-11 = ブロック ID (block.properties, 0=空気 1=未登録の固体), bits 12-15 = 発光レベル (at_midBlock.w)
+// bits 0-11 = ブロック ID (block.properties, 0=空気 1=未登録の固体), bits 12-15 = 発光レベル (at_midBlock.w),
+// bits 16-31 = 面のテクスチャの色 (GI_BOUNCE_TEXTURE、lib/light/voxel_color.glsl。0 = 色なし)
 #ifdef IMG_VOXEL_BLOCK
-layout(r16ui) uniform uimage3D voxelBlockImg;
+layout(r32ui) uniform uimage3D voxelBlockImg;
 #endif
 uniform usampler3D voxelBlockSampler;
 // bits 0-7 = エンティティ占有 (2x2x2 サブセル), bits 8-15 = 自分 (current_player) の占有, bits 16-31 = 予備

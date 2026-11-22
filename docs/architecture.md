@@ -94,7 +94,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 2 | setup1.csh | sky | 大気の透過率 LUT (Hillaire 2020) | - | skyTransmittanceImg 256x64 | local 8x8, (32,8,1) | ATMOSPHERE_MODE=1, world0 |
 | 3 | setup2.csh | sky | 多重散乱 LUT | skyTransmittance | skyMultiScatterImg 32x32 | local 8x8, (4,4,1) | 同上 |
 | 4 | begin.csh | light | 光源リストとライトビン (前フレームに使った枠) とエンティティ光源の蓄積表とビーコンの光線の表 (FrameData) のクリア | - | SSBO2 カウンタ, SSBO3 binCount/binLights/entityAcc | local 256, (160,1,1) | 常時 |
-| 5 | shadow_solid / shadow_cutout / shadow_water .vsh/fsh | light | 地形の太陽影マップ + 地形ボクセル化 (頂点シェーダーで imageStore)。本体は 3 つとも `shadow_terrain` | mc_Entity, at_midBlock | shadowtex0/1, shadowcolor0/1, voxelBlockImg | shadowMapResolution | 常時 |
+| 5 | shadow_solid / shadow_cutout / shadow_water .vsh/fsh | light | 地形の太陽影マップ + 地形ボクセル化 (頂点シェーダーで imageStore、面の色は imageAtomicMax)。本体は 3 つとも `shadow_terrain` | mc_Entity, at_midBlock, mc_midTexCoord | shadowtex0/1, shadowcolor0/1, voxelBlockImg | shadowMapResolution | 常時 |
 | 6 | shadow.vsh/gsh/fsh | light | 専用のプログラムが無いジオメトリの受け皿 (本体共通, `PROGRAM_SHADOW_FALLBACK`)。地形用の処理は地形だけ。shadow_entities の無い Iris (1.8 未満、Oculus) では全ジオメトリが来るので、GS で renderStage を見て 7・8 と同じ処理をする (`FX_SHADOW_NON_TERRAIN`)。新しい Iris ではリードなどだけが来て、GS は素通し | renderStage | 5・7・8 と同じ | 同上 | 常時 |
 | 7 | shadow_entities.vsh/gsh/fsh | light | エンティティのボクセル化 (GS で表面サンプル)・エンティティ光源登録・影マップ | entityId, currentRenderedItemId | voxelEntityImg, voxelEmitImg, SSBO2, 影マップ | 同上 | shadowEntities |
 | 8 | shadow_block.vsh/gsh/fsh | light | ブロックエンティティ版 (本体共通, `PROGRAM_SHADOW_BLOCK`) | blockEntityId | voxelEntityImg, 影マップ | 同上 | shadowBlockEntities |
@@ -193,7 +193,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 
 | イメージ / サンプラー | フォーマット | サイズ | クリア | モジュール | 内容 |
 |---|---|---|---|---|---|
-| voxelBlockImg / voxelBlockSampler | R16UI | VOXEL_SIZE | 毎フレーム | light | bits 0-11 ブロック ID (0 空気, 1 未登録固体), 12-15 発光レベル (1 の発光 2 以上は GENERIC_LIGHT の光源) |
+| voxelBlockImg / voxelBlockSampler | R32UI | VOXEL_SIZE | 毎フレーム | light | bits 0-11 ブロック ID (0 空気, 1 未登録固体), 12-15 発光レベル (1 の発光 2 以上は GENERIC_LIGHT の光源), 16-31 面のテクスチャの色 (GI_BOUNCE_TEXTURE。bit 31 上向きの面、30-16 sRGB 5:5:5、0 は色なし。`lib/light/voxel_color.glsl`)。発光は 4 bit で切って読む (`unpackVoxelEmission`) |
 | voxelEntityImg / voxelEntitySampler | R32UI | VOXEL_SIZE | 毎フレーム | light | bits 0-7 エンティティ占有 (2x2x2 サブセル), 8-15 自分の占有, 16-23 レイの距離 LOD の印 (VOXEL_RAY_LOD_MODE、揃えたセルの texel だけ。`lib/light/voxel_lod.glsl`) |
 | voxelEmitImg / voxelEmitSampler | R32UI | VOXEL_SIZE | 毎フレーム | light | エンティティ光源キー `(level<<8)|lightIndex` を atomicMax |
 | floodImgA / B (floodSamplerA / B) | R11F_G11F_B10F | VOXEL_SIZE | 永続 | light | floodfill ピンポン (偶数フレームは A に書く) |
@@ -297,6 +297,7 @@ struct LightInstance {
 
 - ボクセルには下位 12bit しか入らないので 4095 を超える ID は作らない
 - ブロックの平均の色は `tools/gen_block_colors.py` がクライアント jar のテクスチャから `tools/block_colors.json` に書き (面積と不透明度で重み付けした線形の平均。草・葉・水は平原の色で代表)、`gen_block_properties.py` が 2000 番台の ID と `lib/ids/block_albedo.glsl` (ID ごとの色の定数表) を作る。setup.csh が SSBO1 `blockData.albedo[4096]` に展開し、実行時は `getBlockAlbedo(voxelId)` で引く (floodfill の照り返し、ボクセル RT の画面外の当たり)。上面の色が全体の平均と違うブロック (草ブロック・原木など) は json の `top` に上面だけの平均を持ち、`blockData.albedoUp[4096]` に展開してレイの当たりで `getBlockAlbedo(voxelId, faceNormal)` が上向きの面に使う (草ブロックの全面の平均は側面の土で茶色)。2000 番台以外の ID はその ID に載せたブロックの平均、未登録 (1) は線形 0.3 の灰色
+- 表はバニラのテクスチャから作るので、リソースパックの色は反映されない。GI_BOUNCE_TEXTURE (既定 ON) では影パスの地形の頂点 (`voxelizeTerrainVertex`) が面のスプライトを 4x4 のマスのミップで読んだ平均 (アルファで重み付け、頂点色のバイオームの色、ALBEDO_*_STRENGTH を掛ける) を voxelBlockImg の上位 16 bit に書き、照り返しの色を引く所 (ボクセル RT の画面外の当たり、水の屈折先の当たり、floodfill の壁の照り返しと伝搬、発光ブロックの面の色、反射体の金属・鉱物の色) は `readVoxelAlbedo(voxelData, voxelId, faceNormal)` で読む。色の無いセル (OFF、透明な面、ボクセルの範囲外、セルの ID が違う) は表に戻す。1 セル 1 面なので、不透明の段は imageAtomicMax で上向きの面 (bit 31) を優先して面の描く順によらず同じ値にし (imageStore では面がフレームごとに入れ替わってちらつく)、違う向きの面は表の上面と側面の比で移す。半透明の段 (水・ガラス) は従来どおり上書き。反射体の模様の表 (`reflector_maps`) はテクスチャの画素ごとの凹凸が要り、アトラスは gbuffers と影パスでしか読めないのでバニラのまま。G バッファのテラコッタの倍率の基準 (`colorBlockMeanMax`) も表のまま
 - ブロックの状態 (`lit=true`, `berries=true`, `waterlogged=true` 等) で光る状態だけを光源 ID に入れる。光らない状態は 106 等へ
 - 正本は `tools/id_tables.py` (光源・エンティティ・ID の定数) と `tools/gen_block_properties.py` (光源でないブロックの表)。block / item / entity.properties と、GLSL 側の定数 `lib/ids/{block,light,entity}_ids.glsl` を同じ表から生成する
 - 状態フィルタは 1 プロパティ 1 値の完全一致 (Iris `BlockMaterialMapping.checkState`)。`charges=1,2,3,4` のようなカンマ区切りは何にも一致しないので、値ごとに別エントリに展開する (`state_values()`)
@@ -396,7 +397,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 
 ```
 [begin]   SSBO2 カウンタ / SSBO3 ビンを 0 に
-[shadow]  地形 -> voxelBlockImg (ID + 発光レベル)
+[shadow]  地形 -> voxelBlockImg (ID + 発光レベル + 面の色)
           エンティティ -> voxelEntityImg (占有), 光源エンティティ -> voxelEmitImg + SSBO2 (画面外も含む)
 [gbuffers_entities.vsh]  画面内のエンティティ光源 -> voxelEmitImg + SSBO2 (同じセルは重複しない)
 [deferred.csh]   floodfill 1 ステップ (6 近傍平均 x 減衰, 固体で止まる, 半透明で色付け)
