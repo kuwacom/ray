@@ -291,7 +291,7 @@ vec3 giMissRadiance(vec3 dir, vec3 groundRadiance, float gate) {
  * rgb = 空の照度 (GI_STRENGTH を掛けない。体積の端の重みは掛けた)、a = 空の見える割合 (RSM と SSGI の地面の絞りに使う。
  * 体積の外はバニラのスカイライト skyLm へ移る)
  */
-const int GI_SKY_RAY_SAMPLES = min(GI_SAMPLES, 2);
+const int GI_SKY_RAY_SAMPLES = max(GI_SAMPLES / 2, 1);
 vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise) {
     vec3 originPlayer = voxelRayOrigin(playerPos, geoNormal);
     float edge = giVoxelWeight(originPlayer);
@@ -465,7 +465,7 @@ void main() {
 #elif GI_MODE == 3
     gi = voxelIndirect(playerPos, g.geoNormal, g.geoNormal, g.lightmap.y, giNoise, skyIrr);
 #endif
-    gi = gi * GI_EFFECTIVE_STRENGTH + skyIrr;
+    gi = gi * GI_EFFECTIVE_STRENGTH + skyIrr * GI_RAY_SKY_GAIN;
 #ifdef REFLECTOR_LIGHT
     // 鏡像の光はレイの方式の補正を受けない (反射率と設定の強さだけで決まる)
     gi += reflectorLight(voxelRayOrigin(playerPos, g.geoNormal), g.geoNormal);

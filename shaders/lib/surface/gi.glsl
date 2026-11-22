@@ -106,7 +106,16 @@ vec3 giHistoryBounceAlbedo(vec3 albedo, vec3 skyE, vec3 blockE) {
 #if defined GI_RAY_SKY && GI_MODE != 3
     #define GI_SKY_RAYS
 #endif
-const float GI_SKY_RAY_DISTANCE = 64.0;
+const float GI_SKY_RAY_DISTANCE = 48.0;
+/*
+ * GI_RAY_SKY の空の光に掛ける倍率。スカイライトを使う時の空の光の合計 (レイが運ぶ分 x GI_STRENGTH + スカイライトで残す向きの無い分
+ * (1 - GI_SKY_OCCLUSION)) と同じにして、遮るものの無い屋外の明るさを変えない。RSM と GI なしの空の光は元から SH のままで 1
+ */
+#if GI_MODE >= 2
+    #define GI_RAY_SKY_GAIN mix(1.0, GI_EFFECTIVE_STRENGTH, LOOK_GI_SKY_OCCLUSION_SETTING)
+#else
+    #define GI_RAY_SKY_GAIN 1.0
+#endif
 /*
  * ボクセル RT の空へ抜けたレイに掛けるスカイライトの絞り。遮蔽はレイが見るので、スカイライトは
  * 届く距離 (VOXEL_GI_DISTANCE) より大きな洞窟の奥へ空の光が漏れるのを止めるだけに使う (スカイライト 0 で 0、5 段で 1)
