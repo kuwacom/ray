@@ -302,7 +302,8 @@ const float CLOUD_CORE_DEPTH = 0.9 * CLOUD_EDGE_SOFT;
 // 芯が濃く塊の輪郭がはっきりしているので、1.2 では塊の間がもやで埋まる。塊の間に青空 (上空の 45-68% 程度) が残る 0.8 にし、
 // 輪郭の外のもやは狭めるだけで残す
 const float CLOUD_HAZE_REACH = 0.8 * CLOUD_EDGE_SOFT;
-const float CLOUD_HAZE_DENSITY = 0.15 * CLOUD_EDGE_HAZE * CS_HAZE;
+// 1.5 倍で、芯へ向かう勾配の始まりを外のもやからなめらかにつなぐ (輪郭で密度が急に立たない)
+const float CLOUD_HAZE_DENSITY = 0.15 * 1.5 * CLOUD_EDGE_HAZE * CS_HAZE;
 const float CLOUD_HAZE_SWELL = 0.7;
 const float CLOUD_HAZE_FALLOFF = 1.75; // もやが外へ消える曲線の指数 (大きいほど輪郭の近くに寄る)
 // 雨天度 (CloudContext.rain) のこの範囲で、晴天の積雲の見た目 (もや・芯の上限・濃さ) から雨雲の見た目へなめらかに移す。
@@ -313,8 +314,12 @@ const vec2 CLOUD_RAIN_DENSITY = vec2(0.0, 0.5);
 // 晴天の積雲の立ち上がりと芯までの幅 (外殻のもやに合わせて広げる。雨天・層積雲・積乱雲は上の値のまま)
 // (幅が広いと濃さ 0.25 では雲の中がどこも縁と同じ淡さになり、塊の輪郭が無いもやに見える。
 // 芯の上限 CLOUD_CORE_DENSITY とは別に、塊の表面から芯までを詰めてこぶの輪郭を出す。外のもやは別に持つ)
-const float CLOUD_CU_EDGE_WIDTH = 0.25 * CLOUD_EDGE_SOFT;
-const float CLOUD_CU_CORE_DEPTH = 0.5 * CLOUD_EDGE_SOFT;
+// 積雲は、塊の縁から芯までを 1 つのなめらかな勾配 (smoothstep) で濃くする。縁の立ち上がりで先に 0.25 まで上げてから芯へ詰めると、
+// 濃く大きな塊で縁のすぐ内側から芯の濃さになり、縁から中へ透けていく奥行きが無い平らな面に見えた。
+// 芯までの幅を広げて、縁の淡い所を通して中のこぶの明暗が見えるようにする。浸食 (縁のほつれ) も同じ深さまで効かせ、
+// 広げた勾配の途中でほつれが無くなって、なめらかなだけの面にならないようにする
+const float CLOUD_CU_CORE_DEPTH = 2.2 * CLOUD_EDGE_SOFT;
+const float CLOUD_CU_DETAIL_REACH = 1.5; // CLOUD_DETAIL_REACH への倍率
 // 積雲の芯の密度の上限と、芯の中のこぶ単位の濃淡 (芯まで 1 で飽和させると、中まで一様に白い塊になる)。
 // 層積雲・積乱雲は上限を 1 のまま (雨天・雷雨の暗く重い雲を保つ)
 // 0.7: 0.35 ではこぶ 1 つ (200-400 m) を抜ける光学的厚さが 1 前後で、視線が日の当たる表面で止まらず奥の陰と

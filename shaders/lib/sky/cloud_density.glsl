@@ -329,7 +329,7 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
         // Worley の谷を削って粒を残す (カリフラワー)。山を削る「ちぎれ」は薄い所に穴の網目 (蜂の巣模様) が透けるので使わず、
         // 底のちぎれは curl の歪みだけで作る
         // 縁 (密度の低い所) だけを削る。中まで削ると斜めの光でセル模様が透けて見える
-        float edge = 1.0 - smoothstep(0.0, CLOUD_DETAIL_REACH, d);
+        float edge = 1.0 - smoothstep(0.0, CLOUD_DETAIL_REACH * mix(1.0, CLOUD_CU_DETAIL_REACH, cumulusShare), d);
         // 雲底の近くは浸食を強めて、歪めた筋のちぎれを際立たせる
         float baseErode = mix(1.3, 1.0, smoothstep(0.0, 0.2, x));
         // 層積雲の細かい浸食は弱める (薄い層に小さな白い粒が散って見えた)
@@ -348,9 +348,11 @@ float cloudLowDensityCumulus(CloudContext ctx, CloudColumn col, vec2 rel, float 
         // 芯の上限と濃淡は積雲だけ
         float coreView = mix(CLOUD_CORE_DENSITY_THIN, CLOUD_CORE_DENSITY, coreBody);
         float coreMax = mix(1.0, (lightPath ? CLOUD_CORE_DENSITY_LIGHT : coreView) * (1.0 - CLOUD_CORE_MOTTLE * (1.0 - billow)), cumulusShare);
-        float edgeWidth = mix(CLOUD_EDGE_WIDTH, CLOUD_CU_EDGE_WIDTH, cumulusShare);
         float coreDepth = mix(CLOUD_CORE_DEPTH, CLOUD_CU_CORE_DEPTH, cumulusShare);
-        float ramp = (1.0 - sqr(1.0 - saturate(d / edgeWidth))) * mix(CLOUD_EDGE_DENSITY, 1.0, saturate(d / coreDepth));
+        float ramp = (1.0 - sqr(1.0 - saturate(d / CLOUD_EDGE_WIDTH))) * mix(CLOUD_EDGE_DENSITY, 1.0, saturate(d / coreDepth));
+        // 積雲は縁から芯まで 1 つのなめらかな勾配にする (縁の立ち上がりで先に飽和させない)
+        float coreT = saturate(d / coreDepth);
+        ramp = mix(ramp, coreT * coreT * (3.0 - 2.0 * coreT), cumulusShare);
         d = mix(hazeEdge, coreMax, ramp);
     }
     // 積雲の液水量は高さとともに増える
