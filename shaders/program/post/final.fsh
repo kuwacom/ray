@@ -23,6 +23,7 @@
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/floodfill.glsl"
 //@include "/lib/light/voxel.glsl"
+//@include "/lib/light/voxel_far.glsl"
 //@include "/lib/buffers/formats.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/surface/gi.glsl"
@@ -87,6 +88,8 @@
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
 #include "/lib/buffers/formats.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/surface/gi.glsl"
@@ -141,7 +144,8 @@ vec3 debugView(ivec2 texel, vec3 color) {
     ivec3 cell = ivec3(xz.x, VOXEL_HALF.y, xz.y);
     uint voxel = readVoxelBlock(cell);
     int id = unpackVoxelBlockId(voxel);
-    bool ent = readVoxelEntity(cell) != 0u;
+    // 上位 16 bit はレイの LOD の印 (lib/light/voxel_lod.glsl) なので見ない
+    bool ent = (readVoxelEntity(cell) & (VOXEL_ENTITY_MASK | VOXEL_PLAYER_MASK)) != 0u;
     // 光源=黄, ID の無い発光ブロックの光源 (GENERIC_LIGHT)=橙
     if (isGenericLightVoxel(voxel)) return vec3(1.0, 0.5, 0.1);
     return ent ? vec3(1.0, 0.2, 0.2) : (getBlockLightIndex(id) != 0 ? vec3(1.0, 0.9, 0.2) : vec3(id != 0 ? 0.8 : 0.05));
@@ -151,6 +155,23 @@ vec3 debugView(ivec2 texel, vec3 color) {
     return vec3(abs(vel) * 0.25, texelFetch(colortex15, texel, 0).a * 0.5);
 #elif DEBUG_VIEW == 12
     return texelFetch(debugSampler, texel, 0).rgb;
+#elif DEBUG_VIEW == 13 && VOXEL_FAR_RANGE > 0
+    // 窓の外のボクセル (lib/light/voxel_far.glsl)。左は真上から見た各列の一番上の遮るブロックの高さ (明るいほど高い、黒は無し)、
+    // 右はカメラを通る南北の縦の断面。赤の十字がカメラ、青は細かい窓 (窓の中は細かい窓を読む)
+    bool side = texcoord.x >= 0.5;
+    ivec2 a = ivec2(vec2(fract(texcoord.x * 2.0), texcoord.y) * float(VOXEL_FAR_SIZE)) - VOXEL_FAR_RANGE;
+    float shade = 0.0;
+    if (!side) {
+        for (int y = VOXEL_FAR_SIZE - 1; y >= 0; y--) {
+            if (fetchVoxelFarOccluder(VOXEL_HALF + ivec3(a.x, y - VOXEL_FAR_RANGE, a.y))) { shade = 0.15 + 0.85 * float(y) / float(VOXEL_FAR_SIZE); break; }
+        }
+    } else {
+        shade = fetchVoxelFarOccluder(VOXEL_HALF + ivec3(0, a.y, a.x)) ? 0.85 : 0.0;
+    }
+    vec2 fineHalf = side ? vec2(VOXEL_HALF.zy) : vec2(VOXEL_HALF.xz);
+    if (any(equal(a, ivec2(0)))) return vec3(1.0, 0.2, 0.2);
+    if (any(equal(abs(a), ivec2(fineHalf)))) return vec3(0.2, 0.4, 1.0);
+    return vec3(shade);
 #else
     return color;
 #endif

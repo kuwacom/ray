@@ -62,8 +62,11 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
 #include "/lib/common/frame_offset.glsl"
+#include "/lib/light/far_lights.glsl"
 #include "/lib/light/light_select.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
@@ -93,6 +96,19 @@ void main() {
 #endif
         lightBins.binCount[i] = 0u;
     }
+#if VOXEL_FAR_RANGE > 0
+    // 窓の外のビン (35937 個) と光源の表 (lib/light/far_lights.glsl) も 40960 スレッドで覆える
+    if (i < uint(LIGHT_FAR_BINS_ALLOC)) {
+        uint countSlot = uint(LIGHT_FAR_COUNT_BASE) + i;
+    #if LIGHT_CULL_MODE != 0
+        uint used = min(lightBins.binLights[countSlot], uint(LIGHT_BIN_STRIDE));
+        uint base = uint(LIGHT_FAR_KEYS_BASE) + i * uint(LIGHT_BIN_STRIDE);
+        for (uint k = 0u; k < used; k++) lightBins.binLights[base + k] = 0u;
+    #endif
+        lightBins.binLights[countSlot] = 0u;
+    }
+    if (i < uint(2 * FAR_LIGHT_TABLE_SIZE)) lightBins.binLights[uint(FAR_LIGHT_TABLE_BASE) + i] = 0u;
+#endif
     // 40960 スレッドで蓄積表 (32768 uint) を覆える
     if (i < uint(ENTITY_ACC_UINTS)) lightBins.entityAcc[i] = 0u;
     clearEntityTriangles(i);

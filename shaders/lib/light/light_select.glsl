@@ -24,7 +24,9 @@
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/light_bins.glsl"
+//@include "/lib/light/far_lights.glsl"
 //@include "/lib/light/trace.glsl"
+//@include "/lib/light/voxel_far.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_read.glsl"
 
@@ -50,7 +52,11 @@ ivec3 lightBinCoord(ivec3 cell) {
     return clamp((cell + lightBinOffset()) / LIGHT_BIN_SIZE, ivec3(0), LIGHT_BIN_GRID - 1);
 }
 
+// 細かい窓の外のセルは窓の外のビン (VOXEL_FAR_RANGE, lib/light/far_lights.glsl)
 int lightBinIndex(ivec3 cell) {
+#if VOXEL_FAR_RANGE > 0
+    if (!isInVoxelVolume(cell)) return lightFarBinIndex(lightFarBinCoord(cell - VOXEL_HALF));
+#endif
     ivec3 b = lightBinCoord(cell);
     return b.x + b.y * LIGHT_BIN_GRID.x + b.z * LIGHT_BIN_GRID.x * LIGHT_BIN_GRID.y;
 }
@@ -74,8 +80,20 @@ uint packLightBinKey(float importance, uint index, uint tie) {
 }
 float lightBinKeyImportance(uint key) { return uintBitsToFloat((key >> LIGHT_KEY_INDEX_BITS) << 12u); }
 
-uint lightBinBase(int bin) { return uint(bin * LIGHT_BIN_STRIDE); }
-uint lightBinCount(int bin) { return min(lightBins.binCount[bin], uint(LIGHT_BIN_CAPACITY)); }
+uint lightBinBase(int bin) {
+#if VOXEL_FAR_RANGE > 0
+    if (bin >= LIGHT_BINS_ALLOC) return uint(LIGHT_FAR_KEYS_BASE + (bin - LIGHT_BINS_ALLOC) * LIGHT_BIN_STRIDE);
+#endif
+    return uint(bin * LIGHT_BIN_STRIDE);
+}
+// 登録しようとした数 (容量超過を含む)。窓の外のビンの数は binLights の中にある
+uint lightBinRawCount(int bin) {
+#if VOXEL_FAR_RANGE > 0
+    if (bin >= LIGHT_BINS_ALLOC) return lightBins.binLights[LIGHT_FAR_COUNT_BASE + bin - LIGHT_BINS_ALLOC];
+#endif
+    return lightBins.binCount[bin];
+}
+uint lightBinCount(int bin) { return min(lightBinRawCount(bin), uint(LIGHT_BIN_CAPACITY)); }
 int lightBinEntry(int bin, uint k) { return int(lightBins.binLights[lightBinBase(bin) + k] & LIGHT_KEY_INDEX_MASK); }
 uint globalLightCount() { return min(globalLights.count, uint(GLOBAL_LIGHTS_MAX)); }
 
@@ -91,7 +109,7 @@ float lightBinFade(int bin, uint k) {
 #if LIGHT_CULL_MODE == 0
     return 1.0;
 #else
-    if (lightBins.binCount[bin] <= uint(LIGHT_BIN_CAPACITY)) return 1.0;
+    if (lightBinRawCount(bin) <= uint(LIGHT_BIN_CAPACITY)) return 1.0;
     uint base = lightBinBase(bin);
     float dropped = lightBinKeyImportance(lightBins.binLights[base + uint(LIGHT_BIN_CAPACITY)]);
     float own = lightBinKeyImportance(lightBins.binLights[base + k]);
@@ -487,7 +505,7 @@ bool lightBoxSpreadReaches(LightInstance L, vec3 voxelPos, vec3 gateNormal) {
  */
 vec3 sumBinBoxIrradiance(vec3 voxelPos, vec3 geoNormal, bool grid, out vec3 spread) {
     spread = vec3(0.0);
-    if (!isInVoxelVolume(voxelPos)) return vec3(0.0);
+    if (!isInLightVolume(voxelPos)) return vec3(0.0);
     int bin = lightBinIndex(ivec3(voxelPos));
     uint n = lightBinCount(bin);
     vec3 sum = vec3(0.0);
@@ -526,7 +544,7 @@ float plantLightNormal(LightInstance L, vec3 voxelPos, inout vec3 n, inout vec3 
 
 // 着色点のビンの全光源の影なし照度の和 (deferred2 がフル解像度で使う)。plant は isUpNormalPlant
 vec3 sumBinLightsUnshadowed(vec3 voxelPos, vec3 normal, vec3 geoNormal, bool nearField, bool boxSpread, bool plant) {
-    if (!isInVoxelVolume(voxelPos)) return vec3(0.0);
+    if (!isInLightVolume(voxelPos)) return vec3(0.0);
     int bin = lightBinIndex(ivec3(voxelPos));
     uint n = lightBinCount(bin);
     vec3 sum = vec3(0.0);
@@ -569,7 +587,7 @@ vec3 sumBinLightsDeferred(vec3 voxelPos, vec3 normal, vec3 geoNormal, bool plant
     box = vec3(0.0);
     spread = vec3(0.0);
     giFar = vec3(0.0);
-    if (!isInVoxelVolume(voxelPos)) return vec3(0.0);
+    if (!isInLightVolume(voxelPos)) return vec3(0.0);
     int bin = lightBinIndex(ivec3(voxelPos));
     uint n = lightBinCount(bin);
     vec3 sum = vec3(0.0);

@@ -22,6 +22,8 @@
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/entity_tri.glsl"
 //@include "/lib/light/voxel.glsl"
+//@include "/lib/light/voxel_lod.glsl"
+//@include "/lib/light/voxel_far.glsl"
 
 // トレースのフラグ
 const uint TRACE_ENTITIES = 1u; // エンティティ占有で遮る (LIGHT_ENTITY_OCCLUSION)
@@ -65,13 +67,6 @@ uint blockLightTraceFlags() {
 
 // 設置光源の影の濃さ。可視率の遮られた分を LIGHT_SHADOW_STRENGTH 倍にする (1 でそのまま、0 で影なし)
 vec3 blockLightShadow(vec3 vis) { return mix(vec3(1.0), vis, LIGHT_SHADOW_STRENGTH); }
-
-// 部分形状のうち、形状判定なしでも完全なブロックとして遮るもの (階段は 3/4 が埋まっている。閉じたドア・トラップドアは薄いが光は遮る)
-bool isShapeOccluderWithoutTrace(int voxelId) {
-    return (voxelId >= BLOCK_STAIRS_FIRST && voxelId <= BLOCK_STAIRS_LAST)
-        || (voxelId >= BLOCK_STAIRS_INNER_FIRST && voxelId <= BLOCK_STAIRS_INNER_LAST)
-        || (voxelId >= BLOCK_PANEL_CLOSED_FIRST && voxelId <= BLOCK_PANEL_CLOSED_LAST);
-}
 
 // 形のあるブロック (ID 300-399)。着色点のセルでも形を判定する
 bool isShapeBlock(int voxelId) { return uint(voxelId - 300) < 100u; }
@@ -215,8 +210,12 @@ bool traceSubcells(uint mask, vec3 ro, vec3 dir, vec3 rdInv, ivec3 stepDir, floa
  * (光源ブロック自身・着色点のブロック自身で遮らないため)
  * エンティティ占有は区間 [entSkipStart, 長さ - entSkipEnd] だけで判定する (着色点・光源自身の体を除くため)
  * 体積の外に出たら以降は遮蔽なしとみなす
+ * VOXEL_FAR_RANGE: 端のどちらかが細かい窓の外なら、窓の外のボクセル (1 bit、形・色付け・エンティティなし) で辿る (lib/light/voxel_far.glsl)
  */
 vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd) {
+#if VOXEL_FAR_RANGE > 0
+    if (!isInVoxelVolume(fromVoxel) || !isInVoxelVolume(toVoxel)) return vec3(traceVisibilityVoxelFar(fromVoxel, toVoxel));
+#endif
     vec3 delta = toVoxel - fromVoxel;
     float len = length(delta);
     if (len < 1e-4) return vec3(1.0);
@@ -266,6 +265,9 @@ vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, flo
         else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; }
         else { cell.z += stepDir.z; tMax.z += tDelta.z; }
         if (cell == endCell || !isInVoxelVolume(cell)) break;
+#ifdef VOXEL_RAY_STEP_DEBUG
+        voxelRayStepCount++;
+#endif
         float tLeave = min(minOf(tMax), len);
 
         int id = fetchVoxelBlockId(cell);
@@ -366,6 +368,104 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
     }
     return false;
 }
+
+#if VOXEL_RAY_LOD_MODE > 0
+/*
+ * 遠い着色点の光源の影 (VOXEL_RAY_LOD_MODE、lib/light/voxel_lod.glsl)。呼ぶのは deferred1 の着色点ごとの分岐だけ
+ * フル: 呼ばない (deferred1 が traceVisibility のフラグを外して、エンティティ・形・色付けを省く。2 つ目の DDA を inline するとレイの経路のレジスタが増えた)
+ * LOD: 粗いセルの DDA
+ */
+#if VOXEL_RAY_LOD_MODE == 2
+vec3 traceVisibilityFar(vec3 fromVoxel, vec3 toVoxel, float lodOffset) {
+    return traceVisibilityLod(fromVoxel, toVoxel, lodOffset, TRACE_MAX_STEPS);
+}
+#endif
+// LOD の時、近い着色点の GI のレイを細かいセルで辿る長さ (ブロック)。その先は粗いセル
+const float VOXEL_LOD_GI_FINE_DISTANCE = 32.0;
+
+/*
+ * ボクセル GI のレイ (VOXEL_RAY_LOD_MODE)。近い着色点は traceVoxelRay と同じ結果
+ * フル: traceVoxelRay のまま (遠い着色点はレイの本数だけ減る)
+ * LOD: 遠い着色点は始点から、近い着色点は 32 ブロックより先を粗いセルで辿る。粗いセルの当たりも形は見ない
+ */
+bool traceVoxelRayLod(vec3 originVoxel, vec3 dir, float maxDist, int tier, float lodOffset, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
+    hitVoxel = originVoxel;
+    hitNormal = vec3(0.0, 1.0, 0.0);
+    hitBlockId = 0;
+#if VOXEL_RAY_LOD_MODE == 2
+    float fine = tier == 0 ? min(maxDist, VOXEL_LOD_GI_FINE_DISTANCE) : 0.0;
+    if (fine > 0.0 && traceVoxelRay(originVoxel, dir, fine, hitVoxel, hitNormal, hitBlockId)) return true;
+    if (fine >= maxDist) return false;
+    dir = normalize(dir);
+    // 近い着色点は細かく辿った後なので始点の段 1 は要らない
+    float ends = tier == 0 ? 0.0 : VOXEL_LOD_END_CELLS * float(1 << VOXEL_RAY_LOD_LEVELS);
+    vec3 n;
+    float t = traceVoxelLod(originVoxel, dir, fine, maxDist, lodOffset, ends, 1e9, ivec3(floor(originVoxel)), ivec3(-1 << 20),
+                            min(int(maxDist * TRACE_STEPS_PER_BLOCK) + 2, TRACE_STEPS_CAP), n);
+    if (t < 0.0) return false;
+    // 始点のセルの中で当たった時は入った面が無いので、レイの主軸の面にする
+    if (dot(n, n) < 0.5) {
+        vec3 a = abs(dir);
+        n = a.x >= a.y && a.x >= a.z ? vec3(-sign(dir.x), 0.0, 0.0) : (a.y >= a.z ? vec3(0.0, -sign(dir.y), 0.0) : vec3(0.0, 0.0, -sign(dir.z)));
+    }
+    hitVoxel = originVoxel + dir * t;
+    hitNormal = n;
+    hitBlockId = fetchVoxelLodHitBlock(hitVoxel, n);
+    return true;
+#else
+    return traceVoxelRay(originVoxel, dir, maxDist, hitVoxel, hitNormal, hitBlockId);
+#endif
+}
+#endif
+
+#if VOXEL_RAY_LOD_MODE > 0 || VOXEL_FAR_RANGE > 0
+#if VOXEL_RAY_LOD_MODE > 0
+// GI の距離 LOD の段 (gi_raw.csh が着色点ごとに決める)
+int giVoxelLodTier = 0;
+float giVoxelLodOffset = 0.0;
+#endif
+
+/*
+ * ボクセル GI のレイ。細かい窓の中は traceVoxelRay (VOXEL_RAY_LOD_MODE では traceVoxelRayLod)、
+ * 窓を出た所と窓の外の着色点は窓の外のボクセル (lib/light/voxel_far.glsl) で続ける。窓の外の当たりは ID が分からないので 1 (未登録の固体)
+ */
+bool traceVoxelRayGi(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
+#if VOXEL_FAR_RANGE > 0
+    bool inFine = isInVoxelVolume(originVoxel);
+    if (inFine) {
+#endif
+#if VOXEL_RAY_LOD_MODE > 0
+        if (traceVoxelRayLod(originVoxel, dir, maxDist, giVoxelLodTier, giVoxelLodOffset, hitVoxel, hitNormal, hitBlockId)) return true;
+#else
+        if (traceVoxelRay(originVoxel, dir, maxDist, hitVoxel, hitNormal, hitBlockId)) return true;
+#endif
+#if VOXEL_FAR_RANGE > 0
+    }
+    hitVoxel = originVoxel;
+    hitNormal = vec3(0.0, 1.0, 0.0);
+    hitBlockId = 0;
+    dir = normalize(dir);
+    // 窓の外の着色点は始点のセル (床のすぐ上の空気か、床そのもの) を判定しない
+    float t0 = inFine ? voxelVolumeExitT(originVoxel, dir) : 0.0;
+    if (t0 >= maxDist) return false;
+    ivec3 skip = inFine ? ivec3(-1 << 20) : ivec3(floor(originVoxel));
+    vec3 n;
+    float t = traceVoxelFar(originVoxel, dir, t0, maxDist, skip, skip, int((maxDist - t0) * 1.75) + 3, n);
+    if (t < 0.0) return false;
+    if (dot(n, n) < 0.5) {
+        vec3 a = abs(dir);
+        n = a.x >= a.y && a.x >= a.z ? vec3(-sign(dir.x), 0.0, 0.0) : (a.y >= a.z ? vec3(0.0, -sign(dir.y), 0.0) : vec3(0.0, 0.0, -sign(dir.z)));
+    }
+    hitVoxel = originVoxel + dir * t;
+    hitNormal = n;
+    ivec3 hitCell = ivec3(floor(hitVoxel - n * 0.5));
+    hitBlockId = isInVoxelVolume(hitCell) ? fetchVoxelBlockId(hitCell) : 1;
+    return true;
+#else
+    return false;
+#endif
+}
+#endif
 
 /*
  * 画面空間の接触影 (深度バッファのレイマーチ)。1 = 遮蔽なし

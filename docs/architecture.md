@@ -194,7 +194,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | イメージ / サンプラー | フォーマット | サイズ | クリア | モジュール | 内容 |
 |---|---|---|---|---|---|
 | voxelBlockImg / voxelBlockSampler | R16UI | VOXEL_SIZE | 毎フレーム | light | bits 0-11 ブロック ID (0 空気, 1 未登録固体), 12-15 発光レベル (1 の発光 2 以上は GENERIC_LIGHT の光源) |
-| voxelEntityImg / voxelEntitySampler | R32UI | VOXEL_SIZE | 毎フレーム | light | bits 0-7 エンティティ占有 (2x2x2 サブセル), 8-15 自分の占有 |
+| voxelEntityImg / voxelEntitySampler | R32UI | VOXEL_SIZE | 毎フレーム | light | bits 0-7 エンティティ占有 (2x2x2 サブセル), 8-15 自分の占有, 16-23 レイの距離 LOD の印 (VOXEL_RAY_LOD_MODE、揃えたセルの texel だけ。`lib/light/voxel_lod.glsl`) |
 | voxelEmitImg / voxelEmitSampler | R32UI | VOXEL_SIZE | 毎フレーム | light | エンティティ光源キー `(level<<8)|lightIndex` を atomicMax |
 | floodImgA / B (floodSamplerA / B) | R11F_G11F_B10F | VOXEL_SIZE | 永続 | light | floodfill ピンポン (偶数フレームは A に書く) |
 | skyTransmittanceImg | RGBA16F | 256x64 | 永続 | sky | 透過率 LUT |
@@ -207,9 +207,9 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | giRawImg | RGBA16F | 画面 1.0 | 永続 | surface | deferred10 -> 11: GI / AO 生値 (rgb は P 倍)。composite1 -> 2: 水の画素のうち映り込みを散らさない凪の水面だけ、鏡面の映り込みのフル解像度の SSR (rgb = 当たりの色 x 画面端の重み, a = 重み、外れは 0)、REFLECTIONS > 0 |
 | reflectionImg | RGBA16F | 画面 1.0 | 永続 | surface | 反射。上の半分は半分の解像度の 2 面 (偶奇のフレームで交互、時間蓄積の履歴)、下の半分の左は空間でぼかした結果 |
 | fogHistoryImg | RGBA16F | 画面 1.0 | 永続 | sky | VL の時間蓄積 (rgb は P 倍) |
-| debugImg | RGBA16F | 画面 1.0 | 毎フレーム | 全員 | デバッグ出力。IMG_DEBUG を定義したプログラムが書き、DEBUG_VIEW=12 で表示 (現在書いているプログラムはない) |
+| debugImg | RGBA16F | 画面 1.0 | 毎フレーム | 全員 | デバッグ出力。IMG_DEBUG を定義したプログラムが書き、DEBUG_VIEW=12 で表示 (deferred1 が光源の影のレイの歩数を書く)。VOXEL_FAR_RANGE > 0 の時は同じ枠を voxelFarImg (R32UI 3D、R/2 x R x R/2、毎フレームクリア) に替える: 細かい窓の外のボクセル (`lib/light/voxel_far.glsl`) |
 
-VOXEL_SIZE = VOXEL_VOLUME に応じて 128x64x128 / 192x96x192 / 256x128x256 / 384x128x384。
+VOXEL_SIZE = VOXEL_VOLUME に応じて 128x64x128 / 192x96x192 / 256x128x256 / 384x128x384 / 256x256x256 (4、立方体)。
 メモリ目安 (256x128x256): voxel 16MB + 32MB x2、flood 32MB x2 = 約 144MB。
 
 #### image の宣言は opt-in (プログラムごとに 8 個まで)
@@ -222,7 +222,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | マクロ | image | 定義しているプログラム |
 |---|---|---|
 | IMG_VOXEL_BLOCK | voxelBlockImg | shadow.vsh, deferred.csh |
-| IMG_VOXEL_ENTITY | voxelEntityImg | shadow_entities.gsh / shadow_block.gsh |
+| IMG_VOXEL_ENTITY | voxelEntityImg | shadow_entities.gsh / shadow_block.gsh, shadow_terrain.vsh (レイの LOD の印) |
 | IMG_VOXEL_EMIT | voxelEmitImg | shadow_entities.gsh / shadow_block.gsh, surface/gbuffers_solid.vsh (GBUF_ENTITIES), deferred.csh |
 | IMG_FLOOD | floodImgA + floodImgB | deferred.csh |
 | IMG_SKY_TRANSMITTANCE / IMG_SKY_MULTISCATTER / IMG_SKY_VIEW | 大気 LUT | setup1 / setup2 / prepare |
@@ -252,7 +252,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | 0 | FrameDataBuffer (`frameData`) | `frame_data.glsl` | 4096 | post: exposure, exposureTarget, averageLuminance, focusDistance / 画面: screenState (xy = 画面の大きさ。変わったフレームだけ負。begin が書き、`screenHistoryValid` が読む。画面の大きさの履歴を読む所 (TAA・GI・反射・光源の影のデノイズ・雲・VL・シャッターの溜め) はすべてこれを見る) / post: histogram[256], postParams[] (11 個。`[8]` = カメラの自動露出 (P・A・S) が決めた SS (秒)・F 値・ISO・限界の印 (composite25 が書き、シャッター・DoF・ぶれ・アナログが前フレームの値を読む)、`[9]` `[10].xy` = その表示の文字 (EXPOSURE_INFO_MODE。1 文字 6 ビットを 4 文字ずつ float に、final が引く)、`[10].z` = 文字数、`[0]` = 順応 EV・今の測光 EV・初期化の印・適用 EV、`[1]` = フォーカスの目標・暗い側の測光 EV、`[5]` = ハイライト重点の上限 EV・夜の白飛びを抑える EV・灯りに照らされた所の割合・DR の補正で暗く撮った EV、`[6]` = 古い方式の自動露出の状態 (絞りの EV・絞りの速さ・ゲイン・検波した測光 EV)、`[7]` = シャッター速度の反映の状態 (溜める重み・1 枚ずつの今の露光で溜めた秒 (負は溜め直しの後の待ち)・0・印。composite21_a が書く)、`[4]` = フレアのループの回数 (ゴースト・波長・画面の光条の線・画面のゴースト)。定数の回数だと AMD のコンパイラが全展開して機械語が数倍になるので、composite25 が書いた値を final と bloom_blur が読む) / sky: sunIrradiance, moonIrradiance, shadowLightIrradiance, skySH[9], skyParams[8] (`[1]` = (worldTime, 履歴のフレーム数)。`[3]` = 目の位置の太陽の見え方: x 今フレーム (フレア用)、y 平滑化済み (影マップより遠いフォグ用)、z 太陽が影マップの範囲より遠い地形に隠れている割合 (post が書く)、w 一人称の手の太陽の見え方 (x を短く平滑化)。`[4]` = (カメラの位置の雲の中の太陽の光 rgb, 雲の濃さ。0 なら雲の外)、`[5]` = (雲の中の空の光 rgb, 雲の中の霧の消散係数 1/ブロック)。体積の層では `[4].a` だけを書き、`[4].rgb` `[5]` `[7]` はバニラの形の時だけ、`[6]` = (雨の日の雲の向こうの空を置き換える灰色の放射輝度 rgb, 置き換える割合)、`[7]` = (カメラのいる板の上面までの高さ, 下面までの高さ。0 なら板の外) (`[4]` `[5]` `[6]` `[7]` は prepare2 が書く)) / light: lightStats、handLights[6] (手持ち光源の画素によらない値。手 h (0 = 利き手、1 = オフハンド) ごとに `[3h]` = (光源の位置 xyz (player 空間、固体ブロックの中なら目へ戻した位置), 届く距離)、`[3h+1]` = (放射 rgb (HAND_LIGHT_BRIGHTNESS と揺らぎの前), 揺らぎの倍率)、`[3h+2]` = (戻す前の手の位置 xyz, 光源の半径)。宣言の並びは surfaceParams の後) / surface: ビーコンの光線の表 beaconBeamKey / YMin / YMax / Color / Cell [BEACON_BEAM_MAX = 8] (handLights の後。key = 柱と色のハッシュ (0 = 空き、前から詰める)、YMin / YMax = 区間の高さ (ワールドの y)、Color = 線形色 (packUnorm4x8)、Cell = 柱のブロックの xz。gbuffers_beaconbeam の頂点が書き、begin が空にする) / surface: surfaceParams[6] (`[0..2]` = 開けた水面 (スカイライトが風の当たる上限以上) の海の状態。層の傾き 5・表面張力波の傾き 2・風速・高さの RMS。prepare が毎フレーム書く。`[3]` = WATER_GLITTER の点の寿命に使うフレームの長さ (x 平滑化した frameTime, y 半オクターブの段に丸めた長さ (秒), z 段の番号)。WATER_GLITTER の時だけ prepare が書く。`[4]` = (水の吸収 rgb, 波頭の尖り)、`[5]` = (水の散乱 rgb, 映り込みの散らしの割合)。海・湖・川の設定をカメラのバイオームの重みで混ぜた値で、prepare が毎フレーム書く。prepare より前の shadow パスは 1 フレーム前の値を読む) | `FRAME_DATA`: setup (初期値), begin・deferred_a (lightStats)、begin (ビーコンの光線の表のクリア)・gbuffers_beaconbeam の vsh (登録)、deferred_a (handLights), prepare (sky、surfaceParams[0..5]), prepare2 (skyParams[4..7]), composite21_a (postParams[7]), composite25 (post) |
 | 1 | BlockDataBuffer (`blockData`) | `block_data.glsl` | 65536 | `LightDef lightDefs[256]`, `uvec4 shapes[128]`, `vec4 tints[128]`, `uint shapeFaces[128]` (形が面全体をふさぐ向き), `uint albedo[4096]` (ブロックの平均の色), `uint albedoUp[4096]` (上向きの面の色), `uvec4 lightMasks[]` (光るブロックの面の光り方、128 光源 x 上・下・側面・前面の 512 個) | `BLOCK_DATA`: setup のみ |
 | 2 | GlobalLightsBuffer (`globalLights`) | `global_lights.glsl` | 295200 | `count/blockCount/entityCount/overflow`, `cullDistance/culled` + `cullHist[64]` (間引き距離と距離の分布), `LightInstance lights[8192]` (posRadius: ボクセル空間位置 + 到達半径, colorSize: 放射 + 光源半径), `lightPower[]` (揺らぎ前の放射の輝度、8192 個)。使うのは LIGHT_MAX_COUNT 個まで | `GLOBAL_LIGHTS`: setup, begin, deferred, deferred_a |
-| 3 | LightBinsBuffer (`lightBins`) | `light_bins.glsl` | 10944512 (LIGHT_BIN_LIGHTS > 64 で 21430272) | `binCount[40960]`, `entityAcc[32768]` (エンティティ光源の蓄積表), `binLights[]` (40960 x 65 個、> 64 で x 129)。ビン = 8³ ブロック、1 ビン LIGHT_BIN_LIGHTS + 1 枠。枠のキー = 重要度 19 bit + 光源インデックス 13 bit | `LIGHT_BINS`: setup, begin, deferred_a, shadow_entities・shadow_block の gsh と gbuffers_entities・gbuffers_entities_translucent の vsh (蓄積表) |
+| 3 | LightBinsBuffer (`lightBins`) | `light_bins.glsl` | 10944512 (LIGHT_BIN_LIGHTS > 64 で 21430272。VOXEL_FAR_RANGE > 0 で 20497416 / 40183048) | `binCount[40960]`, `entityAcc[32768]` (エンティティ光源の蓄積表), `binLights[]` (40960 x 65 個、> 64 で x 129)。ビン = 8³ ブロック、1 ビン LIGHT_BIN_LIGHTS + 1 枠。枠のキー = 重要度 19 bit + 光源インデックス 13 bit。VOXEL_FAR_RANGE > 0 では binLights の後ろに窓の外の光源の表 (8192 x key, data) と窓の外のビン (32³ ブロック、33³ 個の登録数と枠) (`lib/light/light_bins.glsl`) | `LIGHT_BINS`: setup, begin, deferred_a, shadow_entities・shadow_block の gsh と gbuffers_entities・gbuffers_entities_translucent の vsh (蓄積表) |
 | 4 | EntityTriangleBuffer (`entityTris`) | `entity_tris.glsl` | 838672 | `counts[4]`, `groupBounds`, `clusterBounds` + `EntityTriangle tris[]` (16384 個) (ボクセル空間の三角形 v0/e1/e2 + アルファマスク + テクスチャ x 頂点色の平均の色) | `ENTITY_TRIS`: begin (クリア), shadow_entities・shadow_block の gsh |
 | 5 | FireworkLightBuffer (`fireworkLight`) | `firework_light.glsl` | 64 | `posRadius` (花火の光の player 空間の位置, 広がりの半径。0 = 光っていない), `intensity` (放射強度), `acc[]` (光る粒の固定小数点の和 8 個: 数, 重み, 位置 x 重み, 色 x 重み) | `FIREWORK_LIGHT`: begin (光を決めて acc を空にする), gbuffers_particles_translucent の vsh (acc に足す)。MC 26.1 未満の Iris は gbuffers_particles の vsh も足す (`FX_SPARKS_IN_PARTICLES`) |
 | 6 | AnalogSmearBuffer (`analogSmear`) | `analog_smear.glsl` | 131072 (ANALOG かつ ANALOG_SMEAR の時だけ確保) | `vec4 columns[]` (8192 列。rgb = colortex0 の列の平均 (露出前の線形。空でない画素は露出の後の明るさがしきい値を超えた分を灯りの倍率で増やしてから足す)、a 予備)。宣言は opt-in: 読むプログラム (composite27 の現像) は `SSBO_ANALOG_SMEAR_USE` を定義し、ANALOG と ANALOG_SMEAR の時だけブロックが入る | `ANALOG_SMEAR`: composite26 |
@@ -374,7 +374,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 
 | 項目 | 方式 |
 |---|---|
-| 範囲 | カメラ追従の直方体。VOXEL_VOLUME 0-3 = 128x64x128 / 192x96x192 / 256x128x256 / 384x128x384 ブロック。原点セル = `floor(camera) - VOXEL_HALF` (`lib/common/voxel_space.glsl`) |
+| 範囲 | カメラ追従の直方体。VOXEL_VOLUME 0-4 = 128x64x128 / 192x96x192 / 256x128x256 / 384x128x384 / 256x256x256 (立方体) ブロック。原点セル = `floor(camera) - VOXEL_HALF` (`lib/common/voxel_space.glsl`) |
 | 解像度 | 地形: 1 ブロック = 1 セル (部分形状は形状テーブルの AABB で精度を補う, Shrimple 方式)。エンティティ: 1 セルを 2x2x2 サブセル (0.5 ブロック) のビットマスクで表す |
 | 地形の更新 | shadow パスの頂点シェーダーで、`at_midBlock` からブロック中心を求めて `imageStore` (Photon / Shrimple 方式)。毎フレーム全量 (voxel イメージは毎フレームクリア)。`shadow.culling = reversed` + `voxelDistance` (= 水平半径) でカメラ周辺をカリングさせない |
 | エンティティ | Iris 1.8 の `shadow_entities` / `shadow_block` のジオメトリシェーダーで三角形をサブセル間隔でサンプルし `imageAtomicOr` (閉じた箱は表面を埋めれば十分)。地形には GS を使わないので重くならない (shadow_entities の無い Iris では shadow.gsh で同じ処理をし、地形も GS を通る)。RV の「ラスタライザ流用」より単純で、エンティティ限定なのでコストが小さい |
@@ -383,6 +383,10 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | 発光 | 地形の発光は voxelBlockImg の ID + 発光レベル。エンティティ光源は voxelEmitImg (atomicMax で重複排除) |
 | ON/OFF | プレイヤー: LIGHT_PLAYER_OCCLUSION、他エンティティ・ブロックエンティティ: LIGHT_ENTITY_OCCLUSION。shadowEntities / shadowBlockEntities は shaders.properties で必要な時だけ ON |
 | 前フレームとの対応 | セル c の前フレーム値は `c + getVoxelFrameOffset()` (floodfill・履歴の再投影に使う) |
+| 窓の外のボクセル | VOXEL_FAR_RANGE 256 / 384 / 512 (`lib/light/voxel_far.glsl`)。細かい窓の外を、カメラ中心の立方体 (上下も同じ、半径 R) の 1 ブロック 1 bit で持つ (メモリ 16 / 54 / 128 MiB)。bit は光を遮るブロック (`isVoxelLodOccluder`)。窓の外は地形の頂点が四角形に 1 回 `imageAtomicOr`、窓の中は細かい窓をそのまま読む。影パスの全周は voxelDistance = R (`lib/settings/internal.glsl`)。外の立方体 (shadowDistance) と描画距離より外は来ないので、届くのは 3 つの小さいほう。窓の外の設置光源の直接光と影 (光源の一覧とビンはブロックライトの節)、ボクセル GI (窓を出たレイ、窓の外の着色点) に使う。窓の外の floodfill は無く、間接光はバニラのライトマップ x FLOODFILL_STRENGTH |
+| レイの距離 LOD | VOXEL_RAY_LOD_MODE (`lib/light/voxel_lod.glsl`)。着色点のカメラからの距離の段 (NEAR / FAR) で、deferred1 の光源の影と gi_raw のボクセル GI だけを簡素にする。近い段は main と同じ関数をそのまま通す。遠い段はレイの本数を段ごとに VOXEL_RAY_LOD_RAY_SCALE で割り (追わない光源は追った光源の可視率で近似)、接触影を外す。1 = フル: 同じ 1 ブロックの DDA をフラグだけ外して呼び、エンティティ・形・色付けを見ない (2 つ目の DDA を inline するとレイの経路のレジスタが増えた)。2 = LOD: 段 l (2^l ブロック) の子 8 個の「光を遮る」の印で粗く辿り、セルの段はレイの点のカメラからの距離で選ぶ。印は deferred (floodfill.csh) が細かい窓から作り、voxelEntityImg の bit 16-23 に書く。反射・水の屈折・鏡面の遮り・半透明の光は細かいまま |
+
+レイの LOD と粗い段で守ること: 粗いセルは「子が 1 つでも遮れば遮る」(平均の被覆で遮ると 1 ブロックの壁から漏れる)。粗いセルではレイの両端 (最も粗いセル 1.5 個分) を段 1 で辿り、段 1 では両端のセルの bit を消す (粗いと着色点の床や光源の付いた壁で自分を遮る)。印や粗い段を影パスの頂点で毎回 atomic で書くと、それだけで極限が 2〜5 ms 重くなった (書く前に読んで立っている bit を省いても同じ)。窓の中は compute で作業グループごとに束ねて書く。voxelEntityImg の生の値を読む所は下位 16 bit をマスクする (`entityOccupancyForFlags`、final のデバッグ表示)。近い段の経路に 2 つ目の DDA を足すとレイの経路全体のレジスタが増えるので、遠い段は着色点ごとの分岐で別の関数かフラグの違いにする。窓の外のボクセルは 2・4 ブロックの粗いセルにしない (床をかすめて光源へ向かうレイが床の入ったセルを通り続けて暗くなる。1 bit の 1 ブロックなら細かい窓の 1/144)
 
 ---
 
@@ -397,7 +401,9 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 [gbuffers_entities.vsh]  画面内のエンティティ光源 -> voxelEmitImg + SSBO2 (同じセルは重複しない)
 [deferred.csh]   floodfill 1 ステップ (6 近傍平均 x 減衰, 固体で止まる, 半透明で色付け)
                  発光ボクセル -> SSBO2 へ追加 (ブロック光源)
+                 VOXEL_FAR_RANGE: 影パスの地形の頂点が窓の外の光源のブロックを位置の表 (SSBO3) に入れ、ここで同じ式で SSBO2 へ追加
 [deferred_a.csh] SSBO2 の各光源 -> 到達球が重なるライトビン (8³, ワールド格子) へ重要度の降順で (atomicMax の鎖)
+                 VOXEL_FAR_RANGE: 窓の外のビン (32³) にも。窓の外の着色点はそのビンを引き、影のレイは窓の外のボクセルで辿る
 [deferred1.csh]  ピクセル (1/LIGHT_TRACE_RES) ごとに: 所属ビンの光源を重み (影なし照度の輝度 = 放射 x 減衰 x NdotL) で評価 ->
                  上位 LIGHT_TRACE_COUNT - 1 個を確定で、残りからリザーバサンプリングで選んだ 1 個を 1/確率 倍で DDA トレース
                  (LIGHT_TRACE_SPLIT: 光源が LIGHT_TRACE_COUNT より多いピクセルは、全体の 1/本数 以上の光源だけを確定で、残りの本数をくじで)
@@ -530,7 +536,9 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 
 | 設定 | 既定 | LOW | MEDIUM | HIGH_FASTEST | HIGH_FAST | HIGH | ULTRA | EXTREME_LITE | EXTREME_BALANCED | EXTREME |
 |---|---|---|---|---|---|---|---|---|---|---|
-| VOXEL_VOLUME | 2 | **0** | **1** | 2 | 2 | 2 | 2 | 2 | **3** | **3** |
+| VOXEL_VOLUME | 2 | **0** | **1** | 2 | 2 | 2 | 2 | 2 | **4** | **4** |
+| VOXEL_FAR_RANGE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **512** | **512** |
+| VOXEL_RAY_LOD_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | FLOODFILL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | LIGHT_RANGE_MAJOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |
 | LIGHT_RANGE_MINOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |

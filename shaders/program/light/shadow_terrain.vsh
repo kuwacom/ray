@@ -6,11 +6,17 @@
  */
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_VOXEL_BLOCK
+// 細かい窓の外のボクセル (VOXEL_FAR_RANGE が 0 なら宣言もしない)
+#define IMG_VOXEL_FAR
+// 窓の外の光源の表 (lib/light/far_lights.glsl)。古い Iris の shadow.gsh (shadow_fallback.gsh) も書くので、readonly を食い違わせない
+#define SSBO_LIGHT_BINS_WRITE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/floodfill.glsl"
 //@include "/lib/light/voxel.glsl"
+//@include "/lib/light/voxel_far.glsl"
+//@include "/lib/light/far_lights.glsl"
 //@include "/lib/common/shadow_space.glsl"
 //@include "/lib/surface/waving.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -43,6 +49,12 @@
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/buffers/global_lights.glsl"
+#include "/lib/light/light_bins.glsl"
+#include "/lib/light/far_lights.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/surface/waving.glsl"
 // END GENERATED includes
@@ -117,6 +129,24 @@ void main() {
         if (testLight != LIGHT_NONE && testLight != LIGHT_LAVA) voxelBlockId = BLOCK_SOLID;
 #endif
         if (!waterloggedLight) voxelizeTerrainVertex(playerPos, at_midBlock.xyz / 64.0, voxelBlockId, emission);
+    #if VOXEL_FAR_RANGE > 0
+        // 細かい窓の外のブロックだけ窓の外のボクセルへ書く (窓の中は細かい窓をそのまま読む)。四角形の 4 頂点は同じ値なので 1 頂点だけ
+        if (!waterloggedLight && (gl_VertexID & 3) == 0) {
+            ivec3 farCell = ivec3(floor(playerToVoxel(playerPos + at_midBlock.xyz / 64.0)));
+            if (!isInVoxelVolume(farCell)) {
+                int farId = blockIdToVoxelId(voxelBlockId);
+                voxelizeTerrainFar(farCell, farId);
+                // 窓の外の光源を表へ (溶岩は面ごとに数が多く表が溢れるので入れない。窓の外はバニラのライトマップのまま)
+                int farLevel = int(emission + 0.5);
+                int farLight = getBlockLightIndex(farId);
+                bool isLight = farLight != LIGHT_NONE && farLight != LIGHT_LAVA;
+            #ifdef GENERIC_LIGHT
+                isLight = isLight || isGenericEmitter(farId, farLevel);
+            #endif
+                if (isLight && isInVoxelFarRange(vec3(farCell))) insertFarLight(farCell - VOXEL_HALF, packVoxelBlock(farId, farLevel));
+            }
+        }
+    #endif
     }
 #ifdef PROGRAM_SHADOW_FALLBACK
     vPlayerPos = playerPos;

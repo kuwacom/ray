@@ -136,7 +136,17 @@ float giVoxelSkyGate(float skyLm) {
  * 幅は各軸の長さの 3/8 まで (voxelEdgeFade)
  */
 #if GI_MODE == 3 || defined GI_RAY_SKY
+#if VOXEL_FAR_RANGE > 0
+// 窓の外のボクセル (lib/light/voxel_far.glsl) があれば、その端で溶かす (立方体なので上下も同じ)
+// 端の幅は voxel_far.glsl の VOXEL_FAR_MARGIN と同じ (ボクセルの読み書きの宣言をこのファイルの読み手全部に入れないため、ここに書く)
+const float GI_VOXEL_FAR_MARGIN = 2.0;
+float giVoxelWeight(vec3 playerPos) {
+    float r = float(VOXEL_FAR_RANGE) - GI_VOXEL_FAR_MARGIN;
+    return saturate((r - maxOf(abs(playerPos))) / float(GI_VOXEL_FADE));
+}
+#else
 float giVoxelWeight(vec3 playerPos) { return voxelEdgeFade(playerToVoxel(playerPos), float(GI_VOXEL_FADE)); }
+#endif
 #endif
 
 // RSM は可視性を見ないので、スカイライトがこの範囲で 0 -> 1 になるように絞る (deferred10)。deferred30 が SH から引く地面の分も同じ絞り

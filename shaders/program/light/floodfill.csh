@@ -1,6 +1,7 @@
 /*
  * deferred (compute): floodfill の 1 ステップ伝搬 + ブロック光源・エンティティ光源のグローバルリスト登録
  * gbuffers_entities / shadow_entities が今フレームに登録したエンティティ光源 (voxelEmitImg + 蓄積表) もここで取り込む
+ * 細かい窓の外の光源 (VOXEL_FAR_RANGE、影パスが入れた表、lib/light/far_lights.glsl) もここで登録する
  * light モジュール (lib/light)
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
@@ -9,10 +10,14 @@
 #define IMG_VOXEL_BLOCK
 #define IMG_VOXEL_EMIT
 #define IMG_FLOOD
+// ボクセルの LOD の印 (VOXEL_RAY_LOD_MODE 2) を細かい窓から作る
+#define IMG_VOXEL_ENTITY
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/block_data.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/light/light.glsl"
+//@include "/lib/light/voxel_lod.glsl"
+//@include "/lib/light/far_lights.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -52,8 +57,11 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
 #include "/lib/common/frame_offset.glsl"
+#include "/lib/light/far_lights.glsl"
 #include "/lib/light/light_select.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/buffers/frame_data.glsl"
@@ -72,6 +80,8 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
     const ivec3 workGroups = ivec3(24, 12, 24);
 #elif VOXEL_VOLUME == 2
     const ivec3 workGroups = ivec3(32, 16, 32);
+#elif VOXEL_VOLUME == 4
+    const ivec3 workGroups = ivec3(32, 32, 32);
 #else
     const ivec3 workGroups = ivec3(48, 16, 48);
 #endif
@@ -156,7 +166,7 @@ float lightCullDistance(vec3 voxelPos, float range) {
 void registerLight(vec3 voxelPos, float range, vec3 emission, float power, float size, bool isBlock) {
 #if LIGHT_CULL_MODE != 0
     float cullDist = lightCullDistance(voxelPos, range);
-    int bucket = min(int(cullDist / LIGHT_CULL_BUCKET_WIDTH), LIGHT_CULL_BUCKETS - 1);
+    int bucket = min(int(cullDist / LIGHT_CULL_WIDTH), LIGHT_CULL_BUCKETS - 1);
     atomicAdd(globalLights.cullHist[bucket], 1u);
     float cutoff = globalLights.cullDistance;
     // 0 (起動直後) と LIGHT_CULL_NONE は間引かない
@@ -239,16 +249,55 @@ vec3 entityLightCentroid(ivec3 cell, uint key) {
     return total > 0.0 ? sum / total : vec3(cell) + 0.5;
 }
 
-void main() {
-    ivec3 cell = ivec3(gl_GlobalInvocationID);
-    if (!isInVoxelVolume(cell)) return;
-    ivec3 worldCell = getCameraBlock() - VOXEL_HALF + cell;
+#if VOXEL_RAY_LOD_MODE == 2
+/*
+ * 8³ の作業グループで、細かい窓のセルから粗いセルの「遮るブロックがある」を作る (lib/light/voxel_lod.glsl)
+ * 共有メモリで束ねてから粗いセルごとに 1 回だけ書く。影パスの頂点ごとに atomic で書くと極限で 2〜5 ms 重かった
+ * LOD の段 1〜3 は作業グループの格子にそろう (窓の原点が 8 の倍数)
+ */
+shared uint lodMask1[64];
+shared uint lodMask2[8];
+shared uint lodMask3;
 
-    // packed は NVIDIA の GLSL で予約語なので変数名に使わない
-    uint voxelData = imageLoad(voxelBlockImg, cell).r;
+void buildVoxelCoarse(ivec3 cell) {
+    uint lid = gl_LocalInvocationIndex;
+    ivec3 local = ivec3(gl_LocalInvocationID);
+    if (lid < 64u) lodMask1[lid] = 0u;
+    if (lid < 8u) lodMask2[lid] = 0u;
+    if (lid == 0u) lodMask3 = 0u;
+    barrier();
+    if (isVoxelLodOccluder(unpackVoxelBlockId(imageLoad(voxelBlockImg, cell).r))) {
+        ivec3 l1 = local >> 1;
+        atomicOr(lodMask1[l1.x + l1.y * 4 + l1.z * 16], voxelLodChildBit(local & 1));
+        ivec3 l2 = local >> 2;
+        atomicOr(lodMask2[l2.x + l2.y * 2 + l2.z * 4], voxelLodChildBit((local >> 1) & 1));
+        atomicOr(lodMask3, voxelLodChildBit((local >> 2) & 1));
+    }
+    barrier();
+    // 印は揃えたセルの texel の上位 16 bit (下位はエンティティの占有。影パスの後なので書く者はほかにいない)
+    if (all(equal(local & 1, ivec3(0)))) {
+        uint m = lodMask1[(local.x >> 1) + (local.y >> 1) * 4 + (local.z >> 1) * 16];
+        if (m != 0u) imageAtomicOr(voxelEntityImg, cell, m << VOXEL_LOD_SHIFT);
+    }
+    #if VOXEL_RAY_LOD_LEVELS >= 2
+    if (all(equal(local & 3, ivec3(0, 1, 0)))) {
+        uint m = lodMask2[(local.x >> 2) + (local.y >> 2) * 2 + (local.z >> 2) * 4];
+        if (m != 0u) imageAtomicOr(voxelEntityImg, cell, m << VOXEL_LOD_SHIFT);
+    }
+    #endif
+    #if VOXEL_RAY_LOD_LEVELS >= 3
+    if (local == ivec3(0, 0, 1) && lodMask3 != 0u) imageAtomicOr(voxelEntityImg, cell, lodMask3 << VOXEL_LOD_SHIFT);
+    #endif
+}
+#endif
+
+/*
+ * ブロックの光源を光源の一覧に登録し、floodfill の種 (揺らぎなし) を返す
+ * cell は細かい窓の座標のセル。窓の外の光源 (inWindow = false、lib/light/far_lights.glsl の表) も同じ式で登録する。溶岩は窓の中だけ
+ */
+vec3 registerVoxelLight(ivec3 cell, ivec3 worldCell, uint voxelData, bool inWindow) {
     int voxelId = unpackVoxelBlockId(voxelData);
     vec3 emission = vec3(0.0);
-
     int lightIndex = getBlockLightIndex(voxelId);
     if (lightIndex != LIGHT_NONE) {
         LightDef d = getLightDef(lightIndex);
@@ -262,7 +311,7 @@ void main() {
         vec3 flickered = emission * lightFlicker(d.params.y, uvec3(worldCell + 0x4000));
         float range = lightRange(d, level);
         if ((d.info.x & LIGHT_FLAG_FLUID) != 0u) {
-            bool surface = unpackVoxelBlockId(imageLoad(voxelBlockImg, cell + ivec3(0, 1, 0)).r) != voxelId;
+            bool surface = inWindow && unpackVoxelBlockId(imageLoad(voxelBlockImg, cell + ivec3(0, 1, 0)).r) != voxelId;
             bool anchor = ((worldCell.x | worldCell.z) & (FLUID_LIGHT_SPACING - 1)) == 0;
             if (surface && anchor && level > 0.5) {
                 registerLight(vec3(cell) + d.shape.xyz, range * FLUID_LIGHT_RANGE_MUL,
@@ -289,6 +338,35 @@ void main() {
         registerLight(vec3(cell) + d.shape.xyz, lightRange(d, level), emission, luminance(emission), d.shape.w, true);
     }
 #endif
+    return emission;
+}
+
+void main() {
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+#if VOXEL_RAY_LOD_MODE == 2
+    // barrier があるので、体積の外で戻る前に全スレッドで呼ぶ (dispatch は体積ちょうどなので外のスレッドは無い)
+    buildVoxelCoarse(cell);
+#endif
+    if (!isInVoxelVolume(cell)) return;
+    ivec3 worldCell = getCameraBlock() - VOXEL_HALF + cell;
+
+#if VOXEL_FAR_RANGE > 0
+    // 窓の外の光源の表の枠ごとに 1 スレッド (影パスが入れた光源のブロック)
+    int tableSlot = cellRank(cell);
+    if (tableSlot < FAR_LIGHT_TABLE_SIZE) {
+        uint key = lightBins.binLights[FAR_LIGHT_TABLE_BASE + 2 * tableSlot];
+        if (key != 0u) {
+            ivec3 rel = farLightKeyRel(key);
+            registerVoxelLight(rel + VOXEL_HALF, getCameraBlock() + rel, lightBins.binLights[FAR_LIGHT_TABLE_BASE + 2 * tableSlot + 1], false);
+        }
+    }
+#endif
+
+    // packed は NVIDIA の GLSL で予約語なので変数名に使わない
+    uint voxelData = imageLoad(voxelBlockImg, cell).r;
+    int voxelId = unpackVoxelBlockId(voxelData);
+    int lightIndex = getBlockLightIndex(voxelId);
+    vec3 emission = registerVoxelLight(cell, worldCell, voxelData, true);
 
     // エンティティ光源 (地形に同じ光源がある時は二重に数えない)
     uint emitKey = imageLoad(voxelEmitImg, cell).r;

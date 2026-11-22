@@ -87,6 +87,7 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/sky.glsl"
 #include "/lib/buffers/light_bins.glsl"
+#include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/light_def.glsl"
@@ -100,8 +101,10 @@
 #include "/lib/light/floodfill.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
-#include "/lib/buffers/global_lights.glsl"
+#include "/lib/light/far_lights.glsl"
 #include "/lib/light/light_select.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
@@ -134,7 +137,11 @@ const float RSM_MIN_DIST2 = 1.0;      // 近接 VPL の 1/d^2 の発散を抑え
 const float RSM_SKY_MIN_COS = 0.2;    // 空の光の分で VPL の面積を太陽への投影から戻す時の下限 (かすめ角の発散を抑える)
 const float SSGI_DISTANCE = 16.0;
 const int SSGI_STEPS = 16;
+#if VOXEL_RAY_LOD_MODE > 0 || VOXEL_FAR_RANGE > 0
+const float VOXEL_GI_DISTANCE = float(VOXEL_RAY_LOD_GI_DISTANCE);
+#else
 const float VOXEL_GI_DISTANCE = 32.0;
+#endif
 
 #if AO_MODE == 2
 float gtao(vec3 viewPos, vec3 viewNormal, vec2 noise) {
@@ -365,7 +372,21 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
     float gate = skylightCurve(skyLm);
 #endif
     vec3 ground = giGroundRadiance(gate);
+#if VOXEL_RAY_LOD_MODE > 0
+    // 遠い着色点ほどレイの本数を減らし、1 本も簡素に辿る (lib/light/trace.glsl traceVoxelRayLod)
+    giVoxelLodTier = voxelRayLodTier(playerToVoxel(origin), noise.z);
+    giVoxelLodOffset = voxelRayLodOffset(noise.z);
+    int sampleDiv = giVoxelLodTier == 0 ? 1 : (giVoxelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE);
+#else
+    int sampleDiv = 1;
+#endif
+#if VOXEL_FAR_RANGE > 0 && VOXEL_FAR_RAY_SCALE > 1
+    // 細かい窓の外の着色点もレイの本数を減らす (block_light_trace.csh と同じ)
+    if (!isInVoxelVolume(playerToVoxel(origin))) sampleDiv *= VOXEL_FAR_RAY_SCALE;
+#endif
+    int samples = max(GI_SAMPLES / sampleDiv, 1);
     for (int i = 0; i < GI_SAMPLES; i++) {
+        if (i >= samples) break;
         vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
         if (dot(dir, geoNormal) <= 0.0) continue;
         vec4 hit = traceVoxelRadiance(origin, dir, VOXEL_GI_DISTANCE, skyLm, false);
@@ -382,8 +403,8 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
         sum += hit.a > 0.5 ? giBounceGrade(hit.rgb) : giMissRadiance(dir, ground, gate);
 #endif
     }
-    skyIrr = skySum * (PI * edge / float(GI_SAMPLES));
-    return sum * (PI * edge / float(GI_SAMPLES));
+    skyIrr = skySum * (PI * edge / float(samples));
+    return sum * (PI * edge / float(samples));
 }
 #endif
 

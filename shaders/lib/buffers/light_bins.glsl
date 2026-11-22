@@ -34,7 +34,8 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     // エンティティ光源の蓄積表。begin でクリア -> shadow / gbuffers で蓄積 -> deferred で読む
     uint entityAcc[ENTITY_ACC_UINTS];
     // ビンの中身 (キー, lib/light/light_select.glsl)。下位 13 bit が globalLights.lights のインデックス
-    uint binLights[]; // 要素数: LIGHT_BIN_KEYS_ALLOC
+    // 細かい窓の外の光源 (VOXEL_FAR_RANGE) の表とビンも後ろに置く (lib/light/light_bins.glsl)
+    uint binLights[]; // 要素数: LIGHT_BIN_ARRAY_ALLOC
 } lightBins;
 
 #endif

@@ -141,6 +141,13 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     # 平均測光 + DR、マニュアル露出で DR と古い方式を選んだ時 (自動でないので働かない経路)
     "EXPOSURE_AVERAGE_DR": {"EXPOSURE_MODE": "1", "EXPOSURE_DR": "true"},
     "EXPOSURE_MANUAL_DR": {"EXPOSURE_MODE": "0", "EXPOSURE_DR": "true", "EXPOSURE_RESPONSE_MODE": "1", "BLOOM": "false"},
+    # ボクセルのレイの距離 LOD: フルと LOD をボクセル GI・反射と、LOD の段の端の値 (8 ブロックまで、境目のずらしなし、ボクセルのエンティティ遮蔽)
+    "VOXEL_RAY_LOD_FULL": {"VOXEL_RAY_LOD_MODE": "1", "GI_MODE": "3", "REFLECTIONS": "3"},
+    "VOXEL_RAY_LOD_LOD": {"VOXEL_RAY_LOD_MODE": "2", "GI_MODE": "3", "REFLECTIONS": "3", "VOXEL_RAY_LOD_GI_DISTANCE": "128"},
+    # 立方体の窓と窓の外のボクセル (ボクセル GI、窓の外の表示、LOD との組み合わせ、到着順のビンと大きいビン)
+    "VOXEL_CUBE_FAR": {"VOXEL_VOLUME": "4", "VOXEL_FAR_RANGE": "512", "GI_MODE": "3", "REFLECTIONS": "3", "DEBUG_VIEW": "13"},
+    "VOXEL_FAR_LOD": {"VOXEL_FAR_RANGE": "256", "VOXEL_FAR_RAY_SCALE": "1", "VOXEL_RAY_LOD_MODE": "2", "GI_MODE": "3", "VOXEL_RAY_LOD_GI_DISTANCE": "128", "LIGHT_CULL_MODE": "0", "LIGHT_BIN_LIGHTS": "96"},
+    "VOXEL_RAY_LOD_LOD3": {"VOXEL_RAY_LOD_MODE": "2", "VOXEL_RAY_LOD_LEVELS": "3", "VOXEL_RAY_LOD_BAND": "0", "LIGHT_OCCLUSION_MODE": "0"},
 }
 
 STAGE_OF_EXT = {".vsh": "vert", ".fsh": "frag", ".gsh": "geom", ".csh": "comp", ".tcs": "tesc", ".tes": "tese"}

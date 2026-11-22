@@ -23,7 +23,6 @@
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
-#include "/lib/buffers/images.glsl"
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
 #include "/lib/settings/surface.glsl"
@@ -32,6 +31,7 @@
 #include "/lib/settings/internal.glsl"
 #include "/lib/settings/bool_refs.glsl"
 #include "/lib/settings.glsl"
+#include "/lib/buffers/images.glsl"
 #include "/lib/common/dimension.glsl"
 #include "/lib/common/constants.glsl"
 #include "/lib/common/uniforms.glsl"

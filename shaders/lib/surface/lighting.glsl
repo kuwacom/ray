@@ -32,6 +32,7 @@
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
+//@include "/lib/light/voxel_far.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/surface/gi.glsl"
@@ -152,7 +153,7 @@ const float SECONDARY_BLOCKLIGHT_GAIN = 1.5 - 0.5 * GI_MULTI_BOUNCE;
  */
 vec3 secondaryHitBinLights(vec3 fromVoxel, vec3 normal, bool nearField, out int strongest) {
     strongest = -1;
-    if (!isInVoxelVolume(fromVoxel)) return vec3(0.0);
+    if (!isInLightVolume(fromVoxel)) return vec3(0.0);
     int bin = lightBinIndex(ivec3(fromVoxel));
     uint n = lightBinCount(bin);
     vec3 E = vec3(0.0);
@@ -212,7 +213,7 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
         E = nearField ? texelFetch(colortex6, screenTexel, 0).rgb
                       : secondaryHitBinLights(fromVoxel, normal, false, strongest) * texelFetch(colortex7, screenTexel, 0).rgb;
     #endif
-    } else if (isInVoxelVolume(fromVoxel)) {
+    } else if (isInLightVolume(fromVoxel)) {
         E = secondaryHitBinLights(fromVoxel, normal, nearField, strongest);
         if (strongest >= 0) {
             uint flags = blockLightTraceFlags() & ~(TRACE_ENTITIES | TRACE_PLAYER);
@@ -438,7 +439,14 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
 #else
     float traceDist = maxDist;
 #endif
+#if VOXEL_RAY_LOD_MODE > 0 || VOXEL_FAR_RANGE > 0
+    // GI だけ距離の LOD と粗い段で辿る (lib/light/trace.glsl traceVoxelRayGi)。反射は鏡像の形が崩れるので細かい窓のまま
+    bool hit = useSceneColor ? traceVoxelRay(originVoxel, dir, traceDist, hitVoxel, hitNormal, hitBlock)
+        : traceVoxelRayGi(originVoxel, dir, traceDist, hitVoxel, hitNormal, hitBlock);
+    if (!hit) return vec4(0.0);
+#else
     if (!traceVoxelRay(originVoxel, dir, traceDist, hitVoxel, hitNormal, hitBlock)) return vec4(0.0);
+#endif
 #if defined GI_RAY_SKY && GI_MODE == 3
     if (!useSceneColor && distance(hitVoxel, originVoxel) > maxDist) return vec4(0.0, 0.0, 0.0, 2.0);
 #endif
