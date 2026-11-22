@@ -25,9 +25,6 @@
 uniform sampler3D cloudShapeTex;
 uniform sampler3D cloudDetailTex;
 uniform sampler2D cloudNoiseTex;
-// ノイズはミップを持たないので、LOD 0 で読んでも値は texture と同じ。マーチの分岐の中で画素の 4 つ組の微分を求めずに済む
-vec4 cloudTexLod(sampler3D s, vec3 p) { return textureLod(s, p, 0.0); }
-vec4 cloudTexLod(sampler2D s, vec2 p) { return textureLod(s, p, 0.0); }
 
 // 中層は品質によらず描く (品質で変えるのは歩数だけにして、雲の形と陰影をそろえる)
 // バニラの形は写実の雲 (中層・上層・積乱雲と雨脚) を一切描かない。上の雲はバニラの形の段だけ
