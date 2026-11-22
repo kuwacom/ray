@@ -108,10 +108,12 @@ float giVoxelSkyGate(float skyLm) { return smoothstep(0.0, GI_SKY_GATE_LIGHTMAP,
  * 幅は各軸の長さの 3/8 まで (voxelEdgeFade)
  */
 #if GI_MODE == 3
-#if VOXEL_CLIPMAP_LEVELS > 0
-// 粗い段 (lib/light/voxel_clip.glsl) があれば、その最も粗い段の端で溶かす (立方体なので上下も同じ)
+#if VOXEL_FAR_RANGE > 0
+// 窓の外のボクセル (lib/light/voxel_far.glsl) があれば、その端で溶かす (立方体なので上下も同じ)
+// 端の幅は voxel_far.glsl の VOXEL_FAR_MARGIN と同じ (ボクセルの読み書きの宣言をこのファイルの読み手全部に入れないため、ここに書く)
+const float GI_VOXEL_FAR_MARGIN = 2.0;
 float giVoxelWeight(vec3 playerPos) {
-    float r = float(128 << VOXEL_CLIPMAP_LEVELS) - float(2 << VOXEL_CLIPMAP_LEVELS);
+    float r = float(VOXEL_FAR_RANGE) - GI_VOXEL_FAR_MARGIN;
     return saturate((r - maxOf(abs(playerPos))) / float(GI_VOXEL_FADE));
 }
 #else

@@ -16,18 +16,16 @@ const int noiseTextureResolution = 256;
 // reversed shadow culling の非カリング半径。ボクセル体積の水平半径に合わせる
 // shadowDistance がこれより小さいとボクセル化範囲が欠けるので、プロファイルでは常に shadowDistance >= voxelDistance にしている
 /*
- * VOXEL_CLIPMAP_LEVELS: 粗い段 (lib/light/voxel_clip.glsl) の半径まで影パスに全周を描かせる (Iris の SAFE_ZONE の全周の立方体 = voxelDistance)
+ * VOXEL_FAR_RANGE: 窓の外のボクセル (lib/light/voxel_far.glsl) の半径まで影パスに全周を描かせる (Iris の SAFE_ZONE の全周の立方体 = voxelDistance)
  * 外の立方体 (shadowDistance) と読み込んだチャンク (描画距離) より外は来ないので、届く半径は 3 つの小さいほう
  * shadowDistanceRenderMul で全周と外を一緒に広げる形も試したが、全周が広がらなかった (原因は未確認)。入れ子の #if にしない (確かめた形のまま)
  */
-#if VOXEL_CLIPMAP_LEVELS == 1
+#if VOXEL_FAR_RANGE == 256
     const float voxelDistance = 256.0;
-#elif VOXEL_CLIPMAP_LEVELS == 2
+#elif VOXEL_FAR_RANGE == 384
+    const float voxelDistance = 384.0;
+#elif VOXEL_FAR_RANGE == 512
     const float voxelDistance = 512.0;
-#elif VOXEL_CLIPMAP_LEVELS == 3
-    const float voxelDistance = 1024.0;
-#elif VOXEL_CLIPMAP_LEVELS == 4
-    const float voxelDistance = 2048.0;
 #elif VOXEL_VOLUME == 0
     const float voxelDistance = 64.0;
 #elif VOXEL_VOLUME == 1
@@ -139,7 +137,7 @@ const int noiseTextureResolution = 256;
 #endif
 
 // DEBUG_VIEW 12 で、光源の影のレイが辿ったセルの数を deferred1 が出す (program/light/block_light_trace.csh)
-#if DEBUG_VIEW == 12 && VOXEL_CLIPMAP_LEVELS == 0
+#if DEBUG_VIEW == 12 && VOXEL_FAR_RANGE == 0
     #define VOXEL_RAY_STEP_DEBUG 1
 #endif
 

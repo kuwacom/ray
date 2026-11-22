@@ -23,7 +23,7 @@
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/floodfill.glsl"
 //@include "/lib/light/voxel.glsl"
-//@include "/lib/light/voxel_clip.glsl"
+//@include "/lib/light/voxel_far.glsl"
 //@include "/lib/buffers/formats.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/surface/gi.glsl"
@@ -89,7 +89,7 @@
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/voxel_lod.glsl"
-#include "/lib/light/voxel_clip.glsl"
+#include "/lib/light/voxel_far.glsl"
 #include "/lib/buffers/formats.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/surface/gi.glsl"
@@ -155,23 +155,23 @@ vec3 debugView(ivec2 texel, vec3 color) {
     return vec3(abs(vel) * 0.25, texelFetch(colortex15, texel, 0).a * 0.5);
 #elif DEBUG_VIEW == 12
     return texelFetch(debugSampler, texel, 0).rgb;
-#elif DEBUG_VIEW == 13 && VOXEL_CLIPMAP_LEVELS > 0
-    // 粗い段 (lib/light/voxel_clip.glsl)。横に段を並べ、上半分は真上から見た各列の有無 (高さ方向にどこかが遮るか)、
-    // 下半分はカメラを通る南北の縦の断面。中心の十字がカメラ
-    int lvl = 1 + int(texcoord.x * float(VOXEL_CLIPMAP_LEVELS));
-    vec2 uvl = vec2(fract(texcoord.x * float(VOXEL_CLIPMAP_LEVELS)), fract(texcoord.y * 2.0));
-    ivec2 a = ivec2(uvl * float(VOXEL_CLIP_SIZE));
-    bool top = texcoord.y >= 0.5;
-    bool occupied = false;
-    if (top) {
-        for (int y = 0; y < VOXEL_CLIP_SIZE; y++) {
-            if (fetchVoxelClip(ivec3(a.x, y, a.y), lvl)) { occupied = true; break; }
+#elif DEBUG_VIEW == 13 && VOXEL_FAR_RANGE > 0
+    // 窓の外のボクセル (lib/light/voxel_far.glsl)。左は真上から見た各列の一番上の遮るブロックの高さ (明るいほど高い、黒は無し)、
+    // 右はカメラを通る南北の縦の断面。赤の十字がカメラ、青は細かい窓 (窓の中は細かい窓を読む)
+    bool side = texcoord.x >= 0.5;
+    ivec2 a = ivec2(vec2(fract(texcoord.x * 2.0), texcoord.y) * float(VOXEL_FAR_SIZE)) - VOXEL_FAR_RANGE;
+    float shade = 0.0;
+    if (!side) {
+        for (int y = VOXEL_FAR_SIZE - 1; y >= 0; y--) {
+            if (fetchVoxelFarOccluder(VOXEL_HALF + ivec3(a.x, y - VOXEL_FAR_RANGE, a.y))) { shade = 0.15 + 0.85 * float(y) / float(VOXEL_FAR_SIZE); break; }
         }
     } else {
-        occupied = fetchVoxelClip(ivec3(VOXEL_CLIP_HALF, a.y, a.x), lvl);
+        shade = fetchVoxelFarOccluder(VOXEL_HALF + ivec3(0, a.y, a.x)) ? 0.85 : 0.0;
     }
-    bool axisLine = any(equal(a, ivec2(VOXEL_CLIP_HALF)));
-    return axisLine ? vec3(1.0, 0.2, 0.2) : vec3(occupied ? 0.85 : 0.05) * (0.6 + 0.4 * float(lvl & 1));
+    vec2 fineHalf = side ? vec2(VOXEL_HALF.zy) : vec2(VOXEL_HALF.xz);
+    if (any(equal(a, ivec2(0)))) return vec3(1.0, 0.2, 0.2);
+    if (any(equal(abs(a), ivec2(fineHalf)))) return vec3(0.2, 0.4, 1.0);
+    return vec3(shade);
 #else
     return color;
 #endif

@@ -23,7 +23,7 @@
 //@include "/lib/light/entity_tri.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_lod.glsl"
-//@include "/lib/light/voxel_clip.glsl"
+//@include "/lib/light/voxel_far.glsl"
 
 // トレースのフラグ
 const uint TRACE_ENTITIES = 1u; // エンティティ占有で遮る (LIGHT_ENTITY_OCCLUSION)
@@ -210,8 +210,12 @@ bool traceSubcells(uint mask, vec3 ro, vec3 dir, vec3 rdInv, ivec3 stepDir, floa
  * (光源ブロック自身・着色点のブロック自身で遮らないため)
  * エンティティ占有は区間 [entSkipStart, 長さ - entSkipEnd] だけで判定する (着色点・光源自身の体を除くため)
  * 体積の外に出たら以降は遮蔽なしとみなす
+ * VOXEL_FAR_RANGE: 端のどちらかが細かい窓の外なら、窓の外のボクセル (1 bit、形・色付け・エンティティなし) で辿る (lib/light/voxel_far.glsl)
  */
 vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd) {
+#if VOXEL_FAR_RANGE > 0
+    if (!isInVoxelVolume(fromVoxel) || !isInVoxelVolume(toVoxel)) return vec3(traceVisibilityVoxelFar(fromVoxel, toVoxel));
+#endif
     vec3 delta = toVoxel - fromVoxel;
     float len = length(delta);
     if (len < 1e-4) return vec3(1.0);
@@ -414,23 +418,19 @@ bool traceVoxelRayLod(vec3 originVoxel, vec3 dir, float maxDist, int tier, float
 }
 #endif
 
-#if VOXEL_RAY_LOD_MODE > 0 || VOXEL_CLIPMAP_LEVELS > 0
+#if VOXEL_RAY_LOD_MODE > 0 || VOXEL_FAR_RANGE > 0
 #if VOXEL_RAY_LOD_MODE > 0
 // GI の距離 LOD の段 (gi_raw.csh が着色点ごとに決める)
 int giVoxelLodTier = 0;
 float giVoxelLodOffset = 0.0;
 #endif
-#if VOXEL_CLIPMAP_LEVELS > 0
-// 細かい窓の外の着色点の GI のレイを粗い段で辿り始める距離 (始点の段のセルの数)。始点のセルは床そのもので遮るので飛ばす
-const float VOXEL_CLIP_START_CELLS = 1.0;
-#endif
 
 /*
  * ボクセル GI のレイ。細かい窓の中は traceVoxelRay (VOXEL_RAY_LOD_MODE では traceVoxelRayLod)、
- * 窓を出た所と窓の外の着色点は粗い段 (lib/light/voxel_clip.glsl) で続ける。粗い段の当たりは ID が分からないので 1 (未登録の固体)
+ * 窓を出た所と窓の外の着色点は窓の外のボクセル (lib/light/voxel_far.glsl) で続ける。窓の外の当たりは ID が分からないので 1 (未登録の固体)
  */
 bool traceVoxelRayGi(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
-#if VOXEL_CLIPMAP_LEVELS > 0
+#if VOXEL_FAR_RANGE > 0
     bool inFine = isInVoxelVolume(originVoxel);
     if (inFine) {
 #endif
@@ -439,16 +439,18 @@ bool traceVoxelRayGi(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxe
 #else
         if (traceVoxelRay(originVoxel, dir, maxDist, hitVoxel, hitNormal, hitBlockId)) return true;
 #endif
-#if VOXEL_CLIPMAP_LEVELS > 0
+#if VOXEL_FAR_RANGE > 0
     }
     hitVoxel = originVoxel;
     hitNormal = vec3(0.0, 1.0, 0.0);
     hitBlockId = 0;
     dir = normalize(dir);
-    float t0 = inFine ? voxelVolumeExitT(originVoxel, dir) : VOXEL_CLIP_START_CELLS * float(1 << max(voxelClipLevelAt(originVoxel - vec3(VOXEL_HALF)), 1));
+    // 窓の外の着色点は始点のセル (床のすぐ上の空気か、床そのもの) を判定しない
+    float t0 = inFine ? voxelVolumeExitT(originVoxel, dir) : 0.0;
     if (t0 >= maxDist) return false;
+    ivec3 skip = inFine ? ivec3(-1 << 20) : ivec3(floor(originVoxel));
     vec3 n;
-    float t = traceVoxelClip(originVoxel, dir, t0, maxDist, min(int(maxDist * TRACE_STEPS_PER_BLOCK) + 2, TRACE_STEPS_CAP), n);
+    float t = traceVoxelFar(originVoxel, dir, t0, maxDist, skip, skip, int((maxDist - t0) * 1.75) + 3, n);
     if (t < 0.0) return false;
     if (dot(n, n) < 0.5) {
         vec3 a = abs(dir);
@@ -456,7 +458,8 @@ bool traceVoxelRayGi(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxe
     }
     hitVoxel = originVoxel + dir * t;
     hitNormal = n;
-    hitBlockId = 1;
+    ivec3 hitCell = ivec3(floor(hitVoxel - n * 0.5));
+    hitBlockId = isInVoxelVolume(hitCell) ? fetchVoxelBlockId(hitCell) : 1;
     return true;
 #else
     return false;

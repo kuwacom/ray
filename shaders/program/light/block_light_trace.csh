@@ -23,6 +23,7 @@
 //@include "/lib/common/encoding.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/light/light.glsl"
+//@include "/lib/light/voxel_far.glsl"
 //@include "/lib/buffers/slots.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -66,9 +67,10 @@
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/light/voxel_lod.glsl"
-#include "/lib/light/voxel_clip.glsl"
+#include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
 #include "/lib/common/frame_offset.glsl"
+#include "/lib/light/far_lights.glsl"
 #include "/lib/light/light_select.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/buffers/frame_data.glsl"
@@ -115,6 +117,10 @@ const float LIGHT_CONTACT_LENGTH = 1.25;
 const float DITHER_STEP = 0.618034;
 const int LIGHT_CONTACT_STEPS = 8;
 
+// 確定で追う光源とくじの本数を着色点ごとに割る (VOXEL_RAY_LOD_MODE の遠い段)
+#if VOXEL_RAY_LOD_MODE > 0
+    #define TRACE_RAY_DIV
+#endif
 #if VOXEL_RAY_LOD_MODE > 0
 // 着色点のカメラからの距離の段 (lib/light/voxel_lod.glsl)。0 は main と同じ、1 以上は光源の影のレイを簡素にして本数も減らす
 int pixelLodTier = 0;
@@ -191,7 +197,7 @@ void main() {
     int dominant = -1;
     vec3 fromVoxel = playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET);
 
-    if (isInVoxelVolume(fromVoxel)) {
+    if (isInLightVolume(fromVoxel)) {
         int bin = lightBinIndex(ivec3(fromVoxel));
         uint n = lightBinCount(bin);
 
@@ -279,11 +285,14 @@ void main() {
         }
         vec4 bn = blueNoise(low);
         dominant = topIdx[0];
-    #if VOXEL_RAY_LOD_MODE > 0
+    #ifdef TRACE_RAY_DIV
+        int rayDiv = 1;
+        #if VOXEL_RAY_LOD_MODE > 0
         // 遠い着色点ほど、確定で追う光源を減らし (追わない光源は追った光源の可視率で近似)、1 本のトレースも簡素にする
         pixelLodOffset = voxelRayLodOffset(fract(bn.w + 0.25));
         pixelLodTier = voxelRayLodTier(fromVoxel, fract(bn.w + 0.25));
-        int rayDiv = pixelLodTier == 0 ? 1 : (pixelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE);
+        rayDiv = pixelLodTier == 0 ? 1 : (pixelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE);
+        #endif
         int detRays = max(DET_COUNT / rayDiv, 1);
     #endif
 
@@ -308,7 +317,7 @@ void main() {
                     }
                 }
             }
-        #if VOXEL_RAY_LOD_MODE > 0
+        #ifdef TRACE_RAY_DIV
             int lotteryRays = max((SPLIT_RAYS - det) / rayDiv, 1);
         #else
             int lotteryRays = SPLIT_RAYS - det;
@@ -339,7 +348,7 @@ void main() {
     #endif
         for (int j = 0; j < DET_COUNT; j++) {
             if (topIdx[j] < 0) break;
-    #if VOXEL_RAY_LOD_MODE > 0
+    #ifdef TRACE_RAY_DIV
             if (j >= detRays) break;
     #endif
             vec2 xi = fract(bn.xy + r2Sequence(j));
@@ -377,7 +386,7 @@ void main() {
             unshadowed += farE;
         }
     #endif
-    #if VOXEL_RAY_LOD_MODE > 0
+    #ifdef TRACE_RAY_DIV
         // 追わなかった上位の光源 (遠い着色点) は、追った光源の可視率 (照度の輝度で重み付け) で近似する
         // 足すのはループの後で、ループの間に生きる値を増やさない (レイの経路のレジスタが増える)
         vec3 untracedE = vec3(0.0);

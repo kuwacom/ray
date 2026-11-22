@@ -86,6 +86,7 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/sky.glsl"
 #include "/lib/buffers/light_bins.glsl"
+#include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/light_def.glsl"
@@ -100,9 +101,9 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/voxel_lod.glsl"
-#include "/lib/light/voxel_clip.glsl"
+#include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
-#include "/lib/buffers/global_lights.glsl"
+#include "/lib/light/far_lights.glsl"
 #include "/lib/light/light_select.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
@@ -135,7 +136,7 @@ const float RSM_MIN_DIST2 = 1.0;      // 近接 VPL の 1/d^2 の発散を抑え
 const float RSM_SKY_MIN_COS = 0.2;    // 空の光の分で VPL の面積を太陽への投影から戻す時の下限 (かすめ角の発散を抑える)
 const float SSGI_DISTANCE = 16.0;
 const int SSGI_STEPS = 16;
-#if VOXEL_RAY_LOD_MODE > 0 || VOXEL_CLIPMAP_LEVELS > 0
+#if VOXEL_RAY_LOD_MODE > 0 || VOXEL_FAR_RANGE > 0
 const float VOXEL_GI_DISTANCE = float(VOXEL_RAY_LOD_GI_DISTANCE);
 #else
 const float VOXEL_GI_DISTANCE = 32.0;
@@ -328,14 +329,13 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
     // 遠い着色点ほどレイの本数を減らし、1 本も簡素に辿る (lib/light/trace.glsl traceVoxelRayLod)
     giVoxelLodTier = voxelRayLodTier(playerToVoxel(origin), noise.z);
     giVoxelLodOffset = voxelRayLodOffset(noise.z);
-    int samples = max(GI_SAMPLES / (giVoxelLodTier == 0 ? 1 : (giVoxelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE)), 1);
+    int sampleDiv = giVoxelLodTier == 0 ? 1 : (giVoxelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE);
 #else
-    const int samples = GI_SAMPLES;
+    int sampleDiv = 1;
 #endif
+    int samples = max(GI_SAMPLES / sampleDiv, 1);
     for (int i = 0; i < GI_SAMPLES; i++) {
-#if VOXEL_RAY_LOD_MODE > 0
         if (i >= samples) break;
-#endif
         vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
         if (dot(dir, geoNormal) <= 0.0) continue;
         vec4 hit = traceVoxelRadiance(origin, dir, VOXEL_GI_DISTANCE, skyLm, false);

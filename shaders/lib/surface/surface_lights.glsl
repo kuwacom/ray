@@ -23,6 +23,7 @@
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
+//@include "/lib/light/voxel_far.glsl"
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/gi.glsl"
@@ -250,14 +251,14 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, inout Sur
 int getBlockLightSpecularOccluded(SurfacePoint p, out LightSample s[BLOCKLIGHT_SPECULAR_LIGHTS]) {
     for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) s[j] = noLight();
     vec3 fromVoxel = playerToVoxel(p.playerPos + p.geoNormal * TRACE_NORMAL_OFFSET);
-    if (!isInVoxelVolume(fromVoxel)) return 0;
+    if (!isInLightVolume(fromVoxel)) return 0;
     int bin = lightBinIndex(ivec3(fromVoxel));
     uint n = lightBinCount(bin);
     int topIdx[BLOCKLIGHT_SPECULAR_LIGHTS];
     selectBlockSpecularLights(bin, n, fromVoxel, p.geoNormal, topIdx);
     float sharedVis = blockSpecularSharedVisibility(p.texel);
     vec3 voxelPos = playerToVoxel(p.playerPos);
-    float scale = sharedVis * floodCoverage(p.playerPos);
+    float scale = sharedVis * blockDirectCoverage(p.playerPos);
     int count = 0;
     for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) {
         if (topIdx[j] < 0) break;

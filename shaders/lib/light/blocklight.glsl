@@ -25,6 +25,7 @@
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/light_table.glsl"
 //@include "/lib/light/trace.glsl"
+//@include "/lib/light/voxel_far.glsl"
 
 // バニラのブロックライトマップ値 [0,1] からの照度 (体積外のフォールバック)
 vec3 blockLightmapFallback(float lm) {
@@ -46,6 +47,12 @@ vec3 getBlockLightOpaque(ivec2 texel, vec3 playerPos, vec3 geoNormal, vec3 norma
     vec3 voxelLight = direct + flood * FLOODFILL_STRENGTH;
     // 壁の照り返し (floodfill の伝搬の照り返しは上の FLOODFILL_STRENGTH 倍では見えないため、すぐ横の壁の分を足す)
     voxelLight += voxelLight * localWallBounce(playerPos, geoNormal);
+    #if VOXEL_FAR_RANGE > 0
+    // 細かい窓の外も直接光は光源の影のトレース (lib/light/voxel_far.glsl)。floodfill が無いので、間接光はバニラのライトマップで代える
+    vec3 fallback = blockLightmapFallback(lm);
+    vec3 farLight = mix(fallback, direct + fallback * FLOODFILL_STRENGTH, voxelFarCoverage(playerToVoxel(playerPos)));
+    return mix(farLight, voxelLight, coverage);
+    #endif
 #else
     vec3 voxelLight = flood;
 #endif
@@ -147,16 +154,25 @@ float blockSpecularSharedVisibility(ivec2 texel) {
     return saturate(luminance(texelFetch(colortex7, texel, 0).rgb));
 }
 
+// 光源の直接光の重み (floodfill の範囲と、細かい窓の外のボクセルの範囲)。外はバニラのライトマップ
+float blockDirectCoverage(vec3 playerPos) {
+#if VOXEL_FAR_RANGE > 0
+    return max(floodCoverage(playerPos), voxelFarCoverage(playerToVoxel(playerPos)));
+#else
+    return floodCoverage(playerPos);
+#endif
+}
+
 // 不透明面の鏡面 (deferred30)。可視率は deferred2 の colortex7
 int getBlockLightSpecular(ivec2 texel, vec3 playerPos, vec3 geoNormal, out LightSample s[BLOCKLIGHT_SPECULAR_LIGHTS]) {
     for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) s[j] = noLight();
 #if defined LIGHT_SPECULAR && defined LIGHT_SHADOWS
     vec3 fromVoxel = playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET);
-    if (!isInVoxelVolume(fromVoxel)) return 0;
+    if (!isInLightVolume(fromVoxel)) return 0;
     int bin = lightBinIndex(ivec3(fromVoxel));
     int topIdx[BLOCKLIGHT_SPECULAR_LIGHTS];
     selectBlockSpecularLights(bin, lightBinCount(bin), fromVoxel, geoNormal, topIdx);
-    float scale = blockSpecularSharedVisibility(texel) * floodCoverage(playerPos);
+    float scale = blockSpecularSharedVisibility(texel) * blockDirectCoverage(playerPos);
     vec3 voxelPos = playerToVoxel(playerPos);
     int count = 0;
     for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) {
