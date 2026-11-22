@@ -156,6 +156,8 @@
 #endif
 #ifdef FOG_MIST
 #endif
+#ifdef FOG_SEA
+#endif
 #ifdef VL
 #endif
 #ifdef VL_COLORED_SHADOWS

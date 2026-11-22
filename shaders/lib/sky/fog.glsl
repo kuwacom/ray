@@ -101,6 +101,28 @@ const float FOG_GROUND_ERODE_CORE = 0.2;
 const float FOG_GROUND_ERODE_EDGE = -0.1;
 // 地表の霧の塊のノイズの層 (fogSheetPatch。板ごとに変えて模様を重ねない)
 const float FOG_MIST_PATCH_SEED = 2.5;
+/*
+ * 雲海 (FOG_SEA): 晴れて風の弱い朝に、逆転層の高さ (FOG_T_SEA_TOP) まで谷と低地を埋める厚い霧。地表の霧と同じ板の関数で、
+ * 上面が平らで (底に溜まる尺度が長い)、塊が大きく芯が詰まり、出る日が限られる (FOG_SEA_FREQUENCY)
+ * FOG_SEA_SIGMA: 明け方の濃い所の消散係数 (塊の芯の視程 約 55 ブロック)。上から見下ろして面に見えるよう、板の縦の光学的厚さを 1 前後にする
+ * 夜の後半に育ち (FOG_SEA_BUILD_START から明け方まで)、日の出から FOG_SEA_BURN_OFF (sunAngle) で消える。地表の霧より遅い
+ */
+const float FOG_SEA_SIGMA = 5.0e-2;
+const float FOG_SEA_BUILD_START = 0.65;
+const float FOG_SEA_BUILD_FULL = 0.95;
+const float FOG_SEA_BURN_OFF = 0.14;
+const float FOG_SEA_PATCH_SCALE = 260.0;
+const float FOG_SEA_PATCH_SEED = 6.5;
+const float FOG_SEA_ERODE_CORE = 0.3;
+// 塊の雲量 (育ち切った時 / 消える間際)
+const float FOG_SEA_COVER_FULL = 0.85;
+const float FOG_SEA_COVER_BURN = 0.35;
+// 底に溜まる重みの尺度 (上端までの高さに対する倍率)。地表の霧 (0.6) より長く、上面まで濃さを保つ
+const float FOG_SEA_SCALE_SHARE = 1.5;
+// 日替わりの上端の上下の幅 (海面から上端までの高さに対する割合)
+const float FOG_SEA_TOP_DAY_SPAN = 0.4;
+// 雲海の日の判定のぼかし (日の判定の値の幅)。日の変わり目に急に現れない
+const float FOG_SEA_DAY_EDGE = 0.05;
 // 霧の塊の雲量 (明け方 / 消える間際 / 夜)。日の出の後は一様に薄まるのではなく、塊がちぎれて減りながら消える
 const float FOG_GROUND_COVER_DAWN = 0.7;
 const float FOG_GROUND_COVER_BURN = 0.2;
@@ -296,7 +318,7 @@ struct FogSheet {
 /*
  * 視線ごとに 1 回だけ決める媒質の量 (時間帯・天気・バイオームの湿度)
  * haze: もやの上端より下の消散係数 (1/ブロック), hazeTop: もやの上端 (y)
- * layer: 霧の層の塊の中の消散係数, layerCover: 霧の層の雲量 (0..1), mist: 地表の霧の板
+ * layer: 霧の層の塊の中の消散係数, layerCover: 霧の層の雲量 (0..1), mist: 地表の霧の板, sea: 雲海の板
  */
 struct FogMedium {
     float haze;
@@ -304,6 +326,7 @@ struct FogMedium {
     float layer;
     float layerCover;
     FogSheet mist;
+    FogSheet sea;
 };
 
 // 板なし (濃さ 0。ほかの値は使われない)
@@ -381,6 +404,35 @@ FogMedium fogMedium() {
     m.mist.erodeCore = FOG_GROUND_ERODE_CORE;
 #else
     m.mist = fogSheetNone();
+#endif
+
+#ifdef FOG_SEA
+    float seaTop = FOG_T_SEA_TOP;
+    #if FOG_SEA_MODE == 1
+    // 毎日、時刻に関わらず出す。濃さは塊の芯の視程から
+    m.sea.sigma = FOG_VISIBILITY_CONTRAST / (max(optFogSeaVisibility, 1.0) * FOG_GROUND_PATCH_GAIN);
+    m.sea.cover = FOG_SEA_COVER_FULL;
+    #else
+    // 夜の後半に育ち、日の出から消える (sunAngle 0 が日の出、0.5 が日の入り)
+    float seaBuild = sunAngle >= 0.5 ? smoothstep(FOG_SEA_BUILD_START, FOG_SEA_BUILD_FULL, sunAngle)
+                                     : 1.0 - smoothstep(0.0, FOG_SEA_BURN_OFF, sunAngle);
+    // 雲海の日だけ (日替わりの値が出る割合より小さい日)。雨の日と雨の後の湿った空気では出さない
+    float seaDay = smoothstep(-FOG_SEA_DAY_EDGE, 0.0, optFogSeaFrequency - climateSeaFogDay()) * step(1e-3, optFogSeaFrequency);
+    m.sea.sigma = FOG_SEA_SIGMA * seaBuild * seaDay * (1.0 - rain) * mix(0.7, 1.3, humidity)
+                * LOOK_FOG_DENSITY * region.z * min(biome.z, 1.0) * FS_GROUND * optFogSeaDensity;
+    m.sea.cover = mix(FOG_SEA_COVER_BURN, FOG_SEA_COVER_FULL, seaBuild);
+    // 逆転層の高さは日ごとに違う
+    seaTop += (climateSeaFogTop() - 0.5) * FOG_SEA_TOP_DAY_SPAN * (FOG_T_SEA_TOP - FOG_T_SEA);
+    #endif
+    m.sea.cover = saturate(m.sea.cover * optFogSeaCover);
+    m.sea.top = seaTop + optFogSeaTopOffset;
+    m.sea.soft = FOG_T_SEA_SOFT;
+    m.sea.scale = max(m.sea.top - FOG_T_SEA, 4.0) * FOG_SEA_SCALE_SHARE * optFogSeaThickness;
+    m.sea.patchSize = FOG_SEA_PATCH_SCALE;
+    m.sea.patchSeed = FOG_SEA_PATCH_SEED;
+    m.sea.erodeCore = FOG_SEA_ERODE_CORE;
+#else
+    m.sea = fogSheetNone();
 #endif
     return m;
 }
@@ -491,11 +543,29 @@ vec2 fogDensityAt(vec3 playerPos, FogMedium m, float mistNear) {
         density.y += m.layer * band * fogLayerCoverAt(playerPos.xz + cameraPosition.xz, m.layerCover);
     }
 #endif
-#ifdef FOG_MIST
-    vec2 mistShape = fogSheetShape(m.mist, y, playerPos.xz + cameraPosition.xz);
-    if (mistShape.y > 0.01) {
+#if defined FOG_MIST || defined FOG_SEA
+    vec2 worldXZ = playerPos.xz + cameraPosition.xz;
+    #ifdef FOG_MIST
+    vec2 mistShape = fogSheetShape(m.mist, y, worldXZ);
+    #else
+    vec2 mistShape = vec2(0.0);
+    #endif
+    #ifdef FOG_SEA
+    vec2 seaShape = fogSheetShape(m.sea, y, worldXZ);
+    #else
+    vec2 seaShape = vec2(0.0);
+    #endif
+    // 浸食の 3D ノイズは板の形のある所だけ、全部の板で 1 回
+    if (max(mistShape.y, seaShape.y) > 0.01) {
         float n = fogSheetErosionNoise(playerPos + cameraPosition);
-        density.y += fogSheetDensity(m.mist, y, mistShape, n, mistNear);
+        float sheets = 0.0;
+    #ifdef FOG_MIST
+        sheets += fogSheetDensity(m.mist, y, mistShape, n, mistNear);
+    #endif
+    #ifdef FOG_SEA
+        sheets += fogSheetDensity(m.sea, y, seaShape, n, mistNear);
+    #endif
+        density.y += sheets;
     }
 #endif
     return density;
@@ -531,6 +601,9 @@ float fogLocalDepth(FogMedium m, float y0, float y1, float len, float nearLen, v
 #ifdef FOG_MIST
     od += fogSheetLocalMean(m.mist, y0, y1) * (nearLen * sheetPatch.x);
 #endif
+#ifdef FOG_SEA
+    od += fogSheetLocalMean(m.sea, y0, y1) * (nearLen * sheetPatch.y);
+#endif
     return od;
 }
 
@@ -553,6 +626,9 @@ float fogDropletColumn(FogMedium m, float y) {
 #ifdef FOG_MIST
     od += fogSheetColumn(m.mist, y);
 #endif
+#ifdef FOG_SEA
+    od += fogSheetColumn(m.sea, y);
+#endif
     return od;
 }
 
@@ -574,11 +650,14 @@ float fogSheetSegmentPatch(FogSheet s, vec3 origin, vec3 dir, float startDist, f
     return mix(1.0, share, saturate(s.patchSize / (t1 - t0)));
 }
 
-// 板ごとの解析区間の塊のむら (x = 地表の霧)
+// 板ごとの解析区間の塊のむら (x = 地表の霧, y = 雲海)
 vec2 fogSheetSegmentPatches(FogMedium m, vec3 origin, vec3 dir, float startDist, float endDist) {
     vec2 r = vec2(1.0);
 #ifdef FOG_MIST
     r.x = fogSheetSegmentPatch(m.mist, origin, dir, startDist, endDist);
+#endif
+#ifdef FOG_SEA
+    r.y = fogSheetSegmentPatch(m.sea, origin, dir, startDist, endDist);
 #endif
     return r;
 }
@@ -594,6 +673,9 @@ float fogDropletMean(FogMedium m, float y) {
 #endif
 #ifdef FOG_MIST
     sigma += fogSheetMean(m.mist, y);
+#endif
+#ifdef FOG_SEA
+    sigma += fogSheetMean(m.sea, y);
 #endif
     return sigma;
 }

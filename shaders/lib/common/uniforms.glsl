@@ -123,6 +123,12 @@ uniform float optFogMistCover;      // FOG_MIST_COVER
 uniform float optFogMistTopOffset;  // FOG_MIST_TOP_OFFSET (ブロック)
 uniform float optFogMistThickness;  // FOG_MIST_THICKNESS
 uniform float optFogNearClear;      // FOG_NEAR_CLEAR (ブロック)
+uniform float optFogSeaFrequency;   // FOG_SEA_FREQUENCY
+uniform float optFogSeaDensity;     // FOG_SEA_DENSITY
+uniform float optFogSeaVisibility;  // FOG_SEA_VISIBILITY (ブロック)
+uniform float optFogSeaCover;       // FOG_SEA_COVER
+uniform float optFogSeaTopOffset;   // FOG_SEA_TOP_OFFSET (ブロック)
+uniform float optFogSeaThickness;   // FOG_SEA_THICKNESS
 uniform float thunderStrength;
 uniform vec4 lightningBoltPosition;
 uniform int worldTime;

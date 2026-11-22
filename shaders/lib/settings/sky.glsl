@@ -108,6 +108,14 @@
 #define FOG_MIST_TOP_OFFSET 0 // [-8 -4 0 4 8 16 32] 地表の霧の上端の補正 (ブロック)
 #define FOG_MIST_THICKNESS 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0] 地表の霧の底に溜まる尺度の倍率 (小さいほど地面すれすれ)
 #define FOG_NEAR_CLEAR 12 // [0 4 8 12 16 24 32] 地表の霧と雲海の手前を抜く距離 (ブロック)
+#define FOG_SEA // 雲海 (晴れた朝に谷と低地を埋める厚い霧)
+#define FOG_SEA_MODE 0 // [0 1] 0=雲海の日の朝だけ 1=毎日、時刻に関わらず
+#define FOG_SEA_FREQUENCY 0.25 // [0.0 0.1 0.2 0.25 0.33 0.5 0.75 1.0] 雲海の出る日の割合
+#define FOG_SEA_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0] 雲海の濃さの倍率
+#define FOG_SEA_VISIBILITY 60 // [20 30 40 50 60 75 100 150 200 300] 常に出す時の塊の芯の視程 (ブロック、2% まで霞む距離)
+#define FOG_SEA_COVER 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5] 雲海の塊の被覆の倍率
+#define FOG_SEA_TOP_OFFSET 0 // [-16 -8 0 8 16 32 64] 雲海の上端の補正 (ブロック)
+#define FOG_SEA_THICKNESS 1.0 // [0.5 0.75 1.0 1.5 2.0 3.0] 雲海の底に溜まる尺度の倍率
 #define VL // ボリューメトリックライト (光芒)
 #define VL_SAMPLES 8 // [4 6 8 12 16 24 32]
 #define VL_RES 2 // [1 2 4] VL 解像度の分母

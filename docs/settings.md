@@ -364,6 +364,14 @@
 | FOG_MIST_TOP_OFFSET | 0 | -8, -4, 0, 4, 8, 16, 32 |
 | FOG_MIST_THICKNESS | 1.0 | 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0 |
 | FOG_NEAR_CLEAR | 12 | 0, 4, 8, 12, 16, 24, 32 |
+| FOG_SEA | ON | ON / OFF |
+| FOG_SEA_MODE | 0 | 0, 1 |
+| FOG_SEA_FREQUENCY | 0.25 | 0.0, 0.1, 0.2, 0.25, 0.33, 0.5, 0.75, 1.0 |
+| FOG_SEA_DENSITY | 1.0 | 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0 |
+| FOG_SEA_VISIBILITY | 60 | 20, 30, 40, 50, 60, 75, 100, 150, 200, 300 |
+| FOG_SEA_COVER | 1.0 | 0.25, 0.5, 0.75, 1.0, 1.25, 1.5 |
+| FOG_SEA_TOP_OFFSET | 0 | -16, -8, 0, 8, 16, 32, 64 |
+| FOG_SEA_THICKNESS | 1.0 | 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 |
 | VL | ON | ON / OFF |
 | VL_SAMPLES | 8 | 4, 6, 8, 12, 16, 24, 32 |
 | VL_RES | 2 | 1, 2, 4 |
