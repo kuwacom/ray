@@ -53,10 +53,10 @@ const float FOG_HAZE_SNOW = 2.5;
 const float FOG_CAVE_DENSITY = 2.5;      // 海面より深い所 (洞窟) の空気の濁りの倍率
 const float FOG_CAVE_DEPTH = 32.0;       // 海面からこの深さで洞窟の倍率に達する
 /*
- * 中くらいの高さの霧の層 (霧の土手): 上下の面のある帯。濃さ FOG_LAYER_DENSITY に、時間帯で変わる雲量の割合だけ
+ * 中くらいの高さの霧の層 (霧の土手): 上下の面のある帯。濃さ FOG_LAYER_SIGMA (x 設定の FOG_LAYER_DENSITY) に、時間帯で変わる雲量の割合だけ
  * FOG_LAYER_SCALE ブロックの大きさの塊が浮かぶ。光学的深さ 0.3-1.5 で光芒が最もよく見える
  */
-const float FOG_LAYER_DENSITY = 4.0e-3;
+const float FOG_LAYER_SIGMA = 4.0e-3;
 const float FOG_LAYER_SCALE = 450.0;
 const float FOG_LAYER_DRIFT = 0.6;       // 塊の流れる速さ (ブロック/秒)
 // 時間帯ごとの雲量 (朝 / 昼 / 夕 / 夜 / 雨)
@@ -67,6 +67,22 @@ const float FOG_LAYER_COVER_NIGHT = 0.3;
 const float FOG_LAYER_COVER_RAIN = 0.7;
 // 塊の縁の柔らかさ (雲量の閾値の幅)
 const float FOG_LAYER_EDGE = 0.18;
+/*
+ * 山の霧 (上昇霧、FOG_MOUNTAIN): 湿った空気が斜面を上がって雲底の少し下で凝結する帯。雲底 (CLOUD_BASE) から
+ * FOG_MOUNTAIN_DEPTH ブロック下までに出て、斜面と山頂を包む。霧の層と同じ塊のノイズを読み、雲量だけ変える
+ * 湿った日 (湿度 FOG_MOUNTAIN_HUMID_START から) と雨で出る。昼も消えない
+ */
+const float FOG_MOUNTAIN_SIGMA = 1.2e-2;
+const float FOG_MOUNTAIN_HUMID_START = 0.55;
+const float FOG_MOUNTAIN_HUMID_FULL = 0.9;
+const float FOG_MOUNTAIN_COVER_MIN = 0.35;
+const float FOG_MOUNTAIN_COVER_MAX = 0.9;
+/*
+ * 天候の霧 (FOG_WEATHER): 雷雨のもやの増し分 (thunderStrength 1 で)、雨が止んだ後に地面の近くに残る霧の濃さ
+ * (地表の霧の FOG_GROUND_* と同じ単位。rainWetness が残る間)
+ */
+const float FOG_HAZE_THUNDER = 0.5;
+const float FOG_GROUND_AFTER_RAIN = 8.0e-3;
 /*
  * 地表の霧 (放射霧・谷霧・朝の雲海): 海面から FOG_T_GROUND_TOP までに溜まる。夜に増え、明け方に最大、日の出から約 2 時間 (sunAngle 0.08) で消える
  * 晴れて湿った日ほど濃い (日替わりの湿度)
@@ -233,15 +249,17 @@ const float FOG_HAZE_SOFT = FOG_T_HAZE_SOFT * FS_HAZE_SOFT;
 
 /*
  * バイオームのフォグの倍率 (FOG_BIOME): x = もや, y = 霧の層, z = 地表の霧
- * 湿地とジャングルは湿って霧が多く、砂漠・荒地は砂塵のもやだけ、雪原はもやが薄く明け方の氷霧、海は谷霧が少ない
+ * 湿地とジャングルは湿って霧が多く、川辺は水面から霧が立ち、砂漠・荒地は砂塵のもやだけ、雪原はもやが薄く明け方の氷霧、海は谷霧が少ない
+ * 地表の霧の倍率 (z) は設定 (FOG_BIOME_*)
  */
 vec3 fogBiomeScale() {
 #ifdef FOG_BIOME
     vec3 s = vec3(1.0);
-    s = mix(s, vec3(1.3, 1.5, 2.5), saturate(fogSwamp));
-    s = mix(s, vec3(1.5, 1.5, 1.5), saturate(fogJungle));
-    s = mix(s, vec3(1.2, 0.3, 0.0), saturate(distantSand));
-    s = mix(s, vec3(0.6, 0.8, 1.2), saturate(distantSnow));
+    s = mix(s, vec3(1.3, 1.5, optFogBiomeSwamp), saturate(fogSwamp));
+    s = mix(s, vec3(1.5, 1.5, optFogBiomeJungle), saturate(fogJungle));
+    s = mix(s, vec3(1.0, 1.0, optFogBiomeWater), saturate(waterRiver));
+    s = mix(s, vec3(1.2, 0.3, optFogBiomeDesert), saturate(distantSand));
+    s = mix(s, vec3(0.6, 0.8, optFogBiomeSnow), saturate(distantSnow));
     s = mix(s, vec3(1.1, 1.0, 0.5), saturate(distantOcean));
     return s;
 #else
@@ -325,6 +343,9 @@ struct FogMedium {
     float hazeTop;
     float layer;
     float layerCover;
+    float mountain;       // 山の霧の塊の中の消散係数
+    float mountainCover;  // 山の霧の雲量 (0..1)
+    float mountainBase;   // 山の霧の帯の下面 (y。上面は雲底)
     FogSheet mist;
     FogSheet sea;
 };
@@ -347,7 +368,15 @@ FogMedium fogMedium() {
 
     float k = mix(1.0, mix(FS_HAZE_EVENING, FS_HAZE_MORNING, rising), lowSun);
     k = mix(k, mix(FS_HAZE_NIGHT, FS_HAZE_DAWN, dawn), night);
+#ifdef FOG_WEATHER
+    // 雨・雪の間のもやの増し分を設定の強さで、雷雨はさらに濃く
+    float hazeRain = 1.0 + (FOG_HAZE_RAIN - 1.0) * optFogRainStrength;
+    float hazeSnow = 1.0 + (FOG_HAZE_SNOW - 1.0) * optFogSnowStrength;
+    k *= mix(1.0, mix(hazeRain, hazeSnow, saturate(distantSnow)), rain);
+    k *= 1.0 + FOG_HAZE_THUNDER * thunderStrength * optFogThunderStrength;
+#else
     k *= mix(1.0, mix(FOG_HAZE_RAIN, FOG_HAZE_SNOW, saturate(distantSnow)), rain);
+#endif
     k *= 0.8 + 0.4 * saturate(rainfall);
     m.haze = FOG_HAZE_DENSITY * FS_HAZE * LOOK_FOG_DENSITY * k * region.x * biome.x;
 
@@ -363,10 +392,26 @@ FogMedium fogMedium() {
     // 湿った日ほど多く、雨の日は一面に広がる
     cover = saturate(cover * mix(0.5, 1.5, humidity) * region.y * biome.y * FS_LAYER_COVER);
     m.layerCover = mix(cover, max(cover, FOG_LAYER_COVER_RAIN), rain);
-    m.layer = FOG_LAYER_DENSITY * LOOK_FOG_DENSITY * FS_LAYER;
+    #if FOG_LAYER_MODE == 1
+    // 常に出す: 雲量を 1 にして一面の帯にする
+    m.layerCover = 1.0;
+    #endif
+    m.layer = FOG_LAYER_SIGMA * LOOK_FOG_DENSITY * FS_LAYER * optFogLayerDensity;
 #else
     m.layerCover = 0.0;
     m.layer = 0.0;
+#endif
+
+#ifdef FOG_MOUNTAIN
+    // 湿った日と雨の日に、雲底の少し下の帯が斜面を包む
+    float mountainGate = saturate(smoothstep(FOG_MOUNTAIN_HUMID_START, FOG_MOUNTAIN_HUMID_FULL, humidity) + rain);
+    m.mountain = FOG_MOUNTAIN_SIGMA * mountainGate * LOOK_FOG_DENSITY * region.y * optFogMountainStrength;
+    m.mountainCover = mix(FOG_MOUNTAIN_COVER_MIN, FOG_MOUNTAIN_COVER_MAX, mountainGate);
+    m.mountainBase = CLOUD_BASE - max(optFogMountainDepth, 1.0);
+#else
+    m.mountain = 0.0;
+    m.mountainCover = 0.0;
+    m.mountainBase = CLOUD_BASE;
 #endif
 
 #ifdef FOG_MIST
@@ -385,6 +430,10 @@ FogMedium fogMedium() {
     // 放射霧は晴れて湿った夜にでき、雨の後の朝は濃い
     ground *= mix(0.25, 1.5, humidity) * (1.0 + 0.5 * climateClearDay()) * (1.0 + 0.5 * rainWetness);
     ground += FOG_GROUND_RAIN * rain;
+    #ifdef FOG_WEATHER
+    // 雨が止んだ後、濡れた地面と冷えた空気で低い霧が残る (降っている間は出さない)
+    ground += FOG_GROUND_AFTER_RAIN * saturate(rainWetness - rainStrength) * optFogRainStrength;
+    #endif
     m.mist.sigma = ground * FOG_GROUND_PEAK * LOOK_FOG_DENSITY * region.z * biome.z * FS_GROUND * optFogMistDensity;
     float coverDay = rising > 0.5 ? mix(FOG_GROUND_COVER_DAWN, FOG_GROUND_COVER_BURN, burn) : FOG_GROUND_COVER_NIGHT;
     float mistCover = mix(coverDay, mix(FOG_GROUND_COVER_NIGHT, FOG_GROUND_COVER_DAWN, dawn), night);
@@ -437,19 +486,36 @@ FogMedium fogMedium() {
     return m;
 }
 
-// 霧の層の雲量の塊 (0..1)。平均が cover になるよう、2 オクターブの値ノイズを閾値で切る
-float fogLayerCoverAt(vec2 worldXZ, float cover) {
-    if (cover >= 0.999) return 1.0;
+// 霧の層と山の霧の塊のノイズ (2 オクターブの値ノイズ。両方で 1 回だけ読む)
+float fogLayerNoise(vec2 worldXZ) {
     vec2 q = (worldXZ + frameTimeCounter * FOG_LAYER_DRIFT) / FOG_LAYER_SCALE;
-    float n = valueNoise3d(vec3(q, 0.5)) * 0.7 + valueNoise3d(vec3(q * 2.7 + 7.3, 1.5)) * 0.3;
+    return valueNoise3d(vec3(q, 0.5)) * 0.7 + valueNoise3d(vec3(q * 2.7 + 7.3, 1.5)) * 0.3;
+}
+
+// 塊のノイズ n を雲量 cover で切った被覆 (0..1)。平均が cover になるよう閾値を決める
+float fogLayerCoverFrom(float n, float cover) {
+    if (cover >= 0.999) return 1.0;
     // 2 オクターブの和は中央に寄るので、閾値を雲量から分布の幅に合わせて決める
     float threshold = 0.5 + (0.5 - cover) * 0.6;
     return smoothstep(threshold - FOG_LAYER_EDGE, threshold + FOG_LAYER_EDGE, n);
 }
 
+// 霧の層の雲量の塊 (0..1)
+float fogLayerCoverAt(vec2 worldXZ, float cover) {
+    if (cover >= 0.999) return 1.0;
+    return fogLayerCoverFrom(fogLayerNoise(worldXZ), cover);
+}
+
 // 霧の層の帯 (下面と上面の間で 1)
 float fogLayerBand(float y) {
     return fogLogistic(y, FOG_T_LAYER_TOP, FOG_T_LAYER_SOFT) - fogLogistic(y, FOG_T_LAYER_BASE, FOG_T_LAYER_SOFT);
+}
+
+// 山の霧の帯の柔らかさと帯 (下面 m.mountainBase から雲底まで)
+float fogMountainSoft(FogMedium m) { return max((CLOUD_BASE - m.mountainBase) * 0.2, 2.0); }
+float fogMountainBand(FogMedium m, float y) {
+    float w = fogMountainSoft(m);
+    return fogLogistic(y, CLOUD_BASE, w) - fogLogistic(y, m.mountainBase, w);
 }
 
 // 海面より深い所 (洞窟) の空気の濁りの倍率
@@ -537,10 +603,23 @@ float fogMistNearFade(float t) { return saturate(t / FOG_GROUND_NEAR_CLEAR); }
 vec2 fogDensityAt(vec3 playerPos, FogMedium m, float mistNear) {
     float y = playerPos.y + cameraPosition.y;
     vec2 density = vec2(m.haze * fogHazeProfile(y, m.hazeTop), 0.0);
-#ifdef FOG_LAYER
+#if defined FOG_LAYER && defined FOG_MOUNTAIN
+    // 霧の層と山の霧は同じ塊のノイズを雲量だけ変えて使う
+    float band = m.layerCover > 0.0 ? fogLayerBand(y) : 0.0;
+    float mountainBand = m.mountain > 0.0 ? fogMountainBand(m, y) : 0.0;
+    if (band > 1e-3 || mountainBand > 1e-3) {
+        float n = (m.layerCover >= 0.999 && m.mountainCover >= 0.999) ? 0.0 : fogLayerNoise(playerPos.xz + cameraPosition.xz);
+        density.y += m.layer * band * fogLayerCoverFrom(n, m.layerCover) + m.mountain * mountainBand * fogLayerCoverFrom(n, m.mountainCover);
+    }
+#elif defined FOG_LAYER
     float band = fogLayerBand(y);
     if (m.layerCover > 0.0 && band > 1e-3) {
         density.y += m.layer * band * fogLayerCoverAt(playerPos.xz + cameraPosition.xz, m.layerCover);
+    }
+#elif defined FOG_MOUNTAIN
+    float mountainBand = fogMountainBand(m, y);
+    if (m.mountain > 0.0 && mountainBand > 1e-3) {
+        density.y += m.mountain * mountainBand * fogLayerCoverAt(playerPos.xz + cameraPosition.xz, m.mountainCover);
     }
 #endif
 #if defined FOG_MIST || defined FOG_SEA
@@ -598,6 +677,10 @@ float fogLocalDepth(FogMedium m, float y0, float y1, float len, float nearLen, v
     float band = fogLogisticMean(y0, y1, FOG_T_LAYER_TOP, FOG_T_LAYER_SOFT) - fogLogisticMean(y0, y1, FOG_T_LAYER_BASE, FOG_T_LAYER_SOFT);
     od += m.layer * m.layerCover * band * len;
 #endif
+#ifdef FOG_MOUNTAIN
+    float mw = fogMountainSoft(m);
+    od += m.mountain * m.mountainCover * (fogLogisticMean(y0, y1, CLOUD_BASE, mw) - fogLogisticMean(y0, y1, m.mountainBase, mw)) * len;
+#endif
 #ifdef FOG_MIST
     od += fogSheetLocalMean(m.mist, y0, y1) * (nearLen * sheetPatch.x);
 #endif
@@ -622,6 +705,10 @@ float fogDropletColumn(FogMedium m, float y) {
 #ifdef FOG_LAYER
     float band = FOG_T_LAYER_SOFT * (fogSoftplus((FOG_T_LAYER_TOP - y) / FOG_T_LAYER_SOFT) - fogSoftplus((FOG_T_LAYER_BASE - y) / FOG_T_LAYER_SOFT));
     od += m.layer * m.layerCover * band;
+#endif
+#ifdef FOG_MOUNTAIN
+    float mw = fogMountainSoft(m);
+    od += m.mountain * m.mountainCover * mw * (fogSoftplus((CLOUD_BASE - y) / mw) - fogSoftplus((m.mountainBase - y) / mw));
 #endif
 #ifdef FOG_MIST
     od += fogSheetColumn(m.mist, y);
@@ -670,6 +757,9 @@ float fogDropletMean(FogMedium m, float y) {
     float sigma = 0.0;
 #ifdef FOG_LAYER
     sigma += m.layer * m.layerCover * fogLayerBand(y);
+#endif
+#ifdef FOG_MOUNTAIN
+    sigma += m.mountain * m.mountainCover * fogMountainBand(m, y);
 #endif
 #ifdef FOG_MIST
     sigma += fogSheetMean(m.mist, y);

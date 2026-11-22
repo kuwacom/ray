@@ -621,6 +621,8 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | CLOUD_CIRRUS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
 | CLOUD_SHADOWS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | FOG_LAYER | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
+| FOG_MOUNTAIN | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| FOG_WEATHER | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | FOG_MIST | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | FOG_SEA | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | VL | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |

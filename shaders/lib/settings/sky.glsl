@@ -99,6 +99,20 @@
 #define FOG_C_LAYER_BASE 70.0 // [64.0 66.0 70.0 75.0 80.0 90.0 100.0 120.0 160.0 200.0 300.0 500.0] カスタム時の霧の層の下面 (ワールド y)
 #define FOG_C_LAYER_THICKNESS 35.0 // [8.0 16.0 24.0 35.0 50.0 75.0 110.0 160.0 250.0 340.0 500.0] カスタム時の霧の層の厚み (ブロック)
 #define FOG_LAYER // 中くらいの高さの霧の層
+#define FOG_LAYER_MODE 0 // [0 1] 0=時刻・天候で雲量が変わる 1=常に一面の帯
+#define FOG_LAYER_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 霧の層の濃さの倍率
+#define FOG_MOUNTAIN // 山の霧 (雲底の少し下の帯)
+#define FOG_MOUNTAIN_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0] 山の霧の濃さの倍率
+#define FOG_MOUNTAIN_DEPTH 24 // [8 16 24 32 48 64] 雲底から下へ山の霧が降りる深さ (ブロック)
+#define FOG_WEATHER // 天候の霧 (雨・雷雨・雪の靄と雨上がりの霧)
+#define FOG_RAIN_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0] 雨の靄と雨上がりの霧の強さ
+#define FOG_THUNDER_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0] 雷雨の靄の強さ
+#define FOG_SNOW_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0] 降雪の靄の強さ
+#define FOG_BIOME_SWAMP 2.5 // [0.0 0.5 1.0 1.5 2.0 2.5 3.0 4.0] 沼の地表の霧の倍率
+#define FOG_BIOME_WATER 1.5 // [0.0 0.5 1.0 1.5 2.0 2.5 3.0 4.0] 川辺の地表の霧の倍率
+#define FOG_BIOME_JUNGLE 1.5 // [0.0 0.5 1.0 1.5 2.0 2.5 3.0 4.0] ジャングルの地表の霧の倍率
+#define FOG_BIOME_SNOW 1.2 // [0.0 0.5 1.0 1.2 1.5 2.0 3.0 4.0] 雪のバイオームの地表の霧の倍率
+#define FOG_BIOME_DESERT 0.0 // [0.0 0.25 0.5 1.0 1.5 2.0] 砂漠と荒地の地表の霧の倍率
 #define FOG_MIST // 地表の霧
 #define FOG_MIST_ALTITUDE 72 // [32 48 63 64 72 80 96 128 160 192 256]
 #define FOG_MIST_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0] 地表の霧 (朝の雲海) の濃さの倍率 (どのスタイルでも効く)

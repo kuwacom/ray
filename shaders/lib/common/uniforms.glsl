@@ -59,6 +59,8 @@ uniform float distantOcean;
 // フォグの湿ったバイオーム (shaders.properties のカスタム uniform, 8 秒で切り替わる)
 uniform float fogSwamp;
 uniform float fogJungle;
+// カメラのバイオームが川 (shaders.properties の smooth)。水の波 (海は distantOcean) とフォグが読む
+uniform float waterRiver;
 
 // ID
 uniform int entityId;
@@ -129,6 +131,17 @@ uniform float optFogSeaVisibility;  // FOG_SEA_VISIBILITY (ブロック)
 uniform float optFogSeaCover;       // FOG_SEA_COVER
 uniform float optFogSeaTopOffset;   // FOG_SEA_TOP_OFFSET (ブロック)
 uniform float optFogSeaThickness;   // FOG_SEA_THICKNESS
+uniform float optFogLayerDensity;   // FOG_LAYER_DENSITY
+uniform float optFogMountainStrength; // FOG_MOUNTAIN_STRENGTH
+uniform float optFogMountainDepth;  // FOG_MOUNTAIN_DEPTH (ブロック)
+uniform float optFogRainStrength;   // FOG_RAIN_STRENGTH
+uniform float optFogThunderStrength; // FOG_THUNDER_STRENGTH
+uniform float optFogSnowStrength;   // FOG_SNOW_STRENGTH
+uniform float optFogBiomeSwamp;     // FOG_BIOME_SWAMP
+uniform float optFogBiomeWater;     // FOG_BIOME_WATER
+uniform float optFogBiomeJungle;    // FOG_BIOME_JUNGLE
+uniform float optFogBiomeSnow;      // FOG_BIOME_SNOW
+uniform float optFogBiomeDesert;    // FOG_BIOME_DESERT
 uniform float thunderStrength;
 uniform vec4 lightningBoltPosition;
 uniform int worldTime;

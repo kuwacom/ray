@@ -15,8 +15,7 @@
 //@include "/lib/buffers/frame_data.glsl"
 
 uniform sampler3D waterWaveTex;
-// カメラのバイオームが川 (shaders.properties の smooth)。海は distantOcean を使う
-uniform float waterRiver;
+// カメラのバイオームが川 (waterRiver の宣言は uniforms.glsl)。海は distantOcean を使う
 
 const float WATER_IOR = 1.333;
 const float WATER_GRAVITY = 9.81;

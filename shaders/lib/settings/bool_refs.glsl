@@ -154,6 +154,10 @@
 #endif
 #ifdef FOG_LAYER
 #endif
+#ifdef FOG_MOUNTAIN
+#endif
+#ifdef FOG_WEATHER
+#endif
 #ifdef FOG_MIST
 #endif
 #ifdef FOG_SEA
