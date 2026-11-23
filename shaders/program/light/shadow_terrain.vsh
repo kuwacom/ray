@@ -60,6 +60,12 @@
 #include "/lib/surface/waving.glsl"
 // END GENERATED includes
 
+// 草・花・作物 (葉・つる・サトウキビ・水中の植物は大きいので残す)
+bool isShadowSmallProp(int blockId) {
+    return blockId == BLOCK_PLANT_SHORT || blockId == BLOCK_PLANT_TALL_LOWER || blockId == BLOCK_PLANT_TALL_UPPER || blockId == BLOCK_CROPS;
+}
+const vec3 SHADOW_DROPPED_CLIP = vec3(2.0, 2.0, 2.0);
+
 in vec2 mc_Entity;
 in vec4 at_midBlock;
 in vec2 mc_midTexCoord;
@@ -161,7 +167,13 @@ void main() {
     #endif
 #endif
 
+    // 影マップのテクセルより小さい遠くの小物は描かない (ボクセル化は上で済んでいる)
+    // 四角形の 4 頂点が同じ判定になるよう、ブロックの中心のテクセルの大きさで決める
+    bool dropProp = isTerrain && isShadowSmallProp(blockId)
+        && shadowTexelWorldSize(playerToShadowClip(playerPos + at_midBlock.xyz / 64.0).xy) > SHADOW_PROP_TEXEL;
+
     playerPos = applyWaving(playerPos, blockId, at_midBlock.y < 0.0, skyLight);
     vec3 clip = (shadowProjection * vec4(playerToShadowView(playerPos), 1.0)).xyz;
-    gl_Position = vec4(distortShadowClip(clip), 1.0);
+    // 影マップの外 (clip の範囲外) へ出して、ラスタライズ前に捨てさせる
+    gl_Position = dropProp ? vec4(SHADOW_DROPPED_CLIP, 1.0) : vec4(distortShadowClip(clip), 1.0);
 }
