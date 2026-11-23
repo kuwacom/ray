@@ -137,13 +137,8 @@ float giVoxelSkyGate(float skyLm) {
  */
 #if GI_MODE == 3 || defined GI_RAY_SKY
 #if VOXEL_FAR_RANGE > 0
-// 窓の外のボクセル (lib/light/voxel_far.glsl) があれば、その端で溶かす (立方体なので上下も同じ)
-// 端の幅は voxel_far.glsl の VOXEL_FAR_MARGIN と同じ (ボクセルの読み書きの宣言をこのファイルの読み手全部に入れないため、ここに書く)
-const float GI_VOXEL_FAR_MARGIN = 2.0;
-float giVoxelWeight(vec3 playerPos) {
-    float r = float(VOXEL_FAR_RANGE) - GI_VOXEL_FAR_MARGIN;
-    return saturate((r - maxOf(abs(playerPos))) / float(GI_VOXEL_FADE));
-}
+// 窓の外のボクセル (lib/light/voxel_far.glsl) があれば、中身がある所 (影の距離と描画距離でも切れる) の端で溶かす
+float giVoxelWeight(vec3 playerPos) { return voxelFarDataWeight(playerPos, float(GI_VOXEL_FADE)); }
 #else
 float giVoxelWeight(vec3 playerPos) { return voxelEdgeFade(playerToVoxel(playerPos), float(GI_VOXEL_FADE)); }
 #endif

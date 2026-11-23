@@ -84,7 +84,11 @@
 // END GENERATED includes
 
 layout(local_size_x = 256) in;
-const ivec3 workGroups = ivec3(160, 1, 1); // LIGHT_BINS_ALLOC / 256
+#if VOXEL_FAR_RANGE > 0
+    const ivec3 workGroups = ivec3(281, 1, 1); // 窓の外のビン (LIGHT_FAR_BINS_ALLOC = 71874) / 256 の切り上げ
+#else
+    const ivec3 workGroups = ivec3(160, 1, 1); // LIGHT_BINS_ALLOC / 256
+#endif
 
 void main() {
     uint i = gl_GlobalInvocationID.x;
@@ -98,7 +102,7 @@ void main() {
         lightBins.binCount[i] = 0u;
     }
 #if VOXEL_FAR_RANGE > 0
-    // 窓の外のビン (35937 個) と光源の表 (lib/light/far_lights.glsl) も 40960 スレッドで覆える
+    // 窓の外のビン (段ごとに 35937 個) と光源の表 (lib/light/far_lights.glsl)
     if (i < uint(LIGHT_FAR_BINS_ALLOC)) {
         uint countSlot = uint(LIGHT_FAR_COUNT_BASE) + i;
     #if LIGHT_CULL_MODE != 0
@@ -137,6 +141,8 @@ void main() {
         globalLights.entityCount = 0u;
         globalLights.overflow = 0u;
         globalLights.culled = 0u;
+        globalLights.farTableFillPrev = globalLights.farTableFill;
+        globalLights.farTableFill = 0u;
 #ifdef FIREWORK_LIGHT
         // 前フレームの光る粒から花火の光を決める (今フレームの粒は gbuffers_particles_translucent が溜める)
         updateFireworkLight();

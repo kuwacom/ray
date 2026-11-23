@@ -18,7 +18,7 @@ screen.LIGHT_SHADOW_OPTIONS=Light Source Shadows
 screen.HAND_LIGHT_OPTIONS=Handheld Light
 screen.ENTITY_LIGHT_OPTIONS=Entity Lights
 screen.LIGHT_LIMIT_OPTIONS=Light Limits
-screen.VOXEL_RAY_LOD_OPTIONS=Voxel Ray Distance LOD
+screen.VOXEL_RAY_LOD_OPTIONS=Far Voxel Ray Details
 screen.SHADOWS_GI=Shadows & GI
 screen.MATERIALS=Materials
 screen.WATER_REFLECTIONS=Water & Reflections
@@ -101,7 +101,7 @@ value.VOXEL_VOLUME.2=256x128x256
 value.VOXEL_VOLUME.3=384x128x384
 value.VOXEL_VOLUME.4=256x256x256 (cube)
 option.VOXEL_FAR_RANGE=Far Voxel Range
-option.VOXEL_FAR_RANGE.comment=Keeps a 1-bit voxel per block outside the voxel area, in a cube around the camera (the same up and down), with this radius in blocks. Placed lights out there get traced direct light and shadows, and voxel GI rays keep going, so it reaches the ground when looking down from high up. Out there slabs, colored glass and water let light through and the indirect light is the vanilla light level. The reach is the smallest of this radius, the shadow distance and the render distance. Heavier, since the shadow pass draws the whole range and distant surfaces trace too. Memory: 256 = 16 MB, 384 = 54 MB, 512 = 128 MB. While on, the debug image (debug view 12) is unavailable.
+option.VOXEL_FAR_RANGE.comment=Keeps a 1-bit voxel per block outside the voxel area, in a square around the camera with this radius in blocks and the full world height. Placed lights out there get traced direct light and shadows, and voxel GI rays keep going, so it reaches the ground when looking down from high up. Out there slabs, colored glass and water let light through and the indirect light is the vanilla light level. The reach is the smallest of this radius, the shadow distance and the render distance. Heavier, since the shadow pass draws the whole range and distant surfaces trace too. Memory: 256 = 12 MB, 384 = 27 MB, 512 = 48 MB. While on, the debug image (debug view 12) is unavailable.
 value.VOXEL_FAR_RANGE.0=Off
 option.VOXEL_FAR_RAY_SCALE=Far Ray Count Divisor
 option.VOXEL_FAR_RAY_SCALE.comment=Divides the number of light shadow and voxel GI rays of surfaces outside the voxel area by this. Lights not traced use the shadowing of the traced ones. Higher is lighter and mixes distant shadows more coarsely. 1 keeps the count.
@@ -1747,6 +1747,7 @@ value.DEBUG_VIEW.10=Voxel Slice
 value.DEBUG_VIEW.11=Velocity
 value.DEBUG_VIEW.12=Debug Image
 value.DEBUG_VIEW.13=Coarse Voxel Levels
+value.DEBUG_VIEW.14=Light Counts
 option.GENERIC_LIGHT_TEST=Unlisted Emissive Block Test
 option.GENERIC_LIGHT_TEST.comment=For testing. Treats listed emissive blocks (except lava) as unlisted blocks, so only the unlisted emissive block light makes them glow. Shown in orange in the voxel slice debug view
 option.RAY_VERSION=Version

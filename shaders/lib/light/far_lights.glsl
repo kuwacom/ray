@@ -15,9 +15,8 @@
 //@include "/lib/light/light_bins.glsl"
 
 #if VOXEL_FAR_RANGE > 0
-// 空きを探す数。表の大きさ (8192) に対して窓の外の光源が数千を超えると入らない光源が出る
+// 空きを探す数。表の大きさ (16384) の半分を超えると入らない光源が出始める
 const int FAR_LIGHT_PROBES = 16;
-const int LIGHT_FAR_BIN_SHIFT = 5; // log2(LIGHT_FAR_BIN_SIZE)
 
 // 位置のキー (カメラのブロックからの相対、各軸 10 bit で ±512)。最上位の bit を立てて 0 (空き) と区別する
 uint farLightKey(ivec3 rel) {
@@ -47,20 +46,37 @@ void insertFarLight(ivec3 rel, uint voxelData) {
 }
 #endif
 
-// 窓の外のビンの格子の座標。rel はカメラのブロックからの相対のセル
-ivec3 lightFarBinCoord(ivec3 rel) {
-    ivec3 b = ((rel + (getCameraBlock() & (LIGHT_FAR_BIN_SIZE - 1))) >> LIGHT_FAR_BIN_SHIFT) + LIGHT_FAR_BIN_HALF;
+// 段 lvl のビンの 1 辺 (ブロック)
+int lightFarBinSize(int lvl) { return LIGHT_FAR_BIN_SIZE << lvl; }
+
+// 段 lvl のビンの格子の座標。rel はカメラのブロックからの相対のセル
+ivec3 lightFarBinCoord(ivec3 rel, int lvl) {
+    ivec3 b = ((rel + (getCameraBlock() & (lightFarBinSize(lvl) - 1))) >> (LIGHT_FAR_BIN_SHIFT + lvl)) + LIGHT_FAR_BIN_HALF;
     return clamp(b, ivec3(0), ivec3(LIGHT_FAR_BIN_GRID - 1));
 }
 
-// ビンの番号は細かいビンの後に続ける (LIGHT_BINS_ALLOC から)
-int lightFarBinIndex(ivec3 b) {
-    return LIGHT_BINS_ALLOC + b.x + LIGHT_FAR_BIN_GRID * (b.y + LIGHT_FAR_BIN_GRID * b.z);
+// 段 lvl が必ず覆う立方体の半径 (格子はワールドにそろえるので、カメラの位置によらず覆うのはこの内側)
+int lightFarLevelReach(int lvl) { return LIGHT_FAR_BIN_HALF * lightFarBinSize(lvl); }
+
+// 着色点 (カメラからの相対のセル rel) が読む段。覆う段のうち一番細かいもの
+int lightFarBinLevel(ivec3 rel) {
+    int m = max(max(max(rel.x, -1 - rel.x), max(rel.y, -1 - rel.y)), max(rel.z, -1 - rel.z));
+    int lvl = 0;
+    for (int k = 0; k < LIGHT_FAR_BIN_LEVELS - 1; k++) {
+        if (m >= lightFarLevelReach(lvl)) lvl++;
+    }
+    return lvl;
 }
 
-// 格子の座標 b のビンの箱の下の角 (細かい窓の座標)
-vec3 lightFarBinLow(ivec3 b) {
-    return vec3((b - LIGHT_FAR_BIN_HALF) * LIGHT_FAR_BIN_SIZE - (getCameraBlock() & (LIGHT_FAR_BIN_SIZE - 1)) + VOXEL_HALF);
+// ビンの番号は細かいビンの後に段の順に続ける (LIGHT_BINS_ALLOC から)
+int lightFarBinIndex(ivec3 b, int lvl) {
+    return LIGHT_BINS_ALLOC + lvl * LIGHT_FAR_BINS_PER_LEVEL + b.x + LIGHT_FAR_BIN_GRID * (b.y + LIGHT_FAR_BIN_GRID * b.z);
+}
+
+// 段 lvl の格子の座標 b のビンの箱の下の角 (細かい窓の座標)
+vec3 lightFarBinLow(ivec3 b, int lvl) {
+    int s = lightFarBinSize(lvl);
+    return vec3((b - LIGHT_FAR_BIN_HALF) * s - (getCameraBlock() & (s - 1)) + VOXEL_HALF);
 }
 #endif
 

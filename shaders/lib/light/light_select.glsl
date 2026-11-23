@@ -56,7 +56,11 @@ ivec3 lightBinCoord(ivec3 cell) {
 // 細かい窓の外のセルは窓の外のビン (VOXEL_FAR_RANGE, lib/light/far_lights.glsl)
 int lightBinIndex(ivec3 cell) {
 #if VOXEL_FAR_RANGE > 0
-    if (!isInVoxelVolume(cell)) return lightFarBinIndex(lightFarBinCoord(cell - VOXEL_HALF));
+    if (!isInVoxelVolume(cell)) {
+        ivec3 rel = cell - VOXEL_HALF;
+        int lvl = lightFarBinLevel(rel);
+        return lightFarBinIndex(lightFarBinCoord(rel, lvl), lvl);
+    }
 #endif
     ivec3 b = lightBinCoord(cell);
     return b.x + b.y * LIGHT_BIN_GRID.x + b.z * LIGHT_BIN_GRID.x * LIGHT_BIN_GRID.y;

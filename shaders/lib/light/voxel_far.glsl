@@ -1,13 +1,13 @@
 /*
  * 細かい窓の外のボクセル (light モジュール, VOXEL_FAR_RANGE)
- * 細かい窓 (voxelBlockImg) の外を、カメラ中心の立方体 (上下も同じ、半径 VOXEL_FAR_RANGE) の 1 ブロック 1 bit で持つ
+ * 細かい窓 (voxelBlockImg) の外を、カメラ中心の水平の正方形 (半径 VOXEL_FAR_RANGE) x ワールドの高さの 1 ブロック 1 bit で持つ
  * bit = 光を遮るブロック (isVoxelLodOccluder: 不透明・葉・階段・閉じた扉)。ハーフブロック・色ガラス・水は素通り
  * 2・4 ブロックの粗いセル (中に 1 つでも遮るブロックがあれば遮る) は、床をかすめて光源へ向かうレイが床の入ったセルを通り続けて暗くなり、
  * 光源の影に使えなかった。1 bit なら 1 ブロックでも細かい窓 (18 バイト/セル) の 1/144 で済む
  * 置き場所: debugImg の枠を R32UI の 3D に替える (shaders.properties)。1 texel = 4x2x4 セル
  * 書き込み: 影パスの地形の頂点 (四角形に 1 回、細かい窓の外のブロックだけ)。窓の中は細かい窓をそのまま読む。毎フレームクリアして全部書き直す
  * 影パスが範囲を全周描くよう、voxelDistance を lib/settings/internal.glsl で半径に合わせる (影の距離と描画距離が上限)
- * 座標: セル c = 細かい窓のセル - VOXEL_HALF + VOXEL_FAR_RANGE (カメラのブロックからの相対。ワールドの格子にそろう)
+ * 座標: セル c の xz = 細かい窓のセル - VOXEL_HALF + VOXEL_FAR_RANGE (カメラのブロックからの相対。ワールドの格子にそろう)、y = ワールドの y - 下端 (voxelFarCell)
  */
 #ifndef LIGHT_VOXEL_FAR_GLSL
 #define LIGHT_VOXEL_FAR_GLSL
@@ -21,14 +21,35 @@
 
 #if VOXEL_FAR_RANGE > 0
 const int VOXEL_FAR_SIZE = 2 * VOXEL_FAR_RANGE;
-// 外周の何ブロックを使わないか (影パスの描く範囲の縁で欠けやすい)
-const float VOXEL_FAR_MARGIN = 2.0;
-// 窓の外でバニラのライトマップへ戻す幅 (ブロック)
+/*
+ * 縦はカメラからの相対でなくワールドの高さで引く (確保は VOXEL_FAR_HEIGHT ブロック)。カメラが高くても低くても地形の全部の高さが入り、
+ * 立方体の 2 x VOXEL_FAR_RANGE より小さい (512 で 128 MiB -> 48 MiB、毎フレームのクリアも同じ比で減る)
+ */
+const int VOXEL_FAR_HEIGHT = 384; // オーバーワールドの -64〜320。ネザー・エンドは 256
+const int VOXEL_FAR_DEFAULT_BOTTOM = -64; // ワールドの高さの uniform が無いローダーで使う下端
+// 窓の外でバニラのライトマップへ戻す幅の最低 (ブロック)。届く半径が広いほど広げる (voxelFarDataWeight)
 const float VOXEL_FAR_FADE = 16.0;
 
-ivec3 voxelFarCell(ivec3 cell) { return cell - VOXEL_HALF + VOXEL_FAR_RANGE; }
+int voxelFarBottom() { return heightLimit > 0 ? bedrockLevel : VOXEL_FAR_DEFAULT_BOTTOM; }
+int voxelFarHeight() { return heightLimit > 0 ? min(heightLimit, VOXEL_FAR_HEIGHT) : VOXEL_FAR_HEIGHT; }
 
-bool isInVoxelFarGrid(ivec3 c) { return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(VOXEL_FAR_SIZE))); }
+// 細かい窓のセル -> 窓の外のセル (xz はカメラのブロックからの相対 + VOXEL_FAR_RANGE、y はワールドの下端から)
+ivec3 voxelFarCell(ivec3 cell) {
+    ivec3 c = cell - VOXEL_HALF + VOXEL_FAR_RANGE;
+    c.y = cell.y - VOXEL_HALF.y + getCameraBlock().y - voxelFarBottom();
+    return c;
+}
+
+// voxelFarCell の逆
+ivec3 voxelFarCellToVoxel(ivec3 c) {
+    ivec3 cell = c + VOXEL_HALF - VOXEL_FAR_RANGE;
+    cell.y = c.y + VOXEL_HALF.y - getCameraBlock().y + voxelFarBottom();
+    return cell;
+}
+
+bool isInVoxelFarGrid(ivec3 c) {
+    return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(VOXEL_FAR_SIZE, voxelFarHeight(), VOXEL_FAR_SIZE)));
+}
 
 ivec3 voxelFarTexel(ivec3 c) { return ivec3(c.x >> 2, c.y >> 1, c.z >> 2); }
 
@@ -51,16 +72,16 @@ bool isInVoxelFarRange(vec3 voxelPos) {
     return all(lessThan(abs(voxelPos - vec3(VOXEL_HALF)), vec3(float(VOXEL_FAR_RANGE) - VOXEL_FAR_MARGIN)));
 }
 
-// 窓の外のボクセルの範囲の端で 0 に落ちる重み (外はバニラのライトマップ)
+// 窓の外のボクセルに中身がある所の端で 0 に落ちる重み (外はバニラのライトマップ)
 float voxelFarCoverage(vec3 voxelPos) {
-    float d = float(VOXEL_FAR_RANGE) - VOXEL_FAR_MARGIN - maxOf(abs(voxelPos - vec3(VOXEL_HALF)));
-    return saturate(d / VOXEL_FAR_FADE);
+    return voxelFarDataWeight(voxelToPlayer(voxelPos), VOXEL_FAR_FADE);
 }
 
 // セル (細かい窓の座標) が光を遮るか。窓の中は細かい窓の ID、外は 1 bit
 bool fetchVoxelFarOccluder(ivec3 cell) {
     if (isInVoxelVolume(cell)) return isVoxelLodOccluder(fetchVoxelBlockId(cell));
     ivec3 c = voxelFarCell(cell);
+    if (!isInVoxelFarGrid(c)) return false;
     return (texelFetch(voxelFarSampler, voxelFarTexel(c), 0).r & voxelFarBit(c)) != 0u;
 }
 
@@ -77,12 +98,19 @@ float traceVoxelFar(vec3 o, vec3 dir, float tStart, float tEnd, ivec3 skipA, ive
     vec3 tMax = (vec3(cell) + vec3(greaterThan(stepDir, ivec3(0))) - o) * vec3(stepDir) * tDelta;
     vec3 n = vec3(0.0);
     float t = tStart;
+    /*
+     * 空の塊 (1 texel = 4x2x4 ブロック) を 1 歩で飛ばす形も試したが、極限で窓の並ぶ建物の遠景が 2 ms、大きな街の遠景が 7 ms 重くなった
+     * (歩ごとの塊の箱の計算と、飛ぶ画素と飛ばない画素の分かれ)。1 ブロックずつのまま
+     */
     for (int i = 0; i < maxSteps && t < tEnd; i++) {
 #ifdef VOXEL_RAY_STEP_DEBUG
         voxelRayStepCount++;
 #endif
-        if (!isInVoxelFarGrid(voxelFarCell(cell))) return -1.0;
-        if (cell != skipA && cell != skipB && fetchVoxelFarOccluder(cell)) {
+        ivec3 c = voxelFarCell(cell);
+        if (!isInVoxelFarGrid(c)) return -1.0;
+        bool occluder = isInVoxelVolume(cell) ? isVoxelLodOccluder(fetchVoxelBlockId(cell))
+                                              : (texelFetch(voxelFarSampler, voxelFarTexel(c), 0).r & voxelFarBit(c)) != 0u;
+        if (occluder && cell != skipA && cell != skipB) {
             hitNormal = n;
             return t;
         }

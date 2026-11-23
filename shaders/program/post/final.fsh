@@ -14,6 +14,7 @@
 #endif
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/frame_data.glsl"
+//@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/post/post_internal.glsl"
@@ -47,6 +48,7 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/buffers/frame_data.glsl"
+#include "/lib/buffers/global_lights.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/common/encoding.glsl"
@@ -115,6 +117,19 @@ in vec2 texcoord;
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 outColor;
 
+#if DEBUG_VIEW == 14
+// 字の 1 画素単位の位置 p (左下が原点) に、v を右詰め 6 桁で書いた時の点 (上の桁の 0 は書かない)
+const int DEBUG_NUMBER_DIGITS = 6;
+bool debugNumberDot(ivec2 p, uint v) {
+    if (p.x < 0 || p.y < 0 || p.y > 4 || p.x >= DEBUG_NUMBER_DIGITS * 4) return false;
+    int idx = p.x / 4;
+    uint d = v;
+    for (int k = 0; k < DEBUG_NUMBER_DIGITS - 1 - idx; k++) d /= 10u;
+    if (d == 0u && idx < DEBUG_NUMBER_DIGITS - 1) return false;
+    return cameraInfoGlyph(int(d % 10u) + CAMERA_INFO_DIGIT, ivec2(p.x % 4, p.y));
+}
+#endif
+
 vec3 debugView(ivec2 texel, vec3 color) {
 #if DEBUG_VIEW == 1
     return linearToSrgb(readGBuffer(texel).albedo);
@@ -163,8 +178,8 @@ vec3 debugView(ivec2 texel, vec3 color) {
     ivec2 a = ivec2(vec2(fract(texcoord.x * 2.0), texcoord.y) * float(VOXEL_FAR_SIZE)) - VOXEL_FAR_RANGE;
     float shade = 0.0;
     if (!side) {
-        for (int y = VOXEL_FAR_SIZE - 1; y >= 0; y--) {
-            if (fetchVoxelFarOccluder(VOXEL_HALF + ivec3(a.x, y - VOXEL_FAR_RANGE, a.y))) { shade = 0.15 + 0.85 * float(y) / float(VOXEL_FAR_SIZE); break; }
+        for (int y = VOXEL_FAR_HEIGHT - 1; y >= 0; y--) {
+            if (fetchVoxelFarOccluder(voxelFarCellToVoxel(ivec3(a.x + VOXEL_FAR_RANGE, y, a.y + VOXEL_FAR_RANGE)))) { shade = 0.15 + 0.85 * float(y) / float(VOXEL_FAR_HEIGHT); break; }
         }
     } else {
         shade = fetchVoxelFarOccluder(VOXEL_HALF + ivec3(0, a.y, a.x)) ? 0.85 : 0.0;
@@ -173,6 +188,22 @@ vec3 debugView(ivec2 texel, vec3 color) {
     if (any(equal(a, ivec2(0)))) return vec3(1.0, 0.2, 0.2);
     if (any(equal(abs(a), ivec2(fineHalf)))) return vec3(0.2, 0.4, 1.0);
     return vec3(shade);
+#elif DEBUG_VIEW == 14
+    /*
+     * 光源の数 (lib/light/light_bins.glsl)。画面は deferred2 が書いたビンの埋まり方 (緑 -> 黄 = 空き -> いっぱい、赤 = 溢れ、青を足したのは窓の外のビン) を
+     * アルベドの明るさに掛けたもの。左上の数は上から 光源の数 / 上限を超えて捨てた数 / 距離で間引いた数 / 間引く距離 (0 = 間引かない) / 窓の外の光源の表の埋まった枠 (前フレーム)
+     */
+    vec3 heat = texelFetch(colortex6, texel, 0).rgb * (0.3 + 0.7 * luminance(readGBuffer(texel).albedo));
+    float cull = globalLights.cullDistance;
+    uint stats[5] = uint[5](frameData.lightStats.x, frameData.lightStats.y, frameData.lightStats.w,
+                            cull > 0.0 && cull < LIGHT_CULL_NONE ? uint(cull) : 0u, globalLights.farTableFillPrev);
+    float scale = 2.0 * max(floor(viewHeight / CAMERA_INFO_SCALE_HEIGHT), 1.0);
+    ivec2 q = ivec2(floor(gl_FragCoord.xy / scale));
+    int top = int(floor(viewHeight / scale));
+    for (int r = 0; r < 5; r++) {
+        if (debugNumberDot(ivec2(q.x - 2, q.y - (top - 7 * (r + 1))), stats[r])) return vec3(1.0);
+    }
+    return heat;
 #else
     return color;
 #endif

@@ -56,8 +56,8 @@ layout(std430, binding = 2) SSBO_GLOBAL_LIGHTS_ACCESS buffer GlobalLightsBuffer 
     uint overflow;    // 容量超過で捨てた数
     float cullDistance; // これより遠い光源は登録しない (LIGHT_CULL_MODE 1/2, 永続。deferred_a が前フレームの分布から更新)
     uint culled;        // cullDistance で間引いた数
-    uint cullPad0;
-    uint cullPad1;
+    uint farTableFill;     // 窓の外の光源の表の埋まった枠の数 (DEBUG_VIEW 14 の時だけ deferred が数える)
+    uint farTableFillPrev; // 前フレームの farTableFill (begin が移す)
     uint cullHist[LIGHT_CULL_BUCKETS]; // 登録しようとした光源の距離の分布 (deferred が足し、deferred_a が読んで 0 に戻す)
     LightInstance lights[GLOBAL_LIGHTS_ALLOC];
     float lightPower[]; // 揺らぎを掛ける前の放射の輝度 (ビンの重要度用。揺らぎで順位が入れ替わらないように)。要素数: GLOBAL_LIGHTS_ALLOC
