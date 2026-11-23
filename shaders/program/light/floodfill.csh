@@ -154,9 +154,11 @@ vec3 floodBounce(ivec3 cell) {
  * 光源の総数が GLOBAL_LIGHTS_MAX を超える時の間引き (LIGHT_CULL_MODE 1/2)
  * 到着順で溢れた分を捨てると、毎フレーム違う光源が消えてちらつく。代わりにカメラからの距離で遠い光源から外す
  * 距離は 1 = 光源まで, 2 = 光源の届く球の縁まで (明るく遠くまで届く光源ほど残る)
- * 間引く距離 (deferred_a が前フレームの分布から決め、ゆっくり動かす) の手前 LIGHT_CULL_FADE ブロックで滑らかに弱める
+ * 間引く距離 (deferred_a が前フレームの分布から決め、ゆっくり動かす) の手前で滑らかに弱める。幅は間引く距離の LIGHT_CULL_FADE_FRACTION
+ * (最低 LIGHT_CULL_FADE ブロック)。窓の外まで光源を持つと間引く距離は 100 ブロックを超え、8 ブロックの固定の幅では遠くの街の中に急な境目ができる
  */
 const float LIGHT_CULL_FADE = 8.0;
+const float LIGHT_CULL_FADE_FRACTION = 0.15;
 
 float lightCullDistance(vec3 voxelPos, float range) {
     float d = distance(voxelPos, playerToVoxel(vec3(0.0)));
@@ -179,7 +181,7 @@ void registerLight(vec3 voxelPos, float range, vec3 emission, float power, float
             atomicAdd(globalLights.culled, 1u);
             return;
         }
-        float fade = 1.0 - smoothstep(cutoff - LIGHT_CULL_FADE, cutoff, cullDist);
+        float fade = 1.0 - smoothstep(cutoff - max(LIGHT_CULL_FADE, cutoff * LIGHT_CULL_FADE_FRACTION), cutoff, cullDist);
         emission *= fade;
         power *= fade;
     }
