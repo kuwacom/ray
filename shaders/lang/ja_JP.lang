@@ -257,7 +257,7 @@ option.CHARGED_CREEPER_LIGHT_BRIGHTNESS.comment=電気の渦が周りを照ら�
 # 影と GI
 option.shadowMapResolution=影の解像度
 option.shadowDistance=影の距離
-option.shadowDistance.comment=ボクセル範囲の半径 (64 / 96 / 128 / 192) 以上にしておくこと
+option.shadowDistance.comment=ボクセル範囲の半径 (64 / 96 / 128 / 192) 以上にしておくこと。影は読み込んだチャンクにしか落ちないので、描画距離 x 16 より長くしても変わらない。延ばすほど影のパスで描く地形が増えて重くなる
 option.shadowDistanceRenderMul=影描画の最適化
 value.shadowDistanceRenderMul.-1.0=OFF
 value.shadowDistanceRenderMul.1.0=ON

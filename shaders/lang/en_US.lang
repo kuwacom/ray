@@ -257,7 +257,7 @@ option.CHARGED_CREEPER_LIGHT_BRIGHTNESS.comment=How strongly the electric swirl 
 # Shadows & GI
 option.shadowMapResolution=Shadow Resolution
 option.shadowDistance=Shadow Distance
-option.shadowDistance.comment=Keep this at or above the voxel volume radius (64 / 96 / 128 / 192).
+option.shadowDistance.comment=Keep this at or above the voxel volume radius (64 / 96 / 128 / 192). Shadows only come from loaded chunks, so values beyond render distance x 16 change nothing. Longer distances draw more terrain in the shadow pass and cost more.
 option.shadowDistanceRenderMul=Shadow Render Optimization
 value.shadowDistanceRenderMul.-1.0=Off
 value.shadowDistanceRenderMul.1.0=On

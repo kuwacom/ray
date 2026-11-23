@@ -3,7 +3,7 @@
 
 // 太陽影 / GI (surface モジュール)
 const int shadowMapResolution = 4096; // [1024 2048 3072 4096 6144 8192]
-const float shadowDistance = 192.0; // [64.0 96.0 128.0 160.0 192.0 256.0 320.0 384.0 512.0 768.0 1024.0]
+const float shadowDistance = 192.0; // [64.0 96.0 128.0 160.0 192.0 256.0 320.0 384.0 512.0 768.0 1024.0 1536.0 2048.0]
 const float shadowDistanceRenderMul = 1.0; // [-1.0 1.0]
 const float shadowIntervalSize = 2.0;
 const float entityShadowDistanceMul = 0.5; // [0.25 0.5 0.75 1.0]
