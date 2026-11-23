@@ -134,10 +134,14 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     # 1 枚ずつ (SSBO 8 も確保する) とカメラの露出・アナログ
     "SHUTTER_FRAMES": {"SHUTTER": "true", "SHUTTER_MODE": "1", "EXPOSURE_MODE": "3", "ANALOG": "true"},
     # バニラのスカイライトとブロックライトを使わない (GI の方式ごと。RSM・SSGI・AO だけは空だけを見るボクセルのレイ、ボクセル RT は GI のレイが運ぶ)
+    # 既定は「バニラのスカイライト OFF」(MEDIUM 以上のプロファイル)。ON は LOW だけなので、GI の方式ごとの ON を別に持つ
     "NO_LIGHTMAP_RSM": {"GI_VANILLA_SKYLIGHT": "false", "LIGHT_VANILLA_BLOCKLIGHT": "false"},
     "NO_LIGHTMAP_SSGI": {"GI_VANILLA_SKYLIGHT": "false", "GI_MODE": "2"},
     "NO_LIGHTMAP_VOXEL": {"GI_VANILLA_SKYLIGHT": "false", "GI_MODE": "3", "REFLECTIONS": "3"},
     "NO_LIGHTMAP_AO_ONLY": {"GI_VANILLA_SKYLIGHT": "false", "GI_MODE": "0"},
+    "VANILLA_SKYLIGHT_RSM": {"GI_VANILLA_SKYLIGHT": "true"},
+    "VANILLA_SKYLIGHT_SSGI": {"GI_VANILLA_SKYLIGHT": "true", "GI_MODE": "2"},
+    "VANILLA_SKYLIGHT_VOXEL": {"GI_VANILLA_SKYLIGHT": "true", "GI_MODE": "3", "REFLECTIONS": "3"},
     # 空のレイの粗いセルを切る場合と、GI の細かいレイを短くする場合
     "LOD_OFF": {"GI_SKY_COARSE": "false", "GI_MODE": "3", "VOXEL_RAY_LOD_MODE": "2"},
     "LOD_EDGE": {"VOXEL_RAY_LOD_MODE": "2", "VOXEL_RAY_LOD_GI_FINE": "16", "GI_MODE": "3", "GI_SKY_RAY_DISTANCE": "128"},
