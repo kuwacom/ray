@@ -128,10 +128,10 @@ const int noiseTextureResolution = 256;
 #endif
 
 /*
- * GI_MODE 3 の空のレイの、照り返しが届く距離 (gi_raw.csh の VOXEL_GI_DISTANCE) より先を粗いセルで辿る (lib/light/trace.glsl traceVoxelSkyCoarse)
+ * GI_MODE 3 の空のレイの、照り返しが届く距離 (gi_raw.csh の VOXEL_GI_DISTANCE) より先を粗いセルで辿る (GI_SKY_COARSE、lib/light/trace.glsl traceVoxelSkyCoarse)
  * 細かい窓の中は LOD の段 2 の印 (lib/light/voxel_lod.glsl) を使うので、VOXEL_RAY_LOD_MODE が 2 でなくても floodfill.csh が段 2 の印を作る
  */
-#if defined GI_RAY_SKY && GI_MODE == 3
+#if defined GI_RAY_SKY && GI_MODE == 3 && defined GI_SKY_COARSE
     #if VOXEL_RAY_LOD_MODE > 0 || VOXEL_FAR_RANGE > 0
         #if GI_SKY_RAY_DISTANCE > VOXEL_RAY_LOD_GI_DISTANCE
             #define GI_SKY_RAY_COARSE 1

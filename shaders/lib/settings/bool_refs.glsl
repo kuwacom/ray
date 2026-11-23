@@ -84,6 +84,8 @@
 #endif
 #ifdef GI_VANILLA_SKYLIGHT
 #endif
+#ifdef GI_SKY_COARSE
+#endif
 #ifdef GI_HIT_REUSE
 #endif
 #ifdef REFLECTOR_LIGHT

@@ -138,6 +138,9 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     "NO_LIGHTMAP_SSGI": {"GI_VANILLA_SKYLIGHT": "false", "GI_MODE": "2"},
     "NO_LIGHTMAP_VOXEL": {"GI_VANILLA_SKYLIGHT": "false", "GI_MODE": "3", "REFLECTIONS": "3"},
     "NO_LIGHTMAP_AO_ONLY": {"GI_VANILLA_SKYLIGHT": "false", "GI_MODE": "0"},
+    # 空のレイの粗いセルを切る場合と、GI の細かいレイを短くする場合
+    "LOD_OFF": {"GI_SKY_COARSE": "false", "GI_MODE": "3", "VOXEL_RAY_LOD_MODE": "2"},
+    "LOD_EDGE": {"VOXEL_RAY_LOD_MODE": "2", "VOXEL_RAY_LOD_GI_FINE": "16", "GI_MODE": "3", "GI_SKY_RAY_DISTANCE": "128"},
     # 平均測光 + DR、マニュアル露出で DR と古い方式を選んだ時 (自動でないので働かない経路)
     "EXPOSURE_AVERAGE_DR": {"EXPOSURE_MODE": "1", "EXPOSURE_DR": "true"},
     "EXPOSURE_MANUAL_DR": {"EXPOSURE_MODE": "0", "EXPOSURE_DR": "true", "EXPOSURE_RESPONSE_MODE": "1", "BLOOM": "false"},
