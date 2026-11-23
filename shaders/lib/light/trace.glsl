@@ -380,13 +380,13 @@ vec3 traceVisibilityFar(vec3 fromVoxel, vec3 toVoxel, float lodOffset) {
     return traceVisibilityLod(fromVoxel, toVoxel, lodOffset, TRACE_MAX_STEPS);
 }
 #endif
-// LOD の時、近い着色点の GI のレイを細かいセルで辿る長さ (ブロック)。その先は粗いセル
-const float VOXEL_LOD_GI_FINE_DISTANCE = 32.0;
+// LOD の時、近い着色点の GI のレイを細かいセルで辿る長さ (ブロック、VOXEL_RAY_LOD_GI_FINE)。その先は粗いセル
+const float VOXEL_LOD_GI_FINE_DISTANCE = float(VOXEL_RAY_LOD_GI_FINE);
 
 /*
  * ボクセル GI のレイ (VOXEL_RAY_LOD_MODE)。近い着色点は traceVoxelRay と同じ結果
  * フル: traceVoxelRay のまま (遠い着色点はレイの本数だけ減る)
- * LOD: 遠い着色点は始点から、近い着色点は 32 ブロックより先を粗いセルで辿る。粗いセルの当たりも形は見ない
+ * LOD: 遠い着色点は始点から、近い着色点は VOXEL_RAY_LOD_GI_FINE ブロックより先を粗いセルで辿る。粗いセルの当たりも形は見ない
  */
 bool traceVoxelRayLod(vec3 originVoxel, vec3 dir, float maxDist, int tier, float lodOffset, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     hitVoxel = originVoxel;
