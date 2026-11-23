@@ -5,6 +5,7 @@
  *   段 3 は 8 揃え + (0,0,1) の texel (同じ texel を 2 つの印が使わないよう、揃えたセルからずらしてある)
  * 粗いセルは「子が 1 つでも遮れば遮る」(保守的)。平均の被覆で遮ると 1 ブロックの壁から光が漏れる
  * 印は deferred の floodfill (program/light/floodfill.csh) が細かい窓から作る。影パスの頂点で書くと、印の atomic だけで極限が 2〜5 ms 重くなった
+ * GI_MODE 3 の空のレイの粗い区間 (GI_SKY_RAY_COARSE、lib/light/trace.glsl traceVoxelSkyCoarse) も段 2 の印を読む。その時は LOD でなくても段 2 だけ作る
  * フル (1) は印を使わない (同じ DDA をフラグを外して呼ぶ)
  */
 #ifndef LIGHT_VOXEL_LOD_GLSL
@@ -66,7 +67,9 @@ int voxelLodLevelAt(float dist) {
     }
     return l;
 }
+#endif
 
+#if VOXEL_RAY_LOD_MODE == 2 || defined GI_SKY_RAY_COARSE
 /*
  * 粗いセルの中の 2x2x2 の子をレイ区間 [t0, t1] で辿り、遮る子に入る t を返す (-1 = 当たらない)
  * ro はセルを単位立方体にした原点、t もセルの大きさで割った値。entryN はセルに入った面の法線
@@ -91,7 +94,9 @@ float traceVoxelLodChildren(uint mask, vec3 ro, vec3 dir, vec3 rdInv, ivec3 step
     }
     return -1.0;
 }
+#endif
 
+#if VOXEL_RAY_LOD_MODE == 2
 /*
  * 粗いセルの DDA。区間 [tStart, tEnd] で最初に遮る子の t を返す (-1 = 当たらない、体積の外へ出た、歩数の上限)
  * セルの段は点のカメラからの距離 (+ lodOffset) で選び、t < fineStart と t > fineEnd は段 1 にする

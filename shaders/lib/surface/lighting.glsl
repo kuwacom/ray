@@ -440,11 +440,22 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
 #else
     float traceDist = maxDist;
 #endif
+#ifdef GI_SKY_RAY_COARSE
+    // 照り返しが届く距離までを細かく辿り、その先の空の区間は粗いセルで遮りだけを見る (lib/light/trace.glsl traceVoxelSkyCoarse)
+    traceDist = maxDist;
+#endif
 #if VOXEL_RAY_LOD_MODE > 0 || VOXEL_FAR_RANGE > 0
     // GI だけ距離の LOD と粗い段で辿る (lib/light/trace.glsl traceVoxelRayGi)。反射は鏡像の形が崩れるので細かい窓のまま
     bool hit = useSceneColor ? traceVoxelRay(originVoxel, dir, traceDist, hitVoxel, hitNormal, hitBlock)
         : traceVoxelRayGi(originVoxel, dir, traceDist, hitVoxel, hitNormal, hitBlock);
+    #ifdef GI_SKY_RAY_COARSE
+    if (!hit) return !useSceneColor && traceVoxelSkyCoarse(originVoxel, dir, maxDist, float(GI_SKY_RAY_DISTANCE)) ? vec4(0.0, 0.0, 0.0, 2.0) : vec4(0.0);
+    #else
     if (!hit) return vec4(0.0);
+    #endif
+#elif defined GI_SKY_RAY_COARSE
+    if (!traceVoxelRay(originVoxel, dir, traceDist, hitVoxel, hitNormal, hitBlock))
+        return !useSceneColor && traceVoxelSkyCoarse(originVoxel, dir, maxDist, float(GI_SKY_RAY_DISTANCE)) ? vec4(0.0, 0.0, 0.0, 2.0) : vec4(0.0);
 #else
     if (!traceVoxelRay(originVoxel, dir, traceDist, hitVoxel, hitNormal, hitBlock)) return vec4(0.0);
 #endif
