@@ -314,7 +314,7 @@ vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise)
         if (dot(dir, geoNormal) <= 0.0) continue;
         vec3 hitVoxel, hitNormal;
         int hitBlock;
-        if (traceVoxelRay(origin, dir, GI_SKY_RAY_DISTANCE, hitVoxel, hitNormal, hitBlock)) continue;
+        if (traceVoxelRay(origin, dir, float(GI_SKY_RAY_DISTANCE), hitVoxel, hitNormal, hitBlock)) continue;
         sum += giSkyMissRadiance(dir);
         open += 1.0;
     }

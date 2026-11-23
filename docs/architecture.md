@@ -583,6 +583,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | AO_MODE | 2 | **0** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | GI_MODE | 1 | **0** | **0** | 1 | 1 | 1 | **2** | **3** | **3** | **3** |
 | GI_SAMPLES | 2 | **1** | **1** | **1** | **1** | 2 | **4** | **4** | **4** | **8** |
+| GI_SKY_RAY_DISTANCE | 48 | 48 | 48 | 48 | 48 | 48 | **96** | **96** | **128** | **128** |
 | GI_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **1** |
 | GI_DENOISE | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | GI_HIT_REUSE | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |

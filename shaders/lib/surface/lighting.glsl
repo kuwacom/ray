@@ -435,7 +435,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
 #if defined GI_RAY_SKY && GI_MODE == 3
     // GI (反射でない呼び出し): 空を見たかをレイが決めるので、照り返しが届く距離 maxDist より遠くまで辿る。遠い当たりは空を遮るだけ (a = 2)
     // 当たった面のスカイライトも使わない。画面に映る当たりは前フレームの GI の履歴 (空の光込み) が、映らない当たりは太陽と floodfill が受け持つ
-    float traceDist = useSceneColor ? maxDist : max(maxDist, GI_SKY_RAY_DISTANCE);
+    float traceDist = useSceneColor ? maxDist : max(maxDist, float(GI_SKY_RAY_DISTANCE));
     if (!useSceneColor) skyLm = 0.0;
 #else
     float traceDist = maxDist;
