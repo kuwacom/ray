@@ -207,7 +207,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | giRawImg | RGBA16F | 画面 1.0 | 永続 | surface | deferred10 -> 11: GI / AO 生値 (rgb は P 倍)。composite1 -> 2: 水の画素のうち映り込みを散らさない凪の水面だけ、鏡面の映り込みのフル解像度の SSR (rgb = 当たりの色 x 画面端の重み, a = 重み、外れは 0)、REFLECTIONS > 0 |
 | reflectionImg | RGBA16F | 画面 1.0 | 永続 | surface | 反射。上の半分は半分の解像度の 2 面 (偶奇のフレームで交互、時間蓄積の履歴)、下の半分の左は空間でぼかした結果 |
 | fogHistoryImg | RGBA16F | 画面 1.0 | 永続 | sky | VL の時間蓄積 (rgb は P 倍) |
-| debugImg | RGBA16F | 画面 1.0 | 毎フレーム | 全員 | デバッグ出力。IMG_DEBUG を定義したプログラムが書き、DEBUG_VIEW=12 で表示 (deferred1 が光源の影のレイの歩数を書く)。VOXEL_FAR_RANGE > 0 の時は同じ枠を voxelFarImg (R32UI 3D、R/2 x R x R/2、毎フレームクリア) に替える: 細かい窓の外のボクセル (`lib/light/voxel_far.glsl`) |
+| debugImg | RGBA16F | 画面 1.0 | 毎フレーム | 全員 | デバッグ出力。IMG_DEBUG を定義したプログラムが書き、DEBUG_VIEW=12 で表示 (deferred1 が光源の影のレイの歩数を書く)。VOXEL_FAR_RANGE > 0 の時は同じ枠を voxelFarImg (R32UI 3D、R/2 x 192 x R/2、毎フレームクリア) に替える: 細かい窓の外のボクセル (`lib/light/voxel_far.glsl`。1 texel = 4x2x4 ブロック、xz はカメラからの相対、y はワールドの高さ (下端から 384 ブロック)) |
 
 VOXEL_SIZE = VOXEL_VOLUME に応じて 128x64x128 / 192x96x192 / 256x128x256 / 384x128x384 / 256x256x256 (4、立方体)。
 メモリ目安 (256x128x256): voxel 16MB + 32MB x2、flood 32MB x2 = 約 144MB。

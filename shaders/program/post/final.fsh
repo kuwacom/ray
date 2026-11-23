@@ -178,8 +178,8 @@ vec3 debugView(ivec2 texel, vec3 color) {
     ivec2 a = ivec2(vec2(fract(texcoord.x * 2.0), texcoord.y) * float(VOXEL_FAR_SIZE)) - VOXEL_FAR_RANGE;
     float shade = 0.0;
     if (!side) {
-        for (int y = VOXEL_FAR_SIZE - 1; y >= 0; y--) {
-            if (fetchVoxelFarOccluder(VOXEL_HALF + ivec3(a.x, y - VOXEL_FAR_RANGE, a.y))) { shade = 0.15 + 0.85 * float(y) / float(VOXEL_FAR_SIZE); break; }
+        for (int y = VOXEL_FAR_HEIGHT - 1; y >= 0; y--) {
+            if (fetchVoxelFarOccluder(voxelFarCellToVoxel(ivec3(a.x + VOXEL_FAR_RANGE, y, a.y + VOXEL_FAR_RANGE)))) { shade = 0.15 + 0.85 * float(y) / float(VOXEL_FAR_HEIGHT); break; }
         }
     } else {
         shade = fetchVoxelFarOccluder(VOXEL_HALF + ivec3(0, a.y, a.x)) ? 0.85 : 0.0;

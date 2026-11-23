@@ -1,13 +1,13 @@
 /*
  * 細かい窓の外のボクセル (light モジュール, VOXEL_FAR_RANGE)
- * 細かい窓 (voxelBlockImg) の外を、カメラ中心の立方体 (上下も同じ、半径 VOXEL_FAR_RANGE) の 1 ブロック 1 bit で持つ
+ * 細かい窓 (voxelBlockImg) の外を、カメラ中心の水平の正方形 (半径 VOXEL_FAR_RANGE) x ワールドの高さの 1 ブロック 1 bit で持つ
  * bit = 光を遮るブロック (isVoxelLodOccluder: 不透明・葉・階段・閉じた扉)。ハーフブロック・色ガラス・水は素通り
  * 2・4 ブロックの粗いセル (中に 1 つでも遮るブロックがあれば遮る) は、床をかすめて光源へ向かうレイが床の入ったセルを通り続けて暗くなり、
  * 光源の影に使えなかった。1 bit なら 1 ブロックでも細かい窓 (18 バイト/セル) の 1/144 で済む
  * 置き場所: debugImg の枠を R32UI の 3D に替える (shaders.properties)。1 texel = 4x2x4 セル
  * 書き込み: 影パスの地形の頂点 (四角形に 1 回、細かい窓の外のブロックだけ)。窓の中は細かい窓をそのまま読む。毎フレームクリアして全部書き直す
  * 影パスが範囲を全周描くよう、voxelDistance を lib/settings/internal.glsl で半径に合わせる (影の距離と描画距離が上限)
- * 座標: セル c = 細かい窓のセル - VOXEL_HALF + VOXEL_FAR_RANGE (カメラのブロックからの相対。ワールドの格子にそろう)
+ * 座標: セル c の xz = 細かい窓のセル - VOXEL_HALF + VOXEL_FAR_RANGE (カメラのブロックからの相対。ワールドの格子にそろう)、y = ワールドの y - 下端 (voxelFarCell)
  */
 #ifndef LIGHT_VOXEL_FAR_GLSL
 #define LIGHT_VOXEL_FAR_GLSL
@@ -21,12 +21,35 @@
 
 #if VOXEL_FAR_RANGE > 0
 const int VOXEL_FAR_SIZE = 2 * VOXEL_FAR_RANGE;
+/*
+ * 縦はカメラからの相対でなくワールドの高さで引く (確保は VOXEL_FAR_HEIGHT ブロック)。カメラが高くても低くても地形の全部の高さが入り、
+ * 立方体の 2 x VOXEL_FAR_RANGE より小さい (512 で 128 MiB -> 48 MiB、毎フレームのクリアも同じ比で減る)
+ */
+const int VOXEL_FAR_HEIGHT = 384; // オーバーワールドの -64〜320。ネザー・エンドは 256
+const int VOXEL_FAR_DEFAULT_BOTTOM = -64; // ワールドの高さの uniform が無いローダーで使う下端
 // 窓の外でバニラのライトマップへ戻す幅の最低 (ブロック)。届く半径が広いほど広げる (voxelFarDataWeight)
 const float VOXEL_FAR_FADE = 16.0;
 
-ivec3 voxelFarCell(ivec3 cell) { return cell - VOXEL_HALF + VOXEL_FAR_RANGE; }
+int voxelFarBottom() { return heightLimit > 0 ? bedrockLevel : VOXEL_FAR_DEFAULT_BOTTOM; }
+int voxelFarHeight() { return heightLimit > 0 ? min(heightLimit, VOXEL_FAR_HEIGHT) : VOXEL_FAR_HEIGHT; }
 
-bool isInVoxelFarGrid(ivec3 c) { return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(VOXEL_FAR_SIZE))); }
+// 細かい窓のセル -> 窓の外のセル (xz はカメラのブロックからの相対 + VOXEL_FAR_RANGE、y はワールドの下端から)
+ivec3 voxelFarCell(ivec3 cell) {
+    ivec3 c = cell - VOXEL_HALF + VOXEL_FAR_RANGE;
+    c.y = cell.y - VOXEL_HALF.y + getCameraBlock().y - voxelFarBottom();
+    return c;
+}
+
+// voxelFarCell の逆
+ivec3 voxelFarCellToVoxel(ivec3 c) {
+    ivec3 cell = c + VOXEL_HALF - VOXEL_FAR_RANGE;
+    cell.y = c.y + VOXEL_HALF.y - getCameraBlock().y + voxelFarBottom();
+    return cell;
+}
+
+bool isInVoxelFarGrid(ivec3 c) {
+    return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(VOXEL_FAR_SIZE, voxelFarHeight(), VOXEL_FAR_SIZE)));
+}
 
 ivec3 voxelFarTexel(ivec3 c) { return ivec3(c.x >> 2, c.y >> 1, c.z >> 2); }
 
@@ -58,6 +81,7 @@ float voxelFarCoverage(vec3 voxelPos) {
 bool fetchVoxelFarOccluder(ivec3 cell) {
     if (isInVoxelVolume(cell)) return isVoxelLodOccluder(fetchVoxelBlockId(cell));
     ivec3 c = voxelFarCell(cell);
+    if (!isInVoxelFarGrid(c)) return false;
     return (texelFetch(voxelFarSampler, voxelFarTexel(c), 0).r & voxelFarBit(c)) != 0u;
 }
 
@@ -88,13 +112,13 @@ float traceVoxelFar(vec3 o, vec3 dir, float tStart, float tEnd, ivec3 skipA, ive
         } else {
             ivec3 texel = voxelFarTexel(c);
             uint bits = texelFetch(voxelFarSampler, texel, 0).r;
-            if (bits == 0u) {
-                /*
-                 * 塊 (1 texel = 4x2x4 ブロック) が空なら、塊の出口まで 1 歩で進む (開けた所の歩数が 1/2〜1/4 になる)
-                 * 窓の境目は塊の境目にそろう (VOXEL_FAR_RANGE と VOXEL_HALF が 4 の倍数) ので、窓の外の塊はまるごと窓の外
-                 */
-                vec3 lo = vec3((texel << ivec3(2, 1, 2)) - VOXEL_FAR_RANGE + VOXEL_HALF);
-                vec3 hi = lo + vec3(4.0, 2.0, 4.0);
+            vec3 lo = vec3(voxelFarCellToVoxel(texel << ivec3(2, 1, 2)));
+            vec3 hi = lo + vec3(4.0, 2.0, 4.0);
+            /*
+             * 塊 (1 texel = 4x2x4 ブロック) が空なら、塊の出口まで 1 歩で進む (開けた所の歩数が 1/2〜1/4 になる)
+             * 窓の中のセルは 1 bit に書かないので、細かい窓にかかる塊 (縦の境目はワールドの高さの格子なので窓とそろわない) は飛ばさない
+             */
+            if (bits == 0u && (any(lessThanEqual(hi, vec3(0.0))) || any(greaterThanEqual(lo, vec3(VOXEL_SIZE))))) {
                 vec3 tb = (mix(lo, hi, stepPos) - o) * rdInv;
                 float tExit = minOf(tb);
                 if (tExit >= tEnd) return -1.0;
