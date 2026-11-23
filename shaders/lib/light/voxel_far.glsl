@@ -71,15 +71,46 @@ float traceVoxelFar(vec3 o, vec3 dir, float tStart, float tEnd, ivec3 skipA, ive
     ivec3 cell = ivec3(floor(p));
     ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
     vec3 tDelta = 1.0 / max(abs(dir), vec3(1e-7));
-    vec3 tMax = (vec3(cell) + vec3(greaterThan(stepDir, ivec3(0))) - o) * vec3(stepDir) * tDelta;
+    vec3 rdInv = vec3(stepDir) * tDelta;
+    bvec3 stepPos = greaterThan(stepDir, ivec3(0));
+    vec3 tMax = (vec3(cell) + vec3(stepPos) - o) * rdInv;
     vec3 n = vec3(0.0);
     float t = tStart;
     for (int i = 0; i < maxSteps && t < tEnd; i++) {
 #ifdef VOXEL_RAY_STEP_DEBUG
         voxelRayStepCount++;
 #endif
-        if (!isInVoxelFarGrid(voxelFarCell(cell))) return -1.0;
-        if (cell != skipA && cell != skipB && fetchVoxelFarOccluder(cell)) {
+        ivec3 c = voxelFarCell(cell);
+        if (!isInVoxelFarGrid(c)) return -1.0;
+        bool occluder;
+        if (isInVoxelVolume(cell)) {
+            occluder = isVoxelLodOccluder(fetchVoxelBlockId(cell));
+        } else {
+            ivec3 texel = voxelFarTexel(c);
+            uint bits = texelFetch(voxelFarSampler, texel, 0).r;
+            if (bits == 0u) {
+                /*
+                 * 塊 (1 texel = 4x2x4 ブロック) が空なら、塊の出口まで 1 歩で進む (開けた所の歩数が 1/2〜1/4 になる)
+                 * 窓の境目は塊の境目にそろう (VOXEL_FAR_RANGE と VOXEL_HALF が 4 の倍数) ので、窓の外の塊はまるごと窓の外
+                 */
+                vec3 lo = vec3((texel << ivec3(2, 1, 2)) - VOXEL_FAR_RANGE + VOXEL_HALF);
+                vec3 hi = lo + vec3(4.0, 2.0, 4.0);
+                vec3 tb = (mix(lo, hi, stepPos) - o) * rdInv;
+                float tExit = minOf(tb);
+                if (tExit >= tEnd) return -1.0;
+                int axis = tb.x == tExit ? 0 : (tb.y == tExit ? 1 : 2);
+                // 出口の軸は塊の面の先のセル、残りの軸は出口の点のセル (丸めで塊の外へ出ないよう箱の中に留める)
+                cell = clamp(ivec3(floor(o + dir * tExit)), ivec3(lo), ivec3(hi) - 1);
+                cell[axis] = stepDir[axis] > 0 ? int(hi[axis]) : int(lo[axis]) - 1;
+                tMax = (vec3(cell) + vec3(stepPos) - o) * rdInv;
+                n = vec3(0.0);
+                n[axis] = -float(stepDir[axis]);
+                t = tExit;
+                continue;
+            }
+            occluder = (bits & voxelFarBit(c)) != 0u;
+        }
+        if (occluder && cell != skipA && cell != skipB) {
             hitNormal = n;
             return t;
         }
