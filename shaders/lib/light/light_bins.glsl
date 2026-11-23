@@ -35,15 +35,24 @@ const int LIGHT_BIN_KEYS_ALLOC = LIGHT_BINS_ALLOC * LIGHT_BIN_STRIDE_ALLOC; // b
 /*
  * 細かい窓の外の光源 (VOXEL_FAR_RANGE, lib/light/far_lights.glsl)。binLights の細かいビンの後ろに置く
  *   窓の外の光源の表 (影パスの地形の頂点が光源のブロックを 1 回ずつ入れ、deferred の floodfill が光源の一覧に登録する。key, data の 2 uint)
- *   窓の外のビン (ワールドの 32 ブロック格子、カメラ中心の立方体) の登録数と枠
+ *   窓の外のビンの登録数と枠。ビンはカメラ中心の立方体の段 (クリップマップ) で、段 k はワールドの (LIGHT_FAR_BIN_SIZE << k) ブロック格子の
+ *   33^3 個 (半径 16 ビン)。着色点は自分を含む一番細かい段のビンを読む
+ * 段を分ける理由: 32 ブロックのビン 1 段だと、大きな街ではビンの中だけで光源が容量の数倍あり、重要度 (ビンの中心に近いほど上) で
+ * 中心のまわりだけが残って、ビンの縁の着色点がすぐそばの光源を失い、32 ブロックおきの斑になった。近い所を 16 ブロックにして中身を 1/4 にする
+ * 段を足せば同じ大きさのまま半径が倍ずつ延びる (確保量は LIGHT_FAR_BIN_LEVELS_ALLOC 段分で固定。延ばす時はこれと bufferObject.3 を上げる)
  */
 #if VOXEL_FAR_RANGE > 0
-    const int FAR_LIGHT_TABLE_SIZE = 8192; // 2 のべき乗
+    const int FAR_LIGHT_TABLE_SIZE = 16384; // 2 のべき乗。光源の一覧の上限 (8192) より多く持ち、距離で間引く前に取りこぼさない
     const int FAR_LIGHT_TABLE_BASE = LIGHT_BIN_KEYS_ALLOC;
-    const int LIGHT_FAR_BIN_SIZE = 32;
-    const int LIGHT_FAR_BIN_HALF = VOXEL_FAR_RANGE / LIGHT_FAR_BIN_SIZE;
+    const int LIGHT_FAR_BIN_SIZE = 16;      // 段 0 のビンの 1 辺 (ブロック)
+    const int LIGHT_FAR_BIN_SHIFT = 4;      // log2(LIGHT_FAR_BIN_SIZE)
+    const int LIGHT_FAR_BIN_HALF = 16;
     const int LIGHT_FAR_BIN_GRID = 2 * LIGHT_FAR_BIN_HALF + 1;
-    const int LIGHT_FAR_BINS_ALLOC = 35937; // 半径 512 の 33^3。確保量はこれで固定
+    const int LIGHT_FAR_BINS_PER_LEVEL = LIGHT_FAR_BIN_GRID * LIGHT_FAR_BIN_GRID * LIGHT_FAR_BIN_GRID;
+    // 段の数: 段 k の半径は LIGHT_FAR_BIN_HALF x (LIGHT_FAR_BIN_SIZE << k)
+    const int LIGHT_FAR_BIN_LEVELS = VOXEL_FAR_RANGE > LIGHT_FAR_BIN_HALF * LIGHT_FAR_BIN_SIZE ? 2 : 1;
+    const int LIGHT_FAR_BIN_LEVELS_ALLOC = 2;
+    const int LIGHT_FAR_BINS_ALLOC = LIGHT_FAR_BINS_PER_LEVEL * LIGHT_FAR_BIN_LEVELS_ALLOC; // 確保量はこれで固定
     const int LIGHT_FAR_COUNT_BASE = FAR_LIGHT_TABLE_BASE + 2 * FAR_LIGHT_TABLE_SIZE;
     const int LIGHT_FAR_KEYS_BASE = LIGHT_FAR_COUNT_BASE + LIGHT_FAR_BINS_ALLOC;
     const int LIGHT_BIN_ARRAY_ALLOC = LIGHT_FAR_KEYS_BASE + LIGHT_FAR_BINS_ALLOC * LIGHT_BIN_STRIDE_ALLOC;

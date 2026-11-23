@@ -217,16 +217,24 @@ void main() {
         binInsert(x + y * LIGHT_BIN_GRID.x + z * LIGHT_BIN_GRID.x * LIGHT_BIN_GRID.y, lo, float(LIGHT_BIN_SIZE), p, r, r2, power, i, tie);
     }
 #if VOXEL_FAR_RANGE > 0
-    // 窓の外のビン。窓の中にすっぽり入るビンは窓の外の着色点が読まないので入れない
-    ivec3 fmin = lightFarBinCoord(ivec3(floor(p - r)) - VOXEL_HALF);
-    ivec3 fmax = lightFarBinCoord(ivec3(floor(p + r)) - VOXEL_HALF);
-    for (int z = fmin.z; z <= fmax.z; z++)
-    for (int y = fmin.y; y <= fmax.y; y++)
-    for (int x = fmin.x; x <= fmax.x; x++) {
-        ivec3 b = ivec3(x, y, z);
-        vec3 lo = lightFarBinLow(b);
-        if (all(greaterThanEqual(lo, vec3(0.0))) && all(lessThanEqual(lo + float(LIGHT_FAR_BIN_SIZE), vec3(VOXEL_SIZE)))) continue;
-        binInsert(lightFarBinIndex(b), lo, float(LIGHT_FAR_BIN_SIZE), p, r, r2, power, i, tie);
+    /*
+     * 窓の外のビン (段ごと)。着色点が読まないビンには入れない: 段 0 は窓の中にすっぽり入るビン、段 1 以上は 1 つ細かい段が覆う立方体に
+     * すっぽり入るビン (lightFarBinLevel がその段を選ばない)
+     */
+    for (int lvl = 0; lvl < LIGHT_FAR_BIN_LEVELS; lvl++) {
+        float size = float(lightFarBinSize(lvl));
+        vec3 innerLo = lvl == 0 ? vec3(0.0) : vec3(VOXEL_HALF - lightFarLevelReach(lvl - 1));
+        vec3 innerHi = lvl == 0 ? vec3(VOXEL_SIZE) : vec3(VOXEL_HALF + lightFarLevelReach(lvl - 1));
+        ivec3 fmin = lightFarBinCoord(ivec3(floor(p - r)) - VOXEL_HALF, lvl);
+        ivec3 fmax = lightFarBinCoord(ivec3(floor(p + r)) - VOXEL_HALF, lvl);
+        for (int z = fmin.z; z <= fmax.z; z++)
+        for (int y = fmin.y; y <= fmax.y; y++)
+        for (int x = fmin.x; x <= fmax.x; x++) {
+            ivec3 b = ivec3(x, y, z);
+            vec3 lo = lightFarBinLow(b, lvl);
+            if (all(greaterThanEqual(lo, innerLo)) && all(lessThanEqual(lo + size, innerHi))) continue;
+            binInsert(lightFarBinIndex(b, lvl), lo, size, p, r, r2, power, i, tie);
+        }
     }
 #endif
 }
