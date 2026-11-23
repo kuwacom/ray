@@ -302,23 +302,27 @@ vec3 giMissRadiance(vec3 dir, vec3 groundRadiance, float gate) {
 const int GI_SKY_RAY_SAMPLES = max(GI_SAMPLES / 2, 1);
 vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise) {
     vec3 originPlayer = voxelRayOrigin(playerPos, geoNormal);
-    float edge = giVoxelWeight(originPlayer);
+    float edge = giSkyVoxelWeight(originPlayer);
     float lmOpen = skylightCurve(skyLm);
     if (edge <= 0.0) return vec4(0.0, 0.0, 0.0, lmOpen);
     mat3 basis = tbnFromNormal(geoNormal);
     vec3 origin = playerToVoxel(originPlayer);
     vec3 sum = vec3(0.0);
     float open = 0.0;
+    int samples = GI_SKY_RAY_SAMPLES;
+#if VOXEL_FAR_RANGE > 0 && VOXEL_FAR_RAY_SCALE > 1
+    // 細かい窓の外の着色点は空のレイも減らす (voxelIndirect と同じ)。遠い面は画面で小さく、時間の蓄積で埋まる
+    if (!isInVoxelVolume(origin)) samples = max(GI_SKY_RAY_SAMPLES / VOXEL_FAR_RAY_SCALE, 1);
+#endif
     for (int i = 0; i < GI_SKY_RAY_SAMPLES; i++) {
+        if (i >= samples) break;
         vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
         if (dot(dir, geoNormal) <= 0.0) continue;
-        vec3 hitVoxel, hitNormal;
-        int hitBlock;
-        if (traceVoxelRay(origin, dir, GI_SKY_RAY_DISTANCE, hitVoxel, hitNormal, hitBlock)) continue;
+        if (traceVoxelSkyRay(origin, dir, float(GI_SKY_RAY_DISTANCE))) continue;
         sum += giSkyMissRadiance(dir);
         open += 1.0;
     }
-    float n = float(GI_SKY_RAY_SAMPLES);
+    float n = float(samples);
     return vec4(sum * (PI * edge / n), mix(lmOpen, open / n, edge));
 }
 #endif

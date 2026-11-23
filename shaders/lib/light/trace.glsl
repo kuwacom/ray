@@ -468,6 +468,28 @@ bool traceVoxelRayGi(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxe
 #endif
 
 /*
+ * 空を遮るものがあるかだけを見るレイ (GI_VANILLA_SKYLIGHT が OFF の空のレイ)。当たりの点・法線・ID は返さない
+ * 細かい窓を出た所と窓の外の着色点は、窓の外のボクセルで続ける。細かい窓だけで辿ると、窓の外の着色点のレイは 1 歩目で窓を出て
+ * 空が見えた扱いになり、範囲の重みが 1 の窓の外で空が全部開いた
+ */
+bool traceVoxelSkyRay(vec3 originVoxel, vec3 dir, float maxDist) {
+    vec3 hitVoxel, hitNormal;
+    int hitBlock;
+#if VOXEL_FAR_RANGE > 0
+    bool inFine = isInVoxelVolume(originVoxel);
+    if (inFine && traceVoxelRay(originVoxel, dir, maxDist, hitVoxel, hitNormal, hitBlock)) return true;
+    dir = normalize(dir);
+    float t0 = inFine ? voxelVolumeExitT(originVoxel, dir) : 0.0;
+    if (t0 >= maxDist) return false;
+    ivec3 skip = inFine ? ivec3(-1 << 20) : ivec3(floor(originVoxel));
+    vec3 n;
+    return traceVoxelFar(originVoxel, dir, t0, maxDist, skip, skip, int((maxDist - t0) * 1.75) + 3, n) >= 0.0;
+#else
+    return traceVoxelRay(originVoxel, dir, maxDist, hitVoxel, hitNormal, hitBlock);
+#endif
+}
+
+/*
  * 画面空間の接触影 (深度バッファのレイマーチ)。1 = 遮蔽なし
  * ボクセルに入らない細部 (手・小さいエンティティ・植物・ランタンの鎖等) を補う
  * depthtex1 (半透明を含まない) を使うので、deferred でも gbuffers_water でも同じ結果になる
