@@ -538,9 +538,9 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | 設定 | 既定 | LOW | MEDIUM | HIGH_FASTEST | HIGH_FAST | HIGH | ULTRA | EXTREME_LITE | EXTREME_BALANCED | EXTREME |
 |---|---|---|---|---|---|---|---|---|---|---|
 | VOXEL_VOLUME | 2 | **0** | **1** | 2 | 2 | 2 | 2 | 2 | **4** | **4** |
-| VOXEL_LOD | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
-| VOXEL_FAR_RANGE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **512** | **512** |
-| VOXEL_RAY_LOD_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| VOXEL_LOD | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
+| VOXEL_FAR_RANGE | 192 | **0** | **128** | 192 | 192 | 192 | **256** | **256** | **512** | **512** |
+| VOXEL_RAY_LOD_MODE | 1 | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
 | FLOODFILL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | LIGHT_RANGE_MAJOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |
 | LIGHT_RANGE_MINOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |
