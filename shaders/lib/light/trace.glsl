@@ -499,7 +499,7 @@ const float SKY_COARSE_EPS = 1e-3;
 /*
  * 区間 [tStart, tEnd] を粗いセルの DDA で辿り、中に遮るブロックが 1 つでもあるセルに入ったら true (保守側)
  * far: 窓の外のボクセルの texel で辿る (o は窓の外のセルの座標)。そうでなければ細かい窓の段 2 の印 (o は細かい窓の座標)
- * 歩ごとの判定は texel が 0 でないかだけ。空の塊を飛ばす形 (lib/light/voxel_far.glsl traceVoxelFar のコメント) と違い、塊の中を細かく辿り直さない
+ * 歩ごとの判定は texel が 0 でないかだけで、0 でない細かい窓のセルだけ子を辿る。空の塊を飛ばす形 (lib/light/voxel_far.glsl traceVoxelFar のコメント) と違い、塊の中を細かく辿り直さない
  */
 bool traceSkyCoarseSegment(vec3 o, vec3 dir, float tStart, float tEnd, bool far) {
     vec3 size = far ? SKY_COARSE_FAR_CELL : SKY_COARSE_FINE_CELL;
@@ -522,8 +522,17 @@ bool traceSkyCoarseSegment(vec3 o, vec3 dir, float tStart, float tEnd, bool far)
 #else
         uint m = texelFetch(voxelEntitySampler, voxelLodTexel(q << 2, 2), 0).r >> VOXEL_LOD_SHIFT;
 #endif
-        if (m != 0u) return true;
-        t = minOf(tMax);
+        float tNext = minOf(tMax);
+        /*
+         * 細かい窓は 4 ブロックの中の 2 ブロックの子 8 個まで見る。4 ブロックのセルを丸ごと遮ると、幅 12 の谷の底で
+         * 壁の入ったセルが谷の幅を削り、空の見える割合が細かいトレースより 15% 暗くなった
+         */
+        if (m != 0u) {
+            if (far) return true;
+            vec3 hn;
+            if (traceVoxelLodChildren(m & 0xFFu, (o - vec3(q << 2)) / size, dir, rdInv, stepDir, t / size.x, min(tNext, tEnd) / size.x, vec3(0.0), hn) >= 0.0) return true;
+        }
+        t = tNext;
         if (tMax.x == t) { q.x += stepDir.x; tMax.x += tDelta.x; }
         else if (tMax.y == t) { q.y += stepDir.y; tMax.y += tDelta.y; }
         else { q.z += stepDir.z; tMax.z += tDelta.z; }

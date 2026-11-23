@@ -67,7 +67,9 @@ int voxelLodLevelAt(float dist) {
     }
     return l;
 }
+#endif
 
+#if VOXEL_RAY_LOD_MODE == 2 || defined GI_SKY_RAY_COARSE
 /*
  * 粗いセルの中の 2x2x2 の子をレイ区間 [t0, t1] で辿り、遮る子に入る t を返す (-1 = 当たらない)
  * ro はセルを単位立方体にした原点、t もセルの大きさで割った値。entryN はセルに入った面の法線
@@ -92,7 +94,9 @@ float traceVoxelLodChildren(uint mask, vec3 ro, vec3 dir, vec3 rdInv, ivec3 step
     }
     return -1.0;
 }
+#endif
 
+#if VOXEL_RAY_LOD_MODE == 2
 /*
  * 粗いセルの DDA。区間 [tStart, tEnd] で最初に遮る子の t を返す (-1 = 当たらない、体積の外へ出た、歩数の上限)
  * セルの段は点のカメラからの距離 (+ lodOffset) で選び、t < fineStart と t > fineEnd は段 1 にする
