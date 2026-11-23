@@ -1,5 +1,5 @@
 /*
- * shadow_solid / shadow_cutout / shadow_water (地形) と shadow (PROGRAM_SHADOW_FALLBACK) のフラグメント: 影マップの色・法線を書く
+ * shadow_solid (PROGRAM_SHADOW_SOLID) / shadow_cutout / shadow_water (地形) と shadow (PROGRAM_SHADOW_FALLBACK) のフラグメント: 影マップの色・法線を書く
  * shadowcolor0: 最も太陽側の面の色 (半透明は透過色 + 不透明度)
  * shadowcolor1: rg = 法線 (oct), b = スカイライト, a = 種別 (0=不透明 0.5=半透明 1=水)
  * light モジュール (RSM で使う内容は surface モジュールと調整)
@@ -58,7 +58,10 @@ void main() {
 #else
     vec4 albedo = texture(gtexture, texcoord) * vec4(glcolor.rgb, 1.0);
 #endif
+#ifndef PROGRAM_SHADOW_SOLID
+    // 不透明の段 (shadow_solid) はバニラもアルファを見ずに描くので抜かない。discard の無い本文は深度を早く書けて、後ろの面のフラグメントが走らない
     if (albedo.a < 0.1) discard;
+#endif
 
     float kind = 0.0;
     if (blockId == BLOCK_WATER) {
