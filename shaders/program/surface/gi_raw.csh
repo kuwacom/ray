@@ -312,9 +312,7 @@ vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise)
     for (int i = 0; i < GI_SKY_RAY_SAMPLES; i++) {
         vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
         if (dot(dir, geoNormal) <= 0.0) continue;
-        vec3 hitVoxel, hitNormal;
-        int hitBlock;
-        if (traceVoxelRay(origin, dir, float(GI_SKY_RAY_DISTANCE), hitVoxel, hitNormal, hitBlock)) continue;
+        if (traceVoxelSkyRay(origin, dir, float(GI_SKY_RAY_DISTANCE))) continue;
         sum += giSkyMissRadiance(dir);
         open += 1.0;
     }
