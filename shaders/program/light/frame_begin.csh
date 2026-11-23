@@ -137,6 +137,8 @@ void main() {
         globalLights.entityCount = 0u;
         globalLights.overflow = 0u;
         globalLights.culled = 0u;
+        globalLights.farTableFillPrev = globalLights.farTableFill;
+        globalLights.farTableFill = 0u;
 #ifdef FIREWORK_LIGHT
         // 前フレームの光る粒から花火の光を決める (今フレームの粒は gbuffers_particles_translucent が溜める)
         updateFireworkLight();

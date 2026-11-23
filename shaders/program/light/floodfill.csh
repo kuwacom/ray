@@ -362,6 +362,9 @@ void main() {
         if (key != 0u) {
             ivec3 rel = farLightKeyRel(key);
             registerVoxelLight(rel + VOXEL_HALF, getCameraBlock() + rel, lightBins.binLights[FAR_LIGHT_TABLE_BASE + 2 * tableSlot + 1], false);
+    #if DEBUG_VIEW == 14
+            atomicAdd(globalLights.farTableFill, 1u);
+    #endif
         }
     }
 #endif

@@ -148,6 +148,19 @@ void main() {
     vec3 geoNormal = octDecode(unpack2x8(c2.b));
 
     vec3 voxelPos = playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET);
+#if DEBUG_VIEW == 14
+    // 着色点のビンの埋まり方 (登録しようとした数 / 容量)。緑 -> 黄 = 空き -> いっぱい、赤 = 溢れ (明るいほど多く溢れた)。窓の外のビンは青を足す
+    vec3 heat = vec3(0.0);
+    if (isInLightVolume(voxelPos)) {
+        int bin = lightBinIndex(ivec3(voxelPos));
+        float fill = float(lightBinRawCount(bin)) / float(LIGHT_BIN_CAPACITY);
+        heat = fill <= 1.0 ? mix(vec3(0.0, 0.5, 0.0), vec3(0.8, 0.8, 0.0), fill) : vec3(min(0.4 + 0.3 * log2(fill), 1.0), 0.0, 0.0);
+        if (!isInVoxelVolume(voxelPos)) heat.b += 0.35;
+    }
+    outBlockLight = vec4(heat, 1.0);
+    outHistory = vec4(1.0, 1.0, 1.0, viewDist);
+    return;
+#endif
     // ブロック全体が光る光源の面からの近距離の照度は、根元の分を影を掛けずに足し (lightBoxTerms)、
     // 離れた所の広がりの分は光源の影を掛ける full に入れる (同じ形態係数なので 1 回で求める)
     vec3 boxSpread;

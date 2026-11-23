@@ -1747,6 +1747,7 @@ value.DEBUG_VIEW.10=Voxel Slice
 value.DEBUG_VIEW.11=Velocity
 value.DEBUG_VIEW.12=Debug Image
 value.DEBUG_VIEW.13=Coarse Voxel Levels
+value.DEBUG_VIEW.14=Light Counts
 option.GENERIC_LIGHT_TEST=Unlisted Emissive Block Test
 option.GENERIC_LIGHT_TEST.comment=For testing. Treats listed emissive blocks (except lava) as unlisted blocks, so only the unlisted emissive block light makes them glow. Shown in orange in the voxel slice debug view
 option.RAY_VERSION=Version
