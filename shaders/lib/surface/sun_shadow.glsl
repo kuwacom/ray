@@ -9,6 +9,7 @@
  * フィルタ
  *   SHADOW_FILTER 0 = 1 タップ (双線形比較), 1 = 固定半径 PCF, 2 = PCSS (ブロッカー探索と PCF を分離した 2 段)
  *   サンプル位置は歪み前のクリップ座標 (= ワールド単位) で円盤に並べ、1 つずつ歪ませる。歪みで半影の幅が場所により変わらない
+ *   テクセルの粗い遠い画素は探索をやめ、少ない点の PCF にする (SHADOW_LOD_TEXEL)
  * 色付き影: shadowtex0 (半透明込み) と shadowtex1 (不透明のみ) の差分に shadowcolor0 の透過色を掛ける
  *   水 (shadowcolor1.a = 1) は透過色の代わりに水深による吸収 + コースティクス
  */
@@ -42,6 +43,15 @@ const float SHADOW_EDGE_FADE = 0.1;            // 影の範囲の外周 10% で�
 #else
     const int SHADOW_BLOCKER_SAMPLES = 6;
 #endif
+/*
+ * 遠い画素の読みの LOD: テクセルがこの大きさ (ブロック) を越える所は半影がテクセルの大きさで決まり、PCSS の探索で変わらない。
+ * 探索をやめて固定の半径 (SHADOW_PCF_RADIUS_TEXELS) の PCF を少ない点で読む
+ * 境目は越えたかを画素ごとのディザで SHADOW_LOD_BAND 倍の幅に散らし、TAA でならす (点の数を連続に変えると半影の形が跳ぶ)
+ */
+const float SHADOW_LOD_TEXEL = 0.25;
+const float SHADOW_LOD_BAND = 0.5;
+const float SHADOW_LOD_DITHER_SCALE = 5.0; // 円盤の回転と同じディザを使うので、回転と選び方がそろわないように散らす
+const int SHADOW_LOD_SAMPLES = max(SHADOW_SAMPLES / 4, 4);
 
 struct SunShadow {
     vec3 visibility; // 直接光の色付き透過率
@@ -124,13 +134,18 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
         r.thickness = max(z0 - d, 0.0) / depthPerBlock;
     }
 #else
+    // SSS の面は厚みに探索が要るので LOD にしない
+    bool lod = sss <= 0.0 && texelWorld > SHADOW_LOD_TEXEL * (1.0 + SHADOW_LOD_BAND * fract(dither * SHADOW_LOD_DITHER_SCALE));
+    // 回数は実行時の値にする (2 通りの回数で展開すると本文が大きくなり、最適化の打ち切りに近づく)
+    int samples = lod ? SHADOW_LOD_SAMPLES : SHADOW_SAMPLES;
+
     // 段 1: ブロッカー探索 (PCSS の半影幅と SSS の厚み)
     float searchRadius = SHADOW_MAX_BLOCKER_DISTANCE * SHADOW_SUN_ANGULAR_RADIUS * SHADOW_SOFTNESS + 2.0 * texelWorld;
     searchRadius = max(searchRadius, sss * SHADOW_SSS_SEARCH_RADIUS);
     float blockerSum = 0.0;
     float blockerCount = 0.0;
     #if SHADOW_FILTER == 2
-        bool needSearch = true;
+        bool needSearch = !lod;
     #else
         bool needSearch = sss > 0.0;
     #endif
@@ -151,7 +166,7 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
 
     #if SHADOW_FILTER == 2
         // ブロッカーが 1 つも無ければ不透明の影は無い。半透明の色だけ 1 タップで見る
-        if (blockerCount <= 0.0 && sss <= 0.0) {
+        if (blockerCount <= 0.0 && sss <= 0.0 && !lod) {
             #ifdef SHADOW_COLORED
                 float va0 = shadowCompareBilinear(shadowtex0, uv0, z0);
                 if (va0 < 0.999) r.visibility = mix(shadowTranslucentTint(uv0, z0, playerPos), vec3(1.0), va0);
@@ -159,7 +174,7 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
             r.visibility *= step(0.0, NoL);
             return r;
         }
-        float radius = blockerDistance * SHADOW_SUN_ANGULAR_RADIUS * SHADOW_SOFTNESS + texelWorld;
+        float radius = lod ? SHADOW_PCF_RADIUS_TEXELS * texelWorld : blockerDistance * SHADOW_SUN_ANGULAR_RADIUS * SHADOW_SOFTNESS + texelWorld;
     #else
         float radius = SHADOW_PCF_RADIUS_TEXELS * texelWorld;
     #endif
@@ -168,8 +183,8 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
     // 段 2: 可変半径 PCF
     float vo = 0.0;
     float va = 0.0;
-    for (int i = 0; i < SHADOW_SAMPLES; i++) {
-        vec2 off = vogelDisk(i, SHADOW_SAMPLES, phi) * radius;
+    for (int i = 0; i < samples; i++) {
+        vec2 off = vogelDisk(i, samples, phi) * radius;
         vec2 uv = shadowClipToUv(clip.xy + off * clipPerBlock);
         float zr = z0 + dot(depthGrad, off);
         float o = shadowCompareBilinear(shadowtex1, uv, zr);
@@ -180,8 +195,8 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
             va += o;
         #endif
     }
-    vo /= float(SHADOW_SAMPLES);
-    va /= float(SHADOW_SAMPLES);
+    vo /= float(samples);
+    va /= float(samples);
 #endif
 
     // 不透明で遮られず半透明で遮られた割合に透過色を掛ける (透過色は中心 1 点で代表させる)
