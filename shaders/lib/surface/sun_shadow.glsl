@@ -43,15 +43,15 @@ const float SHADOW_EDGE_FADE = 0.1;            // 影の範囲の外周 10% で�
 #else
     const int SHADOW_BLOCKER_SAMPLES = 6;
 #endif
+#ifdef SHADOW_LOD
 /*
- * 遠い画素の読みの LOD: テクセルがこの大きさ (ブロック) を越える所は半影がテクセルの大きさで決まり、PCSS の探索で変わらない。
+ * 遠い画素の読みの LOD (SHADOW_LOD): テクセルが SHADOW_LOD_TEXEL (ブロック) を越える所は半影がテクセルの大きさで決まり、PCSS の探索で変わらない。
  * 探索をやめて固定の半径 (SHADOW_PCF_RADIUS_TEXELS) の PCF を少ない点で読む
  * 境目は越えたかを画素ごとのディザで SHADOW_LOD_BAND 倍の幅に散らし、TAA でならす (点の数を連続に変えると半影の形が跳ぶ)
  */
-const float SHADOW_LOD_TEXEL = 0.25;
-const float SHADOW_LOD_BAND = 0.5;
 const float SHADOW_LOD_DITHER_SCALE = 5.0; // 円盤の回転と同じディザを使うので、回転と選び方がそろわないように散らす
-const int SHADOW_LOD_SAMPLES = max(SHADOW_SAMPLES / 4, 4);
+const int SHADOW_LOD_SAMPLES = max(SHADOW_SAMPLES / SHADOW_LOD_SAMPLE_DIV, 4);
+#endif
 
 struct SunShadow {
     vec3 visibility; // 直接光の色付き透過率
@@ -134,10 +134,15 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
         r.thickness = max(z0 - d, 0.0) / depthPerBlock;
     }
 #else
+#ifdef SHADOW_LOD
     // SSS の面は厚みに探索が要るので LOD にしない
     bool lod = sss <= 0.0 && texelWorld > SHADOW_LOD_TEXEL * (1.0 + SHADOW_LOD_BAND * fract(dither * SHADOW_LOD_DITHER_SCALE));
     // 回数は実行時の値にする (2 通りの回数で展開すると本文が大きくなり、最適化の打ち切りに近づく)
     int samples = lod ? SHADOW_LOD_SAMPLES : SHADOW_SAMPLES;
+#else
+    const bool lod = false;
+    const int samples = SHADOW_SAMPLES;
+#endif
 
     // 段 1: ブロッカー探索 (PCSS の半影幅と SSS の厚み)
     float searchRadius = SHADOW_MAX_BLOCKER_DISTANCE * SHADOW_SUN_ANGULAR_RADIUS * SHADOW_SOFTNESS + 2.0 * texelWorld;

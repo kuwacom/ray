@@ -124,6 +124,12 @@
 | SHADOW_FILTER | 2 | 0, 1, 2 |
 | SHADOW_SAMPLES | 16 | 4, 8, 12, 16, 24, 32 |
 | SHADOW_SOFTNESS | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0 |
+| SHADOW_LOD | ON | ON / OFF |
+| SHADOW_LOD_TEXEL | 0.25 | 0.1, 0.15, 0.25, 0.35, 0.5, 0.75, 1.0 |
+| SHADOW_LOD_BAND | 0.5 | 0.0, 0.25, 0.5, 1.0 |
+| SHADOW_LOD_SAMPLE_DIV | 4 | 1, 2, 4, 8 |
+| SHADOW_PROP_LOD | ON | ON / OFF |
+| SHADOW_PROP_TEXEL | 0.5 | 0.25, 0.5, 0.75, 1.0, 1.5, 2.0 |
 | SUN_SHADOW_STRENGTH | 1.0 | 0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0 |
 | MOON_SHADOW_STRENGTH | 1.0 | 0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0 |
 | SHADOW_COLORED | ON | ON / OFF |

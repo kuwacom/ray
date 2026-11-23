@@ -34,10 +34,9 @@ vec3 distortShadowClip(vec3 clipPos) {
 const float SHADOW_VL_RANGE = min(shadowDistance, 512.0);
 
 /*
- * 影パスで描かない遠くの小物の境 (ブロック)。影マップのテクセルがこれより大きい所では、草や花の影は 1 テクセルに満たず、
+ * 影パスで描かない遠くの小物の境 (SHADOW_PROP_LOD、SHADOW_PROP_TEXEL ブロック)。影マップのテクセルがこれより大きい所では、草や花の影は 1 テクセルに満たず、
  * 書いてもちらつくだけで影パスのラスタが増える。葉などの大きな物は残す
  */
-const float SHADOW_PROP_TEXEL = 0.5;
 
 vec3 playerToShadowView(vec3 playerPos) {
     return (shadowModelView * vec4(playerPos, 1.0)).xyz;

@@ -169,8 +169,12 @@ void main() {
 
     // 影マップのテクセルより小さい遠くの小物は描かない (ボクセル化は上で済んでいる)
     // 四角形の 4 頂点が同じ判定になるよう、ブロックの中心のテクセルの大きさで決める
+#ifdef SHADOW_PROP_LOD
     bool dropProp = isTerrain && isShadowSmallProp(blockId)
         && shadowTexelWorldSize(playerToShadowClip(playerPos + at_midBlock.xyz / 64.0).xy) > SHADOW_PROP_TEXEL;
+#else
+    const bool dropProp = false;
+#endif
 
     playerPos = applyWaving(playerPos, blockId, at_midBlock.y < 0.0, skyLight);
     vec3 clip = (shadowProjection * vec4(playerToShadowView(playerPos), 1.0)).xyz;

@@ -11,6 +11,12 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define SHADOW_FILTER 2 // [0 1 2] 0=ハード 1=PCF 2=PCSS
 #define SHADOW_SAMPLES 16 // [4 8 12 16 24 32]
 #define SHADOW_SOFTNESS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0]
+#define SHADOW_LOD // 遠い画素の影の読みの LOD: テクセルの粗い画素は PCSS の探索をやめ、少ない点の PCF にする (SHADOW_FILTER が PCF か PCSS の時)
+#define SHADOW_LOD_TEXEL 0.25 // [0.1 0.15 0.25 0.35 0.5 0.75 1.0] 影の読みの LOD を始める影マップのテクセルの大きさ (ブロック)。小さいほど近くから省く
+#define SHADOW_LOD_BAND 0.5 // [0.0 0.25 0.5 1.0] LOD の境目を画素ごとにずらす幅 (SHADOW_LOD_TEXEL に対する比)。0 で境目が線になる
+#define SHADOW_LOD_SAMPLE_DIV 4 // [1 2 4 8] LOD の画素の影のサンプル数 = SHADOW_SAMPLES をこの数で割った数 (最低 4)
+#define SHADOW_PROP_LOD // 遠くの小物 (草・花・作物) を影パスで描かない。影マップの 1 テクセルに満たず、書いてもちらつくだけで影パスのラスタが増える
+#define SHADOW_PROP_TEXEL 0.5 // [0.25 0.5 0.75 1.0 1.5 2.0] 小物の影を描かなくなる影マップのテクセルの大きさ (ブロック)。小さいほど近くから省く
 #define SUN_SHADOW_STRENGTH 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0] 太陽の影の濃さ 0=影なし 1=真っ暗な影
 #define MOON_SHADOW_STRENGTH 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0] 月 (エンドの光も) の影の濃さ 0=影なし 1=真っ暗な影
 #define SHADOW_COLORED // 半透明ブロックの色付き影
