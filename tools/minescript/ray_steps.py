@@ -262,6 +262,11 @@ def set_render_distance(value) -> int:
             server_cls = j.cls("net.minecraft.server.MinecraftServer")
             players = j.call(server, server_cls, "getPlayerList")
             j.call(players, j.cls("net.minecraft.server.players.PlayerList"), "setViewDistance", j.keep(java_int(int(value))))
+        # クライアントの要求距離 (ClientInformation) は設定画面を閉じる時にしか送られず、サーバーが 16 チャンクで止める
+        try:
+            j.call(options, options_cls, "broadcastOptions")
+        except Exception:
+            pass
         return int(java_to_string(j.call(inst, inst_cls, "get")))
 
 
