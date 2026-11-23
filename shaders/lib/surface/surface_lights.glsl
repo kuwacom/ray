@@ -403,7 +403,9 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
     #ifdef GI_TRACES_SKY
             // GI のレイが空の光を向きと遮蔽込みで運ぶので、空の環境光は置き換えない分 (GI_SKY_OCCLUSION, GI_GROUND_REPLACE) だけ残す
             // (lib/surface/gi.glsl)。ボクセル体積の外は GI が 0 なので空の環境光をそのまま使い、端 (GI_VOXEL_FADE) では GI と同じ重みで移る
-        #if GI_MODE == 3 || defined GI_RAY_SKY
+        #ifdef GI_SKY_RAYS
+            L.giSky = p.hand ? 0.0 : giSkyVoxelWeight(p.playerPos + p.geoNormal * GI_VOLUME_TEST_OFFSET);
+        #elif GI_MODE == 3 || defined GI_RAY_SKY
             L.giSky = p.hand ? 0.0 : giVoxelWeight(p.playerPos + p.geoNormal * GI_VOLUME_TEST_OFFSET);
         #else
             L.giSky = p.hand ? 0.0 : 1.0;

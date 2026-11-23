@@ -302,7 +302,7 @@ vec3 giMissRadiance(vec3 dir, vec3 groundRadiance, float gate) {
 const int GI_SKY_RAY_SAMPLES = max(GI_SAMPLES / 2, 1);
 vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise) {
     vec3 originPlayer = voxelRayOrigin(playerPos, geoNormal);
-    float edge = giVoxelWeight(originPlayer);
+    float edge = giSkyVoxelWeight(originPlayer);
     float lmOpen = skylightCurve(skyLm);
     if (edge <= 0.0) return vec4(0.0, 0.0, 0.0, lmOpen);
     mat3 basis = tbnFromNormal(geoNormal);

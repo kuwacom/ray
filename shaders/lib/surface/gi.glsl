@@ -143,6 +143,26 @@ float giVoxelWeight(vec3 playerPos) { return voxelEdgeFade(playerToVoxel(playerP
 #endif
 #endif
 
+/*
+ * 空だけを見るレイ (GI_SKY_RAYS) で空を決める重み。窓の外のボクセルが無い時は、縦の幅を GI_SKY_VOXEL_FADE_Y に縮める
+ * 空のレイは多くが上向きで、窓の上の面を出たレイは本当に空が見えていることが多い。GI と同じ縦の幅 (高では縦 128 の上下 32 ずつ) では、
+ * カメラから高さ 32 ブロックでスカイライトへ戻り、谷の底や高台の下の面の空の遮りが届かなかった
+ * 窓の上のすぐ外に天井がある所 (窓の上端の近くの張り出しの下) は、この幅の中だけ空が漏れる
+ */
+#ifdef GI_SKY_RAYS
+#if VOXEL_FAR_RANGE > 0
+float giSkyVoxelWeight(vec3 playerPos) { return giVoxelWeight(playerPos); }
+#else
+const float GI_SKY_VOXEL_FADE_Y = 8.0;
+float giSkyVoxelWeight(vec3 playerPos) {
+    vec3 v = playerToVoxel(playerPos);
+    vec3 d = min(v, vec3(VOXEL_SIZE) - v);
+    vec3 margin = min(vec3(float(GI_VOXEL_FADE), GI_SKY_VOXEL_FADE_Y, float(GI_VOXEL_FADE)), vec3(VOXEL_SIZE) * 0.375);
+    return saturate(minOf(d / margin));
+}
+#endif
+#endif
+
 // RSM は可視性を見ないので、スカイライトがこの範囲で 0 -> 1 になるように絞る (deferred10)。deferred30 が SH から引く地面の分も同じ絞り
 const float RSM_SKYLIGHT_MIN = 0.1;
 const float RSM_SKYLIGHT_MAX = 0.6;
