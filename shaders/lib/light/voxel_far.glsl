@@ -21,9 +21,7 @@
 
 #if VOXEL_FAR_RANGE > 0
 const int VOXEL_FAR_SIZE = 2 * VOXEL_FAR_RANGE;
-// 外周の何ブロックを使わないか (影パスの描く範囲の縁で欠けやすい)
-const float VOXEL_FAR_MARGIN = 2.0;
-// 窓の外でバニラのライトマップへ戻す幅 (ブロック)
+// 窓の外でバニラのライトマップへ戻す幅の最低 (ブロック)。届く半径が広いほど広げる (voxelFarDataWeight)
 const float VOXEL_FAR_FADE = 16.0;
 
 ivec3 voxelFarCell(ivec3 cell) { return cell - VOXEL_HALF + VOXEL_FAR_RANGE; }
@@ -51,10 +49,9 @@ bool isInVoxelFarRange(vec3 voxelPos) {
     return all(lessThan(abs(voxelPos - vec3(VOXEL_HALF)), vec3(float(VOXEL_FAR_RANGE) - VOXEL_FAR_MARGIN)));
 }
 
-// 窓の外のボクセルの範囲の端で 0 に落ちる重み (外はバニラのライトマップ)
+// 窓の外のボクセルに中身がある所の端で 0 に落ちる重み (外はバニラのライトマップ)
 float voxelFarCoverage(vec3 voxelPos) {
-    float d = float(VOXEL_FAR_RANGE) - VOXEL_FAR_MARGIN - maxOf(abs(voxelPos - vec3(VOXEL_HALF)));
-    return saturate(d / VOXEL_FAR_FADE);
+    return voxelFarDataWeight(voxelToPlayer(voxelPos), VOXEL_FAR_FADE);
 }
 
 // セル (細かい窓の座標) が光を遮るか。窓の中は細かい窓の ID、外は 1 bit
