@@ -8,6 +8,8 @@ const float shadowDistanceRenderMul = 1.0; // [-1.0 1.0]
 const float shadowIntervalSize = 2.0;
 const float entityShadowDistanceMul = 0.5; // [0.25 0.5 0.75 1.0]
 const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0 10.0 20.0 30.0 40.0 50.0 60.0]
+#define SHADOW_DISTORT_MODE 1 // [0 1] 影マップの解像度の割り振り 0=中心に集中 (端で距離の 2 乗に粗くなる) 1=対数 (足元は 0 と同じ細かさで、距離に比例して粗く)
+#define SHADOW_LOD_MAP_SCALE 0.7 // [0.5 0.6 0.7 0.8 0.9 1.0] LOD の時に影マップを使う幅 (SHADOW_DISTORT_MODE 1)。足元の細かさは変えず、真ん中のこの幅だけを使い、外は描かないので影パスが軽くなる。小さいほど軽く、中間から遠くが粗い
 #define SHADOW_FILTER 2 // [0 1 2] 0=ハード 1=PCF 2=PCSS
 #define SHADOW_SAMPLES 16 // [4 8 12 16 24 32]
 #define SHADOW_SOFTNESS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0]
