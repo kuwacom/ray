@@ -34,9 +34,10 @@
 | 設定 | 既定 | 値の候補 |
 |---|---|---|
 | VOXEL_VOLUME | 2 | 0, 1, 2, 3, 4 |
-| VOXEL_FAR_RANGE | 0 | 0, 256, 384, 512 |
+| VOXEL_LOD | ON | ON / OFF |
+| VOXEL_FAR_RANGE | 192 | 0, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048 |
 | VOXEL_FAR_RAY_SCALE | 4 | 1, 2, 4 |
-| VOXEL_RAY_LOD_MODE | 0 | 0, 1, 2 |
+| VOXEL_RAY_LOD_MODE | 1 | 0, 1, 2 |
 | VOXEL_RAY_LOD_NEAR | 32 | 16, 24, 32, 48, 64, 96 |
 | VOXEL_RAY_LOD_FAR | 64 | 32, 48, 64, 96, 128 |
 | VOXEL_RAY_LOD_LEVELS | 2 | 1, 2, 3 |
