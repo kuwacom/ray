@@ -39,6 +39,23 @@ vec3 blockLightmapFallback(float lm) {
 #endif
 }
 
+#if VOXEL_FAR_RANGE > 0 && defined LIGHT_SHADOWS
+/*
+ * 細かい窓の外の間接光 (floodfill の代わりのライトマップ x FLOODFILL_STRENGTH) を、同じ面のトレースした直接光の
+ * FAR_INDIRECT_PER_DIRECT 倍までに抑える
+ * バニラのライトマップは窓ガラスを素通りして外壁の面を 1 段ずつ回り込むので、そのまま足すと窓の並ぶ壁全体がぼんやり明るくなった。
+ * 細かい窓の floodfill は 6 近傍の平均で広がるので、ガラスを出た所ですぐ弱まり、外壁はほとんど照らさない。
+ * 外壁は部屋の光源の裏を向き直接光が 0 なので、ライトマップも 0 になる。光源から見える面 (部屋の中・窓の前の地面) はそのまま残る
+ */
+const float FAR_INDIRECT_PER_DIRECT = 1.0;
+
+vec3 farIndirectFromLightmap(vec3 fallback, vec3 direct) {
+    vec3 indirect = fallback * FLOODFILL_STRENGTH;
+    float li = luminance(indirect);
+    return indirect * saturate(luminance(direct) * FAR_INDIRECT_PER_DIRECT / max(li, 1e-8 * PHYSICAL_DARKEST));
+}
+#endif
+
 /*
  * 不透明面のブロックライト照度 (拡散用)。deferred30 から呼ぶ
  * texel: 画面座標, normal: テクスチャ法線, geoNormal: 幾何法線, lm: バニラのブロックライトマップ
@@ -54,7 +71,7 @@ vec3 getBlockLightOpaque(ivec2 texel, vec3 playerPos, vec3 geoNormal, vec3 norma
     #if VOXEL_FAR_RANGE > 0
     // 細かい窓の外も直接光は光源の影のトレース (lib/light/voxel_far.glsl)。floodfill が無いので、間接光はバニラのライトマップで代える
     vec3 fallback = blockLightmapFallback(lm);
-    vec3 farLight = mix(fallback, direct + fallback * FLOODFILL_STRENGTH, voxelFarCoverage(playerToVoxel(playerPos)));
+    vec3 farLight = mix(fallback, direct + farIndirectFromLightmap(fallback, direct), voxelFarCoverage(playerToVoxel(playerPos)));
     return mix(farLight, voxelLight, coverage);
     #endif
 #else
