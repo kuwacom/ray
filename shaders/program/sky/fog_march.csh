@@ -149,7 +149,7 @@ void main() {
         else if (isEyeInWater == 0) {
 #ifdef VL_FAR
     #ifdef HAS_SUN_SHADOWS
-            float farStart = min(dist, min(shadowDistance, fogRenderDistance()));
+            float farStart = min(dist, min(SHADOW_VL_RANGE, fogRenderDistance()));
     #else
             float farStart = min(dist, fogRenderDistance());
     #endif

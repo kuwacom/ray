@@ -27,6 +27,12 @@ vec3 distortShadowClip(vec3 clipPos) {
     return vec3(clipPos.xy / shadowDistortScale(clipPos.xy), clipPos.z * SHADOW_DEPTH_SCALE);
 }
 
+/*
+ * 光芒のマーチで影マップを読む範囲 (その先は画面空間の光芒と目の位置の太陽の見え方)。霧の光を抑える「影マップより遠い地形」の境も同じ
+ * マーチの点の数は変わらないので、影の距離に合わせて延ばすと近くの光芒が粗くなる。延ばすのはこの長さまで
+ */
+const float SHADOW_VL_RANGE = min(shadowDistance, 512.0);
+
 vec3 playerToShadowView(vec3 playerPos) {
     return (shadowModelView * vec4(playerPos, 1.0)).xyz;
 }

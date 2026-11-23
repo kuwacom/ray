@@ -190,7 +190,7 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
 #endif
 
 #ifdef HAS_SUN_SHADOWS
-    float marchEnd = min(endDist, min(shadowDistance, fogRenderDistance()));
+    float marchEnd = min(endDist, min(SHADOW_VL_RANGE, fogRenderDistance()));
 #else
     float marchEnd = min(endDist, fogRenderDistance());
 #endif
