@@ -10,8 +10,14 @@
 
 // 中心付近ほど解像度を割く歪み。1 に近いほど中心に集中する
 const float SHADOW_DISTORT_FACTOR = 0.85;
-// 深度方向を圧縮して遠方のジオメトリが far で切れないようにする
-const float SHADOW_DEPTH_SCALE = 0.2;
+/*
+ * 深度方向を圧縮して遠方のジオメトリが far で切れないようにする
+ * 投影の深さ 256 ブロックを 1 / scale 倍に広げる。低い太陽では影の距離の両端が光の向きに 2D 離れるので、
+ * 2D + 地形の高さの分 (SHADOW_DEPTH_MARGIN) が入るまで縮める (384 までは 0.2 のまま)
+ */
+const float SHADOW_DEPTH_RANGE = 256.0;
+const float SHADOW_DEPTH_MARGIN = 512.0;
+const float SHADOW_DEPTH_SCALE = min(0.2, SHADOW_DEPTH_RANGE / (2.0 * shadowDistance + SHADOW_DEPTH_MARGIN));
 
 float shadowDistortScale(vec2 clipXY) {
     return length(clipXY) * SHADOW_DISTORT_FACTOR + (1.0 - SHADOW_DISTORT_FACTOR);
