@@ -13,14 +13,35 @@ const float centerDepthHalflife = 0.6;
 // Iris 1.11 は drynessHalflife を濡れる側に代入するので、乾く側の半減期を const で変えられない
 const int noiseTextureResolution = 256;
 
+/*
+ * VOXEL_LOD はボクセルの LOD の総スイッチ。OFF は窓の外のボクセルとレイの距離 LOD を 0 にし、本文を VOXEL_FAR_RANGE 0・VOXEL_RAY_LOD_MODE 0 と同じにする
+ * 窓の外は影パスが描く地形 (描画距離、最大 32 チャンク = 512 ブロック) の中にしか中身が無いので、512 より上は 512 と同じ本文と大きさにする
+ * (1 bit のまま 2048 まで持つと voxelFarImg が 768 MiB になり、毎フレームのクリアも 16 倍になる)
+ * shaders.properties からはここの #undef が見えないので、image と SSBO の大きさの条件にも VOXEL_LOD と 512 の上限を書く
+ */
+#ifndef VOXEL_LOD
+    #undef VOXEL_FAR_RANGE
+    #define VOXEL_FAR_RANGE 0
+    #undef VOXEL_RAY_LOD_MODE
+    #define VOXEL_RAY_LOD_MODE 0
+#elif VOXEL_FAR_RANGE > 512
+    #undef VOXEL_FAR_RANGE
+    #define VOXEL_FAR_RANGE 512
+#endif
+
 // reversed shadow culling の非カリング半径。ボクセル体積の水平半径に合わせる
 // shadowDistance がこれより小さいとボクセル化範囲が欠けるので、プロファイルでは常に shadowDistance >= voxelDistance にしている
 /*
  * VOXEL_FAR_RANGE: 窓の外のボクセル (lib/light/voxel_far.glsl) の半径まで影パスに全周を描かせる (Iris の SAFE_ZONE の全周の立方体 = voxelDistance)
  * 外の立方体 (shadowDistance) と読み込んだチャンク (描画距離) より外は来ないので、届く半径は 3 つの小さいほう
  * shadowDistanceRenderMul で全周と外を一緒に広げる形も試したが、全周が広がらなかった (原因は未確認)。入れ子の #if にしない (確かめた形のまま)
+ * 128 と 192 は細かい窓の水平半径 (VOXEL_VOLUME 2・4 は 128、3 は 192) より小さくしない
  */
-#if VOXEL_FAR_RANGE == 256
+#if VOXEL_FAR_RANGE == 128 && (VOXEL_VOLUME == 0 || VOXEL_VOLUME == 1)
+    const float voxelDistance = 128.0;
+#elif VOXEL_FAR_RANGE == 192 && VOXEL_VOLUME != 3
+    const float voxelDistance = 192.0;
+#elif VOXEL_FAR_RANGE == 256
     const float voxelDistance = 256.0;
 #elif VOXEL_FAR_RANGE == 384
     const float voxelDistance = 384.0;

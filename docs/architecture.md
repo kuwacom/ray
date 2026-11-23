@@ -384,7 +384,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | 発光 | 地形の発光は voxelBlockImg の ID + 発光レベル。エンティティ光源は voxelEmitImg (atomicMax で重複排除) |
 | ON/OFF | プレイヤー: LIGHT_PLAYER_OCCLUSION、他エンティティ・ブロックエンティティ: LIGHT_ENTITY_OCCLUSION。shadowEntities / shadowBlockEntities は shaders.properties で必要な時だけ ON |
 | 前フレームとの対応 | セル c の前フレーム値は `c + getVoxelFrameOffset()` (floodfill・履歴の再投影に使う) |
-| 窓の外のボクセル | VOXEL_FAR_RANGE 256 / 384 / 512 (`lib/light/voxel_far.glsl`)。細かい窓の外を、カメラ中心の立方体 (上下も同じ、半径 R) の 1 ブロック 1 bit で持つ (メモリ 16 / 54 / 128 MiB)。bit は光を遮るブロック (`isVoxelLodOccluder`)。窓の外は地形の頂点が四角形に 1 回 `imageAtomicOr`、窓の中は細かい窓をそのまま読む。影パスの全周は voxelDistance = R (`lib/settings/internal.glsl`)。外の立方体 (shadowDistance) と描画距離より外は来ないので、届くのは 3 つの小さいほう。窓の外の設置光源の直接光と影 (光源の一覧とビンはブロックライトの節)、ボクセル GI (窓を出たレイ、窓の外の着色点) に使う。窓の外の floodfill は無く、間接光はバニラのライトマップ x FLOODFILL_STRENGTH |
+| 窓の外のボクセル | VOXEL_LOD ON の時の VOXEL_FAR_RANGE 128〜2048 (`lib/light/voxel_far.glsl`)。細かい窓の外を、カメラ中心の水平の正方形 (半径 R) x ワールドの高さ (384) の 1 ブロック 1 bit で持つ (メモリ 128 / 192 / 256 / 384 / 512 で 3 / 6.75 / 12 / 27 / 48 MiB)。影パスの地形は描画距離 (最大 512) までしか来ないので、512 より上は 512 に丸める (`lib/settings/internal.glsl`、shaders.properties の大きさも同じ)。VOXEL_LOD OFF は R と VOXEL_RAY_LOD_MODE を 0 にする。bit は光を遮るブロック (`isVoxelLodOccluder`)。窓の外は地形の頂点が四角形に 1 回 `imageAtomicOr`、窓の中は細かい窓をそのまま読む。影パスの全周は voxelDistance = R (`lib/settings/internal.glsl`)。外の立方体 (shadowDistance) と描画距離より外は来ないので、届くのは 3 つの小さいほう。窓の外の設置光源の直接光と影 (光源の一覧とビンはブロックライトの節)、ボクセル GI (窓を出たレイ、窓の外の着色点) に使う。窓の外の floodfill は無く、間接光はバニラのライトマップ x FLOODFILL_STRENGTH |
 | レイの距離 LOD | VOXEL_RAY_LOD_MODE (`lib/light/voxel_lod.glsl`)。着色点のカメラからの距離の段 (NEAR / FAR) で、deferred1 の光源の影と gi_raw のボクセル GI だけを簡素にする。近い段は main と同じ関数をそのまま通す。遠い段はレイの本数を段ごとに VOXEL_RAY_LOD_RAY_SCALE で割り (追わない光源は追った光源の可視率で近似)、接触影を外す。1 = フル: 同じ 1 ブロックの DDA をフラグだけ外して呼び、エンティティ・形・色付けを見ない (2 つ目の DDA を inline するとレイの経路のレジスタが増えた)。2 = LOD: 段 l (2^l ブロック) の子 8 個の「光を遮る」の印で粗く辿り、セルの段はレイの点のカメラからの距離で選ぶ。印は deferred (floodfill.csh) が細かい窓から作り、voxelEntityImg の bit 16-23 に書く。反射・水の屈折・鏡面の遮り・半透明の光は細かいまま |
 
 レイの LOD と粗い段で守ること: 粗いセルは「子が 1 つでも遮れば遮る」(平均の被覆で遮ると 1 ブロックの壁から漏れる)。粗いセルではレイの両端 (最も粗いセル 1.5 個分) を段 1 で辿り、段 1 では両端のセルの bit を消す (粗いと着色点の床や光源の付いた壁で自分を遮る)。印や粗い段を影パスの頂点で毎回 atomic で書くと、それだけで極限が 2〜5 ms 重くなった (書く前に読んで立っている bit を省いても同じ)。窓の中は compute で作業グループごとに束ねて書く。voxelEntityImg の生の値を読む所は下位 16 bit をマスクする (`entityOccupancyForFlags`、final のデバッグ表示)。近い段の経路に 2 つ目の DDA を足すとレイの経路全体のレジスタが増えるので、遠い段は着色点ごとの分岐で別の関数かフラグの違いにする。窓の外のボクセルは 2・4 ブロックの粗いセルにしない (床をかすめて光源へ向かうレイが床の入ったセルを通り続けて暗くなる。1 bit の 1 ブロックなら細かい窓の 1/144)
@@ -538,6 +538,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | 設定 | 既定 | LOW | MEDIUM | HIGH_FASTEST | HIGH_FAST | HIGH | ULTRA | EXTREME_LITE | EXTREME_BALANCED | EXTREME |
 |---|---|---|---|---|---|---|---|---|---|---|
 | VOXEL_VOLUME | 2 | **0** | **1** | 2 | 2 | 2 | 2 | 2 | **4** | **4** |
+| VOXEL_LOD | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | VOXEL_FAR_RANGE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **512** | **512** |
 | VOXEL_RAY_LOD_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | FLOODFILL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |

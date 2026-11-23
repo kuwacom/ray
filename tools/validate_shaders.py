@@ -148,6 +148,11 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     "VOXEL_CUBE_FAR": {"VOXEL_VOLUME": "4", "VOXEL_FAR_RANGE": "512", "GI_MODE": "3", "REFLECTIONS": "3", "DEBUG_VIEW": "13"},
     "VOXEL_FAR_LOD": {"VOXEL_FAR_RANGE": "256", "VOXEL_FAR_RAY_SCALE": "1", "VOXEL_RAY_LOD_MODE": "2", "GI_MODE": "3", "VOXEL_RAY_LOD_GI_DISTANCE": "128", "LIGHT_CULL_MODE": "0", "LIGHT_BIN_LIGHTS": "96"},
     "VOXEL_RAY_LOD_LOD3": {"VOXEL_RAY_LOD_MODE": "2", "VOXEL_RAY_LOD_LEVELS": "3", "VOXEL_RAY_LOD_BAND": "0", "LIGHT_OCCLUSION_MODE": "0"},
+    # ボクセルの LOD の総スイッチ OFF (範囲と方式を選んだまま)、窓の外なしの距離 LOD、範囲の端 (細かい窓より狭い 128 と、512 に丸める 2048)
+    "VOXEL_LOD_OFF": {"VOXEL_LOD": "false", "VOXEL_FAR_RANGE": "512", "VOXEL_RAY_LOD_MODE": "2", "GI_MODE": "3", "REFLECTIONS": "3"},
+    "VOXEL_RAY_LOD_NO_FAR": {"VOXEL_FAR_RANGE": "0", "GI_MODE": "3"},
+    "VOXEL_FAR_128": {"VOXEL_FAR_RANGE": "128", "VOXEL_VOLUME": "1"},
+    "VOXEL_FAR_2048": {"VOXEL_FAR_RANGE": "2048", "VOXEL_VOLUME": "3", "LIGHT_BIN_LIGHTS": "96", "DEBUG_VIEW": "13"},
 }
 
 STAGE_OF_EXT = {".vsh": "vert", ".fsh": "frag", ".gsh": "geom", ".csh": "comp", ".tcs": "tesc", ".tes": "tese"}

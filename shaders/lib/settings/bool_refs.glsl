@@ -10,6 +10,8 @@
 //@include "/lib/settings/sky.glsl"
 //@include "/lib/settings/post.glsl"
 
+#ifdef VOXEL_LOD
+#endif
 #ifdef FLOODFILL
 #endif
 #ifdef LIGHT_VANILLA_BLOCKLIGHT
