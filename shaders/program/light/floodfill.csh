@@ -255,43 +255,52 @@ vec3 entityLightCentroid(ivec3 cell, uint key) {
     return total > 0.0 ? sum / total : vec3(cell) + 0.5;
 }
 
-#if VOXEL_RAY_LOD_MODE == 2
+#if VOXEL_RAY_LOD_MODE == 2 || defined GI_SKY_RAY_COARSE
 /*
  * 8³ の作業グループで、細かい窓のセルから粗いセルの「遮るブロックがある」を作る (lib/light/voxel_lod.glsl)
  * 共有メモリで束ねてから粗いセルごとに 1 回だけ書く。影パスの頂点ごとに atomic で書くと極限で 2〜5 ms 重かった
  * LOD の段 1〜3 は作業グループの格子にそろう (窓の原点が 8 の倍数)
+ * GI_SKY_RAY_COARSE だけの時は、空のレイが読む段 2 だけを作る
  */
+#if VOXEL_RAY_LOD_MODE == 2
 shared uint lodMask1[64];
-shared uint lodMask2[8];
 shared uint lodMask3;
+#endif
+shared uint lodMask2[8];
 
 void buildVoxelCoarse(ivec3 cell) {
     uint lid = gl_LocalInvocationIndex;
     ivec3 local = ivec3(gl_LocalInvocationID);
+    #if VOXEL_RAY_LOD_MODE == 2
     if (lid < 64u) lodMask1[lid] = 0u;
-    if (lid < 8u) lodMask2[lid] = 0u;
     if (lid == 0u) lodMask3 = 0u;
+    #endif
+    if (lid < 8u) lodMask2[lid] = 0u;
     barrier();
     if (isVoxelLodOccluder(unpackVoxelBlockId(imageLoad(voxelBlockImg, cell).r))) {
+        #if VOXEL_RAY_LOD_MODE == 2
         ivec3 l1 = local >> 1;
         atomicOr(lodMask1[l1.x + l1.y * 4 + l1.z * 16], voxelLodChildBit(local & 1));
+        atomicOr(lodMask3, voxelLodChildBit((local >> 2) & 1));
+        #endif
         ivec3 l2 = local >> 2;
         atomicOr(lodMask2[l2.x + l2.y * 2 + l2.z * 4], voxelLodChildBit((local >> 1) & 1));
-        atomicOr(lodMask3, voxelLodChildBit((local >> 2) & 1));
     }
     barrier();
     // 印は揃えたセルの texel の上位 16 bit (下位はエンティティの占有。影パスの後なので書く者はほかにいない)
+    #if VOXEL_RAY_LOD_MODE == 2
     if (all(equal(local & 1, ivec3(0)))) {
         uint m = lodMask1[(local.x >> 1) + (local.y >> 1) * 4 + (local.z >> 1) * 16];
         if (m != 0u) imageAtomicOr(voxelEntityImg, cell, m << VOXEL_LOD_SHIFT);
     }
-    #if VOXEL_RAY_LOD_LEVELS >= 2
+    #endif
+    #if (VOXEL_RAY_LOD_MODE == 2 && VOXEL_RAY_LOD_LEVELS >= 2) || defined GI_SKY_RAY_COARSE
     if (all(equal(local & 3, ivec3(0, 1, 0)))) {
         uint m = lodMask2[(local.x >> 2) + (local.y >> 2) * 2 + (local.z >> 2) * 4];
         if (m != 0u) imageAtomicOr(voxelEntityImg, cell, m << VOXEL_LOD_SHIFT);
     }
     #endif
-    #if VOXEL_RAY_LOD_LEVELS >= 3
+    #if VOXEL_RAY_LOD_MODE == 2 && VOXEL_RAY_LOD_LEVELS >= 3
     if (local == ivec3(0, 0, 1) && lodMask3 != 0u) imageAtomicOr(voxelEntityImg, cell, lodMask3 << VOXEL_LOD_SHIFT);
     #endif
 }
@@ -349,7 +358,7 @@ vec3 registerVoxelLight(ivec3 cell, ivec3 worldCell, uint voxelData, bool inWind
 
 void main() {
     ivec3 cell = ivec3(gl_GlobalInvocationID);
-#if VOXEL_RAY_LOD_MODE == 2
+#if VOXEL_RAY_LOD_MODE == 2 || defined GI_SKY_RAY_COARSE
     // barrier があるので、体積の外で戻る前に全スレッドで呼ぶ (dispatch は体積ちょうどなので外のスレッドは無い)
     buildVoxelCoarse(cell);
 #endif

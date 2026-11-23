@@ -5,6 +5,7 @@
  *   段 3 は 8 揃え + (0,0,1) の texel (同じ texel を 2 つの印が使わないよう、揃えたセルからずらしてある)
  * 粗いセルは「子が 1 つでも遮れば遮る」(保守的)。平均の被覆で遮ると 1 ブロックの壁から光が漏れる
  * 印は deferred の floodfill (program/light/floodfill.csh) が細かい窓から作る。影パスの頂点で書くと、印の atomic だけで極限が 2〜5 ms 重くなった
+ * GI_MODE 3 の空のレイの粗い区間 (GI_SKY_RAY_COARSE、lib/light/trace.glsl traceVoxelSkyCoarse) も段 2 の印を読む。その時は LOD でなくても段 2 だけ作る
  * フル (1) は印を使わない (同じ DDA をフラグを外して呼ぶ)
  */
 #ifndef LIGHT_VOXEL_LOD_GLSL

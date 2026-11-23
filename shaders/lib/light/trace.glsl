@@ -489,6 +489,80 @@ bool traceVoxelSkyRay(vec3 originVoxel, vec3 dir, float maxDist) {
 #endif
 }
 
+#ifdef GI_SKY_RAY_COARSE
+// 空の区間の粗いセル (ブロック)。細かい窓は LOD の段 2 の印の 4 ブロックの立方体、窓の外は窓の外のボクセルの 1 texel
+const vec3 SKY_COARSE_FINE_CELL = vec3(4.0);
+const vec3 SKY_COARSE_FAR_CELL = vec3(4.0, 2.0, 4.0);
+// 区間の始まりのセルを決める点を、境目 (窓の面) からレイの先へずらす量 (ブロック)
+const float SKY_COARSE_EPS = 1e-3;
+
+/*
+ * 区間 [tStart, tEnd] を粗いセルの DDA で辿り、中に遮るブロックが 1 つでもあるセルに入ったら true (保守側)
+ * far: 窓の外のボクセルの texel で辿る (o は窓の外のセルの座標)。そうでなければ細かい窓の段 2 の印 (o は細かい窓の座標)
+ * 歩ごとの判定は texel が 0 でないかだけ。空の塊を飛ばす形 (lib/light/voxel_far.glsl traceVoxelFar のコメント) と違い、塊の中を細かく辿り直さない
+ */
+bool traceSkyCoarseSegment(vec3 o, vec3 dir, float tStart, float tEnd, bool far) {
+    vec3 size = far ? SKY_COARSE_FAR_CELL : SKY_COARSE_FINE_CELL;
+    ivec3 q = ivec3(floor((o + dir * (tStart + SKY_COARSE_EPS)) / size));
+    ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
+    vec3 tDelta = size / max(abs(dir), vec3(1e-7));
+    vec3 rdInv = vec3(stepDir) / max(abs(dir), vec3(1e-7));
+    vec3 tMax = ((vec3(q) + vec3(greaterThan(stepDir, ivec3(0)))) * size - o) * rdInv;
+    ivec3 limit = ivec3(VOXEL_SIZE) >> 2;
+#if VOXEL_FAR_RANGE > 0
+    if (far) limit = ivec3(VOXEL_FAR_SIZE >> 2, (voxelFarHeight() + 1) >> 1, VOXEL_FAR_SIZE >> 2);
+#endif
+    int maxSteps = int((tEnd - tStart) * dot(abs(dir), 1.0 / size)) + 4;
+    float t = tStart;
+    for (int i = 0; i < maxSteps && t < tEnd; i++) {
+        if (any(lessThan(q, ivec3(0))) || any(greaterThanEqual(q, limit))) return false;
+#if VOXEL_FAR_RANGE > 0
+        uint m = far ? texelFetch(voxelFarSampler, q, 0).r
+                     : texelFetch(voxelEntitySampler, voxelLodTexel(q << 2, 2), 0).r >> VOXEL_LOD_SHIFT;
+#else
+        uint m = texelFetch(voxelEntitySampler, voxelLodTexel(q << 2, 2), 0).r >> VOXEL_LOD_SHIFT;
+#endif
+        if (m != 0u) return true;
+        t = minOf(tMax);
+        if (tMax.x == t) { q.x += stepDir.x; tMax.x += tDelta.x; }
+        else if (tMax.y == t) { q.y += stepDir.y; tMax.y += tDelta.y; }
+        else { q.z += stepDir.z; tMax.z += tDelta.z; }
+    }
+    return false;
+}
+
+/*
+ * GI_MODE 3 の空のレイの、照り返しが届く距離より先 [tStart, tEnd] (細かいトレースで何にも当たらなかった残り)。空を遮るものがあれば true
+ * 細かく辿ると空の長さ 128 で極限が 20 ms 近く重くなった。照り返しを返さない区間なので、粗いセルの「中に何かある」で遮る
+ * 区間の始まりのセルは細かく辿った所も含むので、境目の壁は抜けない
+ * 窓の外の着色点のレイは窓へ入ってまた出ることがあるので、窓の外 -> 細かい窓 -> 窓の外の 3 区間を順に辿る
+ */
+bool traceVoxelSkyCoarse(vec3 originVoxel, vec3 dir, float tStart, float tEnd) {
+    dir = normalize(dir);
+    // 細かい窓 [0, VOXEL_SIZE] に入る t と出る t
+    vec3 inv = 1.0 / mix(dir, vec3(1e-7), lessThan(abs(dir), vec3(1e-7)));
+    vec3 t0 = (vec3(0.0) - originVoxel) * inv;
+    vec3 t1 = (vec3(VOXEL_SIZE) - originVoxel) * inv;
+    float tIn = maxOf(min(t0, t1));
+    float tOut = minOf(max(t0, t1));
+    if (tIn >= tOut) { tIn = tEnd; tOut = tEnd; }
+#if VOXEL_FAR_RANGE > 0
+    vec3 farO = originVoxel + vec3(voxelFarCell(ivec3(0)));
+    for (int k = 0; k < 3; k++) {
+        float a = k == 0 ? tStart : max(tStart, k == 1 ? tIn : tOut);
+        float b = k == 0 ? min(tEnd, tIn) : (k == 1 ? min(tEnd, tOut) : tEnd);
+        if (a >= b) continue;
+        if (traceSkyCoarseSegment(k == 1 ? originVoxel : farO, dir, a, b, k != 1)) return true;
+    }
+    return false;
+#else
+    float a = max(tStart, tIn);
+    float b = min(tEnd, tOut);
+    return a < b && traceSkyCoarseSegment(originVoxel, dir, a, b, false);
+#endif
+}
+#endif
+
 /*
  * 画面空間の接触影 (深度バッファのレイマーチ)。1 = 遮蔽なし
  * ボクセルに入らない細部 (手・小さいエンティティ・植物・ランタンの鎖等) を補う
