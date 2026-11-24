@@ -44,6 +44,8 @@ REFLECTOR_MAPS = ROOT / "tools" / "reflector_maps.json"
 # lib/buffers/block_data.glsl の REFLECTOR_MAP_BLOCKS / REFLECTOR_MAP_VEC4S と同じ値
 REFLECTOR_MAP_BLOCKS = 5
 REFLECTOR_MAP_VEC4S = 55
+# 1 つの switch の case の数の上限 (NVIDIA は 256 を越えると全部の case が 0 を返す)
+SWITCH_CASES = 128
 
 # この刻み (sRGB 8bit) で同じになる色は 1 つの ID にまとめる。照り返しの色にはこれで十分
 COLOR_QUANT = 4
@@ -890,16 +892,22 @@ def render_reflector_map_data(maps: dict[str, dict]) -> str:
         "#ifndef LIGHT_REFLECTOR_MAP_DATA_GLSL",
         "#define LIGHT_REFLECTOR_MAP_DATA_GLSL",
         "",
+        "// NVIDIA の GLSL は 1 つの switch に case が 256 個より多いと、どの case も 0 を返す (コンパイルは通る)。SWITCH_CASES 個ずつの switch に分ける",
         "uvec4 reflectorMapStatic(int j) {",
-        "    switch (j) {",
     ]
+    cases = []
     for b, (block_id, m) in enumerate(sorted(maps.items(), key=lambda kv: int(kv[0]))):
         words = reflector_map_words(m)
         for k in range(REFLECTOR_MAP_VEC4S):
             w = words[k * 4:k * 4 + 4]
             if any(w):
-                lines.append(f"        case {b * REFLECTOR_MAP_VEC4S + k}: return uvec4(" + ", ".join(f"0x{x:08X}u" for x in w) + ");")
-    lines += ["    }", "    return uvec4(0u);", "}", "", "#endif", ""]
+                cases.append((b * REFLECTOR_MAP_VEC4S + k, "uvec4(" + ", ".join(f"0x{x:08X}u" for x in w) + ")"))
+    for start in range(0, len(cases), SWITCH_CASES):
+        chunk = cases[start:start + SWITCH_CASES]
+        lines += [f"    if (j <= {chunk[-1][0]}) {{" if start + SWITCH_CASES < len(cases) else "    {", "        switch (j) {"]
+        lines += [f"            case {j}: return {v};" for j, v in chunk]
+        lines += ["        }", "    }"]
+    lines += ["    return uvec4(0u);", "}", "", "#endif", ""]
     return "\n".join(lines)
 
 
