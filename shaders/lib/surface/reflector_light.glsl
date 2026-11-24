@@ -473,6 +473,7 @@ struct ReflectorReceiver {
     vec3 N;
     float skipStart;
     float pick;
+    float chainPick; // 鏡 2 枚の経路の組を選ぶ乱数 (0-1)
     bool volume;
     vec3 view;
     vec2 phase;
@@ -484,6 +485,7 @@ ReflectorReceiver reflectorSurface(vec3 xVox, vec3 N, float skipStart, float pic
     r.N = N;
     r.skipStart = skipStart;
     r.pick = pick;
+    r.chainPick = 0.5;
     r.volume = false;
     r.view = vec3(0.0);
     r.phase = vec2(0.0);
@@ -535,126 +537,116 @@ float reflectorSunVisibility(vec3 qPlayer, vec3 n) {
     float z = shadowClipToDepth(clip.z) - SHADOW_CONSTANT_BIAS * texel * shadowDepthPerBlock();
     return shadowCompareBilinear(shadowtex1, uv, z);
 }
+#endif
 
 /*
- * 点 from から向き d へ、軸 a の面 (反射体は s の側) を REFLECTOR_DISTANCE 枚まで辿り、最初の反射体の面を h に入れる。
- * 光を遮る固体に当たるか見つからなければ false
+ * 点 from から鏡像へ向かう線 (target、directional は向き) の軸 a の面 (反射体は side の側) を start から count 枚辿り、最初の反射体の面を h に入れる。
+ * 光を遮る固体に当たるか見つからなければ false。太陽とブロックライトの面探しを 1 か所にする (呼ぶ所ごとに本文が展開される)
  */
-bool reflectorFindDirectional(vec3 from, vec3 d, int a, float s, out ReflectorHit h) {
-    float start = s > 0.0 ? floor(from[a]) + 1.0 : floor(from[a]);
-    int steps = min(int(float(REFLECTOR_DISTANCE) * abs(d[a])) + 1, REFLECTOR_DISTANCE);
-    for (int i = 0; i < steps; i++) {
-        float plane = start + s * float(i);
-        int st = reflectorProbe(from, d, true, a, s, plane, h);
+bool reflectorWalk(vec3 from, vec3 target, bool directional, int a, float side, float start, int count, out ReflectorHit h) {
+    h.q = from;
+    h.cell = ivec3(0);
+    h.id = 0;
+    h.kind = REFLECTOR_KIND_NONE;
+    for (int i = 0; i < count; i++) {
+        float plane = start + side * float(i);
+        int st = reflectorProbe(from, target, directional, a, side, plane, h);
         if (st == 2) return false;
-        if (st == 3) return true;
-        if (st == 0) st = reflectorProbePane(from, d, true, a, plane + 0.5 * s, h);
-        if (st == 1) return true;
+        if (st == 0) st = reflectorProbePane(from, target, directional, a, plane + 0.5 * side, h);
+        if (st != 0) return true;
     }
     return false;
 }
 
 #if defined REFLECTOR_REREFLECT && !defined REFLECTOR_LIGHT_LITE
+#define REFLECTOR_SUN_CHAIN_PATHS
 // 鏡 2 枚の経路 (鏡 2 -> 鏡 1 -> 受ける点) の組の数。縦の面どうし 4 x 3 (同じ面は続けて当たらない)
 const int REFLECTOR_SUN_CHAINS = 12;
-#else
-const int REFLECTOR_SUN_CHAINS = 0;
-#endif
 
-/*
- * 太陽・月の反射光 (受ける面の照度)
- * 経路 0-4: 鏡 1 枚。面の外向きの法線 n ごとに、光の向き L を面で鏡映した向き dir (受ける点から面へ向かう向き) へ軸方向の面を辿る
- * 経路 5 以降 (chain が 2 の時、REFLECTOR_REREFLECT): 鏡 2 枚。光は鏡 2 で向き L2 = L を鏡 2 で鏡映した向きになり、鏡 1 で dir になる。
- * 太陽は向きだけの光なので、鏡 2 の位置を知らなくても向きが決まり、受ける点 -> 鏡 1 (向き dir)、鏡 1 -> 鏡 2 (向き L2) と同じ面探しを区間ごとに回すだけで済む
- * 鏡 2 は縦の面だけ (角の 2 面と、向かい合う 2 面。通りの両側のガラスの建物、金属の壁の角)
- */
-vec3 reflectorSun(ReflectorReceiver r, LightSample sun, int chain) {
-    int paths = chain > 1 ? 5 + REFLECTOR_SUN_CHAINS : 5;
-    int first, last;
-    float weight;
-    reflectorPickRange(r.pick, paths, first, last, weight);
-    vec3 sum = vec3(0.0);
-    for (int p = first; p < last; p++) {
-        int f1 = p;
-        int f2 = -1;
-        if (p >= 5) {
-            int c = p - 5;
-            f2 = c / 3;
-            int o = c - f2 * 3;
-            f1 = o >= f2 ? o + 1 : o;
-        }
-        // 鏡 1 から見て光の来る向き
-        vec3 L1 = sun.direction;
-        vec3 n2 = vec3(0.0);
-        float cos2 = 1.0;
-        if (f2 >= 0) {
-            n2 = reflectorFaceNormal(f2);
-            cos2 = dot(n2, sun.direction);
-            if (cos2 <= REFLECTOR_MIN_COS) continue;
-            L1 = sun.direction - 2.0 * cos2 * n2;
-        }
-        vec3 n1 = reflectorFaceNormal(f1);
-        float cosI = dot(n1, L1);
-        if (cosI <= REFLECTOR_MIN_COS) continue;
-        vec3 dir = L1 - 2.0 * cosI * n1;
-        float cosR = r.volume ? reflectorPhase(r, dir) : dot(r.N, dir);
-        if (!r.volume && cosR <= REFLECTOR_MIN_COS) continue;
-        // 区間 0: 受ける点 -> 鏡 1 (向き dir)、区間 1: 鏡 1 -> 鏡 2 (向き L1)
-        vec3 from = r.xVox;
-        vec3 d = dir;
-        vec3 n = n1;
-        int axis = reflectorFaceAxis(f1);
-        float cosIn = cosI;
-        float pathLen = 0.0;
-        vec3 e = vec3(weight * cosR);
-        int segments = f2 >= 0 ? 2 : 1;
-        ReflectorHit h;
-        bool ok = true;
-        for (int s = 0; s < segments; s++) {
-            if (abs(d[axis]) < 1e-3 || !reflectorFindDirectional(from, d, axis, -n[axis], h)) { ok = false; break; }
-            pathLen += length(h.q - from);
-            float spread = sqrt(sqr(reflectorSpread(h.kind)) + sqr(SUN_ANGULAR_RADIUS));
-            vec3 refl = reflectorFootprint(h, axis, n[axis], pathLen * spread, pathLen, pathLen, SUN_ANGULAR_RADIUS, cosIn);
-            if (maxOf(refl) <= 0.0) { ok = false; break; }
-            float skip = s == 0 ? r.skipStart : 0.0;
-            vec3 vis = traceVisibility(from, h.q - d * REFLECTOR_FACE_OFFSET, reflectorTraceFlags(), 0.5, skip, 0.0);
-            if (maxOf(vis) <= 0.0) { ok = false; break; }
-            e *= refl * vis;
-            from = h.q + n * REFLECTOR_FACE_OFFSET;
-            d = L1;
-            n = n2;
-            axis = reflectorFaceAxis(max(f2, 0));
-            cosIn = cos2;
-        }
-        if (!ok) continue;
-        // 最後の鏡の面の太陽の可視率 (n は次の区間の値に進んでいるので、最後の鏡の法線を選び直す)
-        vec3 nLast = f2 >= 0 ? n2 : n1;
-        vec3 qPlayer = voxelToPlayer(h.q);
-        float sunVis = reflectorSunVisibility(qPlayer, nLast) * getCloudShadow(qPlayer);
-        sum += sun.irradiance * e * sunVis;
-    }
-    return sum;
+// 組 c の鏡 1 の面 f1 と鏡 2 の面 f2
+void reflectorChainFaces(int c, out int f1, out int f2) {
+    f2 = c / 3;
+    int o = c - f2 * 3;
+    f1 = o >= f2 ? o + 1 : o;
+}
+
+// 組 c の光が向きの上で受ける点に届くか (面の向きと光の cos だけ。面探しはしない)
+bool reflectorChainOpen(ReflectorReceiver r, vec3 L, int c) {
+    int f1, f2;
+    reflectorChainFaces(c, f1, f2);
+    vec3 n2 = reflectorFaceNormal(f2);
+    float cos2 = dot(n2, L);
+    if (cos2 <= REFLECTOR_MIN_COS) return false;
+    vec3 L1 = L - 2.0 * cos2 * n2;
+    vec3 n1 = reflectorFaceNormal(f1);
+    float cosI = dot(n1, L1);
+    if (cosI <= REFLECTOR_MIN_COS) return false;
+    return r.volume || dot(r.N, L1 - 2.0 * cosI * n1) > REFLECTOR_MIN_COS;
 }
 #endif
 
-#ifdef REFLECTOR_BLOCKLIGHT
 /*
- * ブロックライトの反射光。ビンの明るい REFLECTOR_BLOCKLIGHT_COUNT 個の光源を、面の向き ±x ±z ごとに面の位置で鏡映して辿る
- * 光源が受信点と同じ側にある面だけが鏡になるので、面は受信点と光源の両方より先 (反射体の側) に置く
- * 片面の光源 (点灯したかまど) は、光が当たる鏡の面の点 (反射点) が口の前にある時だけ光る (lightOneSidedGate)
- * 鏡 2 枚の経路は持たない (鏡像の点が 2 枚の面の位置で決まり、面の組ごとに探すと光源 x 面 x 面の探しになる)
+ * 受ける点 r の反射光の照度。REFLECTOR_STRENGTH 込み。chain: 太陽の鏡の枚数の上限 (2 で REFLECTOR_REREFLECT の鏡 2 枚の経路も)
+ * 体積の端は面を引けないので弱める
+ *
+ * 経路 (1 つのループで面探し・縁と模様・遮蔽のトレースを 1 か所ずつにする。太陽とブロックライトで別に書くと本文が倍になり、
+ * 極限で deferred10 が NVIDIA の最適化の打ち切りを越えた):
+ * - 0-4 太陽・月の鏡 1 枚。面の外向きの法線 n ごとに、光の向き L を面で鏡映した向き dir (受ける点から面へ向かう向き) へ軸方向の面を辿る
+ * - 5 (chain が 2 の時、REFLECTOR_REREFLECT) 鏡 2 枚。光は鏡 2 で L1 = L を鏡 2 で鏡映した向きになり、鏡 1 で dir になる。
+ *   太陽は向きだけの光なので、鏡 2 の位置を知らなくても向きが決まり、受ける点 -> 鏡 1 (向き dir)、鏡 1 -> 鏡 2 (向き L1) と同じ面探しを区間ごとに回す。
+ *   鏡 2 は縦の面だけ (角の 2 面と、向かい合う 2 面)。12 組のうち向きの上で届く組から 1 つを乱数 (chainPick) で選び、届く組の数を掛ける
+ *   (組ごとに受ける点から面探しをすると鏡 1 枚の経路の 3 倍の重さになる。GI の時間の蓄積が平均する)
+ * - その後 ブロックライト。ビンの明るい REFLECTOR_BLOCKLIGHT_COUNT 個の光源 j と面の向き ±x ±z の組 (j x 4 + k)。面の位置で光源を鏡映した点が鏡像。
+ *   光源が受信点と同じ側にある面だけが鏡になるので、面は受信点と光源の両方より先 (反射体の側) に置く。
+ *   片面の光源 (点灯したかまど) は、光が当たる鏡の面の点 (反射点) が口の前にある時だけ光る (lightOneSidedGate)。
+ *   鏡 2 枚の経路は持たない (鏡像の点が 2 枚の面の位置で決まり、面の組ごとに探すと光源 x 面 x 面の探しになる)
  */
-vec3 reflectorBlockLights(ReflectorReceiver r) {
-    vec3 xVox = r.xVox;
-    vec3 N = r.N;
-    int bin = lightBinIndex(ivec3(floor(xVox)));
+vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
+    float fade = voxelEdgeFade(r.xVox, REFLECTOR_VOLUME_FADE);
+    if (fade <= 0.0) return vec3(0.0);
+#ifdef REFLECTOR_NEAR_MASK
+    // 近くに反射体が無い点 (floodfill が作るビンごとの印) は面を探さない
+    if (!reflectorNear(r.xVox)) return vec3(0.0);
+#endif
+    int sunPaths = 0;
+    vec3 sunDir = vec3(0.0, 1.0, 0.0);
+    vec3 sunIrr = vec3(0.0);
+    int chainIndex = -1;
+    float chainCount = 0.0;
+#if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
+    LightSample sun = getCelestialLight();
+    sunDir = sun.direction;
+    sunIrr = sun.irradiance;
+    if (maxOf(sunIrr) > 0.0) {
+        sunPaths = 5;
+    #ifdef REFLECTOR_SUN_CHAIN_PATHS
+        if (chain > 1) {
+            int open = 0;
+            for (int c = 0; c < REFLECTOR_SUN_CHAINS; c++) open += reflectorChainOpen(r, sunDir, c) ? 1 : 0;
+            if (open > 0) {
+                int want = min(int(r.chainPick * float(open)), open - 1);
+                for (int c = 0; c < REFLECTOR_SUN_CHAINS; c++) {
+                    if (!reflectorChainOpen(r, sunDir, c)) continue;
+                    if (want == 0) { chainIndex = c; break; }
+                    want--;
+                }
+                chainCount = float(open);
+                sunPaths = 6;
+            }
+        }
+    #endif
+    }
+#endif
+    int found = 0;
+#ifdef REFLECTOR_BLOCKLIGHT
+    int bin = lightBinIndex(ivec3(floor(r.xVox)));
     uint count = min(lightBinCount(bin), uint(REFLECTOR_BLOCKLIGHT_CANDIDATES));
     int topIdx[REFLECTOR_BLOCKLIGHT_COUNT];
     float topW[REFLECTOR_BLOCKLIGHT_COUNT];
     for (int j = 0; j < REFLECTOR_BLOCKLIGHT_COUNT; j++) { topIdx[j] = -1; topW[j] = 0.0; }
     for (uint k = 0u; k < count; k++) {
         LightInstance L = lightBinLight(bin, k);
-        float w = luminance(L.colorSize.rgb) * lightFalloff(distance(L.posRadius.xyz, xVox), L.posRadius.w);
+        float w = luminance(L.colorSize.rgb) * lightFalloff(distance(L.posRadius.xyz, r.xVox), L.posRadius.w);
         int ci = int(k);
         for (int j = 0; j < REFLECTOR_BLOCKLIGHT_COUNT; j++) {
             if (w > topW[j]) {
@@ -667,79 +659,152 @@ vec3 reflectorBlockLights(ReflectorReceiver r) {
             }
         }
     }
-    int found = 0;
     for (int j = 0; j < REFLECTOR_BLOCKLIGHT_COUNT; j++) found += topIdx[j] >= 0 ? 1 : 0;
-    // 経路 = 光源 j と面の向き k の組 (c = j x 4 + k)
+#endif
     int first, last;
     float weight;
-    reflectorPickRange(r.pick, found * 4, first, last, weight);
+    reflectorPickRange(r.pick, sunPaths + found * 4, first, last, weight);
     vec3 sum = vec3(0.0);
-    for (int c = first; c < last; c++) {
-        int j = c >> 2;
-        int k = c & 3;
-        LightInstance L = lightBinLight(bin, uint(topIdx[j]));
-        vec3 lp = L.posRadius.xyz;
-        float reach = L.posRadius.w;
-        int a = k < 2 ? 0 : 2;
-        float s = (k & 1) == 0 ? 1.0 : -1.0;
-        // 受ける面が鏡の側へ真後ろを向く (壁の裏の鏡) と、鏡像は面の裏にあって照らさない
-        if (N[a] * s < -0.99) continue;
-        float near = s > 0.0 ? max(xVox[a], lp[a]) : min(xVox[a], lp[a]);
-        float start = s > 0.0 ? floor(near) + 1.0 : ceil(near) - 1.0;
-        int planes = min(int(reach * 0.5) + 1, REFLECTOR_BLOCKLIGHT_PLANES);
-        for (int i = 0; i < planes; i++) {
-            ReflectorHit h;
-            float probePlane = start + s * float(i);
-            int st = reflectorProbe(xVox, lp, false, a, s, probePlane, h);
-            if (st == 2) break;
-            if (st == 0) st = reflectorProbePane(xVox, lp, false, a, probePlane + 0.5 * s, h);
-            if (st == 0) continue;
-            float plane = s > 0.0 ? float(h.cell[a]) : float(h.cell[a] + 1);
-            if (h.kind == REFLECTOR_KIND_PANE) plane = float(h.cell[a]) + 0.5;
-            vec3 image = lp;
-            image[a] = 2.0 * plane - lp[a];
-            vec3 toImage = image - xVox;
-            float dist = length(toImage);
-            if (dist >= reach) break;
-            vec3 dir = toImage / dist;
-            vec3 n = vec3(0.0);
-            n[a] = -s;
-            float cosR = r.volume ? reflectorPhase(r, dir) : sphereLightNdotL(N, dir, dist, lightSourceSize(L));
-            float cosI = dot(n, normalize(lp - h.q));
-            if (cosR <= 0.0 || cosI <= REFLECTOR_MIN_COS) break;
-            // 点光源から面までの距離 D と面から受ける点までの距離 d1 では、光源の広がりの分だけ集光の効きが d1 D / (d1 + D) になる
-            float d1 = length(h.q - xVox);
-            vec3 refl = reflectorFootprint(h, a, n[a], dist * reflectorSpread(h.kind), d1 * (dist - d1) / dist, d1, 0.0, cosI);
-            if (maxOf(refl) <= 0.0) break;
-            vec3 vis = traceVisibility(xVox, h.q - dir * REFLECTOR_FACE_OFFSET, reflectorTraceFlags(), 0.5, r.skipStart, 0.0);
-            if (maxOf(vis) <= 0.0) break;
-            vis *= traceVisibility(h.q + n * REFLECTOR_FACE_OFFSET, lp, reflectorTraceFlags(), 0.5, 0.0, lightEntitySkip(L));
-            sum += L.colorSize.rgb * lightFalloff(dist, reach) * lightOneSidedGate(L, h.q) * refl * (vis * (cosR * weight));
-            break;
-        }
-    }
-    return sum;
-}
+    for (int p = first; p < last; p++) {
+        bool directional = p < sunPaths;
+        // 区間ごとの線: 太陽は向き (target) と面の軸 (axis)・反射体の側 (side)、ブロックライトは光源の位置
+        vec3 target = sunDir;
+        int axis = 0;
+        float side = 1.0;
+        float cosIn = 1.0;
+        vec3 e = vec3(weight);
+        // 鏡 2 枚の経路の 2 区間目
+        vec3 L1 = sunDir;
+        int axis2 = 0;
+        float side2 = 1.0;
+        float cos2 = 1.0;
+        int segments = 1;
+        LightInstance L;
+        L.posRadius = vec4(0.0);
+        L.colorSize = vec4(0.0);
+        if (directional) {
+            int f1 = p;
+            int f2 = -1;
+            if (p == 5) {
+#ifdef REFLECTOR_SUN_CHAIN_PATHS
+                reflectorChainFaces(chainIndex, f1, f2);
 #endif
-
-/*
- * 受ける点 r の反射光の照度。REFLECTOR_STRENGTH 込み。chain: 太陽の鏡の枚数の上限 (2 で REFLECTOR_REREFLECT の鏡 2 枚の経路も)
- * 体積の端は面を引けないので弱める
- */
-vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
-    float fade = voxelEdgeFade(r.xVox, REFLECTOR_VOLUME_FADE);
-    if (fade <= 0.0) return vec3(0.0);
-    vec3 sum = vec3(0.0);
-#if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
-    LightSample sun = getCelestialLight();
-    if (maxOf(sun.irradiance) > 0.0) sum += reflectorSun(r, sun, chain);
-#endif
+                e *= chainCount;
+            }
+            if (f2 >= 0) {
+                vec3 n2 = reflectorFaceNormal(f2);
+                cos2 = dot(n2, sunDir);
+                L1 = sunDir - 2.0 * cos2 * n2;
+                axis2 = reflectorFaceAxis(f2);
+                side2 = -n2[axis2];
+                segments = 2;
+            }
+            vec3 n1 = reflectorFaceNormal(f1);
+            cosIn = dot(n1, L1);
+            if (cosIn <= REFLECTOR_MIN_COS) continue;
+            target = L1 - 2.0 * cosIn * n1;
+            float cosR = r.volume ? reflectorPhase(r, target) : dot(r.N, target);
+            if (!r.volume && cosR <= REFLECTOR_MIN_COS) continue;
+            e *= cosR;
+            axis = reflectorFaceAxis(f1);
+            side = -n1[axis];
+        } else {
 #ifdef REFLECTOR_BLOCKLIGHT
-    sum += reflectorBlockLights(r);
+            int c = p - sunPaths;
+            int k = c & 3;
+            L = lightBinLight(bin, uint(topIdx[c >> 2]));
+            target = L.posRadius.xyz;
+            axis = k < 2 ? 0 : 2;
+            side = (k & 1) == 0 ? 1.0 : -1.0;
+            // 受ける面が鏡の側へ真後ろを向く (壁の裏の鏡) と、鏡像は面の裏にあって照らさない
+            if (r.N[axis] * side < -0.99) continue;
+            // 2 区間目は鏡の点から光源までの遮蔽 (面探しなし)
+            segments = 2;
 #endif
+        }
+        vec3 from = r.xVox;
+        float pathLen = 0.0;
+        ReflectorHit h;
+        vec3 faceN = vec3(0.0);
+        bool ok = true;
+        for (int s = 0; s < segments; s++) {
+            bool find = directional || s == 0;
+            vec3 to = target;
+            vec3 n = vec3(0.0);
+            if (find) {
+                float start;
+                int steps;
+                if (directional) {
+                    if (abs(target[axis]) < 1e-3) { ok = false; break; }
+                    start = side > 0.0 ? floor(from[axis]) + 1.0 : floor(from[axis]);
+                    steps = min(int(float(REFLECTOR_DISTANCE) * abs(target[axis])) + 1, REFLECTOR_DISTANCE);
+                } else {
+                    float near = side > 0.0 ? max(from[axis], target[axis]) : min(from[axis], target[axis]);
+                    start = side > 0.0 ? floor(near) + 1.0 : ceil(near) - 1.0;
+                    steps = min(int(L.posRadius.w * 0.5) + 1, REFLECTOR_BLOCKLIGHT_PLANES);
+                }
+                if (!reflectorWalk(from, target, directional, axis, side, start, steps, h)) { ok = false; break; }
+                n[axis] = -side;
+                faceN = n;
+                // 縁のぼかしの半径・模様の距離・光源の広がり・面の cos と、受ける点から面へ向かう向き
+                float edge, focus, path, lightSpread, cosI;
+                vec3 toFace;
+                if (directional) {
+                    pathLen += length(h.q - from);
+                    edge = pathLen * sqrt(sqr(reflectorSpread(h.kind)) + sqr(SUN_ANGULAR_RADIUS));
+                    focus = pathLen;
+                    path = pathLen;
+                    lightSpread = SUN_ANGULAR_RADIUS;
+                    cosI = cosIn;
+                    toFace = target;
+                } else {
+                    vec3 lp = L.posRadius.xyz;
+                    float plane = side > 0.0 ? float(h.cell[axis]) : float(h.cell[axis] + 1);
+                    if (h.kind == REFLECTOR_KIND_PANE) plane = float(h.cell[axis]) + 0.5;
+                    vec3 image = lp;
+                    image[axis] = 2.0 * plane - lp[axis];
+                    vec3 toImage = image - from;
+                    float dist = length(toImage);
+                    if (dist >= L.posRadius.w) { ok = false; break; }
+                    toFace = toImage / dist;
+                    float cosR = r.volume ? reflectorPhase(r, toFace) : sphereLightNdotL(r.N, toFace, dist, lightSourceSize(L));
+                    cosI = dot(n, normalize(lp - h.q));
+                    if (cosR <= 0.0 || cosI <= REFLECTOR_MIN_COS) { ok = false; break; }
+                    // 点光源から面までの距離 D と面から受ける点までの距離 d1 では、光源の広がりの分だけ集光の効きが d1 D / (d1 + D) になる
+                    float d1 = length(h.q - from);
+                    edge = dist * reflectorSpread(h.kind);
+                    focus = d1 * (dist - d1) / dist;
+                    path = d1;
+                    lightSpread = 0.0;
+                    e *= L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightOneSidedGate(L, h.q) * cosR);
+                }
+                vec3 refl = reflectorFootprint(h, axis, n[axis], edge, focus, path, lightSpread, cosI);
+                if (maxOf(refl) <= 0.0) { ok = false; break; }
+                e *= refl;
+                to = h.q - toFace * REFLECTOR_FACE_OFFSET;
+            }
+            vec3 vis = traceVisibility(from, to, reflectorTraceFlags(), 0.5, s == 0 ? r.skipStart : 0.0, find ? 0.0 : lightEntitySkip(L));
+            if (maxOf(vis) <= 0.0) { ok = false; break; }
+            e *= vis;
+            // 次の区間: 鏡の面から浮かせた点から、太陽は鏡 2 へ (向き L1)、ブロックライトは光源へ
+            from = h.q + n * REFLECTOR_FACE_OFFSET;
+            target = directional ? L1 : target;
+            axis = axis2;
+            side = side2;
+            cosIn = cos2;
+        }
+        if (!ok) continue;
+#if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
+        if (directional) {
+            // 最後の鏡の面の太陽の可視率
+            vec3 qPlayer = voxelToPlayer(h.q);
+            e *= sunIrr * (reflectorSunVisibility(qPlayer, faceN) * getCloudShadow(qPlayer));
+        }
+#endif
+        sum += e;
+    }
     return sum * (fade * REFLECTOR_STRENGTH);
 }
-
 #endif
 
 #endif

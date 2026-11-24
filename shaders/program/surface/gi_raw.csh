@@ -452,6 +452,7 @@ const int REFLECTOR_BOUNCE_NOISE_OFFSET = 64;
  */
 vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise) {
     ReflectorReceiver r = reflectorSurface(playerToVoxel(originPlayer), N, skipStart, -1.0);
+    r.chainPick = noise.w;
     vec3 direct = vec3(0.0);
     vec3 bounce = vec3(0.0);
     vec3 throughput = vec3(1.0);
@@ -472,6 +473,7 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise)
 #endif
         throughput *= giSkyBounceAlbedo(readVoxelAlbedo(readVoxelBlock(ivec3(floor(hv - hn * VOXEL_HIT_INSET))), hb, hn));
         r = reflectorSurface(playerToVoxel(voxelRayOrigin(hp, hn)), hn, TRACE_ENTITY_SKIP_START, fract(noise.z + r1Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + hop)));
+        r.chainPick = fract(noise.w + r1Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + REFLECTOR_HOPS + hop));
     }
     return direct + giBounceGrade(bounce) * GI_EFFECTIVE_STRENGTH;
 }
