@@ -56,6 +56,11 @@ import tempfile
 import threading
 from pathlib import Path
 
+# gen_block_properties が numpy を読み込む。OpenBLAS は import だけで CPU 数に比例したスレッドの領域をコミットする
+# (24 スレッドで約 750MB)。検査の子プロセスごとに積み上がって MemoryError になるので、読み込む前に 1 スレッドにする
+for _blas in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_blas, "1")
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_slots  # noqa: E402
 import gen_block_properties  # noqa: E402
