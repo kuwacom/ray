@@ -14,6 +14,7 @@
 #define IMG_BLOCKLIGHT_RAW
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/gbuffer.glsl"
+//@include "/lib/common/jitter.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/transforms.glsl"
@@ -50,6 +51,7 @@
 #include "/lib/common/color.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
+#include "/lib/common/jitter.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/common/voxel_space.glsl"
@@ -216,7 +218,8 @@ void main() {
     float depth = texelFetch(depthtex1, texel, 0).r;
     if (depth < 1.0 && !isHandDepth(depth)) {
         vec2 uv = (vec2(texel) + 0.5) / viewSize();
-        vec3 playerPos = viewToPlayer(screenToView(vec3(uv, depth)));
+        // タイルを読む deferred30 と同じ面の点に戻さないと、軸面の判定がずれて平面光が重なる
+        vec3 playerPos = viewToPlayer(screenToView(vec3(removeTaaJitter(uv), depth)));
         GBufferData g = readGBuffer(texel);
         // 鏡像の光はレイの方式の補正を受けない (反射率と設定の強さだけで決まる)
         // エンティティの表面は自分の体で遮らないよう、光源の影 (deferred1) と同じく無視する区間を長くする

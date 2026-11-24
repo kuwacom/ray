@@ -127,13 +127,19 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
         bases[k] = o == ivec2(0) ? base0 : (isInVoxelVolume(c) ? reflectorCausticFind(reflectorCausticKey(c, axis, positive)) : -1);
     }
     vec3 e = reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_HEAD, uv, 16) + reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_COARSE, uv, 4);
-    uint d = base0 >= 0 ? lightBins.causticTiles[base0 + 1] : 0u;
-    if (d == 0u) {
+    // 照度だけをつないでも鏡面の代表方向をタイルごとに切り替えると、受け面の格子が見える
+    vec2 f = fract(pc);
+    vec3 sumDir = vec3(0.0);
+    if (maxOf(e) > 0.0) {
         for (int k = 0; k < 4; k++) {
-            if (bases[k] >= 0) d = max(d, lightBins.causticTiles[bases[k] + 1]);
+            if (bases[k] < 0) continue;
+            uint d = lightBins.causticTiles[bases[k] + 1];
+            if (d == 0u) continue;
+            float w = ((k & 1) == 0 ? 1.0 - f.x : f.x) * (k < 2 ? 1.0 - f.y : f.y);
+            sumDir += w * octDecode(vec2(float(d & 255u), float((d >> 8u) & 255u)) / 255.0);
         }
     }
-    if (d != 0u) dir = octDecode(vec2(float(d & 255u), float((d >> 8u) & 255u)) / 255.0);
+    if (dot(sumDir, sumDir) > 0.0) dir = normalize(sumDir);
     return e * (1.0 / REFLECTOR_CAUSTIC_FIXED);
 }
 #endif
