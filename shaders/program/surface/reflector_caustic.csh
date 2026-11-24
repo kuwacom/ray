@@ -202,11 +202,14 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
             bool samePlane = tile == ivec2(0) || (reflectorCausticFullBlock(reflectorBlockId(tc)) &&
                                                   !reflectorCausticFullBlock(reflectorBlockId(tc + ivec3(hn))));
             if (!samePlane) continue;
-            int base = causticClaim(tc, axis, positive);
-            if (base < 0) continue;
             ivec2 start = tile * size;
             vec2 a = max(lo, vec2(start));
             vec2 b = min(hi, vec2(start + size));
+            // どのテクセルも固定小数点で 0 に丸まる足跡に、タイルの枠を使わない
+            vec2 maxShare = min(b - a, vec2(1.0)) / w;
+            if (maxOf(add) * maxShare.x * maxShare.y < 0.5) continue;
+            int base = causticClaim(tc, axis, positive);
+            if (base < 0) continue;
             vec2 share = (b - a) / w;
             uint lum = uint(clamp(directionWeight * share.x * share.y, 1.0, 65535.0));
             atomicMax(lightBins.causticTiles[base + 1], (lum << 16u) | (oct.y << 8u) | oct.x);
