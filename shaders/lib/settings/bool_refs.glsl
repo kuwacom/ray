@@ -74,6 +74,12 @@
 #endif
 #ifdef GENERIC_LIGHT_TEST
 #endif
+#ifdef SHADOW_LOD
+#endif
+#ifdef SHADOW_PROP_LOD
+#endif
+#ifdef SHADOW_BACK_FACE_LOD
+#endif
 #ifdef SHADOW_COLORED
 #endif
 #ifdef ENTITY_SHADOWS

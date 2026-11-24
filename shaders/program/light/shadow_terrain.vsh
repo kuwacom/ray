@@ -60,6 +60,12 @@
 #include "/lib/surface/waving.glsl"
 // END GENERATED includes
 
+// 草・花・作物 (葉・つる・サトウキビ・水中の植物は大きいので残す)
+bool isShadowSmallProp(int blockId) {
+    return blockId == BLOCK_PLANT_SHORT || blockId == BLOCK_PLANT_TALL_LOWER || blockId == BLOCK_PLANT_TALL_UPPER || blockId == BLOCK_CROPS;
+}
+const vec3 SHADOW_DROPPED_CLIP = vec3(2.0, 2.0, 2.0);
+
 in vec2 mc_Entity;
 in vec4 at_midBlock;
 in vec2 mc_midTexCoord;
@@ -91,7 +97,8 @@ void main() {
     glcolor = gl_Color;
     vec2 lm = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;
     skyLight = saturate((lm.y - 1.0 / LIGHTMAP_TEXELS) * LIGHTMAP_TEXELS / LIGHTMAP_RANGE);
-    normalPlayer = mat3(shadowModelViewInverse) * normalize(gl_NormalMatrix * gl_Normal);
+    vec3 normalShadowView = normalize(gl_NormalMatrix * gl_Normal);
+    normalPlayer = mat3(shadowModelViewInverse) * normalShadowView;
     int rawBlockId = int(round(mc_Entity.x));
     blockId = terrainBlockId(stripMetalGate(rawBlockId));
     // 色付き影はブロックライト (floodfill / 光源シャドウ) と同じ透過色の表を使う
@@ -161,7 +168,29 @@ void main() {
     #endif
 #endif
 
+    // 影マップのテクセルより小さい遠くの小物は描かない (ボクセル化は上で済んでいる)
+    // 四角形の 4 頂点が同じ判定になるよう、ブロックの中心のテクセルの大きさで決める
+#ifdef SHADOW_PROP_LOD
+    bool dropProp = isTerrain && isShadowSmallProp(blockId)
+        && shadowTexelWorldSize(playerToShadowClip(playerPos + at_midBlock.xyz / 64.0).xy) > SHADOW_PROP_TEXEL;
+#else
+    const bool dropProp = false;
+#endif
+    /*
+     * 光から見て裏を向いた不透明の面 (洞窟の天井、崖の陰の面) は描かない。Iris は影パスの裏面カリングを外しているので、今は表と同じ面積がラスタされる
+     * 閉じた不透明の形では光からの線は先に表の面に当たるので、深さも shadowcolor も変わらない。切り抜き (葉の上下の面の穴の重なり) と半透明は残す
+     * 影ビューは -z を向くので、法線の z が負なら裏。四角形の 4 頂点は同じ法線
+     */
+#if defined SHADOW_BACK_FACE_LOD && defined PROGRAM_SHADOW_SOLID
+    bool dropBack = normalShadowView.z < 0.0;
+#elif defined SHADOW_BACK_FACE_LOD && defined PROGRAM_SHADOW_FALLBACK
+    bool dropBack = renderStage == MC_RENDER_STAGE_TERRAIN_SOLID && normalShadowView.z < 0.0;
+#else
+    const bool dropBack = false;
+#endif
+
     playerPos = applyWaving(playerPos, blockId, at_midBlock.y < 0.0, skyLight);
     vec3 clip = (shadowProjection * vec4(playerToShadowView(playerPos), 1.0)).xyz;
-    gl_Position = vec4(distortShadowClip(clip), 1.0);
+    // 影マップの外 (clip の範囲外) へ出して、ラスタライズ前に捨てさせる
+    gl_Position = dropProp || dropBack ? vec4(SHADOW_DROPPED_CLIP, 1.0) : vec4(distortShadowClip(clip), 1.0);
 }

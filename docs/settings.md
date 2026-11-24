@@ -117,13 +117,22 @@
 | 設定 | 既定 | 値の候補 |
 |---|---|---|
 | shadowMapResolution | 4096 | 1024, 2048, 3072, 4096, 6144, 8192 |
-| shadowDistance | 192.0 | 64.0, 96.0, 128.0, 160.0, 192.0, 256.0, 320.0, 384.0, 512.0, 768.0, 1024.0 |
+| shadowDistance | 192.0 | 64.0, 96.0, 128.0, 160.0, 192.0, 256.0, 320.0, 384.0, 512.0, 768.0, 1024.0, 1536.0, 2048.0 |
 | shadowDistanceRenderMul | 1.0 | -1.0, 1.0 |
 | entityShadowDistanceMul | 0.5 | 0.25, 0.5, 0.75, 1.0 |
 | sunPathRotation | -30.0 | -60.0, -50.0, -40.0, -30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0 |
+| SHADOW_DISTORT_MODE | 1 | 0, 1 |
+| SHADOW_LOD_MAP_SCALE | 0.7 | 0.5, 0.6, 0.7, 0.8, 0.9, 1.0 |
 | SHADOW_FILTER | 2 | 0, 1, 2 |
 | SHADOW_SAMPLES | 16 | 4, 8, 12, 16, 24, 32 |
 | SHADOW_SOFTNESS | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0 |
+| SHADOW_LOD | ON | ON / OFF |
+| SHADOW_LOD_TEXEL | 0.25 | 0.1, 0.15, 0.25, 0.35, 0.5, 0.75, 1.0 |
+| SHADOW_LOD_BAND | 0.5 | 0.0, 0.25, 0.5, 1.0 |
+| SHADOW_LOD_SAMPLE_DIV | 4 | 1, 2, 4, 8 |
+| SHADOW_PROP_LOD | ON | ON / OFF |
+| SHADOW_PROP_TEXEL | 0.5 | 0.25, 0.5, 0.75, 1.0, 1.5, 2.0 |
+| SHADOW_BACK_FACE_LOD | OFF | ON / OFF |
 | SUN_SHADOW_STRENGTH | 1.0 | 0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0 |
 | MOON_SHADOW_STRENGTH | 1.0 | 0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0 |
 | SHADOW_COLORED | ON | ON / OFF |

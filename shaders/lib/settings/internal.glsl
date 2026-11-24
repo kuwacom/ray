@@ -29,6 +29,13 @@ const int noiseTextureResolution = 256;
     #define VOXEL_FAR_RANGE 512
 #endif
 
+// SHADOW_LOD は影と GI の LOD の総スイッチ。画面ではこれ 1 つで切り替え、個別の切り替えは小画面に置くので、OFF は遠くの小物の省略・影の裏の面の省略・空のレイの粗いセルも外す
+#ifndef SHADOW_LOD
+    #undef SHADOW_PROP_LOD
+    #undef SHADOW_BACK_FACE_LOD
+    #undef GI_SKY_COARSE
+#endif
+
 // reversed shadow culling の非カリング半径。ボクセル体積の水平半径に合わせる
 // shadowDistance がこれより小さいとボクセル化範囲が欠けるので、プロファイルでは常に shadowDistance >= voxelDistance にしている
 /*

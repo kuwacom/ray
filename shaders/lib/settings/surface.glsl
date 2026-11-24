@@ -3,14 +3,24 @@
 
 // 太陽影 / GI (surface モジュール)
 const int shadowMapResolution = 4096; // [1024 2048 3072 4096 6144 8192]
-const float shadowDistance = 192.0; // [64.0 96.0 128.0 160.0 192.0 256.0 320.0 384.0 512.0 768.0 1024.0]
+const float shadowDistance = 192.0; // [64.0 96.0 128.0 160.0 192.0 256.0 320.0 384.0 512.0 768.0 1024.0 1536.0 2048.0]
 const float shadowDistanceRenderMul = 1.0; // [-1.0 1.0]
 const float shadowIntervalSize = 2.0;
 const float entityShadowDistanceMul = 0.5; // [0.25 0.5 0.75 1.0]
 const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0 10.0 20.0 30.0 40.0 50.0 60.0]
+#define SHADOW_DISTORT_MODE 1 // [0 1] 影マップの解像度の割り振り 0=中心に集中 (端で距離の 2 乗に粗くなる) 1=対数 (足元は 0 と同じ細かさで、距離に比例して粗く)
+// 0.7 (使う面積 49%) は、影の距離 2048・解像度 6144 で 1.0 より 1〜1.7 ms 軽い。0.5 にしても軽くなるのは 0.3〜0.7 ms で、128〜2048 ブロックの影が 0.7 の 1.4〜1.5 倍粗くなる
+#define SHADOW_LOD_MAP_SCALE 0.7 // [0.5 0.6 0.7 0.8 0.9 1.0] LOD の時に影マップを使う幅 (SHADOW_DISTORT_MODE 1)。足元の細かさは変えず、真ん中のこの幅だけを使い、外は描かないので影パスが軽くなる。小さいほど軽く、中間から遠くが粗い
 #define SHADOW_FILTER 2 // [0 1 2] 0=ハード 1=PCF 2=PCSS
 #define SHADOW_SAMPLES 16 // [4 8 12 16 24 32]
 #define SHADOW_SOFTNESS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0]
+#define SHADOW_LOD // 影と GI の LOD の総スイッチ (OFF は SHADOW_PROP_LOD・SHADOW_BACK_FACE_LOD・GI_SKY_COARSE も外す、lib/settings/internal.glsl)。遠い画素の影の読みの LOD: テクセルの粗い画素は PCSS の探索をやめ、少ない点の PCF にする (SHADOW_FILTER が PCF か PCSS の時)
+#define SHADOW_LOD_TEXEL 0.25 // [0.1 0.15 0.25 0.35 0.5 0.75 1.0] 影の読みの LOD を始める影マップのテクセルの大きさ (ブロック)。小さいほど近くから省く
+#define SHADOW_LOD_BAND 0.5 // [0.0 0.25 0.5 1.0] LOD の境目を画素ごとにずらす幅 (SHADOW_LOD_TEXEL に対する比)。0 で境目が線になる
+#define SHADOW_LOD_SAMPLE_DIV 4 // [1 2 4 8] LOD の画素の影のサンプル数 = SHADOW_SAMPLES をこの数で割った数 (最低 4)
+#define SHADOW_PROP_LOD // 遠くの小物 (草・花・作物) を影パスで描かない。影マップの 1 テクセルに満たず、書いてもちらつくだけで影パスのラスタが増える
+#define SHADOW_PROP_TEXEL 0.5 // [0.25 0.5 0.75 1.0 1.5 2.0] 小物の影を描かなくなる影マップのテクセルの大きさ (ブロック)。小さいほど近くから省く
+//#define SHADOW_BACK_FACE_LOD // 太陽から見て裏を向いた不透明の地形の面を影パスで描かない (Iris は影パスの裏面カリングを外している)。閉じた形の影は表の面で決まるので変わらないが、表の面が描かれない所 (読み込み中のチャンク) では裏の面が塞いでいた光が抜ける
 #define SUN_SHADOW_STRENGTH 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0] 太陽の影の濃さ 0=影なし 1=真っ暗な影
 #define MOON_SHADOW_STRENGTH 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0] 月 (エンドの光も) の影の濃さ 0=影なし 1=真っ暗な影
 #define SHADOW_COLORED // 半透明ブロックの色付き影

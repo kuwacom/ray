@@ -21,6 +21,7 @@
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/common/shadow_space.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/post/post_internal.glsl"
 //@include "/lib/sky/sky_color.glsl"
@@ -68,6 +69,7 @@
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/common/voxel_space.glsl"
+#include "/lib/common/shadow_space.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/post/velocity.glsl"
@@ -160,7 +162,7 @@ uint farHiddenTap(uint index) {
     float depth = texelFetch(depthtex0, ivec2(clamped * viewSize()), 0).r;
     if (depth >= 1.0 || isHandDepth(depth)) return 0u;
 #ifdef HAS_SUN_SHADOWS
-    if (linearizeDepth(depth) < shadowDistance) return 0u;
+    if (linearizeDepth(depth) < SHADOW_VL_RANGE) return 0u;
 #endif
     return uint((1.0 - smoothstep(0.0, LENS_VIS_OFFSCREEN, outside)) * float(VIS_SCALE) + 0.5);
 }
