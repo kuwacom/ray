@@ -75,7 +75,20 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 // Iris はリテラルしか読めないので VOXEL_VOLUME ごとに書く (VOXEL_SIZE / 8)
-#if VOXEL_VOLUME == 0
+// 粗いセルの印を作る時は各軸 1 グループ多い (ワールドにそろえた格子が窓からはみ出す分、buildVoxelCoarse)
+#if VOXEL_RAY_LOD_MODE == 2 || defined GI_SKY_RAY_COARSE
+    #if VOXEL_VOLUME == 0
+    const ivec3 workGroups = ivec3(17, 9, 17);
+    #elif VOXEL_VOLUME == 1
+    const ivec3 workGroups = ivec3(25, 13, 25);
+    #elif VOXEL_VOLUME == 2
+    const ivec3 workGroups = ivec3(33, 17, 33);
+    #elif VOXEL_VOLUME == 4
+    const ivec3 workGroups = ivec3(33, 33, 33);
+    #else
+    const ivec3 workGroups = ivec3(49, 17, 49);
+    #endif
+#elif VOXEL_VOLUME == 0
     const ivec3 workGroups = ivec3(16, 8, 16);
 #elif VOXEL_VOLUME == 1
     const ivec3 workGroups = ivec3(24, 12, 24);
@@ -259,7 +272,8 @@ vec3 entityLightCentroid(ivec3 cell, uint key) {
 /*
  * 8³ の作業グループで、細かい窓のセルから粗いセルの「遮るブロックがある」を作る (lib/light/voxel_lod.glsl)
  * 共有メモリで束ねてから粗いセルごとに 1 回だけ書く。影パスの頂点ごとに atomic で書くと極限で 2〜5 ms 重かった
- * LOD の段 1〜3 は作業グループの格子にそろう (窓の原点が 8 の倍数)
+ * 作業グループはワールドの 8 の倍数にそろえた格子 (細かい窓の座標 + voxelLodAlign) で、LOD の段 1〜3 はその中にそろう
+ * そろえた格子は窓から最大 7 ブロックはみ出すので、dispatch は各軸 1 グループ多い。窓の外のセルは遮らないとして束ね、印の texel が窓の外なら書かない
  * GI_SKY_RAY_COARSE だけの時は、空のレイが読む段 2 だけを作る
  */
 #if VOXEL_RAY_LOD_MODE == 2
@@ -268,16 +282,18 @@ shared uint lodMask3;
 #endif
 shared uint lodMask2[8];
 
-void buildVoxelCoarse(ivec3 cell) {
+void buildVoxelCoarse(ivec3 aligned) {
     uint lid = gl_LocalInvocationIndex;
     ivec3 local = ivec3(gl_LocalInvocationID);
+    ivec3 cell = aligned - voxelLodAlign();
+    bool inside = isInVoxelVolume(cell);
     #if VOXEL_RAY_LOD_MODE == 2
     if (lid < 64u) lodMask1[lid] = 0u;
     if (lid == 0u) lodMask3 = 0u;
     #endif
     if (lid < 8u) lodMask2[lid] = 0u;
     barrier();
-    if (isVoxelLodOccluder(unpackVoxelBlockId(imageLoad(voxelBlockImg, cell).r))) {
+    if (inside && isVoxelLodOccluder(unpackVoxelBlockId(imageLoad(voxelBlockImg, cell).r))) {
         #if VOXEL_RAY_LOD_MODE == 2
         ivec3 l1 = local >> 1;
         atomicOr(lodMask1[l1.x + l1.y * 4 + l1.z * 16], voxelLodChildBit(local & 1));
@@ -288,6 +304,7 @@ void buildVoxelCoarse(ivec3 cell) {
     }
     barrier();
     // 印は揃えたセルの texel の上位 16 bit (下位はエンティティの占有。影パスの後なので書く者はほかにいない)
+    if (!inside) return;
     #if VOXEL_RAY_LOD_MODE == 2
     if (all(equal(local & 1, ivec3(0)))) {
         uint m = lodMask1[(local.x >> 1) + (local.y >> 1) * 4 + (local.z >> 1) * 16];
@@ -359,7 +376,7 @@ vec3 registerVoxelLight(ivec3 cell, ivec3 worldCell, uint voxelData, bool inWind
 void main() {
     ivec3 cell = ivec3(gl_GlobalInvocationID);
 #if VOXEL_RAY_LOD_MODE == 2 || defined GI_SKY_RAY_COARSE
-    // barrier があるので、体積の外で戻る前に全スレッドで呼ぶ (dispatch は体積ちょうどなので外のスレッドは無い)
+    // barrier があるので、体積の外で戻る前に全スレッドで呼ぶ。印の格子はワールドにそろえるので、スレッドの受け持つセルは floodfill のセルと違う
     buildVoxelCoarse(cell);
 #endif
     if (!isInVoxelVolume(cell)) return;

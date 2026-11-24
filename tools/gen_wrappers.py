@@ -51,6 +51,7 @@ BODIES: dict[str, str] = {
     "shadow_entities.fsh": "light/shadow_entities.fsh",
     "deferred.csh": "light/floodfill.csh",
     "deferred_a.csh": "light/light_bins.csh",
+    "deferred_b.csh": "light/sky_height.csh",
     "deferred1.csh": "light/block_light_trace.csh",
     "deferred2.fsh": "light/block_light_denoise.fsh",
     # sky
@@ -157,7 +158,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "gbuffers_hand_water": shared("surface/gbuffers_translucent", "GBUF_HAND_WATER"),
     "gbuffers_particles_translucent": shared("surface/gbuffers_translucent", "GBUF_PARTICLES_TRANSLUCENT"),
     # deferred
-    "deferred": ["csh", "csh_a"],
+    "deferred": ["csh", "csh_a", "csh_b"],
     "deferred1": ["csh"],
     "deferred2": fullscreen("fsh"),
     "deferred10": ["csh"],
@@ -243,6 +244,10 @@ class Disable:
 DISABLED: list[Disable] = [
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
+    # 空のレイの先の列の高さ場 (lib/settings/internal.glsl の GI_SKY_HEIGHT と同じ条件。properties からは #undef が見えないので親の設定も書く)
+    Disable(("deferred_b",), "#if !defined GI_SKY_HEIGHTFIELD || defined GI_VANILLA_SKYLIGHT || !defined VOXEL_LOD"
+            " || VOXEL_FAR_RANGE == 0 || (GI_MODE == 0 && AO_MODE == 0)", ("world0",)),
+    Disable(("deferred_b",), None, ("world-1", "world1"), "The sky height field is only used where the sky is traced"),
     Disable(("deferred20", "deferred21", "prepare2"), "#if CLOUDS < 2", ("world0",)),
     Disable(("setup1", "setup2", "prepare", "prepare2", "deferred20", "deferred21"), None, ("world-1", "world1"),
             "Dimensions without a sky skip the atmosphere LUTs and clouds"),

@@ -125,7 +125,6 @@ const int LIGHT_CONTACT_STEPS = 8;
 #if VOXEL_RAY_LOD_MODE > 0
 // 着色点のカメラからの距離の段 (lib/light/voxel_lod.glsl)。0 は main と同じ、1 以上は光源の影のレイを簡素にして本数も減らす
 int pixelLodTier = 0;
-float pixelLodOffset = 0.0;
 #endif
 #ifdef VOXEL_RAY_STEP_DEBUG
 layout(rgba16f) uniform image2D debugImg;
@@ -150,14 +149,15 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
     // 片面の光源 (かまど) は口の面のすぐ内側にあり、揺らした終点が口の前のセルへ出る。トレースは終点のセルを判定しないので、
     // 口の前を塞いだ石の向こうの床まで照らしていた。終点を光源のセルの中に留める
     if (L.colorSize.a < 0.0) target = clamp(target, floor(lp) + LIGHT_ONE_SIDED_CELL_MARGIN, floor(lp) + (1.0 - LIGHT_ONE_SIDED_CELL_MARGIN));
-#if VOXEL_RAY_LOD_MODE == 2
-    vec3 vis = pixelLodTier > 0 ? traceVisibilityFar(fromVoxel, target, pixelLodOffset)
-                                : traceVisibility(fromVoxel, target, flags, dither, skipStart, lightEntitySkip(L));
-#elif VOXEL_RAY_LOD_MODE == 1
-    // 遠くはエンティティ・形・色付けを見ない (遮るブロックと葉と遮光ガラスだけ)。同じ関数をフラグだけ替えて 1 回呼ぶ
-    vec3 vis = traceVisibility(fromVoxel, target, pixelLodTier > 0 ? 0u : flags, dither, skipStart, lightEntitySkip(L));
-#endif
 #if VOXEL_RAY_LOD_MODE > 0
+    /*
+     * 光源の影は LOD (2) もフルと同じ。粗いセルで辿ると、窓を出た所で見える扱いになって窓の外の着色点に影が付かず、
+     * 光源の影のレイは光源の届く距離より短いので省ける歩数も小さく、フルより重かった
+     * 中の段はエンティティだけ、遠い段は形・色付けも見ない (遮るブロックと葉と遮光ガラスだけ)。同じ関数をフラグだけ替えて 1 回呼ぶ
+     * 中の段で形を外すと、ハーフブロックの屋根・フェンス・開いた扉から光源の光が漏れる
+     */
+    uint tierFlags = pixelLodTier == 0 ? flags : (pixelLodTier == 1 ? (flags & ~(TRACE_ENTITIES | TRACE_PLAYER)) : 0u);
+    vec3 vis = traceVisibility(fromVoxel, target, tierFlags, dither, skipStart, lightEntitySkip(L));
     // 遠くの接触影は画素より細かいので付けない
     contact = contact && pixelLodTier == 0;
 #else
@@ -290,7 +290,6 @@ void main() {
         int rayDiv = 1;
         #if VOXEL_RAY_LOD_MODE > 0
         // 遠い着色点ほど、確定で追う光源を減らし (追わない光源は追った光源の可視率で近似)、1 本のトレースも簡素にする
-        pixelLodOffset = voxelRayLodOffset(fract(bn.w + 0.25));
         pixelLodTier = voxelRayLodTier(fromVoxel, fract(bn.w + 0.25));
         rayDiv = pixelLodTier == 0 ? 1 : (pixelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE);
         #endif

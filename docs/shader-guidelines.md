@@ -106,7 +106,7 @@ Ray のシェーダーを書くときに、読み込み (Iris の前処理とド
 | image (1 ステージ、1 プログラム) | 8 (NVIDIA。GL の最小保証も 8) | opt-in で 8 以下に抑える ([architecture.md](architecture.md) の「image の宣言は opt-in」) | 同上 |
 | カスタム image (`image.*`) | 16 (Iris) | 16 (空きなし) | `shaders.properties` |
 | colortex | 32 (Iris 1.10.5 から)。Iris 1.10.4 以前と Oculus は 16 | 16 (0〜15。時間で分け合う枠は `lib/buffers/slots.glsl`) | `lib/buffers/formats.glsl`、`validate_shaders.py` (colortex16 以上は失敗) |
-| SSBO (`bufferObject.N`) | 番号 0〜12 (最新の Iris)。Iris 1.7 と Oculus は 0〜8。1 ステージ 16 ブロック (NVIDIA) | 0〜5 | `shaders.properties`、`lib/buffers/`、`validate_shaders.py` |
+| SSBO (`bufferObject.N`) | 番号 0〜12 (最新の Iris)。Iris 1.7 と Oculus は 0〜8。1 ステージ 16 ブロック (NVIDIA) | 0〜8 (6 は ANALOG_SMEAR、7・8 は SHUTTER の時だけ確保。番号の空きは無いので、新しいデータは大きさの自由な既存の番号の後ろに足す。SSBO 3 の後ろに窓の外の光源の表とビン、空のレイの高さ場) | `shaders.properties`、`lib/buffers/`、`validate_shaders.py` |
 | UBO の大きさ | 64 KB (NVIDIA)。GL の最小保証は 16 KB | 使っていない | - |
 | compute のスレッド (1 グループ) | 1024 (NVIDIA) | - | `gl_compile_check.py` が検査する |
 | shared memory (1 グループ) | 48 KB (NVIDIA)。32 KB の GPU もある | - | 同上 |

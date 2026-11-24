@@ -6,7 +6,7 @@
  * 粗いセルは「子が 1 つでも遮れば遮る」(保守的)。平均の被覆で遮ると 1 ブロックの壁から光が漏れる
  * 印は deferred の floodfill (program/light/floodfill.csh) が細かい窓から作る。影パスの頂点で書くと、印の atomic だけで極限が 2〜5 ms 重くなった
  * GI_MODE 3 の空のレイの粗い区間 (GI_SKY_RAY_COARSE、lib/light/trace.glsl traceVoxelSkyCoarse) も段 2 の印を読む。その時は LOD でなくても段 2 だけ作る
- * フル (1) は印を使わない (同じ DDA をフラグを外して呼ぶ)
+ * フル (1) は印を使わない (同じ DDA をフラグを外して呼ぶ)。LOD (2) も光源の影はフルと同じで、粗いセルで辿るのはボクセル GI だけ
  */
 #ifndef LIGHT_VOXEL_LOD_GLSL
 #define LIGHT_VOXEL_LOD_GLSL
@@ -39,6 +39,13 @@ bool isVoxelLodOccluder(int voxelId) {
     return isVoxelOpaque(voxelId) || voxelId == BLOCK_LEAVES || isShapeOccluderWithoutTrace(voxelId);
 }
 
+/*
+ * 粗いセルの区切りをワールドの格子にそろえるずらし。細かい窓の座標 + これが 8 の倍数の所が、ワールドの 8 の倍数の所 (VOXEL_HALF は 8 の倍数)
+ * 窓の座標のまま区切ると、同じワールドの点がカメラが 1 ブロック動くたびに別の粗いセルに入り、粗いセル丸ごとで遮る所が歩くとちらつく
+ * 窓の縁で欠けた粗いセルのうち、印の texel が窓の外に出るものは空として扱う (floodfill.csh が書けない)
+ */
+ivec3 voxelLodAlign() { return getCameraBlock() & 7; }
+
 // 段 l の粗いセル (細かいセルの座標で base) の印の texel
 ivec3 voxelLodTexel(ivec3 base, int lvl) {
     return base + (lvl == 2 ? ivec3(0, 1, 0) : (lvl == 3 ? ivec3(0, 0, 1) : ivec3(0)));
@@ -50,7 +57,12 @@ float voxelRayLodDistance(vec3 voxelPos) { return length(voxelToPlayer(voxelPos)
 // 段の境目のずらし。dither は [0, 1) の画素ごとの乱数
 float voxelRayLodOffset(float dither) { return (dither - 0.5) * float(VOXEL_RAY_LOD_BAND); }
 
-// 0 = 近 (main と同じ), 1 = 中, 2 = 遠。光源の影と GI のレイの本数を段ごとに減らし、フルは判定を省き、LOD は粗いセルで辿る
+/*
+ * 段の境目 (VOXEL_RAY_LOD_NEAR 32 / FAR 64) の理由: 1080p・縦の視野 70 度で 1 ブロックは 32 ブロック先で約 28 画素、64 ブロック先で約 14 画素
+ * NEAR はボクセル GI の照り返しが届く距離 (VOXEL_RAY_LOD_GI_DISTANCE) と同じで、エンティティ (幅 0.6 ブロック前後) の影は 32 より先で 10 数画素になり、
+ * 光源の届く距離 (最大 20 ブロック) を考えると着色点が 32 より遠い時は光源もカメラから離れている。FAR は形 (フェンスの柱 0.25 ブロック) が約 3.5 画素になる所
+ */
+// 0 = 近 (main と同じ), 1 = 中, 2 = 遠。光源の影と GI のレイの本数を段ごとに減らし、光源の影は中でエンティティ、遠で形・色付けも省く。LOD の GI は粗いセルで辿る
 int voxelRayLodTier(vec3 voxelPos, float dither) {
     float d = voxelRayLodDistance(voxelPos) + voxelRayLodOffset(dither);
     return d >= float(VOXEL_RAY_LOD_FAR) ? 2 : (d >= float(VOXEL_RAY_LOD_NEAR) ? 1 : 0);
@@ -111,6 +123,11 @@ float traceVoxelLod(vec3 o, vec3 dir, float tStart, float tEnd, float lodOffset,
     vec3 rdInv = vec3(stepDir) * tDelta;
     vec3 stepPos = vec3(greaterThan(stepDir, ivec3(0)));
     vec3 cam = playerToVoxel(vec3(0.0));
+    // q はワールドにそろえた座標 (細かい窓の座標 + align) の粗いセル
+    ivec3 align = voxelLodAlign();
+    vec3 oa = o + vec3(align);
+    ignoreA += align;
+    ignoreB += align;
     int lvl = 0;
     float s = 1.0;
     ivec3 q = ivec3(0);
@@ -126,13 +143,15 @@ float traceVoxelLod(vec3 o, vec3 dir, float tStart, float tEnd, float lodOffset,
         if (want != lvl) {
             lvl = want;
             s = float(1 << lvl);
-            q = ivec3(floor(p / s));
-            tMax = ((vec3(q) + stepPos) * s - o) * rdInv;
+            q = ivec3(floor((p + vec3(align)) / s));
+            tMax = ((vec3(q) + stepPos) * s - oa) * rdInv;
         }
-        ivec3 base = q << lvl;
-        if (any(lessThan(base, ivec3(0))) || any(greaterThanEqual(base, VOXEL_SIZE))) return -1.0;
+        // 細かい窓の座標のセルの角。窓を出たら -1、縁で欠けたセルは印の texel が窓の中にある時だけ読む
+        ivec3 base = (q << lvl) - align;
+        if (any(lessThanEqual(base + (1 << lvl), ivec3(0))) || any(greaterThanEqual(base, VOXEL_SIZE))) return -1.0;
         float tNext = min(minOf(tMax), tEnd);
-        uint mask = (texelFetch(voxelEntitySampler, voxelLodTexel(base, lvl), 0).r >> VOXEL_LOD_SHIFT) & 0xFFu;
+        ivec3 lodTexel = voxelLodTexel(base, lvl);
+        uint mask = isInVoxelVolume(lodTexel) ? (texelFetch(voxelEntitySampler, lodTexel, 0).r >> VOXEL_LOD_SHIFT) & 0xFFu : 0u;
         if (lvl == 1) {
             if ((ignoreA >> 1) == q) mask &= ~voxelLodChildBit(ignoreA & 1);
             if ((ignoreB >> 1) == q) mask &= ~voxelLodChildBit(ignoreB & 1);
@@ -151,18 +170,6 @@ float traceVoxelLod(vec3 o, vec3 dir, float tStart, float tEnd, float lodOffset,
         t = tNext;
     }
     return -1.0;
-}
-
-// 光源の影の粗いトレース (1 = 見える, 0 = 遮られた)。形・色付け・エンティティは見ない
-vec3 traceVisibilityLod(vec3 fromVoxel, vec3 toVoxel, float lodOffset, int maxSteps) {
-    vec3 delta = toVoxel - fromVoxel;
-    float len = length(delta);
-    if (len < 1e-4) return vec3(1.0);
-    float ends = VOXEL_LOD_END_CELLS * float(1 << VOXEL_RAY_LOD_LEVELS);
-    vec3 n;
-    float t = traceVoxelLod(fromVoxel, delta / len, 0.0, len, lodOffset, ends, len - ends,
-                            ivec3(floor(fromVoxel)), ivec3(floor(toVoxel)), maxSteps, n);
-    return t < 0.0 ? vec3(1.0) : vec3(0.0);
 }
 
 // 粗いセルの当たりのブロック ID。面の裏の細かいセルを最も粗いセルの幅まで辿る (粗いセルの面の直後は空気のことがある)

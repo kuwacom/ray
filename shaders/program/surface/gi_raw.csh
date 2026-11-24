@@ -26,6 +26,7 @@
 //@include "/lib/surface/screen_trace.glsl"
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/reflector_light.glsl"
+//@include "/lib/light/sky_height.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -117,6 +118,7 @@
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflector_light.glsl"
+#include "/lib/light/sky_height.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -319,6 +321,10 @@ vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise)
         vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
         if (dot(dir, geoNormal) <= 0.0) continue;
         if (traceVoxelSkyRay(origin, dir, float(GI_SKY_RAY_DISTANCE))) continue;
+    #ifdef GI_SKY_HEIGHT
+        // 空のレイの長さより先の遠い山・谷の壁は列の高さ場で受ける
+        if (traceSkyHeight(origin, dir, float(GI_SKY_RAY_DISTANCE))) continue;
+    #endif
         sum += giSkyMissRadiance(dir);
         open += 1.0;
     }
@@ -378,7 +384,7 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
 #endif
     vec3 ground = giGroundRadiance(gate);
 #if VOXEL_RAY_LOD_MODE > 0
-    // 遠い着色点ほどレイの本数を減らし、1 本も簡素に辿る (lib/light/trace.glsl traceVoxelRayLod)
+    // 遠い着色点ほどレイの本数を減らす。フルは 1 本を細かいまま辿り、LOD は遠くを粗いセルで辿る (lib/light/trace.glsl traceVoxelRayLod)
     giVoxelLodTier = voxelRayLodTier(playerToVoxel(origin), noise.z);
     giVoxelLodOffset = voxelRayLodOffset(noise.z);
     int sampleDiv = giVoxelLodTier == 0 ? 1 : (giVoxelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE);
@@ -401,6 +407,10 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
         if (hit.a > 0.5) {
             sum += giBounceGrade(hit.rgb);
         } else {
+    #ifdef GI_SKY_HEIGHT
+            // 空のレイの長さより先の遠い山・谷の壁は列の高さ場で受ける (遮っても照り返しは返さない、a = 2 と同じ)
+            if (traceSkyHeight(playerToVoxel(origin), dir, float(GI_SKY_RAY_DISTANCE))) continue;
+    #endif
             sum += giMissRadiance(dir, ground, gate);
             skySum += giSkyMissRadiance(dir);
         }

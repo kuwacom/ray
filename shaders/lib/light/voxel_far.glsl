@@ -7,7 +7,7 @@
  * 置き場所: debugImg の枠を R32UI の 3D に替える (shaders.properties)。1 texel = 4x2x4 セル
  * 書き込み: 影パスの地形の頂点 (四角形に 1 回、細かい窓の外のブロックだけ)。窓の中は細かい窓をそのまま読む。毎フレームクリアして全部書き直す
  * 影パスが範囲を全周描くよう、voxelDistance を lib/settings/internal.glsl で半径に合わせる (影の距離と描画距離が上限)
- * 座標: セル c の xz = 細かい窓のセル - VOXEL_HALF + VOXEL_FAR_RANGE (カメラのブロックからの相対。ワールドの格子にそろう)、y = ワールドの y - 下端 (voxelFarCell)
+ * 座標: セル c の xz = 細かい窓のセル - VOXEL_HALF + VOXEL_FAR_RANGE + カメラのブロックの 4 の剰余 (texel の区切りもワールドの格子にそろう)、y = ワールドの y - 下端 (voxelFarCell)
  */
 #ifndef LIGHT_VOXEL_FAR_GLSL
 #define LIGHT_VOXEL_FAR_GLSL
@@ -33,25 +33,40 @@ const float VOXEL_FAR_FADE = 16.0;
 int voxelFarBottom() { return heightLimit > 0 ? bedrockLevel : VOXEL_FAR_DEFAULT_BOTTOM; }
 int voxelFarHeight() { return heightLimit > 0 ? min(heightLimit, VOXEL_FAR_HEIGHT) : VOXEL_FAR_HEIGHT; }
 
-// 細かい窓のセル -> 窓の外のセル (xz はカメラのブロックからの相対 + VOXEL_FAR_RANGE、y はワールドの下端から)
+/*
+ * xz の texel (4 ブロック) の区切りをワールドの格子にそろえるずらし (カメラのブロックの xz の 4 の剰余)
+ * カメラからの相対のままだと、texel 丸ごとで遮る所 (空のレイの粗い区間) の区切りがカメラと一緒に動き、歩くと遮る範囲が変わった
+ */
+ivec3 voxelFarAlign() {
+    ivec3 b = getCameraBlock() & 3;
+    return ivec3(b.x, 0, b.z);
+}
+
+// 細かい窓のセル -> 窓の外のセル (xz はカメラのブロックからの相対 + VOXEL_FAR_RANGE + voxelFarAlign、y はワールドの下端から)
 ivec3 voxelFarCell(ivec3 cell) {
-    ivec3 c = cell - VOXEL_HALF + VOXEL_FAR_RANGE;
+    ivec3 c = cell - VOXEL_HALF + VOXEL_FAR_RANGE + voxelFarAlign();
     c.y = cell.y - VOXEL_HALF.y + getCameraBlock().y - voxelFarBottom();
     return c;
 }
 
 // voxelFarCell の逆
 ivec3 voxelFarCellToVoxel(ivec3 c) {
-    ivec3 cell = c + VOXEL_HALF - VOXEL_FAR_RANGE;
+    ivec3 cell = c + VOXEL_HALF - VOXEL_FAR_RANGE - voxelFarAlign();
     cell.y = c.y + VOXEL_HALF.y - getCameraBlock().y + voxelFarBottom();
     return cell;
 }
 
 bool isInVoxelFarGrid(ivec3 c) {
-    return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(VOXEL_FAR_SIZE, voxelFarHeight(), VOXEL_FAR_SIZE)));
+    ivec3 r = c - voxelFarAlign();
+    return all(greaterThanEqual(r, ivec3(0))) && all(lessThan(r, ivec3(VOXEL_FAR_SIZE, voxelFarHeight(), VOXEL_FAR_SIZE)));
 }
 
-ivec3 voxelFarTexel(ivec3 c) { return ivec3(c.x >> 2, c.y >> 1, c.z >> 2); }
+/*
+ * xz の範囲は [align, VOXEL_FAR_SIZE + align) なので、最後の texel は最初の texel に巻き戻す (確保の大きさを変えない)
+ * 巻き戻した texel の bit はセルの 4 の剰余で分かれ、最初の texel の bit と重ならない
+ */
+const int VOXEL_FAR_TEXELS_XZ = VOXEL_FAR_SIZE >> 2;
+ivec3 voxelFarTexel(ivec3 c) { return ivec3((c.x >> 2) % VOXEL_FAR_TEXELS_XZ, c.y >> 1, (c.z >> 2) % VOXEL_FAR_TEXELS_XZ); }
 
 uint voxelFarBit(ivec3 c) { return 1u << uint((c.x & 3) | ((c.y & 1) << 2) | ((c.z & 3) << 3)); }
 

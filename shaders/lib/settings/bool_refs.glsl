@@ -94,6 +94,8 @@
 #endif
 #ifdef GI_SKY_COARSE
 #endif
+#ifdef GI_SKY_HEIGHTFIELD
+#endif
 #ifdef GI_HIT_REUSE
 #endif
 #ifdef REFLECTOR_LIGHT
