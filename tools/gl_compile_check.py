@@ -134,6 +134,26 @@ IRIS_WORLD_RESERVED_UNITS = 3
 # Iris のカスタムイメージは 16 枚まで (ShaderProperties の image.*)
 IRIS_MAX_CUSTOM_IMAGES = 16
 
+# Minecraft 26.1 の Iris: ShaderKey 72 本と Sodium 6 パスを Ray の fallback 先に割り付ける
+# それ以外の全画面・compute パスは 1 回。古いローダーの内訳は未調査
+IRIS_26_1_LINKS = {
+    "gbuffers_basic": 3, "gbuffers_line": 1, "gbuffers_textured": 2, "gbuffers_textured_lit": 0,
+    "gbuffers_terrain": 4, "gbuffers_block": 5, "gbuffers_entities": 6, "gbuffers_hand": 5, "gbuffers_particles": 1,
+    "gbuffers_entities_translucent": 4, "gbuffers_block_translucent": 3, "gbuffers_hand_water": 4,
+    "gbuffers_water": 2, "gbuffers_particles_translucent": 1,
+    "gbuffers_damagedblock": 1, "gbuffers_armor_glint": 1, "gbuffers_spidereyes": 4,
+    "gbuffers_skybasic": 2, "gbuffers_skytextured": 2, "gbuffers_clouds": 2,
+    "gbuffers_weather": 1, "gbuffers_lightning": 1, "gbuffers_beaconbeam": 1,
+    "shadow": 8, "shadow_solid": 1, "shadow_cutout": 2, "shadow_water": 2,
+    "shadow_entities": 8, "shadow_block": 1,
+}
+
+
+def estimated_links(name: str, env: vs.Env) -> int:
+    if env.name == "latest" and name.startswith(("gbuffers_", "shadow")) and not name.endswith(".csh") and not name.startswith("shadowcomp"):
+        return IRIS_26_1_LINKS[name]
+    return 1
+
 
 def _gl_types(prefixes: list[str], kinds: list[str]) -> set[int]:
     out: set[int] = set()
@@ -1003,7 +1023,8 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
     printer があれば (--iris-print) Iris の印字の後の本文で測り、最適化の打ち切りを見る
     """
     nonce = uuid.uuid4().hex[:12]
-    seen: set[str] = set()
+    env = env or vs.ENVS[0]
+    seen: dict[tuple[str, str], tuple[float, float, list[float], bool, str | None, str, str | None]] = {}
     total = 0.0
     count = failed = 0
     cliffs: list[str] = []
@@ -1012,6 +1033,8 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
     for cfg_name, ov, worlds in configs:
         disabled = unread_programs(ov, options, env)
         for world in worlds:
+            config_total = weighted = 0.0
+            programs = link_count = 0
             for pname, files in collect_programs(world, flt, sections).items():
                 prog_key = f"{world}/{pname.removesuffix('.csh')}"
                 if prog_key in disabled and not all_programs:
@@ -1020,39 +1043,55 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
                 for f in files:
                     src, lm = vs.build_source(f, ov, options, features, env)
                     stages.append(StageSource(f, vs.STAGE_OF_EXT[f.suffix], src, lm))
-                key = run_key(stages)
-                if key in seen:
-                    continue
-                seen.add(key)
-                line = f"[{(env or vs.ENVS[0]).name}/{cfg_name}] {prog_key:36s} "
-                if printer:
-                    printed = iris_stages(stages, printer, glslang or "", tmpdir)
-                    if printed is None:
-                        failed += 1
-                        print(line + " FAIL (glslang -E)", flush=True)
-                        continue
-                    stages = printed
-                comps, links, ok = [], [], True
-                for i in range(reps):
-                    c, l, o = cold_build_time(stages, f"{nonce}{i}")
-                    comps.append(c)
-                    links.append(l)
-                    ok &= o
-                st = asm_stats(stages, all_stages) if asm and ok else None
-                ok &= not asm or st is not None
-                comp, link = (statistics.median(comps), statistics.median(links)) if reps else (0.0, 0.0)
-                total += comp + link
-                count += 1
-                failed += not ok
+                key = pname, run_key(stages)
+                line = f"[{env.name}/{cfg_name}] {prog_key:36s} "
+                reused = key in seen
+                if not reused:
+                    if printer:
+                        printed = iris_stages(stages, printer, glslang or "", tmpdir)
+                        if printed is None:
+                            failed += 1
+                            print(line + " FAIL (glslang -E)", flush=True)
+                            continue
+                        stages = printed
+                    comps, links, ok = [], [], True
+                    for i in range(reps):
+                        c, l, o = cold_build_time(stages, f"{nonce}{i}")
+                        comps.append(c)
+                        links.append(l)
+                        ok &= o
+                    st = asm_stats(stages, all_stages) if asm and ok else None
+                    ok &= not asm or st is not None
+                    comp, link = (statistics.median(comps), statistics.median(links)) if reps else (0.0, 0.0)
+                    note, warn = cliff_check(stages, st, margin) if printer and st else ("", None)
+                    seen[key] = comp, link, links, ok, st, note, warn
+                    total += comp + link
+                    count += 1
+                    failed += not ok
+                comp, link, links, ok, st, note, warn = seen[key]
                 if reps:
                     line += f"{comp + link:7.2f}s (compile {comp:6.2f} link {link:6.2f}"
                     line += (" all " + " ".join(f"{x:.2f}" for x in links) if reps > 1 else "") + ")"
-                note = ""
-                if printer and st:
-                    note, warn = cliff_check(stages, st, margin)
-                    if warn:
-                        cliffs.append(f"[{cfg_name}] {prog_key}: {warn}")
+                    if ok:
+                        uses = estimated_links(pname, env)
+                        config_total += comp + link
+                        weighted += uses * (comp + link)
+                        link_count += uses
+                        programs += 1
+                        if env.name == "latest":
+                            line += f" x{uses}"
+                if warn and not reused:
+                    cliffs.append(f"[{cfg_name}] {prog_key}: {warn}")
+                if reused:
+                    line += " (reused)"
                 print(line + ("" if ok else "  FAIL") + (f"  [{st}]" if st else "") + (f"  {note}" if note else ""), flush=True)
+            if reps:
+                summary = f"[{env.name}/{cfg_name}] {world}: {programs} programs, cold sum {config_total:.1f}s"
+                if env.name == "latest":
+                    summary += f", {link_count} Iris links, weighted estimate {weighted:.1f}s"
+                else:
+                    summary += ", Iris link counts unknown"
+                print(summary, flush=True)
     shutil.rmtree(tmpdir, ignore_errors=True)
     for c in cliffs:
         print(f"[warn] {c}")
