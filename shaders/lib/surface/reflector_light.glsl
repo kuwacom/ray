@@ -514,13 +514,13 @@ bool reflectorWalk(vec3 from, vec3 target, bool directional, int a, float side, 
 
 #if defined REFLECTOR_REREFLECT && !defined REFLECTOR_LIGHT_LITE
 #define REFLECTOR_SUN_CHAIN_PATHS
-// 鏡 2 枚の経路 (鏡 2 -> 鏡 1 -> 受ける点) の組の数。縦の面どうし 4 x 3 (同じ面は続けて当たらない)
-const int REFLECTOR_SUN_CHAINS = 12;
+// 鏡 2 枚の経路 (鏡 2 -> 鏡 1 -> 受ける点) の組の数。同じ向きの面は続けて当たらない
+const int REFLECTOR_SUN_CHAINS = 5 * 4;
 
 // 組 c の鏡 1 の面 f1 と鏡 2 の面 f2
 void reflectorChainFaces(int c, out int f1, out int f2) {
-    f2 = c / 3;
-    int o = c - f2 * 3;
+    f2 = c / 4;
+    int o = c - f2 * 4;
     f1 = o >= f2 ? o + 1 : o;
 }
 
@@ -754,6 +754,9 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         // 受ける点から見た光の来る向き (鏡 1 の点の向き)
         vec3 recvDir = vec3(0.0, 1.0, 0.0);
         bool ok = true;
+#if defined REFLECTOR_CAUSTIC && !defined REFLECTOR_LIGHT_LITE
+        bool forwardReceiver = r.causticReceiver;
+#endif
         for (int s = 0; s < segments; s++) {
             bool find = directional || s == 0;
             vec3 to = target;
@@ -807,7 +810,11 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     e *= L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightOneSidedGate(L, h.q));
                 }
 #if defined REFLECTOR_CAUSTIC && !defined REFLECTOR_LIGHT_LITE
-                if (directional && segments == 1 && r.causticReceiver && reflectorCausticKind(h.kind)) {
+                if (directional && segments == 2 && s == 0) {
+                    // forward の再反射は、着地レイが当たる金属・鉱物の面を受け持つ
+                    forwardReceiver = forwardReceiver && (h.kind == REFLECTOR_KIND_METAL || h.kind == REFLECTOR_KIND_GEM);
+                }
+                if (directional && s == segments - 1 && forwardReceiver && reflectorCausticKind(h.kind)) {
                     float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
                     float forward = reflectorCausticSourceWeight(h.cell, cutoff) * reflectorCausticPathWeight(path);
                     if (forward >= 1.0) { ok = false; break; }

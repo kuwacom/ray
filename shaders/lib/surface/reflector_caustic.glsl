@@ -23,7 +23,12 @@
 
 #ifdef REFLECTOR_CAUSTIC
 // 上限の全光束が細かい 1 テクセルに重なっても uint に収まるよう、天体光と全体の強さは蓄積に含めない
-const float REFLECTOR_CAUSTIC_FIXED = 8192.0 * min(1.0, 64.0 / float(REFLECTOR_CAUSTIC_CELLS));
+#if defined REFLECTOR_REREFLECT && REFLECTOR_BOUNCES > 0
+const float REFLECTOR_CAUSTIC_MAX_GAIN = 1.0 + max(REFLECTOR_METAL_STRENGTH, REFLECTOR_GEM_STRENGTH);
+#else
+const float REFLECTOR_CAUSTIC_MAX_GAIN = 1.0;
+#endif
+const float REFLECTOR_CAUSTIC_FIXED = 8192.0 * min(1.0, 64.0 / float(REFLECTOR_CAUSTIC_CELLS)) / REFLECTOR_CAUSTIC_MAX_GAIN;
 // ハッシュの添字に残す上位 bit の位置
 const uint REFLECTOR_CAUSTIC_HASH_SHIFT = REFLECTOR_CAUSTIC_SLOTS == 512 ? 23u : (REFLECTOR_CAUSTIC_SLOTS == 1024 ? 22u : 21u);
 // 受ける面の点からセルの中へ入れる量 (ブロック)。深度から戻した位置の誤差でとなりのセルを引かないように

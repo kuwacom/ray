@@ -75,7 +75,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define REFLECTOR_CAUSTIC_TILES 512 // [512 1024 2048] リアルな模様の受け面タイルの容量
 #define REFLECTOR_DISTANCE 32 // [16 24 32 48 64] 太陽・月の反射光が届く距離 (ブロック)。窓の高さ = 地面に落ちる距離 (太陽高度 45 度)
 //#define REFLECTOR_BOUNCE // 反射光が当たった先の照り返し: 反射光に照らされた面が、ほかの光と同じく周りを照らす (高で +0.4〜1.5 ms)。余弦分布のレイが小さな帯にまれに当たる点のノイズが出るので既定は OFF
-#define REFLECTOR_REREFLECT // 反射光の再反射: 太陽・月の反射光がもう 1 枚の反射体の面で反射する (縦の面どうし)
+#define REFLECTOR_REREFLECT // 反射光の再反射: 太陽・月の反射光がもう 1 枚の反射体の面で反射する (縦の面と上面)
 #define REFLECTOR_BOUNCES 2 // [0 1 2 3] 反射光が当たった先で照り返す・再反射する回数の上限。0=最初の反射だけ
 #define REFLECTOR_FOG // 空気中の反射光の光芒: 霧・もやの中で反射光の通り道が光る (VL が ON の時)
 #define REFLECTOR_WATER_FOG // 水中の反射光の光芒: 水の中で反射光の通り道が光る (VL が ON の時)

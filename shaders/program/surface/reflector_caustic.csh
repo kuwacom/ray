@@ -128,7 +128,12 @@ void selectCausticSource(uint index) {
 // 足跡 (テクセル) がこれより大きい光子は粗い段へ。粗い段の足跡の上限 (粗いテクセル)
 const float REFLECTOR_CAUSTIC_FINE_MAX = 3.0;
 const float REFLECTOR_CAUSTIC_COARSE_MAX = 6.0;
-// 光の側から積むのは 1 回の反射まで。2 枚の鏡は平面の経路 (reflectorLightAt) が受け持つ
+// 着地が金属・鉱物なら 2 枚目で平面として返す。ガラスなどは既存の平面の経路 (reflectorLightAt) が受け持つ
+#if defined REFLECTOR_REREFLECT && REFLECTOR_BOUNCES > 0
+const int REFLECTOR_CAUSTIC_HOPS = 2;
+#else
+const int REFLECTOR_CAUSTIC_HOPS = 1;
+#endif
 
 // テクセルの傾きで決まる局所の法線
 vec3 causticNormal(int kind, int id, vec2 uv, vec3 n, vec3 u, vec3 v) {
@@ -276,19 +281,36 @@ void emitCausticSource(uint index) {
     // 天体の色・全体の強さを受光時に掛け、暗い月でも蓄積の刻みを保つ
     vec3 e = reflectorReflectance(kind, id, cell, cosI) * (dot(N, L) * du * du * f.bright * vis);
     vec3 o = q + N * REFLECTOR_FACE_OFFSET;
-    vec3 hv, hn, transmit;
-    int hb;
-    if (!traceVoxelRayWithVisibility(o, r, REFLECTOR_CAUSTIC_DISTANCE, reflectorTraceFlags(), transmit, hv, hn, hb)) return;
-    int a = reflectorCausticAxis(hn);
-    if (a < 0 || !reflectorCausticFullBlock(hb)) return;
-    float path = length(hv - q);
-    float pathWeight = reflectorCausticPathWeight(path);
-    if (pathWeight <= 0.0) return;
-    vec3 xu = causticOnPlane(ou, ru, a, hv[a]);
-    vec3 xv = causticOnPlane(ov, rv, a, hv[a]);
-    float weight = sourceWeight * pathWeight * voxelEdgeFade(hv, REFLECTOR_VOLUME_FADE);
-    e *= transmit * weight;
-    if (maxOf(e) > 0.0) causticDeposit(hv, hn, a, xu, xv, e, -r, 2.0 * sun.angularSize * path);
+    float path = 0.0;
+    for (int hop = 0; hop < REFLECTOR_CAUSTIC_HOPS; hop++) {
+        vec3 hv, hn, transmit;
+        int hb;
+        if (!traceVoxelRayWithVisibility(o, r, REFLECTOR_CAUSTIC_DISTANCE - path, reflectorTraceFlags(), transmit, hv, hn, hb)) return;
+        int a = reflectorCausticAxis(hn);
+        if (a < 0 || !reflectorCausticFullBlock(hb)) return;
+        path += length(hv - q);
+        float pathWeight = reflectorCausticPathWeight(path);
+        if (pathWeight <= 0.0) return;
+        vec3 xu = causticOnPlane(ou, ru, a, hv[a]);
+        vec3 xv = causticOnPlane(ov, rv, a, hv[a]);
+        float weight = sourceWeight * pathWeight * voxelEdgeFade(hv, REFLECTOR_VOLUME_FADE);
+        e *= transmit;
+        if (maxOf(e) <= 0.0) return;
+        causticDeposit(hv, hn, a, xu, xv, e * weight, -r, 2.0 * sun.angularSize * path);
+        if (hop + 1 == REFLECTOR_CAUSTIC_HOPS) break;
+
+        int hitKind = reflectorKind(hb);
+        if (hitKind != REFLECTOR_KIND_METAL && hitKind != REFLECTOR_KIND_GEM) break;
+        ivec3 hitCell = ivec3(floor(hv - hn * REFLECTOR_CAUSTIC_INSET));
+        e *= reflectorReflectance(hitKind, hb, hitCell, dot(-r, hn));
+        r = reflect(r, hn);
+        ru = reflect(ru, hn);
+        rv = reflect(rv, hn);
+        q = hv;
+        o = hv + hn * REFLECTOR_FACE_OFFSET;
+        ou = xu;
+        ov = xv;
+    }
 }
 #endif
 
