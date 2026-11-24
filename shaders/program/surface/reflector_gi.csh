@@ -1,6 +1,7 @@
 /*
- * deferred10_a (compute): 反射体の反射光 (lib/surface/reflector_light.glsl、REFLECTOR_LIGHT)。平らな鏡の経路 (芯) は光の向きと照度で
- * TEX_REFLECTOR_LIGHT (lib/surface/reflector_store.glsl) に書いて deferred30 が光源と同じく受け、散らす標本と照り返しは GI の生値 giRawImg に足す
+ * deferred10_a (compute): 反射体の反射光 (lib/surface/reflector_light.glsl、REFLECTOR_LIGHT)。平らな鏡の経路 (芯) と、
+ * 金属・鉱物のコースティクス (deferred_c が積んだ受ける面のタイル、lib/surface/reflector_caustic.glsl) は光の向きと照度で
+ * TEX_REFLECTOR_LIGHT (lib/surface/reflector_store.glsl) に書いて deferred30 が光源と同じく受け、照り返しは GI の生値 giRawImg に足す
  * (乱数の標本なので GI のデノイズと時間の蓄積で平均する)
  * surface モジュール (lib/surface)
  *
@@ -22,6 +23,7 @@
 //@include "/lib/surface/material.glsl"
 //@include "/lib/surface/reflector_light.glsl"
 //@include "/lib/surface/reflector_store.glsl"
+//@include "/lib/surface/reflector_caustic.glsl"
 //@include "/lib/light/reflector_near.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel_read.glsl"
@@ -110,6 +112,7 @@
 #include "/lib/surface/brdf.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/reflector_store.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -133,16 +136,18 @@ const float REFLECTOR_BOUNCE_SPLIT = 2.0;
 const float REFLECTOR_BOUNCE_DISTANCE = 16.0;
 // 照り返しのレイの乱数の列の位置 (GI のレイの列と重ならないよう後ろへずらす)
 const int REFLECTOR_BOUNCE_NOISE_OFFSET = 64;
-// 散らす標本の乱数の列の位置 (照り返しの後ろ)
-const int REFLECTOR_SCATTER_NOISE_OFFSET = REFLECTOR_BOUNCE_NOISE_OFFSET + 8;
+#ifdef REFLECTOR_CAUSTIC
+// コースティクスの照度を光源の向きに垂直な照度に直す時の、受ける面の cos の下限 (かすめる光で割りすぎない)
+const float REFLECTOR_CAUSTIC_MIN_COS = 0.2;
+#endif
 
 /*
  * 反射光の経路 (ほかの光の照り返しと同じ扱い)
- * 回 0: 着色点が受ける反射光。平らな鏡の経路 (芯) は全部求めて core に光の向きと照度で返し (deferred30 が光源と同じく受ける)、
- *   リアルな模様の散らす標本 (1 つ) は GI の生値に足す
+ * 回 0: 着色点が受ける反射光。平らな鏡の経路 (芯) は全部求めて core に光の向きと照度で返す (deferred30 が光源と同じく受ける)
  * 回 1 以降 (REFLECTOR_BOUNCE): 前の点から余弦分布のボクセルのレイを 1 本飛ばし、当たった面が受ける反射光 x その面のアルベドを照り返しとして足す。
  *   当たった面の経路は向きの上で届くものから重みで 1 つ選ぶ (時間の蓄積で平均)。照り返しは GI と同じ強さと色の調整 (GI_EFFECTIVE_STRENGTH、giBounceGrade、giSkyBounceAlbedo) を受ける
- *   芯は GI の多重反射の履歴に入らないので、SSGI / ボクセル RT で画面に映る当たりもここで数える
+ *   芯は GI の多重反射の履歴に入らないので、SSGI / ボクセル RT で画面に映る当たりもここで数える。
+ *   コースティクスは当たった面のタイルを引く (反射光が実際に積もった所だけが光る)
  * 鏡 2 枚の経路 (REFLECTOR_REREFLECT) も 1 回と数え、回数 (REFLECTOR_BOUNCES) の残りがある所だけ求める
  * 経路の評価は 1 つのループの 1 か所で呼び、重い関数の展開を 1 つにする
  * coreIrr / coreDir: 芯の光源の向きに垂直な照度と、明るさで重みを付けた光の来る向きの和
@@ -154,8 +159,9 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise,
     // 近くに反射体が無ければ照り返しの先も受けない (印の範囲は届く距離より 1 ビン広い)。照り返しのレイを飛ばさない
     if (!reflectorNear(r.xVox)) return vec3(0.0);
     r.split = true;
-    r.scatter = true;
-    r.scatterNoise = vec3(noise.w, fract(noise.xy + r2Sequence(REFLECTOR_SCATTER_NOISE_OFFSET)));
+#ifdef REFLECTOR_CAUSTIC
+    float causticSun = luminance(getCelestialLight().irradiance);
+#endif
     vec3 direct = vec3(0.0);
     vec3 bounce = vec3(0.0);
     vec3 throughput = vec3(1.0);
@@ -180,6 +186,10 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise,
         if (!traceVoxelRay(r.xVox, dir, REFLECTOR_BOUNCE_DISTANCE, hv, hn, hb)) break;
         vec3 hp = voxelToPlayer(hv);
         throughput *= giSkyBounceAlbedo(readVoxelAlbedo(readVoxelBlock(ivec3(floor(hv - hn * VOXEL_HIT_INSET))), hb, hn));
+#ifdef REFLECTOR_CAUSTIC
+        vec3 causticDir;
+        bounce += throughput * reflectorCausticAt(hv, hn, causticDir) * causticSun;
+#endif
         r = reflectorSurface(playerToVoxel(voxelRayOrigin(hp, hn)), hn, TRACE_ENTITY_SKIP_START, fract(noise.z + r1Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + hop)));
     }
     return direct + giBounceGrade(bounce) * (GI_EFFECTIVE_STRENGTH * REFLECTOR_BOUNCE_SPLIT);
@@ -211,6 +221,18 @@ void main() {
         float skip = isEntityMaterial(g.materialId) || g.materialId == MAT_BLOCK_ENTITY ? TRACE_ENTITY_SKIP_START_ENTITY : TRACE_ENTITY_SKIP_START;
         vec3 coreIrr, coreDir;
         vec3 refl = reflectorLightPaths(voxelRayOrigin(playerPos, g.geoNormal), g.geoNormal, skip, giRayNoise(low), coreIrr, coreDir);
+#ifdef REFLECTOR_CAUSTIC
+        // 金属・鉱物の印のある所だけ、受ける面のタイルを引く。面の照度を光の来る向きに垂直な照度に直して芯に足す
+        vec3 xs = playerToVoxel(playerPos);
+        if (reflectorSpreadNear(ivec3(floor(xs)))) {
+            vec3 causticDir;
+            vec3 caustic = reflectorCausticAt(xs, g.geoNormal, causticDir) * luminance(getCelestialLight().irradiance);
+            if (maxOf(caustic) > 0.0) {
+                coreIrr += caustic / max(dot(g.geoNormal, causticDir), REFLECTOR_CAUSTIC_MIN_COS);
+                coreDir += causticDir * luminance(caustic);
+            }
+        }
+#endif
         if (maxOf(coreIrr) > 0.0) {
             float len = length(coreDir);
             core = vec4(hdrToStore(coreIrr), reflectorDirEncode(len > 0.0 ? coreDir / len : g.geoNormal));

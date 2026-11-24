@@ -31,6 +31,14 @@ const int ENTITY_ACC_UINTS = ENTITY_ACC_SIZE * ENTITY_ACC_STRIDE;
 // 近くに反射体があるビンの印の語数 (lib/light/reflector_near.glsl。最大の格子 32x32 の行 x 2 語 = 2048 語の 4 組)
 const int REFLECTOR_NEAR_SET = 2048;
 const int REFLECTOR_NEAR_ALLOC = 4 * REFLECTOR_NEAR_SET;
+/*
+ * 金属・鉱物の反射光のコースティクス (lib/surface/reflector_caustic.glsl)。一覧は [0] が数、後ろに反射体のセル。
+ * タイルは受ける面 (セルと面) ごとのハッシュの枠で、見出し 8 語 + 細かい段 16x16 x RGB + 粗い段 4x4 x RGB
+ */
+const int REFLECTOR_CAUSTIC_LIST_ALLOC = 128;
+const int REFLECTOR_CAUSTIC_SLOTS = 512;
+const int REFLECTOR_CAUSTIC_STRIDE = 8 + 256 * 3 + 16 * 3;
+const int REFLECTOR_CAUSTIC_UINTS = REFLECTOR_CAUSTIC_SLOTS * REFLECTOR_CAUSTIC_STRIDE;
 
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     uint binCount[LIGHT_BINS_ALLOC]; // 登録しようとした数 (容量超過を含む)
@@ -38,6 +46,9 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     uint entityAcc[ENTITY_ACC_UINTS];
     // 近くに反射体があるビンの印 (REFLECTOR_LIGHT)。begin で 0 -> deferred (floodfill) が付ける -> 反射光を受ける点が読む
     uint reflectorNearBits[REFLECTOR_NEAR_ALLOC];
+    // 反射体のコースティクスの一覧とタイル (REFLECTOR_LIGHT)。begin で 0 -> deferred (floodfill) が一覧 -> deferred_c が積む -> deferred10_a が読む
+    uint causticList[REFLECTOR_CAUSTIC_LIST_ALLOC];
+    uint causticTiles[REFLECTOR_CAUSTIC_UINTS];
     // ビンの中身 (キー, lib/light/light_select.glsl)。下位 13 bit が globalLights.lights のインデックス
     // 細かい窓の外の光源 (VOXEL_FAR_RANGE) の表とビンも後ろに置く (lib/light/light_bins.glsl)
     uint binLights[]; // 要素数: LIGHT_BIN_ARRAY_ALLOC

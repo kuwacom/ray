@@ -360,6 +360,12 @@ void markReflectorCell(ivec3 cell, int kind) {
     uint bit = 1u << uint(bin.x & 31);
     if ((atomicOr(lightBins.reflectorNearBits[2 * REFLECTOR_NEAR_SET + word], bit) & bit) == 0u) markReflectorRows(bin, REFLECTOR_NEAR_RADIUS, 0);
     if (kind != REFLECTOR_KIND_METAL && kind != REFLECTOR_KIND_GEM) return;
+#ifdef REFLECTOR_CAUSTIC
+    if (all(lessThanEqual(abs(cell - VOXEL_HALF), ivec3(REFLECTOR_CAUSTIC_RANGE)))) {
+        uint slot = atomicAdd(lightBins.causticList[0], 1u);
+        if (slot < uint(REFLECTOR_CAUSTIC_CELLS)) lightBins.causticList[1u + slot] = uint(cell.x) | (uint(cell.y) << 10u) | (uint(cell.z) << 20u);
+    }
+#endif
     if ((atomicOr(lightBins.reflectorNearBits[3 * REFLECTOR_NEAR_SET + word], bit) & bit) == 0u) markReflectorRows(bin, REFLECTOR_SCATTER_RADIUS, 1);
 }
 #endif

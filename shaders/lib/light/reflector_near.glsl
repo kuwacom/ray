@@ -52,8 +52,19 @@ const int REFLECTOR_NEAR_LIGHT_REACH = 32;
  */
 const int REFLECTOR_NEAR_REACH = REFLECTOR_DISTANCE > REFLECTOR_NEAR_LIGHT_REACH ? REFLECTOR_DISTANCE : REFLECTOR_NEAR_LIGHT_REACH;
 const int REFLECTOR_NEAR_RADIUS = (REFLECTOR_NEAR_REACH + REFLECTOR_NEAR_BIN - 1) / REFLECTOR_NEAR_BIN + 1;
-// 2 組目 (金属・鉱物) の印の範囲 (ビン)。リアルな模様の散らす標本は 16 面 (REFLECTOR_SCATTER_PLANES) までしか辿らない
+// 2 組目 (金属・鉱物) の印の範囲 (ビン)。コースティクスの光子が届く距離 (REFLECTOR_CAUSTIC_DISTANCE) を覆う
 const int REFLECTOR_SCATTER_RADIUS = 3;
+
+#if REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN) && defined REFLECTOR_SUN
+/*
+ * リアルな模様: 金属・鉱物の太陽の反射光を、面のテクセルごとの傾きで光の側から積むコースティクス (lib/surface/reflector_caustic.glsl)。
+ * floodfill がカメラから REFLECTOR_CAUSTIC_RANGE ブロック以内の金属・鉱物のセルを一覧 (lightBins.causticList) に足す
+ */
+#define REFLECTOR_CAUSTIC
+const int REFLECTOR_CAUSTIC_RANGE = 24;
+// 一覧に入れるセルの上限 (deferred_c の workGroups の z と同じ)
+const int REFLECTOR_CAUSTIC_CELLS = 64;
+#endif
 
 int reflectorNearWord(ivec3 b) { return (b.z * REFLECTOR_NEAR_GRID.y + b.y) * REFLECTOR_NEAR_ROW_WORDS + (b.x >> 5); }
 
