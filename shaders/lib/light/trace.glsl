@@ -304,6 +304,7 @@ vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, flo
     return traceVisibilityNear(fromVoxel, toVoxel, flags, dither, entSkipStart, entSkipEnd);
 }
 
+#ifdef TRACE_VOXEL_RAY_VISIBILITY
 vec3 voxelRayCellVisibility(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, ivec3 stepDir, float t0, float t1, uint flags) {
     if (t1 <= t0) return vec3(1.0);
     if ((flags & (TRACE_ENTITIES | TRACE_PLAYER)) != 0u) {
@@ -313,6 +314,7 @@ vec3 voxelRayCellVisibility(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, i
     if ((flags & TRACE_TINT) != 0u && isTintBlock(id)) return voxelCellTransmittance(id, cell, ro, rdInv, t0, t1, flags);
     return vec3(1.0);
 }
+#endif
 
 /*
  * 視線方向のレイが最初に当たる固体ボクセル (反射・GI 用, surface モジュールが使う)
@@ -321,8 +323,12 @@ vec3 voxelRayCellVisibility(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, i
  * 部分形状は常に AABB で判定する (反射に形が映るため)。通常の当たり探しではエンティティは対象外。
  * コースティクスの出射だけ透過率とエンティティも同じ DDA で見て、着地までの区間を二度辿らない
  */
+#ifdef TRACE_VOXEL_RAY_VISIBILITY
 bool traceVoxelRayWithVisibility(vec3 originVoxel, vec3 dir, float maxDist, uint flags, out vec3 transmittance, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     transmittance = vec3(1.0);
+#else
+bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
+#endif
     hitVoxel = originVoxel;
     hitNormal = vec3(0.0, 1.0, 0.0);
     hitBlockId = 0;
@@ -349,10 +355,12 @@ bool traceVoxelRayWithVisibility(vec3 originVoxel, vec3 dir, float maxDist, uint
             hitBlockId = startId;
             return true;
         }
+#ifdef TRACE_VOXEL_RAY_VISIBILITY
         if (flags != 0u) {
             transmittance *= voxelRayCellVisibility(cell, startId, originVoxel, dir, rdInv, stepDir, 0.0, min(minOf(tMax), maxDist), flags);
             if (maxOf(transmittance) < TRACE_MIN_TRANSMITTANCE) return false;
         }
+#endif
     }
 
     for (int i = 0; i < maxSteps; i++) {
@@ -365,7 +373,11 @@ bool traceVoxelRayWithVisibility(vec3 originVoxel, vec3 dir, float maxDist, uint
         if (!isInVoxelVolume(cell)) return false;
 
         int id = fetchVoxelBlockId(cell);
+#ifdef TRACE_VOXEL_RAY_VISIBILITY
         if (id == BLOCK_AIR && flags == 0u) continue;
+#else
+        if (id == BLOCK_AIR) continue;
+#endif
         bool solid = false;
         float tHit = tEnter;
         vec3 n = -vec3(stepDir) * axis;
@@ -376,12 +388,16 @@ bool traceVoxelRayWithVisibility(vec3 originVoxel, vec3 dir, float maxDist, uint
                 solid = true;
                 n = sn;
             }
+#ifdef TRACE_VOXEL_RAY_VISIBILITY
         } else if (id != BLOCK_AIR) {
+#else
+        } else {
+#endif
             solid = isVoxelOpaque(id) || id == BLOCK_LEAVES;
         }
         if (solid) {
             if (tHit >= maxDist) return false;
-#ifdef ENTITY_TRI_OCCLUSION
+#if defined TRACE_VOXEL_RAY_VISIBILITY && defined ENTITY_TRI_OCCLUSION
             if ((flags & (TRACE_ENTITIES | TRACE_PLAYER)) != 0u && traceEntityTriangles(originVoxel, dir, ENTITY_TRI_T_MIN, tHit,
                                                        (flags & TRACE_PLAYER) != 0u, (flags & TRACE_ENTITIES) != 0u)) return false;
 #endif
@@ -390,18 +406,23 @@ bool traceVoxelRayWithVisibility(vec3 originVoxel, vec3 dir, float maxDist, uint
             hitBlockId = id;
             return true;
         }
+#ifdef TRACE_VOXEL_RAY_VISIBILITY
         if (flags != 0u) {
             transmittance *= voxelRayCellVisibility(cell, id, originVoxel, dir, rdInv, stepDir, tEnter, min(minOf(tMax), maxDist), flags);
             if (maxOf(transmittance) < TRACE_MIN_TRANSMITTANCE) return false;
         }
+#endif
     }
     return false;
 }
 
+#ifdef TRACE_VOXEL_RAY_VISIBILITY
+// flags=0 の薄いラッパーでも水のリンク結果が変わるため、出射を求めるパスだけに透過版を持たせる
 bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     vec3 transmittance;
     return traceVoxelRayWithVisibility(originVoxel, dir, maxDist, 0u, transmittance, hitVoxel, hitNormal, hitBlockId);
 }
+#endif
 
 #if VOXEL_RAY_LOD_MODE > 0
 /*
