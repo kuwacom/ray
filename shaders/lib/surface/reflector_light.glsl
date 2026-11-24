@@ -359,10 +359,14 @@ struct ReflectorHit {
 
 /*
  * 反射の点 h から受ける点に届く割合 (面の縁のぼかし x 模様)。REFLECTOR_PATTERN_MODE 1 の金属・鉱物は小さな面の散らばり
+ * REFLECTOR_LIGHT_LITE (霧の光芒。プログラムが include の前に定義する): 縁のぼかしだけ。霧の光の通り道は模様が見えないうえ、模様の本文が大きく、
+ * 光芒のパス (composite1_a) が NVIDIA の最適化の打ち切りを越えた (docs/shader-guidelines.md の「最適化の打ち切り」)
  * edgeRadius: 縁のぼかしの半径 (ブロック)、focus / path / lightSpread は reflectorPattern と同じ
  */
 float reflectorFootprint(ReflectorHit h, int axis, float outward, float edgeRadius, float focus, float path, float lightSpread) {
-#if REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN)
+#ifdef REFLECTOR_LIGHT_LITE
+    return reflectorCoverage(h.cell, axis, h.q, edgeRadius);
+#elif REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN)
     return reflectorScatter(h.kind, h.id, h.cell, axis, outward, h.q, focus, path, lightSpread, edgeRadius);
 #else
     float cover = reflectorCoverage(h.cell, axis, h.q, edgeRadius);
@@ -538,7 +542,7 @@ bool reflectorFindDirectional(vec3 from, vec3 d, int a, float s, out ReflectorHi
     return false;
 }
 
-#ifdef REFLECTOR_REREFLECT
+#if defined REFLECTOR_REREFLECT && !defined REFLECTOR_LIGHT_LITE
 // 鏡 2 枚の経路 (鏡 2 -> 鏡 1 -> 受ける点) の組の数。縦の面どうし 4 x 3 (同じ面は続けて当たらない)
 const int REFLECTOR_SUN_CHAINS = 12;
 #else

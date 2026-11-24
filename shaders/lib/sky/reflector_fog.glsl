@@ -9,6 +9,7 @@
 #define SKY_REFLECTOR_FOG_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/math.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/water_waves.glsl"
 //@include "/lib/sky/fog.glsl"
@@ -30,23 +31,23 @@ vec3 reflectorFogScatter(vec3 dir, float endDist, float noise, bool water) {
     if (len <= 0.0) return vec3(0.0);
     float t = len * noise;
     vec3 p = dir * t;
+    // 粒の散乱の係数 (透過率と区間の長さ込み) と位相。反射光の評価は 1 か所で呼ぶ (呼ぶ所ごとに本文が展開される)
+    vec3 coef = vec3(0.0);
+    vec2 phase = REFLECTOR_FOG_PHASE;
     if (water) {
 #ifdef REFLECTOR_WATER_FOG
-        vec3 e = reflectorLightAt(reflectorVolume(playerToVoxel(p), dir, vec2(WATER_PHASE_G, WATER_PHASE_ISO)), 1);
-        return exp(-waterExtinction() * t) * waterScattering() * e * (len * optVlStrength);
-#else
-        return vec3(0.0);
+        coef = exp(-waterExtinction() * t) * waterScattering() * (len * optVlStrength);
+        phase = vec2(WATER_PHASE_G, WATER_PHASE_ISO);
+#endif
+    } else {
+#if defined REFLECTOR_FOG && defined HAS_SKY
+        vec2 density = fogDensityAt(p, fogMedium());
+        float extinction = density.x + density.y;
+        if (extinction > 1e-7) coef = exp(-extinction * t) * (density.x * FOG_HAZE_TINT + density.y) * (FOG_ALBEDO * FOG_VL_STRENGTH * len);
 #endif
     }
-#if defined REFLECTOR_FOG && defined HAS_SKY
-    vec2 density = fogDensityAt(p, fogMedium());
-    float extinction = density.x + density.y;
-    if (extinction < 1e-7) return vec3(0.0);
-    vec3 e = reflectorLightAt(reflectorVolume(playerToVoxel(p), dir, REFLECTOR_FOG_PHASE), 1);
-    return exp(-extinction * t) * (density.x * FOG_HAZE_TINT + density.y) * e * (FOG_ALBEDO * FOG_VL_STRENGTH * len);
-#else
-    return vec3(0.0);
-#endif
+    if (maxOf(coef) <= 0.0) return vec3(0.0);
+    return coef * reflectorLightAt(reflectorVolume(playerToVoxel(p), dir, phase), 1);
 }
 #endif
 

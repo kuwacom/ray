@@ -10,6 +10,8 @@
 #define IMG_FOG_HISTORY
 // 媒質の量は main の先頭で 1 回だけ求める (lib/sky/fog.glsl の FOG_MEDIUM_ONCE。霧のマーチと反射光の光芒の 2 か所で呼ぶ)
 #define FOG_MEDIUM_ONCE
+// 反射光の光芒は面の模様と再反射を持たない軽い版 (lib/surface/reflector_light.glsl の reflectorFootprint)
+#define REFLECTOR_LIGHT_LITE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/temporal.glsl"
 //@include "/lib/buffers/frame_data.glsl"
