@@ -133,7 +133,7 @@ int causticClaim(ivec3 cell, int axis, bool positive) {
 
 /*
  * 受ける面の点 hv (法線 hn) に光子 e (面に垂直な照度 x 面積、太陽の明るさに対する比) を積む。xu / xv: 隣の光子の同じ面の上の位置
- * 足跡の箱がタイルの外へ出た分は、同じ面の上のとなりのセルのタイルへ。head: 光の来る向き (toLight) を見出しに書く光子
+ * 足跡の箱がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。head: 光の来る向き (toLight) を見出しに書く光子
  */
 void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, bool head) {
     bool positive = hn[axis] > 0.0;
@@ -168,7 +168,9 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
                 ivec3 tc = cell;
                 tc[ua] += tile.x;
                 tc[va] += tile.y;
-                base = causticClaim(tc, axis, positive);
+                bool samePlane = tile == ivec2(0) || (reflectorCausticFullBlock(reflectorBlockId(tc)) &&
+                                                        !reflectorCausticFullBlock(reflectorBlockId(tc + ivec3(hn))));
+                base = samePlane ? causticClaim(tc, axis, positive) : -1;
             }
             if (base < 0) continue;
             float oa = (min(hi.x, float(i + 1)) - max(lo.x, float(i))) / w.x;
@@ -246,15 +248,15 @@ void main() {
     vec3 e = sun.irradiance * (dot(N, L) * du * du * f.bright * vis * REFLECTOR_STRENGTH / sunLum) * reflectorReflectance(kind, id, cell, cosI);
     bool head = ((pi.x | pi.y) & 3) == 0;
     vec3 o = q + N * REFLECTOR_FACE_OFFSET;
-    vec3 hv, hn;
+    vec3 hv, hn, transmit;
     int hb;
-    if (!traceVoxelRay(o, r, REFLECTOR_CAUSTIC_DISTANCE, hv, hn, hb)) return;
+    if (!traceVoxelRayWithVisibility(o, r, REFLECTOR_CAUSTIC_DISTANCE, reflectorTraceFlags(), transmit, hv, hn, hb)) return;
     int a = reflectorCausticAxis(hn);
     if (a < 0 || !reflectorCausticFullBlock(hb)) return;
     float pathWeight = reflectorCausticPathWeight(length(hv - q));
     if (pathWeight <= 0.0) return;
     vec3 xu = causticOnPlane(ou, ru, a, hv[a]);
     vec3 xv = causticOnPlane(ov, rv, a, hv[a]);
-    causticDeposit(hv, hn, a, xu, xv, e * (sourceWeight * pathWeight), -r, head);
+    causticDeposit(hv, hn, a, xu, xv, e * transmit * (sourceWeight * pathWeight), -r, head);
 #endif
 }

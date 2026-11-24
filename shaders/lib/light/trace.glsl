@@ -304,13 +304,25 @@ vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, flo
     return traceVisibilityNear(fromVoxel, toVoxel, flags, dither, entSkipStart, entSkipEnd);
 }
 
+vec3 voxelRayCellVisibility(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, ivec3 stepDir, float t0, float t1, uint flags) {
+    if (t1 <= t0) return vec3(1.0);
+    if ((flags & (TRACE_ENTITIES | TRACE_PLAYER)) != 0u) {
+        uint mask = entityOccupancyForFlags(texelFetch(voxelEntitySampler, cell, 0).r, flags);
+        if (traceSubcells(mask, ro - vec3(cell), dir, rdInv, stepDir, t0, t1)) return vec3(0.0);
+    }
+    if ((flags & TRACE_TINT) != 0u && isTintBlock(id)) return voxelCellTransmittance(id, cell, ro, rdInv, t0, t1, flags);
+    return vec3(1.0);
+}
+
 /*
  * 視線方向のレイが最初に当たる固体ボクセル (反射・GI 用, surface モジュールが使う)
  * 戻り値: true なら hitVoxel に交点 (voxel 空間), hitNormal に面法線, hitBlockId にブロック ID
  * 開始セルは形のあるブロックの時だけ判定する。半透明・植物・光を遮らない光源 (たいまつ等) は素通りする。葉は当たる
- * 部分形状は常に AABB で判定する (反射に形が映るため)。エンティティは対象外
+ * 部分形状は常に AABB で判定する (反射に形が映るため)。通常の当たり探しではエンティティは対象外。
+ * コースティクスの出射だけ透過率とエンティティも同じ DDA で見て、着地までの区間を二度辿らない
  */
-bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
+bool traceVoxelRayWithVisibility(vec3 originVoxel, vec3 dir, float maxDist, uint flags, out vec3 transmittance, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
+    transmittance = vec3(1.0);
     hitVoxel = originVoxel;
     hitNormal = vec3(0.0, 1.0, 0.0);
     hitBlockId = 0;
@@ -337,6 +349,10 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
             hitBlockId = startId;
             return true;
         }
+        if (flags != 0u) {
+            transmittance *= voxelRayCellVisibility(cell, startId, originVoxel, dir, rdInv, stepDir, 0.0, min(minOf(tMax), maxDist), flags);
+            if (maxOf(transmittance) < TRACE_MIN_TRANSMITTANCE) return false;
+        }
     }
 
     for (int i = 0; i < maxSteps; i++) {
@@ -349,7 +365,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         if (!isInVoxelVolume(cell)) return false;
 
         int id = fetchVoxelBlockId(cell);
-        if (id == BLOCK_AIR) continue;
+        if (id == BLOCK_AIR && flags == 0u) continue;
         bool solid = false;
         float tHit = tEnter;
         vec3 n = -vec3(stepDir) * axis;
@@ -360,18 +376,31 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
                 solid = true;
                 n = sn;
             }
-        } else {
+        } else if (id != BLOCK_AIR) {
             solid = isVoxelOpaque(id) || id == BLOCK_LEAVES;
         }
         if (solid) {
             if (tHit >= maxDist) return false;
+#ifdef ENTITY_TRI_OCCLUSION
+            if ((flags & (TRACE_ENTITIES | TRACE_PLAYER)) != 0u && traceEntityTriangles(originVoxel, dir, ENTITY_TRI_T_MIN, tHit,
+                                                       (flags & TRACE_PLAYER) != 0u, (flags & TRACE_ENTITIES) != 0u)) return false;
+#endif
             hitVoxel = originVoxel + dir * tHit;
             hitNormal = n;
             hitBlockId = id;
             return true;
         }
+        if (flags != 0u) {
+            transmittance *= voxelRayCellVisibility(cell, id, originVoxel, dir, rdInv, stepDir, tEnter, min(minOf(tMax), maxDist), flags);
+            if (maxOf(transmittance) < TRACE_MIN_TRANSMITTANCE) return false;
+        }
     }
     return false;
+}
+
+bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
+    vec3 transmittance;
+    return traceVoxelRayWithVisibility(originVoxel, dir, maxDist, 0u, transmittance, hitVoxel, hitNormal, hitBlockId);
 }
 
 #if VOXEL_RAY_LOD_MODE > 0
