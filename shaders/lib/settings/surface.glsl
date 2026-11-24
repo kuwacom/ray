@@ -43,6 +43,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 //#define GI_VANILLA_SKYLIGHT // バニラのスカイライト (ライトマップの空の明るさ) を環境光・空の遮り・GI の重みに使う。OFF は空の光をボクセルのレイだけで決める (洞窟の穴や窓の周りに光が回り込まない)
 #define GI_SKY_RAY_DISTANCE 48 // [32 48 64 96 128 192 256] GI_VANILLA_SKYLIGHT が OFF の時、空を遮るものを探すレイの長さ (ブロック)。より遠くの遮るものは空を遮らない
 #define GI_SKY_COARSE // GI_VANILLA_SKYLIGHT が OFF のボクセル RT で、空のレイの照り返しが届く距離より先を粗いセルで辿る。OFF は細かいセルのまま GI_SKY_RAY_DISTANCE まで辿る (重い)
+#define GI_SKY_HEIGHTFIELD // GI_VANILLA_SKYLIGHT が OFF の時、空のレイの GI_SKY_RAY_DISTANCE より先を列の高さ (一番上の遮るブロック) で窓の外のボクセルの届く範囲まで辿り、遠くの山や谷の壁で空を遮る (VOXEL_FAR_RANGE が 0 では効かない、lib/light/sky_height.glsl)
 #define VOXEL_RAY_LOD_GI_FINE 32 // [16 24 32 48 64] VOXEL_RAY_LOD_MODE が 2 の時、近い着色点のボクセル GI のレイを細かいセルで辿る長さ (ブロック)。その先は粗いセル
 #define GI_GROUND_REPLACE 1.0 // [0.0 0.25 0.5 0.75 1.0] 空の環境光の灰色の地面の照り返しを GI (実際の地面の色) に置き換える割合 0=置き換えない (二重に数える)
 #define GI_RES 2 // [1 2] GI 解像度の分母

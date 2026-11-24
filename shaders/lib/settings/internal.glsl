@@ -169,6 +169,14 @@ const int noiseTextureResolution = 256;
     #endif
 #endif
 
+/*
+ * 空のレイの先を列の高さ場で受ける (GI_SKY_HEIGHTFIELD、lib/light/sky_height.glsl)。高さ場は窓の外のボクセルから作るので VOXEL_FAR_RANGE が要る
+ * 作る deferred_b を止める条件 (tools/gen_wrappers.py の DISABLED) もこれと同じにする
+ */
+#if defined GI_RAY_SKY && VOXEL_FAR_RANGE > 0 && defined GI_SKY_HEIGHTFIELD
+    #define GI_SKY_HEIGHT 1
+#endif
+
 // 光源の明るさを現実の比にする (lib/common/constants.glsl)。カメラの露出 (3 = M、4〜6 = P・A・S) の時だけ効かせる
 #if EXPOSURE_MODE >= 3 && defined EXPOSURE_PHYSICAL_LIGHT
     #define PHYSICAL_LIGHT_ACTIVE 1
