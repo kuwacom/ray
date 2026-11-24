@@ -789,7 +789,11 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                 e *= refl;
                 to = h.q - toFace * REFLECTOR_FACE_OFFSET;
             }
-            vec3 vis = traceVisibility(from, to, reflectorTraceFlags(), 0.5, s == 0 ? r.skipStart : 0.0, find ? 0.0 : lightEntitySkip(L));
+            /*
+             * 細かい窓の中だけで辿る (受ける点と鏡の点は窓の中。窓の外の光源への区間は、窓を出た先を遮りなしとみなす)。
+             * 窓の外の分岐を持つ traceVisibility はリンクが伸びる (GTX 1070、ユーザーの設定で deferred10 の反射光の分の約 2 割)
+             */
+            vec3 vis = traceVisibilityNear(from, to, reflectorTraceFlags(), 0.5, s == 0 ? r.skipStart : 0.0, find ? 0.0 : lightEntitySkip(L));
             if (maxOf(vis) <= 0.0) { ok = false; break; }
             e *= vis;
             // 次の区間: 鏡の面から浮かせた点から、太陽は鏡 2 へ (向き L1)、ブロックライトは光源へ
