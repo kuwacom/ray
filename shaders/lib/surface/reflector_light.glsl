@@ -413,6 +413,8 @@ int reflectorProbe(vec3 x, vec3 lightPos, bool directional, int a, float s, floa
         if (!isPlainSolidBlock(id) && !(id >= 10 && id < 100)) return 0;
 #ifdef REFLECTOR_SPREAD_PATTERN
         // 反射体の無い壁でも、隣の金属・鉱物のブロックから凸面で広がった光が届くので、壁の面の点を返す (3)。これより先は見えない
+        // 周りに金属・鉱物が無いビンの壁は広がりも 0 なので、ほかの固体と同じく止める (広がりの 3x3 を読まない)
+        if (!reflectorSpreadNear(cell)) return 2;
         h.q = q;
         h.cell = cell;
         h.id = id;

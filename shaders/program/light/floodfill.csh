@@ -328,27 +328,21 @@ void buildVoxelCoarse(ivec3 aligned) {
 #endif
 
 #ifdef REFLECTOR_LIGHT
+// bit 0 = 反射体、bit 1 = 金属・鉱物
 shared uint reflectorHere;
 
 /*
  * 作業グループ (ワールドにそろえた 8^3 のビン) に反射体があれば、周り REFLECTOR_NEAR_RADIUS ビンに「近くに反射体がある」の印を付ける (lib/light/reflector_near.glsl)
  * 印の行 (y, z) ごとに 1 スレッドが x の範囲の bit をまとめて立てる。反射体のあるビンは少ないので atomic は少ない
+ * 金属・鉱物があれば 2 組目に周り 1 ビンの印も付ける (リアルな模様の広がり)
  */
-void buildReflectorNear(ivec3 aligned) {
-    uint lid = gl_LocalInvocationIndex;
-    ivec3 cell = aligned - reflectorNearAlign();
-    if (lid == 0u) reflectorHere = 0u;
-    barrier();
-    if (isInVoxelVolume(cell) && reflectorKind(unpackVoxelBlockId(imageLoad(voxelBlockImg, cell).r)) != REFLECTOR_KIND_NONE) atomicOr(reflectorHere, 1u);
-    barrier();
-    const int span = 2 * REFLECTOR_NEAR_RADIUS + 1;
-    if (reflectorHere == 0u || int(lid) >= span * span) return;
-    ivec3 bin = ivec3(gl_WorkGroupID);
-    ivec3 b = ivec3(0, bin.y + int(lid) % span - REFLECTOR_NEAR_RADIUS, bin.z + int(lid) / span - REFLECTOR_NEAR_RADIUS);
+void markReflectorRows(ivec3 bin, int radius, int set, int row) {
+    int span = 2 * radius + 1;
+    ivec3 b = ivec3(0, bin.y + row % span - radius, bin.z + row / span - radius);
     if (b.y < 0 || b.z < 0 || b.y >= REFLECTOR_NEAR_GRID.y || b.z >= REFLECTOR_NEAR_GRID.z) return;
-    int x0 = max(bin.x - REFLECTOR_NEAR_RADIUS, 0);
-    int x1 = min(bin.x + REFLECTOR_NEAR_RADIUS, REFLECTOR_NEAR_GRID.x - 1);
-    int word = reflectorNearWord(b);
+    int x0 = max(bin.x - radius, 0);
+    int x1 = min(bin.x + radius, REFLECTOR_NEAR_GRID.x - 1);
+    int word = set * REFLECTOR_NEAR_SET + reflectorNearWord(b);
     for (int w = 0; w < REFLECTOR_NEAR_ROW_WORDS; w++) {
         int lo = max(x0 - 32 * w, 0);
         int hi = min(x1 - 32 * w, 31);
@@ -356,6 +350,25 @@ void buildReflectorNear(ivec3 aligned) {
         uint bits = (hi - lo == 31 ? 0xFFFFFFFFu : ((1u << uint(hi - lo + 1)) - 1u)) << uint(lo);
         atomicOr(lightBins.reflectorNearBits[word + w], bits);
     }
+}
+
+void buildReflectorNear(ivec3 aligned) {
+    uint lid = gl_LocalInvocationIndex;
+    ivec3 cell = aligned - reflectorNearAlign();
+    if (lid == 0u) reflectorHere = 0u;
+    barrier();
+    if (isInVoxelVolume(cell)) {
+        int kind = reflectorKind(unpackVoxelBlockId(imageLoad(voxelBlockImg, cell).r));
+        if (kind != REFLECTOR_KIND_NONE) atomicOr(reflectorHere, kind == REFLECTOR_KIND_METAL || kind == REFLECTOR_KIND_GEM ? 3u : 1u);
+    }
+    barrier();
+    uint here = reflectorHere;
+    if (here == 0u) return;
+    ivec3 bin = ivec3(gl_WorkGroupID);
+    const int span = 2 * REFLECTOR_NEAR_RADIUS + 1;
+    if (int(lid) < span * span) markReflectorRows(bin, REFLECTOR_NEAR_RADIUS, 0, int(lid));
+    // 2 組目は 3x3 の行を後ろのスレッドが受け持つ
+    if ((here & 2u) != 0u && lid >= 503u) markReflectorRows(bin, 1, 1, int(lid) - 503);
 }
 #endif
 
