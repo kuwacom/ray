@@ -57,6 +57,11 @@ float voxelRayLodDistance(vec3 voxelPos) { return length(voxelToPlayer(voxelPos)
 // 段の境目のずらし。dither は [0, 1) の画素ごとの乱数
 float voxelRayLodOffset(float dither) { return (dither - 0.5) * float(VOXEL_RAY_LOD_BAND); }
 
+/*
+ * 段の境目 (VOXEL_RAY_LOD_NEAR 32 / FAR 64) の理由: 1080p・縦の視野 70 度で 1 ブロックは 32 ブロック先で約 28 画素、64 ブロック先で約 14 画素
+ * NEAR はボクセル GI の照り返しが届く距離 (VOXEL_RAY_LOD_GI_DISTANCE) と同じで、エンティティ (幅 0.6 ブロック前後) の影は 32 より先で 10 数画素になり、
+ * 光源の届く距離 (最大 20 ブロック) を考えると着色点が 32 より遠い時は光源もカメラから離れている。FAR は形 (フェンスの柱 0.25 ブロック) が約 3.5 画素になる所
+ */
 // 0 = 近 (main と同じ), 1 = 中, 2 = 遠。光源の影と GI のレイの本数を段ごとに減らし、光源の影は中でエンティティ、遠で形・色付けも省く。LOD の GI は粗いセルで辿る
 int voxelRayLodTier(vec3 voxelPos, float dither) {
     float d = voxelRayLodDistance(voxelPos) + voxelRayLodOffset(dither);

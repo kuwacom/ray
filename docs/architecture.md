@@ -223,7 +223,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | マクロ | image | 定義しているプログラム |
 |---|---|---|
 | IMG_VOXEL_BLOCK | voxelBlockImg | shadow.vsh, deferred.csh |
-| IMG_VOXEL_ENTITY | voxelEntityImg | shadow_entities.gsh / shadow_block.gsh, shadow_terrain.vsh (レイの LOD の印) |
+| IMG_VOXEL_ENTITY | voxelEntityImg | shadow_entities.gsh / shadow_block.gsh, floodfill.csh (deferred、レイの LOD の印) |
 | IMG_VOXEL_EMIT | voxelEmitImg | shadow_entities.gsh / shadow_block.gsh, surface/gbuffers_solid.vsh (GBUF_ENTITIES), deferred.csh |
 | IMG_FLOOD | floodImgA + floodImgB | deferred.csh |
 | IMG_SKY_TRANSMITTANCE / IMG_SKY_MULTISCATTER / IMG_SKY_VIEW | 大気 LUT | setup1 / setup2 / prepare |
