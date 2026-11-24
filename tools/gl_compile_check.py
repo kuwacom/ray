@@ -49,6 +49,7 @@ import sys
 import tempfile
 import time
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -56,6 +57,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import validate_shaders as vs  # noqa: E402 - 同じディレクトリの前処理を再利用する
 from lib import iris_print  # noqa: E402
 from lib.glsl_decls import stage_mismatches  # noqa: E402
+from lib.glsl_text import normalize  # noqa: E402
 from lib.properties import disabled_programs, preprocess_properties  # noqa: E402
 
 try:
@@ -889,6 +891,75 @@ def collect_programs(world: str, flt: str, sections: list[str] | None = None) ->
     return progs
 
 
+def program_sources(ov: dict[str, str | bool], options: dict[str, vs.Option], features: list[str], env: vs.Env,
+                    world: str, flt: str, sections: list[str], all_programs: bool) -> Iterator[tuple[str, list[StageSource]]]:
+    disabled = unread_programs(ov, options, env)
+    for pname, files in collect_programs(world, flt, sections).items():
+        if f"{world}/{pname.removesuffix('.csh')}" in disabled and not all_programs:
+            continue
+        stages = []
+        for f in files:
+            src, lm = vs.build_source(f, ov, options, features, env)
+            stages.append(StageSource(f, vs.STAGE_OF_EXT[f.suffix], src, lm))
+        yield pname, stages
+
+
+def program_texts(shaders: Path, configs: list[tuple[str, dict, list[str]]], env: vs.Env, glslang: str,
+                  flt: str, sections: list[str], all_programs: bool, jobs: int | None) -> dict[tuple[str, str], dict[str, str]]:
+    """各設定の前処理後の本文を比べる鍵。設定そのものやコメントの差は数えない"""
+    previous = vs.SHADERS
+    vs.set_shaders_dir(shaders)
+    try:
+        options = vs.parse_settings()
+        features = sum(vs.parse_features(), [])
+        texts: dict[tuple[str, str], dict[str, str]] = {}
+        with tempfile.TemporaryDirectory(prefix="ray_impact_") as tmp, cf.ThreadPoolExecutor(max_workers=jobs) as ex:
+            cache: dict[str, cf.Future[str]] = {}
+
+            def text(stage: StageSource, key: str) -> str:
+                pre = glslang_preprocess(glslang, Path(tmp), stage, key)
+                if not pre:
+                    sys.exit(f"glslang -E failed: {stage.path}")
+                return "\n".join([stage.stage, *normalize(pre)])
+
+            for cfg, ov, worlds in configs:
+                for world in worlds:
+                    pending = {}
+                    for name, stages in program_sources(ov, options, features, env, world, flt, sections, all_programs):
+                        futures = []
+                        for stage in stages:
+                            key = hashlib.sha1((stage.stage + stage.source).encode()).hexdigest()
+                            if key not in cache:
+                                cache[key] = ex.submit(text, stage, key)
+                            futures.append(cache[key])
+                        pending[name] = futures
+                    texts[cfg, world] = {name: hashlib.sha1("\0".join(f.result() for f in futures).encode()).hexdigest()
+                                         for name, futures in pending.items()}
+            return texts
+    finally:
+        vs.set_shaders_dir(previous)
+
+
+def report_impact(base: dict[tuple[str, str], dict[str, str]], new: dict[tuple[str, str], dict[str, str]],
+                  env: vs.Env) -> dict[tuple[str, str], set[str]]:
+    affected = {}
+    for cfg_world, after in new.items():
+        before = base[cfg_world]
+        changed = {name for name in after if before.get(name) != after[name]}
+        removed = before.keys() - after.keys()
+        affected[cfg_world] = changed
+        for name in sorted(changed):
+            print(f"  {'changed' if name in before else 'added':7} {name}")
+        for name in sorted(removed):
+            print(f"  removed {name}")
+        cfg, world = cfg_world
+        summary = f"[{env.name}/{cfg}] {world}: {len(changed)} changed/added programs, {len(removed)} removed"
+        if env.name == "latest":
+            summary += f", {sum(estimated_links(name, env) for name in changed)} affected Iris links"
+        print(summary, flush=True)
+    return affected
+
+
 def cold_build_time(stages: list[StageSource], nonce: str) -> tuple[float, float, bool]:
     """
     ### cold_build_time
@@ -1016,7 +1087,8 @@ def read_ray_settings(path: str) -> dict[str, str]:
 def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str, vs.Option], features: list[str],
                   flt: str, sections: list[str], all_programs: bool, reps: int = 1, asm: bool = False,
                   all_stages: bool = False, env: vs.Env | None = None,
-                  printer: iris_print.IrisPrinter | None = None, glslang: str | None = None, margin: int = 0) -> int:
+                  printer: iris_print.IrisPrinter | None = None, glslang: str | None = None, margin: int = 0,
+                  affected: dict[tuple[str, str], set[str]] | None = None) -> int:
     """
     --time / --asm: 有効なプログラムのコールドのコンパイル時間とアセンブリの統計を表示する。同じ本文は 1 回の実行の中で 1 回だけ測る
     reps が 2 以上なら回ごとに nonce を変えて繰り返し、時間は中央値 (リンクは全回の値も表示)。0 ならアセンブリだけ
@@ -1031,18 +1103,13 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
     tmpdir = Path(tempfile.mkdtemp(prefix="ray_glcheck_"))
     t_all = time.perf_counter()
     for cfg_name, ov, worlds in configs:
-        disabled = unread_programs(ov, options, env)
         for world in worlds:
             config_total = weighted = 0.0
             programs = link_count = 0
-            for pname, files in collect_programs(world, flt, sections).items():
+            for pname, stages in program_sources(ov, options, features, env, world, flt, sections, all_programs):
                 prog_key = f"{world}/{pname.removesuffix('.csh')}"
-                if prog_key in disabled and not all_programs:
+                if affected is not None and pname not in affected[cfg_name, world]:
                     continue
-                stages = []
-                for f in files:
-                    src, lm = vs.build_source(f, ov, options, features, env)
-                    stages.append(StageSource(f, vs.STAGE_OF_EXT[f.suffix], src, lm))
                 key = pname, run_key(stages)
                 line = f"[{env.name}/{cfg_name}] {prog_key:36s} "
                 reused = key in seen
@@ -1100,6 +1167,19 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
     return 1 if failed else 0
 
 
+def select_configs(args: argparse.Namespace, worlds: list[str]) -> list[tuple[str, dict, list[str]]]:
+    if args.ray is not None:
+        return [("RAY", read_ray_settings(args.ray), worlds or ["world0"])]
+    profiles = vs.parse_profiles()
+    if args.profile:
+        # プロファイルに載せない機能を ON にした検証用の組の名前も受け付ける
+        return [(p, {} if p == "DEFAULT" else vs.VALIDATION_SETS[p] if p in vs.VALIDATION_SETS else vs.resolve_profile(p, profiles),
+                 worlds or ["world0"]) for p in args.profile.split(",")]
+    if args.full:
+        return [("DEFAULT", {}, worlds or vs.WORLDS), *[(p, vs.resolve_profile(p, profiles), ["world0"]) for p in profiles]]
+    return [("DEFAULT", {}, worlds or ["world0"])]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--profile", help="このプロファイルだけ (DEFAULT で既定値。カンマ区切りで複数)")
@@ -1127,6 +1207,9 @@ def main() -> int:
     ap.add_argument("--ray", nargs="?", const="", metavar="Ray.txt", help="既定値の代わりに保存した設定 (Ray.txt) を当てる (パス省略で $RAY_MC_DIR/shaderpacks/Ray.txt)")
     ap.add_argument("--shaders", type=Path, help="検査するシェーダーのフォルダ (既定: このリポジトリの shaders/)")
     ap.add_argument("--env", help=f"ローダー (tools/capabilities.py の ENVS の名前。既定 {vs.ENVS[0].name})")
+    comparison = ap.add_mutually_exclusive_group()
+    comparison.add_argument("--change", metavar="KEY=VALUE", help="この設定を変えたとき前処理後の本文が変わるプログラムを列挙。--time でその分だけ計測")
+    comparison.add_argument("--compare-shaders", type=Path, metavar="BEFORE", help="変更前の shaders フォルダ。--time で変わったプログラムだけ計測")
     args = ap.parse_args()
     env = vs.env_named(args.env)
     level = "warning" if args.warnings else "error"
@@ -1134,9 +1217,34 @@ def main() -> int:
         vs.set_shaders_dir(args.shaders)
 
     options = vs.parse_settings()
-    profiles = vs.parse_profiles()
     required, optional = vs.parse_features()
     features = required + optional
+    sections = [s for s in args.section.split(",") if s]
+    worlds_opt = [w for w in args.world.split(",") if w]
+    for w in worlds_opt:
+        if w not in vs.WORLDS:
+            sys.exit(f"--world {w}: {', '.join(vs.WORLDS)} のどれか")
+    configs = select_configs(args, worlds_opt)
+    affected = None
+    if args.change is not None or args.compare_shaders:
+        glslang = vs.find_glslang()
+        current = vs.SHADERS
+        before = args.compare_shaders or current
+        vs.set_shaders_dir(before)
+        base_configs = select_configs(args, worlds_opt)
+        vs.set_shaders_dir(current)
+        if args.change is not None:
+            name, sep, value = args.change.partition("=")
+            opt = options.get(name)
+            if not sep or opt is None or value not in (("true", "false") if opt.kind == "bool" else opt.values):
+                ap.error(f"--change: 設定と候補値を KEY=VALUE で指定してください: {args.change}")
+            configs = [(cfg, {**ov, name: value}, worlds) for cfg, ov, worlds in configs]
+        before_texts = program_texts(before, base_configs, env, glslang, args.filter, sections, args.all_programs, args.jobs)
+        after_texts = program_texts(current, configs, env, glslang, args.filter, sections, args.all_programs, args.jobs)
+        affected = report_impact(before_texts, after_texts, env)
+        if not (args.time or args.asm or args.iris_print):
+            return 0
+
     try:
         glslang: str | None = vs.find_glslang()
     except SystemExit:
@@ -1157,32 +1265,11 @@ def main() -> int:
         for k, v in limits.items():
             print(f"  {k:52s} {v}")
 
-    sections = [s for s in args.section.split(",") if s]
-    worlds_opt = [w for w in args.world.split(",") if w]
-    for w in worlds_opt:
-        if w not in vs.WORLDS:
-            sys.exit(f"--world {w}: {', '.join(vs.WORLDS)} のどれか")
-    configs: list[tuple[str, dict, list[str]]] = []
-    if args.profile:
-        for p in args.profile.split(","):
-            # validate_shaders.py の検証用の組 (プロファイルに載せない機能を ON にした組) の名前も受け付ける
-            ov = {} if p == "DEFAULT" else vs.VALIDATION_SETS[p] if p in vs.VALIDATION_SETS else vs.resolve_profile(p, profiles)
-            configs.append((p, ov, worlds_opt or ["world0"]))
-    elif args.full:
-        configs.append(("DEFAULT", {}, worlds_opt or vs.WORLDS))
-        for p in profiles:
-            configs.append((p, vs.resolve_profile(p, profiles), ["world0"]))
-    else:
-        configs.append(("DEFAULT", {}, worlds_opt or ["world0"]))
-
-    if args.ray is not None:
-        configs = [("RAY", read_ray_settings(args.ray), worlds_opt or ["world0"])]
-
     if measuring:
         try:
             return time_programs(configs, options, features, args.filter, sections, args.all_programs,
                                  args.reps if args.time else 0, args.asm or args.iris_print, args.all_stages, env,
-                                 printer, glslang, args.margin)
+                                 printer, glslang, args.margin, affected)
         finally:
             glfw.destroy_window(win)
             glfw.terminate()
