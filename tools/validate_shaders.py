@@ -495,6 +495,9 @@ def build_source(wrapper: Path, overrides: dict[str, str | bool], options: dict[
     for idx, line in info.override_lines(overrides, options).items():
         lines[idx] = line
     assert lines[0].startswith("#version"), f"{wrapper}: 1 行目が #version ではない"
+    if wrapper.name.startswith("gbuffers_line.") and "compatibility" not in lines[0]:
+        # Iris は line の gl_Vertex などを core の変換で置き換えるが、ここでは再現しないので compatibility で読む
+        lines[0] = lines[0].rstrip() + " compatibility"
     inject = [ln for _, ln in inject_lines(env, features)]
     out = [lines[0]] + inject + lines[1:]
     lm = [linemap[0]] + [("<iris>", 0)] * len(inject) + linemap[1:]
