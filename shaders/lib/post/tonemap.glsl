@@ -11,6 +11,9 @@
 //@include "/lib/common/look_presets.glsl"
 //@include "/lib/common/math.glsl"
 
+// TONEMAP の変更で、トーンマップしないプログラムの本文まで変わらないようにする
+#ifdef FINAL_TONEMAP
+
 /*
  * ASC CDL (slope / offset / power + saturation)
  * 彩度は SOP 後の Rec.709 輝度を軸にする (ASC の仕様どおり)
@@ -170,4 +173,5 @@ vec3 tonemapEmissive(vec3 x) {
     return mapped * pow(max(x / peak, EMISSIVE_RATIO_FLOOR), 1.0 - EMISSIVE_WHITE_LIFT * w);
 }
 
+#endif
 #endif
