@@ -117,6 +117,7 @@
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/lighting.glsl"
+#include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/light/sky_height.glsl"
 // END GENERATED includes
@@ -452,6 +453,8 @@ const int REFLECTOR_BOUNCE_NOISE_OFFSET = 64;
  */
 vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise) {
     ReflectorReceiver r = reflectorSurface(playerToVoxel(originPlayer), N, skipStart, -1.0);
+    // 近くに反射体が無ければ照り返しの先も受けない (印の範囲は届く距離より 1 ビン広い)。照り返しのレイを飛ばさない
+    if (!reflectorNear(r.xVox)) return vec3(0.0);
     r.chainPick = noise.w;
     vec3 direct = vec3(0.0);
     vec3 bounce = vec3(0.0);

@@ -6,6 +6,8 @@
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_GLOBAL_LIGHTS_WRITE
+// 近くに反射体があるビンの印 (lib/light/reflector_near.glsl)
+#define SSBO_LIGHT_BINS_WRITE
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_VOXEL_BLOCK
 #define IMG_VOXEL_EMIT
@@ -18,6 +20,7 @@
 //@include "/lib/light/light.glsl"
 //@include "/lib/light/voxel_lod.glsl"
 //@include "/lib/light/far_lights.glsl"
+//@include "/lib/light/reflector_near.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -71,12 +74,13 @@
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
+#include "/lib/light/reflector_near.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 // Iris はリテラルしか読めないので VOXEL_VOLUME ごとに書く (VOXEL_SIZE / 8)
-// 粗いセルの印を作る時は各軸 1 グループ多い (ワールドにそろえた格子が窓からはみ出す分、buildVoxelCoarse)
-#if VOXEL_RAY_LOD_MODE == 2 || defined GI_SKY_RAY_COARSE
+// 粗いセルの印・反射体の印を作る時は各軸 1 グループ多い (ワールドにそろえた格子が窓からはみ出す分、buildVoxelCoarse・buildReflectorNear)
+#if VOXEL_RAY_LOD_MODE == 2 || defined GI_SKY_RAY_COARSE || defined REFLECTOR_LIGHT
     #if VOXEL_VOLUME == 0
     const ivec3 workGroups = ivec3(17, 9, 17);
     #elif VOXEL_VOLUME == 1
@@ -323,6 +327,38 @@ void buildVoxelCoarse(ivec3 aligned) {
 }
 #endif
 
+#ifdef REFLECTOR_LIGHT
+shared uint reflectorHere;
+
+/*
+ * 作業グループ (ワールドにそろえた 8^3 のビン) に反射体があれば、周り REFLECTOR_NEAR_RADIUS ビンに「近くに反射体がある」の印を付ける (lib/light/reflector_near.glsl)
+ * 印の行 (y, z) ごとに 1 スレッドが x の範囲の bit をまとめて立てる。反射体のあるビンは少ないので atomic は少ない
+ */
+void buildReflectorNear(ivec3 aligned) {
+    uint lid = gl_LocalInvocationIndex;
+    ivec3 cell = aligned - reflectorNearAlign();
+    if (lid == 0u) reflectorHere = 0u;
+    barrier();
+    if (isInVoxelVolume(cell) && reflectorKind(unpackVoxelBlockId(imageLoad(voxelBlockImg, cell).r)) != REFLECTOR_KIND_NONE) atomicOr(reflectorHere, 1u);
+    barrier();
+    const int span = 2 * REFLECTOR_NEAR_RADIUS + 1;
+    if (reflectorHere == 0u || int(lid) >= span * span) return;
+    ivec3 bin = ivec3(gl_WorkGroupID);
+    ivec3 b = ivec3(0, bin.y + int(lid) % span - REFLECTOR_NEAR_RADIUS, bin.z + int(lid) / span - REFLECTOR_NEAR_RADIUS);
+    if (b.y < 0 || b.z < 0 || b.y >= REFLECTOR_NEAR_GRID.y || b.z >= REFLECTOR_NEAR_GRID.z) return;
+    int x0 = max(bin.x - REFLECTOR_NEAR_RADIUS, 0);
+    int x1 = min(bin.x + REFLECTOR_NEAR_RADIUS, REFLECTOR_NEAR_GRID.x - 1);
+    int word = reflectorNearWord(b);
+    for (int w = 0; w < REFLECTOR_NEAR_ROW_WORDS; w++) {
+        int lo = max(x0 - 32 * w, 0);
+        int hi = min(x1 - 32 * w, 31);
+        if (lo > hi) continue;
+        uint bits = (hi - lo == 31 ? 0xFFFFFFFFu : ((1u << uint(hi - lo + 1)) - 1u)) << uint(lo);
+        atomicOr(lightBins.reflectorNearBits[word + w], bits);
+    }
+}
+#endif
+
 /*
  * ブロックの光源を光源の一覧に登録し、floodfill の種 (揺らぎなし) を返す
  * cell は細かい窓の座標のセル。窓の外の光源 (inWindow = false、lib/light/far_lights.glsl の表) も同じ式で登録する。溶岩は窓の中だけ
@@ -378,6 +414,9 @@ void main() {
 #if VOXEL_RAY_LOD_MODE == 2 || defined GI_SKY_RAY_COARSE
     // barrier があるので、体積の外で戻る前に全スレッドで呼ぶ。印の格子はワールドにそろえるので、スレッドの受け持つセルは floodfill のセルと違う
     buildVoxelCoarse(cell);
+#endif
+#ifdef REFLECTOR_LIGHT
+    buildReflectorNear(cell);
 #endif
     if (!isInVoxelVolume(cell)) return;
     ivec3 worldCell = getCameraBlock() - VOXEL_HALF + cell;

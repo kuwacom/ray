@@ -27,6 +27,7 @@
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/light_select.glsl"
+//@include "/lib/light/reflector_near.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_color.glsl"
@@ -38,28 +39,6 @@
 //@include "/lib/surface/sun_shadow.glsl"
 
 #ifdef REFLECTOR_LIGHT
-
-// 反射体の種類。パネルは面が中央にあるので別にする
-const int REFLECTOR_KIND_NONE = 0;
-const int REFLECTOR_KIND_GLASS = 1;
-const int REFLECTOR_KIND_PANE = 2;
-const int REFLECTOR_KIND_ICE = 3;
-const int REFLECTOR_KIND_METAL = 4;
-const int REFLECTOR_KIND_GEM = 5;
-
-int reflectorKind(int id) {
-    if (id < 10) return REFLECTOR_KIND_NONE;
-    if (id < 100) {
-        if (id == BLOCK_METAL || id == BLOCK_DECOR_GOLD) return REFLECTOR_KIND_METAL;
-        if (id >= BLOCK_DECOR_LAPIS && id <= BLOCK_DECOR_DIAMOND) return REFLECTOR_KIND_GEM;
-        return REFLECTOR_KIND_NONE;
-    }
-    if (id < 200 || id >= 300) return REFLECTOR_KIND_NONE;
-    if (id == BLOCK_ICE) return REFLECTOR_KIND_ICE;
-    if (id == BLOCK_GLASS || id == BLOCK_TINTED_GLASS || (id >= BLOCK_STAINED_GLASS && id < BLOCK_STAINED_GLASS + 16)) return REFLECTOR_KIND_GLASS;
-    if (id == BLOCK_GLASS_PANE || (id >= BLOCK_STAINED_GLASS_PANE && id < BLOCK_STAINED_GLASS_PANE + 16)) return REFLECTOR_KIND_PANE;
-    return REFLECTOR_KIND_NONE;
-}
 
 // 垂直入射の反射率。ガラスは板 1 枚 (表面 + 裏面の往復) の合計で見る
 const float REFLECTOR_GLASS_F0 = 0.04;
@@ -604,10 +583,8 @@ bool reflectorChainOpen(ReflectorReceiver r, vec3 L, int c) {
 vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
     float fade = voxelEdgeFade(r.xVox, REFLECTOR_VOLUME_FADE);
     if (fade <= 0.0) return vec3(0.0);
-#ifdef REFLECTOR_NEAR_MASK
     // 近くに反射体が無い点 (floodfill が作るビンごとの印) は面を探さない
     if (!reflectorNear(r.xVox)) return vec3(0.0);
-#endif
     int sunPaths = 0;
     vec3 sunDir = vec3(0.0, 1.0, 0.0);
     vec3 sunIrr = vec3(0.0);

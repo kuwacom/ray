@@ -116,6 +116,7 @@ void main() {
 #endif
     // 40960 スレッドで蓄積表 (32768 uint) を覆える
     if (i < uint(ENTITY_ACC_UINTS)) lightBins.entityAcc[i] = 0u;
+    if (i < uint(REFLECTOR_NEAR_ALLOC)) lightBins.reflectorNearBits[i] = 0u;
     clearEntityTriangles(i);
     // ビーコンの光線の区間は gbuffers_beaconbeam が毎フレーム登録し直す
     if (i < uint(BEACON_BEAM_MAX)) {

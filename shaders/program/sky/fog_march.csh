@@ -108,6 +108,7 @@
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
 #include "/lib/sky/volumetrics.glsl"
+#include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/sky/reflector_fog.glsl"
 // END GENERATED includes
