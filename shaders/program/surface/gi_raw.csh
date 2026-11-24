@@ -504,7 +504,9 @@ void main() {
     gi = gi * GI_EFFECTIVE_STRENGTH + skyIrr * GI_RAY_SKY_GAIN;
 #ifdef REFLECTOR_LIGHT
     // 鏡像の光はレイの方式の補正を受けない (反射率と設定の強さだけで決まる)
-    gi += reflectorLight(voxelRayOrigin(playerPos, g.geoNormal), g.geoNormal);
+    // エンティティの表面は自分の体で遮らないよう、光源の影 (deferred1) と同じく無視する区間を長くする
+    float reflectorSkip = isEntityMaterial(g.materialId) || g.materialId == MAT_BLOCK_ENTITY ? TRACE_ENTITY_SKIP_START_ENTITY : TRACE_ENTITY_SKIP_START;
+    gi += reflectorLight(voxelRayOrigin(playerPos, g.geoNormal), g.geoNormal, reflectorSkip);
 #endif
 
     imageStore(STORE_GI_RAW, low, vec4(hdrToStore(max(gi, 0.0)), ao));

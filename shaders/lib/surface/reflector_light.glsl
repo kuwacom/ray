@@ -83,8 +83,18 @@ const int REFLECTOR_BLOCKLIGHT_PLANES = 12;
 // 反射を求める光源の候補として見るビンの枠の数。ビンは重要度の降順なので先頭だけで明るい光源は揃い、
 // 全枠 (極限は 96) の重みを画素ごとに計算して並べるより軽い
 const int REFLECTOR_BLOCKLIGHT_CANDIDATES = 16;
-// 遮蔽のトレース。ガラスの色付けと部分形状は見る (動くエンティティは見ない)
+// 遮蔽のトレース。ガラスの色付けと部分形状は見る
 const uint REFLECTOR_TRACE_FLAGS = TRACE_TINT | TRACE_SHAPES;
+
+// REFLECTOR_ENTITY_SHADOWS ではボクセルのレイの光と同じく、エンティティと自分 (LIGHT_ENTITY_OCCLUSION / LIGHT_PLAYER_OCCLUSION) でも遮る。
+// 面から太陽までは影マップなので、エンティティの影は影マップが持っている
+uint reflectorTraceFlags() {
+#ifdef REFLECTOR_ENTITY_SHADOWS
+    return REFLECTOR_TRACE_FLAGS | (blockLightTraceFlags() & (TRACE_ENTITIES | TRACE_PLAYER));
+#else
+    return REFLECTOR_TRACE_FLAGS;
+#endif
+}
 // ボクセル体積の端で反射光を弱める幅 (ブロック)。端の外は面を引けない
 const float REFLECTOR_VOLUME_FADE = 16.0;
 // 影マップの遮蔽の自己交差を避ける面からの浮かせ量 (影マップのテクセルの何倍か)
@@ -451,7 +461,7 @@ float reflectorSunVisibility(vec3 qPlayer, vec3 n) {
  * 太陽・月の反射光 (受ける面の照度)。xVox: 受信点 (ボクセル空間)、N: 受信面の幾何法線
  * 面の外向きの法線 n ごとに、光の向き L を面で鏡映した向き dir (受信点から面へ向かう向き) へ軸方向の面を辿る
  */
-vec3 reflectorSun(vec3 xVox, vec3 N, LightSample sun) {
+vec3 reflectorSun(vec3 xVox, vec3 N, LightSample sun, float skipStart) {
     vec3 sum = vec3(0.0);
     for (int k = 0; k < 5; k++) {
         // 0-3: ±x ±z、4: 上向きの面 (上から受けた光は上へ返り、下向きの面を照らす)
@@ -478,7 +488,7 @@ vec3 reflectorSun(vec3 xVox, vec3 N, LightSample sun) {
             float spread = sqrt(sqr(reflectorSpread(h.kind)) + sqr(SUN_ANGULAR_RADIUS));
             float cover = reflectorFootprint(h, a, n[a], path * spread, path, path, SUN_ANGULAR_RADIUS);
             if (cover <= 0.0) break;
-            vec3 vis = traceVisibility(xVox, h.q - dir * REFLECTOR_FACE_OFFSET, REFLECTOR_TRACE_FLAGS, 0.5, 0.0, 0.0);
+            vec3 vis = traceVisibility(xVox, h.q - dir * REFLECTOR_FACE_OFFSET, reflectorTraceFlags(), 0.5, skipStart, 0.0);
             if (maxOf(vis) <= 0.0) break;
             vec3 qPlayer = voxelToPlayer(h.q);
             float sunVis = reflectorSunVisibility(qPlayer, n) * getCloudShadow(qPlayer);
@@ -497,7 +507,7 @@ vec3 reflectorSun(vec3 xVox, vec3 N, LightSample sun) {
  * 光源が受信点と同じ側にある面だけが鏡になるので、面は受信点と光源の両方より先 (反射体の側) に置く
  * 片面の光源 (点灯したかまど) は、光が当たる鏡の面の点 (反射点) が口の前にある時だけ光る (lightOneSidedGate)
  */
-vec3 reflectorBlockLights(vec3 xVox, vec3 N) {
+vec3 reflectorBlockLights(vec3 xVox, vec3 N, float skipStart) {
     int bin = lightBinIndex(ivec3(floor(xVox)));
     uint count = min(lightBinCount(bin), uint(REFLECTOR_BLOCKLIGHT_CANDIDATES));
     int topIdx[REFLECTOR_BLOCKLIGHT_COUNT];
@@ -556,9 +566,9 @@ vec3 reflectorBlockLights(vec3 xVox, vec3 N) {
                 float d1 = length(h.q - xVox);
                 float cover = reflectorFootprint(h, a, n[a], dist * reflectorSpread(h.kind), d1 * (dist - d1) / dist, d1, 0.0);
                 if (cover <= 0.0) break;
-                vec3 vis = traceVisibility(xVox, h.q - dir * REFLECTOR_FACE_OFFSET, REFLECTOR_TRACE_FLAGS, 0.5, 0.0, 0.0);
+                vec3 vis = traceVisibility(xVox, h.q - dir * REFLECTOR_FACE_OFFSET, reflectorTraceFlags(), 0.5, skipStart, 0.0);
                 if (maxOf(vis) <= 0.0) break;
-                vis *= traceVisibility(h.q + n * REFLECTOR_FACE_OFFSET, lp, REFLECTOR_TRACE_FLAGS, 0.5, 0.0, 0.0);
+                vis *= traceVisibility(h.q + n * REFLECTOR_FACE_OFFSET, lp, reflectorTraceFlags(), 0.5, 0.0, lightEntitySkip(L));
                 sum += L.colorSize.rgb * lightFalloff(dist, reach) * lightOneSidedGate(L, h.q) * reflectorReflectance(h.kind, h.id, h.cell, cosI) * (vis * (cosR * cover));
                 break;
             }
@@ -571,18 +581,19 @@ vec3 reflectorBlockLights(vec3 xVox, vec3 N) {
 /*
  * 受信点 (面から浮かせた player 空間の点) と幾何法線の反射光の照度。REFLECTOR_STRENGTH 込み
  * 体積の端は面を引けないので弱める
+ * skipStart: 受信点の側でエンティティの遮りを見ない区間 (受信点がエンティティの表面なら自分の体を除く)
  */
-vec3 reflectorLight(vec3 originPlayer, vec3 geoNormal) {
+vec3 reflectorLight(vec3 originPlayer, vec3 geoNormal, float skipStart) {
     vec3 xVox = playerToVoxel(originPlayer);
     float fade = voxelEdgeFade(xVox, REFLECTOR_VOLUME_FADE);
     if (fade <= 0.0) return vec3(0.0);
     vec3 sum = vec3(0.0);
 #if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
     LightSample sun = getCelestialLight();
-    if (maxOf(sun.irradiance) > 0.0) sum += reflectorSun(xVox, geoNormal, sun);
+    if (maxOf(sun.irradiance) > 0.0) sum += reflectorSun(xVox, geoNormal, sun, skipStart);
 #endif
 #ifdef REFLECTOR_BLOCKLIGHT
-    sum += reflectorBlockLights(xVox, geoNormal);
+    sum += reflectorBlockLights(xVox, geoNormal, skipStart);
 #endif
     return sum * (fade * REFLECTOR_STRENGTH);
 }

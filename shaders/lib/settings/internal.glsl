@@ -103,6 +103,7 @@ const int noiseTextureResolution = 256;
 #ifndef REFLECTOR_LIGHT
     #undef REFLECTOR_SUN
     #undef REFLECTOR_BLOCKLIGHT
+    #undef REFLECTOR_ENTITY_SHADOWS
 #endif
 
 // 手持ち光源が OFF ならレイ・影も無効
