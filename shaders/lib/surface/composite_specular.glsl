@@ -28,14 +28,18 @@
 // 全画面クアッド (program/common/fullscreen.vsh) の UV。composite1 / composite2 のような全画面の fragment パスだけが include する
 in vec2 texcoord;
 
-vec3 reflectionAt(ivec2 texel, float dist, vec3 R, float skyLm, float roughness, vec3 normal) {
-    vec3 fallback = skyReflectionFallback(R, skyLm, roughness);
+vec3 blendReflectionAt(ivec2 texel, float dist, vec3 normal, vec3 fallback) {
 #if REFLECTIONS > 0
     vec4 r = sampleReflection(texel, dist, normal);
     return mix(fallback, r.rgb, saturate(r.a * 4.0));
 #else
     return fallback;
 #endif
+}
+
+vec3 reflectionAt(ivec2 texel, float dist, vec3 R, float skyLm, float roughness, vec3 normal) {
+    vec3 fallback = skyReflectionFallback(R, skyLm, roughness);
+    return blendReflectionAt(texel, dist, normal, fallback);
 }
 
 /*
@@ -70,8 +74,14 @@ vec3 opaqueEnvSpecular(ivec2 texel, float depth) {
     vec3 V = -playerPos / max(dist, 1e-4);
     float NoV = max(dot(g.normal, V), 1e-3);
     vec3 R = reflect(-V, g.normal);
+#if REFLECTIONS == 3 && SHADOW_FILTER == 2
+    // ボクセル反射と PCSS の併用時は、空の反射を 1 回にまとめて NVIDIA の最適化の打ち切りを避ける
+    vec3 refl = skyReflectionFallback(R, g.lightmap.y, m.perceptualRoughness);
+    if (!hand) refl = blendReflectionAt(texel, dist, g.normal, refl);
+#else
     vec3 refl = hand ? skyReflectionFallback(R, g.lightmap.y, m.perceptualRoughness)
         : reflectionAt(texel, dist, R, g.lightmap.y, m.perceptualRoughness, g.normal);
+#endif
     if (!hand && m.perceptualRoughness < MIRROR_ROUGHNESS) {
         // composite.csh と同じ反射方向 (視線側へ倒した法線で反射し、幾何面より上へ折り返す)
         vec3 Ng = dot(g.geoNormal, V) < 0.0 ? -g.geoNormal : g.geoNormal;
