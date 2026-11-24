@@ -272,6 +272,8 @@ ivec3 reflectorUvCellOffset(int axis, float outward, ivec2 d) {
  * 明るさの濃淡 (ラプラシアンの集光・散光、距離は f / m) も付く
  * 受ける点 x の平面の鏡の点 q から、周り 3x3 のブロックごとに、どの点の光が x に届くかを逆に解く (凸面は式で、凹凸は 1 回の置き直し)。
  * 届く点がブロックの中にあれば、そのブロックの反射率 x 濃淡 / m^2 を足す。隣のブロックの光も届くので、反射体の縁の外 (q が石の壁の上) でも光る
+ * 重さのため、反射率は同じ ID のブロックで使い回し、濃淡 (表を 8 回引く) は届く割合の最も大きいブロック 1 つだけで求める
+ * (ほかのブロックは濃淡の平均 1。重なるのは像が広がった遠い所だけで、そこは模様もぼけている)
  * cell: q のセル (反射体でなくてもよい)、focus: ずれの距離 (点光源は d1 D / (d1 + D))、path: 面から受ける点までの距離、cosI: 面が光を受ける cos
  * 戻り値: 受ける点に届く割合 x 反射率 (色)
  */
@@ -279,6 +281,14 @@ vec3 reflectorConvexSpread(ivec3 cell, int axis, float outward, vec3 q, float fo
     float m = min(1.0 + 2.0 * focus * REFLECTOR_SPREAD_RAD, REFLECTOR_SPREAD_MAX_MAG);
     vec2 uv = reflectorFaceUv(axis, outward, q);
     vec3 sum = vec3(0.0);
+    int lastId = -1;
+    vec3 lastRefl = vec3(0.0);
+    // 濃淡を求めるブロック (届く割合 x 反射率の明るさが最大)
+    float bestW = 0.0;
+    vec3 bestRefl = vec3(0.0);
+    int bestKind = REFLECTOR_KIND_NONE;
+    int bestId = 0;
+    vec2 bestLocal = vec2(0.0);
     for (int dv = -1; dv <= 1; dv++) {
         for (int du = -1; du <= 1; du++) {
             vec2 center = vec2(du, dv) + 0.5;
@@ -312,10 +322,23 @@ vec3 reflectorConvexSpread(ivec3 cell, int axis, float outward, vec3 q, float fo
             vec2 inside = clamp((0.5 - abs(local - 0.5)) / edge + 0.5, 0.0, 1.0);
             float w = inside.x * inside.y;
             if (w <= 0.0) continue;
-            float pattern = reflectorPatternUv(kind, id, fract(local), focus / m, path / m, lightSpread);
-            sum += reflectorReflectance(kind, id, c, cosI) * (w * pattern / (m * m));
+            if (id != lastId) {
+                lastId = id;
+                lastRefl = reflectorReflectance(kind, id, c, cosI);
+            }
+            vec3 refl = lastRefl * (w / (m * m));
+            sum += refl;
+            float lum = maxOf(refl);
+            if (lum > bestW) {
+                bestW = lum;
+                bestRefl = refl;
+                bestKind = kind;
+                bestId = id;
+                bestLocal = local;
+            }
         }
     }
+    if (bestW > 0.0) sum += bestRefl * (reflectorPatternUv(bestKind, bestId, fract(bestLocal), focus / m, path / m, lightSpread) - 1.0);
     return sum;
 }
 #endif
