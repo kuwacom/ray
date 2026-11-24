@@ -20,107 +20,57 @@
 
 //@include "/lib/settings.glsl"
 
-#if FOG_STYLE == 0
-// Ray (物理): 混合層のもや、朝に霧の層と谷霧、端は透過率 0.55
-#define FS_HAZE 1.0
-#define FS_EDGE 0.6
-#define FS_HAZE_MORNING 1.6
-#define FS_HAZE_EVENING 1.3
-#define FS_HAZE_NIGHT 1.2
-#define FS_HAZE_DAWN 1.5
-#define FS_HAZE_TOP 1.0
-#define FS_HAZE_SOFT 1.0
-#define FS_LAYER 1.0
-#define FS_LAYER_COVER 1.0
-#define FS_GROUND 1.0
-#define FS_GROUND_EVENING 1.0
-#define FS_GROUND_NIGHT 1.0
-#define FS_FORWARD 1.0
-#define FS_VL_FAR 1.0
-#define FS_PHASE_G1 0.72
-#define FS_PHASE_G2 0.36
-#define FS_PHASE_G3 0.18
-#define FS_PHASE_W2 0.5
-#define FS_PHASE_W3 0.25
-#define FS_MIST_G 0.82
-
-#elif FOG_STYLE == 1
 /*
+ * Ray (物理): 混合層のもや、朝に霧の層と谷霧、端は透過率 0.55
  * Bliss 風: 濃いめのもやと端の霞み、夕方と夜にも地表の霧、霧の層が多い。前方に強い位相で太陽側の霧が光る
  * 夜の地表の霧は Bliss の既定の半分 (夜に何も見えなくならないように)
- */
-#define FS_HAZE 1.2
-#define FS_EDGE 0.85
-#define FS_HAZE_MORNING 1.4
-#define FS_HAZE_EVENING 1.3
-#define FS_HAZE_NIGHT 1.6
-#define FS_HAZE_DAWN 1.6
-#define FS_HAZE_TOP 1.0
-#define FS_HAZE_SOFT 1.0
-#define FS_LAYER 1.5
-#define FS_LAYER_COVER 1.5
-#define FS_GROUND 1.0
-#define FS_GROUND_EVENING 3.0
-#define FS_GROUND_NIGHT 3.0
-#define FS_FORWARD 1.3
-#define FS_VL_FAR 1.0
-#define FS_PHASE_G1 0.85
-#define FS_PHASE_G2 0.35
-#define FS_PHASE_G3 0.0
-#define FS_PHASE_W2 0.5
-#define FS_PHASE_W3 0.0
-#define FS_MIST_G 0.88
-
-#elif FOG_STYLE == 2
-/*
  * Nostalgia 風: 霧の層なし。もやは上へなだらかに薄れ (指数に近い形)、端は透過率 0.65 の軽い霞み。
  * 朝が最も濃く、夕と夜は薄い。地表の霧は朝と雨だけ
+ * カスタム: Ray (物理) の形に、スライダーの倍率を掛ける
+ * スタイルを変えても本文が変わらないよう、値は shaders.properties のカスタム uniform から読む
  */
-#define FS_HAZE 1.4
-#define FS_EDGE 0.45
-#define FS_HAZE_MORNING 1.4
-#define FS_HAZE_EVENING 0.85
-#define FS_HAZE_NIGHT 0.65
-#define FS_HAZE_DAWN 1.2
-#define FS_HAZE_TOP 1.6
-#define FS_HAZE_SOFT 3.0
-#define FS_LAYER 0.0
-#define FS_LAYER_COVER 0.0
-#define FS_GROUND 0.67
-#define FS_GROUND_EVENING 0.0
-#define FS_GROUND_NIGHT 0.3
-#define FS_FORWARD 1.0
-#define FS_VL_FAR 0.6
-#define FS_PHASE_G1 0.7
-#define FS_PHASE_G2 (-0.3)
-#define FS_PHASE_G3 0.0
-#define FS_PHASE_W2 0.15
-#define FS_PHASE_W3 0.0
-#define FS_MIST_G 0.75
+uniform float optFogStyleHaze;
+uniform float optFogStyleEdge;
+uniform float optFogStyleHazeMorning;
+uniform float optFogStyleHazeEvening;
+uniform float optFogStyleHazeNight;
+uniform float optFogStyleHazeDawn;
+uniform float optFogStyleHazeTop;
+uniform float optFogStyleHazeSoft;
+uniform float optFogStyleLayer;
+uniform float optFogStyleLayerCover;
+uniform float optFogStyleGround;
+uniform float optFogStyleGroundEvening;
+uniform float optFogStyleGroundNight;
+uniform float optFogStyleForward;
+uniform float optFogStyleVlFar;
+uniform float optFogStylePhaseG1;
+uniform float optFogStylePhaseG2;
+uniform float optFogStylePhaseG3;
+uniform float optFogStylePhaseW2;
+uniform float optFogStylePhaseW3;
+uniform float optFogStyleMistG;
 
-#else
-// カスタム: Ray (物理) の形に、スライダーの倍率を掛ける
-#define FS_HAZE float(FOG_C_HAZE)
-#define FS_EDGE float(FOG_C_EDGE)
-#define FS_HAZE_MORNING 1.6
-#define FS_HAZE_EVENING 1.3
-#define FS_HAZE_NIGHT 1.2
-#define FS_HAZE_DAWN 1.5
-#define FS_HAZE_TOP 1.0
-#define FS_HAZE_SOFT 1.0
-#define FS_LAYER float(FOG_C_LAYER)
-#define FS_LAYER_COVER 1.0
-#define FS_GROUND float(FOG_C_GROUND)
-#define FS_GROUND_EVENING 1.0
-#define FS_GROUND_NIGHT 1.0
-#define FS_FORWARD float(FOG_C_FORWARD)
-#define FS_VL_FAR 1.0
-#define FS_PHASE_G1 0.72
-#define FS_PHASE_G2 0.36
-#define FS_PHASE_G3 0.18
-#define FS_PHASE_W2 0.5
-#define FS_PHASE_W3 0.25
-#define FS_MIST_G 0.82
-#endif
+#define FS_HAZE optFogStyleHaze
+#define FS_EDGE optFogStyleEdge
+#define FS_HAZE_MORNING optFogStyleHazeMorning
+#define FS_HAZE_EVENING optFogStyleHazeEvening
+#define FS_HAZE_NIGHT optFogStyleHazeNight
+#define FS_HAZE_DAWN optFogStyleHazeDawn
+#define FS_HAZE_TOP optFogStyleHazeTop
+#define FS_HAZE_SOFT optFogStyleHazeSoft
+#define FS_LAYER optFogStyleLayer
+#define FS_LAYER_COVER optFogStyleLayerCover
+#define FS_GROUND optFogStyleGround
+#define FS_GROUND_EVENING optFogStyleGroundEvening
+#define FS_GROUND_NIGHT optFogStyleGroundNight
+#define FS_FORWARD optFogStyleForward
+#define FS_VL_FAR optFogStyleVlFar
+#define FS_PHASE_G1 optFogStylePhaseG1
+#define FS_PHASE_G2 optFogStylePhaseG2
+#define FS_PHASE_G3 optFogStylePhaseG3
+#define FS_PHASE_W2 optFogStylePhaseW2
+#define FS_PHASE_W3 optFogStylePhaseW3
+#define FS_MIST_G optFogStyleMistG
 
 #endif
