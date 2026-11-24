@@ -3,8 +3,8 @@
  * 印はボクセルの窓の 8 ブロック格子 (floodfill の作業グループ) のビンごとの 1 bit (lightBins.reflectorNearBits)。毎フレーム作り直すのでワールドにそろえない。floodfill (program/light/floodfill.csh) が、反射体のあるビンから
  * REFLECTOR_NEAR_RADIUS ビンの範囲に付け、反射光を受ける点 (lib/surface/reflector_light.glsl) は自分のビンの bit だけを見て、0 なら面を探さない
  * 反射体の無い所 (平地・洞窟) で、受ける点ごとに太陽の 5 面・ブロックライトの鏡像の面を最大 REFLECTOR_DISTANCE 枚引いていた分を外す
- * 2 組目 (REFLECTOR_NEAR_SET 語の後ろ) は金属・鉱物のブロックのあるビンの周り 1 ビンの印。リアルな模様で反射体の無い壁の面に当たった時、
- * 隣の金属・鉱物から広がる光 (周り 3x3 のブロック) が無いと分かる所は、面探しを壁で止める (広がりの 3x3 を読まない)
+ * 2 組目 (REFLECTOR_NEAR_SET 語の後ろ) は金属・鉱物のブロックのあるビンの周り REFLECTOR_NEAR_RADIUS ビンの印。リアルな模様の散らす標本
+ * (傾けた鏡の線をもう 1 本辿る) を、金属・鉱物の光が届きうる所だけで求める
  * 3 組目 (2 x REFLECTOR_NEAR_SET 語の後ろ) は反射体の、4 組目は金属・鉱物のあるビンそのもの。floodfill が 1 組目・2 組目を付けるのをビンごとに 1 回にするだけ
  * frame_begin.csh が毎フレーム 0 に戻す
  */
@@ -64,7 +64,7 @@ bool reflectorNearBit(ivec3 cell, int set) {
 // 受ける点 (ボクセル空間) のビンの近くに反射体があるか
 bool reflectorNear(vec3 xVox) { return reflectorNearBit(ivec3(floor(xVox)), 0); }
 
-// セルの周り 1 ブロックに金属・鉱物のブロックがありうるか
+// セルのビンの近くに金属・鉱物のブロックがあるか
 bool reflectorSpreadNear(ivec3 cell) { return reflectorNearBit(cell, 1); }
 #endif
 

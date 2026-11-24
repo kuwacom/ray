@@ -1,6 +1,6 @@
 /*
  * SSBO binding 1: ブロックデータ表 (setup.csh が起動時に 1 回だけ書く。以降は読み取り専用)
- * 確保: 65536 バイト (使用 64208、shaders.properties の bufferObject.1)
+ * 確保: 69632 バイト (使用 66368、shaders.properties の bufferObject.1)
  * 既定は readonly。書くプログラム (setup) は include の前に SSBO_BLOCK_DATA_WRITE を定義する
  */
 #ifndef BUFFERS_BLOCK_DATA_GLSL
@@ -21,7 +21,7 @@ const int LIGHT_MASK_FACE_CLASSES = 4; // 面の種類: 0 = 上、1 = 下、2 = 
 const int LIGHT_MASK_TABLE_SIZE = LIGHT_MASK_LIGHTS * LIGHT_MASK_FACE_CLASSES;
 // 反射体の面の凹凸 (lightMasks の LIGHT_MASK_TABLE_SIZE の後ろ)。tools/gen_block_properties.py の REFLECTOR_MAP_BLOCKS / REFLECTOR_MAP_VEC4S と同じ値
 const int REFLECTOR_MAP_BLOCKS = 5;     // 鉄・ラピスラズリ・エメラルド・ダイヤモンド・金
-const int REFLECTOR_MAP_VEC4S = 28;     // 1 ブロックの uvec4 の数
+const int REFLECTOR_MAP_VEC4S = 55;     // 1 ブロックの uvec4 の数
 const int REFLECTOR_MAP_BASE = LIGHT_MASK_TABLE_SIZE;
 
 struct LightDef {
@@ -75,6 +75,8 @@ layout(std430, binding = 1) SSBO_BLOCK_DATA_ACCESS buffer BlockDataBuffer {
      * 後ろに反射体の面の凹凸が続く (REFLECTOR_MAP_BASE から ブロック x REFLECTOR_MAP_VEC4S 個。lib/light/reflector_map_data.glsl)。
      * 1 ブロックは 88 語 (4 語 = 1 uvec4): 語 0-63 = 16x16、64-79 = 8x8、80-83 = 4x4、84 = 2x2 (8bit の符号付きを 4 つずつ。値 / 127 x 段の倍率が
      * テクスチャの明るさのラプラシアン。段ごとに二乗平均平方根をそろえ、ブロックの凹凸の相対の強さを掛けてある)、85 = half 2 つ (段 0 と 1 の倍率)、86 = 同 (段 2 と 3)
+     * 語 88-215 = テクセルごとの小さな面 (16x16、行は v。16bit に傾き u・v の 6bit と明るさの 4bit の符号付きを 2 つずつ)、
+     * 216 = half 2 つ (傾きと明るさの 1 段の大きさ)、217 = half (ローブの半幅、傾きの単位に対する比)。全部で 220 語
      */
     uvec4 lightMasks[]; // 要素数: LIGHT_MASK_TABLE_SIZE + REFLECTOR_MAP_BLOCKS * REFLECTOR_MAP_VEC4S
 } blockData;

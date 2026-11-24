@@ -43,7 +43,7 @@ LIGHT_MASKS = ROOT / "tools" / "light_masks.json"
 REFLECTOR_MAPS = ROOT / "tools" / "reflector_maps.json"
 # lib/buffers/block_data.glsl の REFLECTOR_MAP_BLOCKS / REFLECTOR_MAP_VEC4S と同じ値
 REFLECTOR_MAP_BLOCKS = 5
-REFLECTOR_MAP_VEC4S = 28
+REFLECTOR_MAP_VEC4S = 55
 
 # この刻み (sRGB 8bit) で同じになる色は 1 つの ID にまとめる。照り返しの色にはこれで十分
 COLOR_QUANT = 4
@@ -855,8 +855,8 @@ def render_light_mask_data(masks: dict[str, dict]) -> str:
 
 
 def reflector_map_words(m: dict) -> list[int]:
-    """反射体 1 ブロックの 112 語 (28 uvec4): 段 0-3 の 8bit の符号付き (16x16、8x8、4x4、2x2。4 個ずつ下位から) の後に、段の倍率の half 2 組と空き 1 語 (88 語)。
-    続いて小さな面の傾き 84 バイト (21 語) と傾きの倍率 (2 語) と空き 1 語"""
+    """反射体 1 ブロックの 220 語 (55 uvec4): 段 0-3 の 8bit の符号付き (16x16、8x8、4x4、2x2。4 個ずつ下位から) の後に、段の倍率の half 2 組と空き 1 語 (88 語)。
+    続いてテクセルごとの小さな面 (128 語) と、その倍率 (2 語) と空き 2 語"""
     def pack4(values: list[int]) -> list[int]:
         values = values + [0] * (-len(values) % 4)
         return [sum((v & 0xFF) << (8 * k) for k, v in enumerate(values[i:i + 4])) for i in range(0, len(values), 4)]
@@ -867,10 +867,12 @@ def reflector_map_words(m: dict) -> list[int]:
     words = [w for level in m["levels"] for w in pack4(level)]
     s = m["scales"]
     words += [half(s[0]) | half(s[1]) << 16, half(s[2]) | half(s[3]) << 16, 0]
-    # 小さな面の傾き (8x8・4x4・2x2): 1 バイトに u (下位 4bit) と v (上位 4bit) の符号付き、4 個ずつ下位から。後ろに段の倍率の half 3 個
-    words += pack4([(u & 0xF) | (v & 0xF) << 4 for level in m["tilts"] for u, v in level])
-    t = m["tilt_scales"]
-    words += [half(t[0]) | half(t[1]) << 16, half(t[2]), 0]
+    # テクセルごとの小さな面 (16x16、行は v): 16bit に傾きの u (下位 6bit)・v (次の 6bit) と明るさ (上位 4bit) の符号付き、2 個ずつ下位から。
+    # 後ろに傾きと明るさの 1 段の大きさ (half 2 個)、ローブの半幅 (傾きの単位に対する比、half) と空き
+    texels = [(u & 0x3F) | (v & 0x3F) << 6 | (b & 0xF) << 12 for u, v, b in m["facets"]]
+    words += [texels[i] | texels[i + 1] << 16 for i in range(0, len(texels), 2)]
+    t = m["facet_scales"]
+    words += [half(t[0]) | half(t[1]) << 16, half(t[2]), 0, 0]
     if len(words) != REFLECTOR_MAP_VEC4S * 4:
         raise SystemExit(f"tools/reflector_maps.json の 1 ブロックが {len(words)} 語 (期待 {REFLECTOR_MAP_VEC4S * 4})")
     return words
@@ -881,7 +883,7 @@ def render_reflector_map_data(maps: dict[str, dict]) -> str:
         raise SystemExit(f"tools/reflector_maps.json が {len(maps)} ブロック (lib/buffers/block_data.glsl の REFLECTOR_MAP_BLOCKS は {REFLECTOR_MAP_BLOCKS})")
     lines = [
         "/*",
-        " * 反射体の面の凹凸 (テクスチャの明るさのラプラシアンの 4 段のミップと、小さな面の傾きの 3 段)。ブロック x 28 uvec4。添字 j は SSBO の lightMasks の REFLECTOR_MAP_BASE からの位置",
+        " * 反射体の面の凹凸 (テクスチャの明るさのラプラシアンの 4 段のミップと、テクセルごとの小さな面の傾きと明るさ)。ブロック x 55 uvec4。添字 j は SSBO の lightMasks の REFLECTOR_MAP_BASE からの位置",
         f" * {GENERATED_NOTE.replace('tools/id_tables.py', 'tools/reflector_maps.json')}",
         " * 中身の意味は lib/buffers/block_data.glsl の lightMasks。ブロックの順は lib/surface/reflector_light.glsl の reflectorMapIndex",
         " */",

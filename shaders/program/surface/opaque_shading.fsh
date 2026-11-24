@@ -23,6 +23,8 @@
 //@include "/lib/surface/surface_lights.glsl"
 //@include "/lib/common/polarizer.glsl"
 //@include "/lib/surface/reflector_glint.glsl"
+//@include "/lib/surface/reflector_store.glsl"
+//@include "/lib/buffers/slots.glsl"
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_light.glsl"
     //@include "/lib/light/firework_shadow.glsl"
@@ -117,6 +119,7 @@
 #include "/lib/light/light.glsl"
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/reflector_glint.glsl"
+#include "/lib/surface/reflector_store.glsl"
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
@@ -397,6 +400,23 @@ void main() {
     SurfaceLights S = gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_BLOCK_SPECULAR);
     int blockSpecCount = plant ? 0 : S.blockSpecCount;
     for (int j = 0; j < blockSpecCount; j++) directSpecular(m, g.normal, V, S.blockSpec[j], puddleVar, SPECULAR_BLOCK_STRENGTH, specSum);
+#ifdef REFLECTOR_LIGHT
+    /*
+     * 反射体の反射光の芯 (deferred10_a、lib/surface/reflector_store.glsl)。ほかの光源と同じく向きを持つ光として拡散と鏡面で受ける。
+     * 金属・鉱物 (拡散がほぼ 0) も鏡面で明るくなり、キラキラ (REFLECTOR_GLINT) と白飛びの受け渡し (ブルーム) にも乗る。植物は向きによらない拡散だけ
+     */
+    if (!hand) {
+        vec4 rs = texelFetch(TEX_REFLECTOR_LIGHT, reflectorStoreTexel(texel), 0);
+        LightSample mirrored;
+        mirrored.irradiance = hdrFromStore(rs.rgb);
+        if (maxOf(mirrored.irradiance) > 0.0) {
+            mirrored.direction = reflectorDirDecode(rs.a);
+            mirrored.angularSize = REFLECTOR_IMAGE_ANGULAR_SIZE;
+            if (plant) color += evalDiffuseIrradiance(m, mirrored.irradiance * PLANT_LIGHT_NDOTL);
+            else color += directLight(m, g.normal, V, mirrored, puddleVar, 1.0, 1.0, 1.0, specSum);
+        }
+    }
+#endif
 
     // 環境光 (空・ブロックライト・GI)
     float ao = g.ao * indirect.a;
