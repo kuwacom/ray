@@ -378,7 +378,7 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
 #endif
     vec3 ground = giGroundRadiance(gate);
 #if VOXEL_RAY_LOD_MODE > 0
-    // 遠い着色点ほどレイの本数を減らし、1 本も簡素に辿る (lib/light/trace.glsl traceVoxelRayLod)
+    // 遠い着色点ほどレイの本数を減らす。フルは 1 本を細かいまま辿り、LOD は遠くを粗いセルで辿る (lib/light/trace.glsl traceVoxelRayLod)
     giVoxelLodTier = voxelRayLodTier(playerToVoxel(origin), noise.z);
     giVoxelLodOffset = voxelRayLodOffset(noise.z);
     int sampleDiv = giVoxelLodTier == 0 ? 1 : (giVoxelLodTier == 1 ? VOXEL_RAY_LOD_RAY_SCALE : VOXEL_RAY_LOD_RAY_SCALE * VOXEL_RAY_LOD_RAY_SCALE);

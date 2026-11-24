@@ -107,18 +107,18 @@ value.VOXEL_FAR_RANGE.0=Off
 option.VOXEL_FAR_RAY_SCALE=LOD Range Ray Count Divisor
 option.VOXEL_FAR_RAY_SCALE.comment=Divides the number of light shadow and voxel GI rays of surfaces outside the voxel area by this. Lights not traced use the shadowing of the traced ones. Higher is lighter and mixes distant shadows more coarsely. 1 keeps the count.
 option.VOXEL_RAY_LOD_MODE=Voxel Ray Distance LOD
-option.VOXEL_RAY_LOD_MODE.comment=Traces fewer and simpler light shadow and voxel GI rays for distant surfaces to make them lighter. Full keeps the 1-block voxels and skips entity, shape and colored glass tests farther away (voxel GI also jumps over empty voxels). LOD walks distant rays in coarse cells (2, 4, 8 blocks): slabs and colored glass let light through, leaves block it. Nearby surfaces look the same in both.
+option.VOXEL_RAY_LOD_MODE.comment=Traces fewer light shadow and voxel GI rays for distant surfaces to make them lighter. Full keeps the 1-block voxels; light shadows skip entity tests from Simplify From, and shape and colored glass tests too from Second Step From. Voxel GI only uses fewer rays. LOD traces light shadows the same as Full and walks distant voxel GI rays in coarse cells (2, 4, 8 blocks): slabs and colored glass let light through, leaves block it. Nearby surfaces look the same in both.
 value.VOXEL_RAY_LOD_MODE.0=Off
 value.VOXEL_RAY_LOD_MODE.1=Full
 value.VOXEL_RAY_LOD_MODE.2=LOD
 option.VOXEL_LOD=Voxel LOD
 option.VOXEL_LOD.comment=Turns on the voxels outside the voxel area (Voxel LOD Range) and the simpler rays for distant surfaces (Voxel Ray Distance LOD) together. Off uses neither, and outside the voxel area only the vanilla light level remains.
 option.VOXEL_RAY_LOD_NEAR=Simplify From
-option.VOXEL_RAY_LOD_NEAR.comment=Surfaces farther than this (blocks) get simplified rays. Full drops entity shadows, LOD walks 2-block cells. Higher keeps more of the near view exact and saves less.
+option.VOXEL_RAY_LOD_NEAR.comment=Surfaces farther than this (blocks) get fewer rays, and their light shadows skip entities. LOD voxel GI walks 2-block cells. Higher keeps more of the near view exact and saves less.
 option.VOXEL_RAY_LOD_FAR=Second Step From
-option.VOXEL_RAY_LOD_FAR.comment=Start of the second step (blocks). Full also drops shape and colored glass tests, LOD uses 4-block cells (one step coarser every doubling of the distance after that).
+option.VOXEL_RAY_LOD_FAR.comment=Start of the second step (blocks). Light shadows also skip shape and colored glass tests, LOD voxel GI uses 4-block cells (one step coarser every doubling of the distance after that).
 option.VOXEL_RAY_LOD_LEVELS=LOD Steps
-option.VOXEL_RAY_LOD_LEVELS.comment=How many coarse cell steps LOD uses. 1 = 2-block cells only (shadows of solid blocks match the fine rays), 2 = up to 4 blocks, 3 = up to 8 blocks. Coarser is lighter and tends to darken light that skims along the floor.
+option.VOXEL_RAY_LOD_LEVELS.comment=How many coarse cell steps LOD voxel GI uses. 1 = 2-block cells only, 2 = up to 4 blocks, 3 = up to 8 blocks. Coarser is lighter and tends to darken light that skims along the floor.
 option.VOXEL_RAY_LOD_RAY_SCALE=Distant Ray Count Divisor
 option.VOXEL_RAY_LOD_RAY_SCALE.comment=Divides the number of light shadow and voxel GI rays of distant surfaces by this per step (squared in the second step). Lights not traced use the shadowing of the traced ones. Higher is lighter and mixes distant shadows more coarsely. 1 keeps the count.
 option.VOXEL_RAY_LOD_BAND=Step Blend Width

@@ -6,7 +6,7 @@
  * 粗いセルは「子が 1 つでも遮れば遮る」(保守的)。平均の被覆で遮ると 1 ブロックの壁から光が漏れる
  * 印は deferred の floodfill (program/light/floodfill.csh) が細かい窓から作る。影パスの頂点で書くと、印の atomic だけで極限が 2〜5 ms 重くなった
  * GI_MODE 3 の空のレイの粗い区間 (GI_SKY_RAY_COARSE、lib/light/trace.glsl traceVoxelSkyCoarse) も段 2 の印を読む。その時は LOD でなくても段 2 だけ作る
- * フル (1) は印を使わない (同じ DDA をフラグを外して呼ぶ)
+ * フル (1) は印を使わない (同じ DDA をフラグを外して呼ぶ)。LOD (2) も光源の影はフルと同じで、粗いセルで辿るのはボクセル GI だけ
  */
 #ifndef LIGHT_VOXEL_LOD_GLSL
 #define LIGHT_VOXEL_LOD_GLSL
@@ -50,7 +50,7 @@ float voxelRayLodDistance(vec3 voxelPos) { return length(voxelToPlayer(voxelPos)
 // 段の境目のずらし。dither は [0, 1) の画素ごとの乱数
 float voxelRayLodOffset(float dither) { return (dither - 0.5) * float(VOXEL_RAY_LOD_BAND); }
 
-// 0 = 近 (main と同じ), 1 = 中, 2 = 遠。光源の影と GI のレイの本数を段ごとに減らし、フルは判定を省き、LOD は粗いセルで辿る
+// 0 = 近 (main と同じ), 1 = 中, 2 = 遠。光源の影と GI のレイの本数を段ごとに減らし、光源の影は中でエンティティ、遠で形・色付けも省く。LOD の GI は粗いセルで辿る
 int voxelRayLodTier(vec3 voxelPos, float dither) {
     float d = voxelRayLodDistance(voxelPos) + voxelRayLodOffset(dither);
     return d >= float(VOXEL_RAY_LOD_FAR) ? 2 : (d >= float(VOXEL_RAY_LOD_NEAR) ? 1 : 0);
@@ -151,18 +151,6 @@ float traceVoxelLod(vec3 o, vec3 dir, float tStart, float tEnd, float lodOffset,
         t = tNext;
     }
     return -1.0;
-}
-
-// 光源の影の粗いトレース (1 = 見える, 0 = 遮られた)。形・色付け・エンティティは見ない
-vec3 traceVisibilityLod(vec3 fromVoxel, vec3 toVoxel, float lodOffset, int maxSteps) {
-    vec3 delta = toVoxel - fromVoxel;
-    float len = length(delta);
-    if (len < 1e-4) return vec3(1.0);
-    float ends = VOXEL_LOD_END_CELLS * float(1 << VOXEL_RAY_LOD_LEVELS);
-    vec3 n;
-    float t = traceVoxelLod(fromVoxel, delta / len, 0.0, len, lodOffset, ends, len - ends,
-                            ivec3(floor(fromVoxel)), ivec3(floor(toVoxel)), maxSteps, n);
-    return t < 0.0 ? vec3(1.0) : vec3(0.0);
 }
 
 // 粗いセルの当たりのブロック ID。面の裏の細かいセルを最も粗いセルの幅まで辿る (粗いセルの面の直後は空気のことがある)

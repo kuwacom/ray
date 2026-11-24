@@ -371,15 +371,9 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 
 #if VOXEL_RAY_LOD_MODE > 0
 /*
- * 遠い着色点の光源の影 (VOXEL_RAY_LOD_MODE、lib/light/voxel_lod.glsl)。呼ぶのは deferred1 の着色点ごとの分岐だけ
- * フル: 呼ばない (deferred1 が traceVisibility のフラグを外して、エンティティ・形・色付けを省く。2 つ目の DDA を inline するとレイの経路のレジスタが増えた)
- * LOD: 粗いセルの DDA
+ * 遠い着色点の光源の影 (VOXEL_RAY_LOD_MODE) はフルも LOD も別の関数を持たない。deferred1 が traceVisibility のフラグを外して、
+ * 中の段はエンティティ、遠い段は形・色付けも省く (2 つ目の DDA を inline するとレイの経路のレジスタが増えた)
  */
-#if VOXEL_RAY_LOD_MODE == 2
-vec3 traceVisibilityFar(vec3 fromVoxel, vec3 toVoxel, float lodOffset) {
-    return traceVisibilityLod(fromVoxel, toVoxel, lodOffset, TRACE_MAX_STEPS);
-}
-#endif
 // LOD の時、近い着色点の GI のレイを細かいセルで辿る長さ (ブロック、VOXEL_RAY_LOD_GI_FINE)。その先は粗いセル
 const float VOXEL_LOD_GI_FINE_DISTANCE = float(VOXEL_RAY_LOD_GI_FINE);
 
