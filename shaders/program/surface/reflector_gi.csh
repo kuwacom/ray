@@ -152,15 +152,18 @@ const float REFLECTOR_CAUSTIC_MIN_COS = 0.2;
  * 経路の評価は 1 つのループの 1 か所で呼び、重い関数の展開を 1 つにする
  * coreIrr / coreDir: 芯の光源の向きに垂直な照度と、明るさで重みを付けた光の来る向きの和
  */
-vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise, out vec3 coreIrr, out vec3 coreDir) {
+vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, bool terrain, vec4 noise, out vec3 coreIrr, out vec3 coreDir) {
     coreIrr = vec3(0.0);
     coreDir = vec3(0.0);
-    ReflectorReceiver r = reflectorSurface(playerToVoxel(originPlayer), N, skipStart, -1.0);
+    ReflectorReceiver r = reflectorSurface(playerToVoxel(voxelRayOrigin(originPlayer, N)), N, skipStart, -1.0);
     // 近くに反射体が無ければ照り返しの先も受けない (印の範囲は届く距離より 1 ビン広い)。照り返しのレイを飛ばさない
     if (!reflectorNear(r.xVox)) return vec3(0.0);
     r.split = true;
 #ifdef REFLECTOR_CAUSTIC
     float causticSun = luminance(getCelestialLight().irradiance);
+    bool causticAvailable = reflectorCausticAvailable();
+    ivec3 cell;
+    r.causticReceiver = terrain && causticAvailable && reflectorCausticSurface(playerToVoxel(originPlayer), N, cell) >= 0;
 #endif
     vec3 direct = vec3(0.0);
     vec3 bounce = vec3(0.0);
@@ -191,6 +194,9 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise,
         bounce += throughput * reflectorCausticAt(hv, hn, causticDir) * causticSun;
 #endif
         r = reflectorSurface(playerToVoxel(voxelRayOrigin(hp, hn)), hn, TRACE_ENTITY_SKIP_START, fract(noise.z + r1Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + hop)));
+#ifdef REFLECTOR_CAUSTIC
+        r.causticReceiver = causticAvailable && reflectorCausticFullBlock(hb);
+#endif
     }
     return direct + giBounceGrade(bounce) * (GI_EFFECTIVE_STRENGTH * REFLECTOR_BOUNCE_SPLIT);
 }
@@ -218,13 +224,14 @@ void main() {
         GBufferData g = readGBuffer(texel);
         // 鏡像の光はレイの方式の補正を受けない (反射率と設定の強さだけで決まる)
         // エンティティの表面は自分の体で遮らないよう、光源の影 (deferred1) と同じく無視する区間を長くする
-        float skip = isEntityMaterial(g.materialId) || g.materialId == MAT_BLOCK_ENTITY ? TRACE_ENTITY_SKIP_START_ENTITY : TRACE_ENTITY_SKIP_START;
+        bool terrain = !isEntityMaterial(g.materialId) && g.materialId != MAT_BLOCK_ENTITY;
+        float skip = terrain ? TRACE_ENTITY_SKIP_START : TRACE_ENTITY_SKIP_START_ENTITY;
         vec3 coreIrr, coreDir;
-        vec3 refl = reflectorLightPaths(voxelRayOrigin(playerPos, g.geoNormal), g.geoNormal, skip, giRayNoise(low), coreIrr, coreDir);
+        vec3 refl = reflectorLightPaths(playerPos, g.geoNormal, skip, terrain, giRayNoise(low), coreIrr, coreDir);
 #ifdef REFLECTOR_CAUSTIC
         // 金属・鉱物の印のある所だけ、受ける面のタイルを引く。面の照度を光の来る向きに垂直な照度に直して芯に足す
         vec3 xs = playerToVoxel(playerPos);
-        if (reflectorSpreadNear(ivec3(floor(xs)))) {
+        if (terrain && reflectorSpreadNear(ivec3(floor(xs)))) {
             vec3 causticDir;
             vec3 caustic = reflectorCausticAt(xs, g.geoNormal, causticDir) * luminance(getCelestialLight().irradiance);
             if (maxOf(caustic) > 0.0) {

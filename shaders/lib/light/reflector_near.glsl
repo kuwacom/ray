@@ -12,6 +12,8 @@
 #define LIGHT_REFLECTOR_NEAR_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
+//@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/ids/block_ids.glsl"
@@ -55,7 +57,7 @@ const int REFLECTOR_NEAR_RADIUS = (REFLECTOR_NEAR_REACH + REFLECTOR_NEAR_BIN - 1
 // 2 組目 (金属・鉱物) の印の範囲 (ビン)。コースティクスの光子が届く距離 (REFLECTOR_CAUSTIC_DISTANCE) を覆う
 const int REFLECTOR_SCATTER_RADIUS = 3;
 
-#if REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN) && defined REFLECTOR_SUN
+#if defined WORLD_OVERWORLD && REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN) && defined REFLECTOR_SUN
 /*
  * リアルな模様: 金属・鉱物の太陽の反射光を、面のテクセルごとの傾きで光の側から積むコースティクス (lib/surface/reflector_caustic.glsl)。
  * floodfill がカメラから REFLECTOR_CAUSTIC_RANGE ブロック以内の金属・鉱物のセルを一覧 (lightBins.causticList) に足す
@@ -64,6 +66,33 @@ const int REFLECTOR_SCATTER_RADIUS = 3;
 const int REFLECTOR_CAUSTIC_RANGE = 24;
 // 一覧に入れるセルの上限 (deferred_c の workGroups の z と同じ)
 const int REFLECTOR_CAUSTIC_CELLS = 64;
+const float REFLECTOR_CAUSTIC_DISTANCE = float(min(REFLECTOR_CAUSTIC_RANGE, REFLECTOR_DISTANCE));
+const float REFLECTOR_CAUSTIC_FADE = 4.0;
+
+bool reflectorCausticKind(int kind) {
+#ifdef REFLECTOR_METAL_PATTERN
+    if (kind == REFLECTOR_KIND_METAL) return true;
+#endif
+#ifdef REFLECTOR_GEM_PATTERN
+    if (kind == REFLECTOR_KIND_GEM) return true;
+#endif
+    return false;
+}
+
+float reflectorCausticSourceWeight(ivec3 cell) {
+    float d = float(maxOf(vec3(abs(cell - VOXEL_HALF))));
+    return 1.0 - smoothstep(float(REFLECTOR_CAUSTIC_RANGE) - REFLECTOR_CAUSTIC_FADE, float(REFLECTOR_CAUSTIC_RANGE), d);
+}
+
+float reflectorCausticPathWeight(float distance) {
+    return 1.0 - smoothstep(REFLECTOR_CAUSTIC_DISTANCE - REFLECTOR_CAUSTIC_FADE, REFLECTOR_CAUSTIC_DISTANCE, distance);
+}
+
+bool reflectorCausticAvailable() {
+    uint count = lightBins.causticList[REFLECTOR_CAUSTIC_COUNT];
+    // 部分的な登録では実行順で暗くなる面が変わるので、そのフレームはすべて平面に戻す
+    return count > 0u && count <= uint(REFLECTOR_CAUSTIC_CELLS) && lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] == 0u;
+}
 #endif
 
 int reflectorNearWord(ivec3 b) { return (b.z * REFLECTOR_NEAR_GRID.y + b.y) * REFLECTOR_NEAR_ROW_WORDS + (b.x >> 5); }

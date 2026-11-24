@@ -18,12 +18,12 @@
 //@include "/lib/light/reflector_near.glsl"
 //@include "/lib/common/encoding.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/ids/id_decode.glsl"
+//@include "/lib/light/voxel_read.glsl"
 
 #ifdef REFLECTOR_CAUSTIC
 // 固定小数点の 1 (太陽の照度の明るさに対する比)
 const float REFLECTOR_CAUSTIC_FIXED = 4096.0;
-// ハッシュの枠を探す回数 (線形探索)。見つからない光子は捨てる
-const int REFLECTOR_CAUSTIC_PROBES = 8;
 // 512 枠のハッシュの添字に残す上位 bit の位置
 const uint REFLECTOR_CAUSTIC_HASH_SHIFT = 23u;
 // 受ける面の点からセルの中へ入れる量 (ブロック)。深度から戻した位置の誤差でとなりのセルを引かないように
@@ -41,18 +41,27 @@ int reflectorCausticAxis(vec3 n) {
     return -1;
 }
 
+bool reflectorCausticFullBlock(int id) { return isPlainSolidBlock(id) || (id >= 10 && id < 100); }
+
+int reflectorCausticSurface(vec3 xs, vec3 n, out ivec3 cell) {
+    cell = ivec3(floor(xs - n * REFLECTOR_CAUSTIC_INSET));
+    int axis = reflectorCausticAxis(n);
+    if (axis < 0 || abs(xs[axis] - round(xs[axis])) > REFLECTOR_CAUSTIC_INSET || !isInVoxelVolume(cell)) return -1;
+    return reflectorCausticFullBlock(fetchVoxelBlockId(cell)) ? axis : -1;
+}
+
 // 受ける面のキー (0 は空き)。セルは各軸 9bit (体積の最大 384)
 uint reflectorCausticKey(ivec3 cell, int axis, bool positive) {
     uint face = uint(axis * 2 + (positive ? 0 : 1));
     return 1u + (uint(cell.x) | (uint(cell.y) << 9u) | (uint(cell.z) << 18u) | (face << 27u));
 }
 
-uint reflectorCausticHash(uint key) { return (key * 2654435761u) >> REFLECTOR_CAUSTIC_HASH_SHIFT; }
+uint reflectorCausticHash(uint key) { return ((key ^ (key >> 16u)) * 2654435761u) >> REFLECTOR_CAUSTIC_HASH_SHIFT; }
 
 // 受ける面の枠の先頭の語。無ければ -1
 int reflectorCausticFind(uint key) {
     uint h = reflectorCausticHash(key);
-    for (int i = 0; i < REFLECTOR_CAUSTIC_PROBES; i++) {
+    for (int i = 0; i < REFLECTOR_CAUSTIC_SLOTS; i++) {
         int base = int((h + uint(i)) & uint(REFLECTOR_CAUSTIC_SLOTS - 1)) * REFLECTOR_CAUSTIC_STRIDE;
         uint k = lightBins.causticTiles[base];
         if (k == key) return base;
@@ -90,10 +99,10 @@ vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size
  */
 vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     dir = n;
-    int axis = reflectorCausticAxis(n);
+    if (!reflectorCausticAvailable()) return vec3(0.0);
+    ivec3 cell;
+    int axis = reflectorCausticSurface(xs, n, cell);
     if (axis < 0) return vec3(0.0);
-    ivec3 cell = ivec3(floor(xs - n * REFLECTOR_CAUSTIC_INSET));
-    if (!isInVoxelVolume(cell)) return vec3(0.0);
     bool positive = n[axis] > 0.0;
     int ua = (axis + 1) % 3;
     int va = (axis + 2) % 3;

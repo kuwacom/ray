@@ -18,6 +18,7 @@
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/light/light.glsl"
+//@include "/lib/light/reflector_near.glsl"
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_light.glsl"
 #endif
@@ -75,6 +76,7 @@
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
+#include "/lib/light/reflector_near.glsl"
 #ifdef FIREWORK_LIGHT
     #include "/lib/common/phase.glsl"
     #include "/lib/buffers/firework_light.glsl"
@@ -117,7 +119,7 @@ void main() {
     // 40960 スレッドで蓄積表 (32768 uint) を覆える
     if (i < uint(ENTITY_ACC_UINTS)) lightBins.entityAcc[i] = 0u;
     if (i < uint(REFLECTOR_NEAR_ALLOC)) lightBins.reflectorNearBits[i] = 0u;
-#ifdef REFLECTOR_LIGHT
+#ifdef REFLECTOR_CAUSTIC
     // コースティクスのタイル (約 42 万 uint) はスレッドの数より多いので飛ばしながら消す
     if (i < uint(REFLECTOR_CAUSTIC_LIST_ALLOC)) lightBins.causticList[i] = 0u;
     for (uint k = i; k < uint(REFLECTOR_CAUSTIC_UINTS); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.causticTiles[k] = 0u;

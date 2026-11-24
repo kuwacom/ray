@@ -32,10 +32,13 @@ const int ENTITY_ACC_UINTS = ENTITY_ACC_SIZE * ENTITY_ACC_STRIDE;
 const int REFLECTOR_NEAR_SET = 2048;
 const int REFLECTOR_NEAR_ALLOC = 4 * REFLECTOR_NEAR_SET;
 /*
- * 金属・鉱物の反射光のコースティクス (lib/surface/reflector_caustic.glsl)。一覧は [0] が数、後ろに反射体のセル。
+ * 金属・鉱物の反射光のコースティクス (lib/surface/reflector_caustic.glsl)。一覧の先頭に反射体数とタイルの容量超過、後ろに反射体のセル
  * タイルは受ける面 (セルと面) ごとのハッシュの枠で、見出し 8 語 + 細かい段 16x16 x RGB + 粗い段 4x4 x RGB
  */
 const int REFLECTOR_CAUSTIC_LIST_ALLOC = 128;
+const int REFLECTOR_CAUSTIC_COUNT = 0;
+const int REFLECTOR_CAUSTIC_OVERFLOW = 1;
+const int REFLECTOR_CAUSTIC_LIST_START = 2;
 const int REFLECTOR_CAUSTIC_SLOTS = 512;
 const int REFLECTOR_CAUSTIC_STRIDE = 8 + 256 * 3 + 16 * 3;
 const int REFLECTOR_CAUSTIC_UINTS = REFLECTOR_CAUSTIC_SLOTS * REFLECTOR_CAUSTIC_STRIDE;

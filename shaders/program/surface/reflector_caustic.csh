@@ -100,17 +100,10 @@ const ivec3 workGroups = ivec3(16, 3, 64);
 #if defined REFLECTOR_CAUSTIC && defined HAS_SUN_SHADOWS && defined REFLECTOR_FACET_PATTERN
 // 1 面の光子の格子の 1 辺 (テクスチャの 16 テクセル x 4)
 const int REFLECTOR_CAUSTIC_PHOTONS = 64;
-// 光子が辿る距離 (ブロック)。受ける点は金属・鉱物の印 (REFLECTOR_SCATTER_RADIUS ビン) の中だけでタイルを引く
-const float REFLECTOR_CAUSTIC_DISTANCE = 24.0;
 // 足跡 (テクセル) がこれより大きい光子は粗い段へ。粗い段の足跡の上限 (粗いテクセル)
 const float REFLECTOR_CAUSTIC_FINE_MAX = 3.0;
 const float REFLECTOR_CAUSTIC_COARSE_MAX = 6.0;
-// 再反射 (REFLECTOR_REREFLECT): 受ける面が金属・鉱物なら、平らな面としてもう 1 回反射させる
-#ifdef REFLECTOR_REREFLECT
-const int REFLECTOR_CAUSTIC_HOPS = 2;
-#else
-const int REFLECTOR_CAUSTIC_HOPS = 1;
-#endif
+// 光の側から積むのは 1 回の反射まで。2 枚の鏡は平面の経路 (reflectorLightAt) が受け持つ
 
 // テクセルの傾きで決まる局所の法線
 vec3 causticNormal(int kind, int id, vec2 uv, vec3 n, vec3 u, vec3 v) {
@@ -129,11 +122,12 @@ int causticClaim(ivec3 cell, int axis, bool positive) {
     if (!isInVoxelVolume(cell)) return -1;
     uint key = reflectorCausticKey(cell, axis, positive);
     uint h = reflectorCausticHash(key);
-    for (int i = 0; i < REFLECTOR_CAUSTIC_PROBES; i++) {
+    for (int i = 0; i < REFLECTOR_CAUSTIC_SLOTS; i++) {
         int base = int((h + uint(i)) & uint(REFLECTOR_CAUSTIC_SLOTS - 1)) * REFLECTOR_CAUSTIC_STRIDE;
         uint prev = atomicCompSwap(lightBins.causticTiles[base], 0u, key);
         if (prev == 0u || prev == key) return base;
     }
+    atomicOr(lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW], 1u);
     return -1;
 }
 
@@ -199,8 +193,8 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
 
 void main() {
 #if defined REFLECTOR_CAUSTIC && defined HAS_SUN_SHADOWS && defined REFLECTOR_FACET_PATTERN
-    uint count = min(lightBins.causticList[0], uint(REFLECTOR_CAUSTIC_CELLS));
-    if (gl_WorkGroupID.z >= count) return;
+    uint count = lightBins.causticList[REFLECTOR_CAUSTIC_COUNT];
+    if (count > uint(REFLECTOR_CAUSTIC_CELLS) || gl_WorkGroupID.z >= count) return;
     LightSample sun = getCelestialLight();
     float sunLum = luminance(sun.irradiance);
     if (sunLum <= 0.0) return;
@@ -217,16 +211,16 @@ void main() {
         lit++;
     }
     if (face < 0) return;
-    uint code = lightBins.causticList[1u + gl_WorkGroupID.z];
+    uint code = lightBins.causticList[uint(REFLECTOR_CAUSTIC_LIST_START) + gl_WorkGroupID.z];
     ivec3 cell = ivec3(code & 1023u, (code >> 10u) & 1023u, code >> 20u);
     int id = fetchVoxelBlockId(cell);
     int kind = reflectorKind(id);
-    if ((kind != REFLECTOR_KIND_METAL && kind != REFLECTOR_KIND_GEM) || reflectorMapIndex(id) < 0) return;
+    float sourceWeight = reflectorCausticSourceWeight(cell);
     vec3 N = reflectorFaceNormal(face);
     int axis = reflectorFaceAxis(face);
     // 面の前が固体・反射体なら面は隠れている (reflectorProbe の手前のセルと同じ判定)
     int fid = reflectorBlockId(cell + ivec3(N));
-    if (isPlainSolidBlock(fid) || (fid >= 10 && fid < 100) || reflectorKind(fid) != REFLECTOR_KIND_NONE) return;
+    if (reflectorCausticFullBlock(fid)) return;
 
     vec3 U, V;
     reflectorFaceBasis(axis, N[axis], U, V);
@@ -252,26 +246,15 @@ void main() {
     vec3 e = sun.irradiance * (dot(N, L) * du * du * f.bright * vis * REFLECTOR_STRENGTH / sunLum) * reflectorReflectance(kind, id, cell, cosI);
     bool head = ((pi.x | pi.y) & 3) == 0;
     vec3 o = q + N * REFLECTOR_FACE_OFFSET;
-    for (int hop = 0; hop < REFLECTOR_CAUSTIC_HOPS; hop++) {
-        vec3 hv, hn;
-        int hb;
-        if (!traceVoxelRay(o, r, REFLECTOR_CAUSTIC_DISTANCE, hv, hn, hb)) break;
-        int a = reflectorCausticAxis(hn);
-        if (a < 0) break;
-        vec3 xu = causticOnPlane(ou, ru, a, hv[a]);
-        vec3 xv = causticOnPlane(ov, rv, a, hv[a]);
-        causticDeposit(hv, hn, a, xu, xv, e, -r, head);
-        int hk = reflectorKind(hb);
-        if (hop + 1 >= REFLECTOR_CAUSTIC_HOPS || (hk != REFLECTOR_KIND_METAL && hk != REFLECTOR_KIND_GEM)) break;
-        float c = -dot(r, hn);
-        if (c <= REFLECTOR_MIN_COS) break;
-        e *= reflectorReflectance(hk, hb, ivec3(floor(hv - hn * REFLECTOR_CAUSTIC_INSET)), c);
-        o = hv + hn * REFLECTOR_FACE_OFFSET;
-        r = reflect(r, hn);
-        ou = xu;
-        ov = xv;
-        ru = reflect(ru, hn);
-        rv = reflect(rv, hn);
-    }
+    vec3 hv, hn;
+    int hb;
+    if (!traceVoxelRay(o, r, REFLECTOR_CAUSTIC_DISTANCE, hv, hn, hb)) return;
+    int a = reflectorCausticAxis(hn);
+    if (a < 0 || !reflectorCausticFullBlock(hb)) return;
+    float pathWeight = reflectorCausticPathWeight(length(hv - q));
+    if (pathWeight <= 0.0) return;
+    vec3 xu = causticOnPlane(ou, ru, a, hv[a]);
+    vec3 xv = causticOnPlane(ov, rv, a, hv[a]);
+    causticDeposit(hv, hn, a, xu, xv, e * (sourceWeight * pathWeight), -r, head);
 #endif
 }

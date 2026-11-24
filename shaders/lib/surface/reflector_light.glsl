@@ -313,7 +313,7 @@ struct ReflectorHit {
 /*
  * 反射の点 h から受ける点に届く割合 x 反射率 (色)。面の縁のぼかし x 模様
  * REFLECTOR_PATTERN_MODE 1 の金属・鉱物 (ブロックライトの鏡像): 平らな鏡として縁を狭いローブでぼかし、テクスチャの明るさの模様 (鉄の横縞) を掛ける。
- * 太陽の光は傾いたテクセルごとに光の側から積むコースティクス (lib/surface/reflector_caustic.glsl) が受け持ち、ここへは来ない
+ * 太陽の光は傾いたテクセルごとに光の側から積むコースティクス (lib/surface/reflector_caustic.glsl) が近距離を受け持つ
  * REFLECTOR_LIGHT_LITE (霧の光芒。プログラムが include の前に定義する): 縁のぼかしだけ。霧の光の通り道は模様が見えないうえ、模様の本文が大きく、
  * 光芒のパス (composite1_a) が NVIDIA の最適化の打ち切りを越えた (docs/shader-guidelines.md の「最適化の打ち切り」)
  * edgeRadius: 縁のぼかしの半径 (ブロック)、focus / path / lightSpread は reflectorPattern と同じ、cosI: 面が光を受ける cos
@@ -432,6 +432,9 @@ struct ReflectorReceiver {
     float skipStart;
     float pick;
     bool split;
+#if defined REFLECTOR_CAUSTIC && !defined REFLECTOR_LIGHT_LITE
+    bool causticReceiver;
+#endif
     bool volume;
     vec3 view;
     vec2 phase;
@@ -444,6 +447,9 @@ ReflectorReceiver reflectorSurface(vec3 xVox, vec3 N, float skipStart, float pic
     r.skipStart = skipStart;
     r.pick = pick;
     r.split = false;
+#if defined REFLECTOR_CAUSTIC && !defined REFLECTOR_LIGHT_LITE
+    r.causticReceiver = false;
+#endif
     r.volume = false;
     r.view = vec3(0.0);
     r.phase = vec2(0.0);
@@ -573,7 +579,7 @@ vec3 reflectorCoreDirection = vec3(0.0);
  *   片面の光源 (点灯したかまど) は、光が当たる鏡の面の点 (反射点) が口の前にある時だけ光る (lightOneSidedGate)。
  *   鏡 2 枚の経路は持たない (鏡像の点が 2 枚の面の位置で決まり、面の組ごとに探すと光源 x 面 x 面の探しになる)
  * - REFLECTOR_CAUSTIC (リアルな模様) の金属・鉱物の太陽の光は、光の側から積むコースティクス (lib/surface/reflector_caustic.glsl) が受け持つので、
- *   太陽の経路で金属・鉱物の面に当たったら 0 にする。受ける点の側から面の点を選ぶと、傾いた面が受ける点へ光を向ける経路を偶然でしか引けず、
+ *   受ける面・反射体・距離を共有する 1 回の反射は、コースティクスの重みに応じて平面の割合を下げる。受ける点の側から傾いた面を選ぶと到達する経路を偶然でしか引けず、
  *   網目にならないか点のノイズになった (.work/reflcaustic526/offline.png)
  */
 vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
@@ -800,10 +806,14 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     lightSpread = 0.0;
                     e *= L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightOneSidedGate(L, h.q));
                 }
-                vec3 refl = reflectorFootprint(h, axis, n[axis], edge, focus, path, lightSpread, cosI);
 #if defined REFLECTOR_CAUSTIC && !defined REFLECTOR_LIGHT_LITE
-                if (directional && (h.kind == REFLECTOR_KIND_METAL || h.kind == REFLECTOR_KIND_GEM)) refl = vec3(0.0);
+                if (directional && segments == 1 && r.causticReceiver && reflectorCausticKind(h.kind)) {
+                    float forward = reflectorCausticSourceWeight(h.cell) * reflectorCausticPathWeight(path);
+                    if (forward >= 1.0) { ok = false; break; }
+                    e *= 1.0 - forward;
+                }
 #endif
+                vec3 refl = reflectorFootprint(h, axis, n[axis], edge, focus, path, lightSpread, cosI);
                 if (maxOf(refl) <= 0.0) { ok = false; break; }
                 e *= refl;
                 to = h.q - toFace * REFLECTOR_FACE_OFFSET;
