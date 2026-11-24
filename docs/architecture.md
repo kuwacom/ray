@@ -600,7 +600,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | REFLECTOR_GEM_PATTERN | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | REFLECTOR_METAL_PATTERN | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | REFLECTOR_DISTANCE | 32 | **16** | **16** | 32 | 32 | 32 | 32 | **48** | **48** | **48** |
-| REFLECTOR_BOUNCE | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
+| REFLECTOR_BOUNCE | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | REFLECTOR_BLOCKLIGHT_COUNT | 2 | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | REFLECTOR_GLINT | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 | GENERATED_NORMALS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
