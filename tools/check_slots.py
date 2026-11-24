@@ -324,10 +324,22 @@ def glslang_run(glslang: str, stage: str, src: str, args: list[str]) -> str:
     return p.stdout + p.stderr
 
 
-def scan_program(glslang: str, V, wrapper: Path, ov, options, features) -> tuple[set[int], set[str], set[str]]:
-    """(RENDERTARGETS の番号, imageStore の先, リンク後の木の名前)"""
+def scan_program(glslang: str, V, wrapper: Path, ov, options, features, cache=None, glslang_id: str = "",
+                 relevant: frozenset[str] = frozenset()) -> tuple[set[int], set[str], set[str]]:
+    """
+    (RENDERTARGETS の番号, imageStore の先, リンク後の木の名前)
+
+    cache があれば、本文と glslang が同じ間は前回の結果を使う。木の名前は relevant (枠の名前) に絞って残す
+    (全部の名前を残すと数 MB になる。絞っても判定に使うのは枠の名前だけなので結果は変わらない)
+    """
     src, _ = V.build_source(wrapper, ov, options, features)
     stage = V.STAGE_OF_EXT[wrapper.suffix]
+    key = ""
+    if cache is not None:
+        key = V.SuccessCache.key(glslang_id, stage, "slots-v1", ",".join(sorted(relevant)), src)
+        hit = cache.get(key)
+        if hit is not None:
+            return set(hit[0]), set(hit[1]), set(hit[2])
 
     def mark(m: re.Match) -> str:
         nums = m.group(2).strip()
@@ -345,7 +357,11 @@ def scan_program(glslang: str, V, wrapper: Path, ov, options, features) -> tuple
         raise RuntimeError(f"{wrapper}: glslang の出力にリンク後の木が無い: {out[-400:]}")
     linked = out[at:]
     end = linked.find("Linker Objects")
-    return rts, stores, set(NAME_RE.findall(linked[:end] if end >= 0 else linked))
+    names = set(NAME_RE.findall(linked[:end] if end >= 0 else linked))
+    if cache is not None:
+        names &= relevant
+        cache.put(key, [sorted(rts), sorted(stores), sorted(names)])
+    return rts, stores, names
 
 
 def config_macros(options, ov) -> dict[str, str]:
@@ -363,12 +379,13 @@ def config_macros(options, ov) -> dict[str, str]:
     return macros
 
 
-def interval_check(shaders: Path, config_names: list[str], jobs: int, verbose: bool, V=None) -> list[str]:
+def interval_check(shaders: Path, config_names: list[str], jobs: int, verbose: bool, V=None, use_cache: bool = True) -> list[str]:
     """
     ### interval_check
     区間の検査 (glslang)。validate_shaders.py --full からも呼ぶ
 
     @param V - validate_shaders のモジュール (validate_shaders から呼ぶ時は自分を渡す。省略で読み込む)
+    @param use_cache - 本文が前回と同じプログラムは glslang を掛けずに前回の結果を使う (tools/.cache/slots.json)
     @returns 問題の一覧
     """
     if V is None:
@@ -383,6 +400,9 @@ def interval_check(shaders: Path, config_names: list[str], jobs: int, verbose: b
     for s in slots:
         names_of.setdefault(target[s.name], []).append(s.name)
     glslang = V.find_glslang()
+    glslang_id = V.tool_version(glslang)
+    cache = V.SuccessCache("slots", enabled=use_cache) if use_cache else None
+    relevant = frozenset(d for slot in names_of for d in direct_names(slot))
     options = V.parse_settings()
     req, opt = V.parse_features()
     profiles = P.parse_profiles(shaders)
@@ -396,7 +416,7 @@ def interval_check(shaders: Path, config_names: list[str], jobs: int, verbose: b
         files = [f for w in worlds for f in sorted((shaders / w).iterdir())
                  if f.suffix in V.STAGE_OF_EXT and f"{w}/{f.stem}" not in disabled]
         with cf.ThreadPoolExecutor(jobs) as ex:
-            res = dict(zip(files, ex.map(lambda f: scan_program(glslang, V, f, ov, options, req + opt), files)))
+            res = dict(zip(files, ex.map(lambda f: scan_program(glslang, V, f, ov, options, req + opt, cache, glslang_id, relevant), files)))
         for w in worlds:
             uses: dict[str, dict[str, set[str]]] = {}  # 枠 -> プログラム -> {"R", "W"}
             for f, (rts, stores, names) in res.items():
@@ -426,6 +446,8 @@ def interval_check(shaders: Path, config_names: list[str], jobs: int, verbose: b
                         continue
                     kind = "読み書きする" if len(progs[p]) > 1 else ("書く" if "W" in progs[p] else "読む")
                     problems.append(f"[{cfg}/{w}] {p} が {slot} ({', '.join(names_of[slot])}) を{kind}が、どの区間にも入らない")
+    if cache is not None:
+        cache.save()
     return problems
 
 
@@ -436,6 +458,7 @@ def main() -> int:
     ap.add_argument("--configs", default="", help="--intervals の設定の組 (カンマ区切り。PROFILE_<名前> も可)")
     ap.add_argument("-j", "--jobs", type=int, default=max(2, (os.cpu_count() or 4) - 2))
     ap.add_argument("-v", "--verbose", action="store_true", help="枠ごとの読み書きの並びを出す")
+    ap.add_argument("--no-cache", action="store_true", help="--intervals で前回と同じ本文も glslang に掛け直す")
     args = ap.parse_args()
     problems = check(SHADERS)
     if args.intervals:
@@ -446,7 +469,7 @@ def main() -> int:
             names = ["DEFAULT"]
             if args.all:
                 names = list(CONFIGS) + [f"PROFILE_{p}" for p in P.parse_profiles(SHADERS)]
-        problems += interval_check(SHADERS, names, args.jobs, args.verbose)
+        problems += interval_check(SHADERS, names, args.jobs, args.verbose, use_cache=not args.no_cache)
     for p in problems:
         print(p)
     slots, _ = parse_slots(SHADERS)

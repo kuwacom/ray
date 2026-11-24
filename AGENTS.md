@@ -27,6 +27,8 @@ uv run tools/gl_compile_check.py --iris-print --gpu 1070 --ray --margin 32   # �
 
 glslang は `RAY_GLSLANG`、PATH、`tools/glslang/bin/glslang.exe` の順に探す
 
+`validate_shaders.py --full` (約 2 万 3 千組) は、前処理の後の本文が同じ組を 1 回だけ glslang に掛け、1 回の起動に複数のファイルを渡す。並列数 (`--jobs`) の既定は物理コア数まで (最大 8) で、ゲームと並べるときは `--jobs 2` にする。キャッシュなしの最初の 1 回は jobs 1 で約 15 分、既定の並列で約 4 分で、前回と同じ本文はキャッシュ (`tools/.cache/`) で飛ばす
+
 ## はまりやすい制約
 
 - `*.properties` は ASCII のみ。Iris は ISO-8859-1 で読むので、日本語はコメントでも前処理を壊す

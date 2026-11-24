@@ -36,6 +36,14 @@ Iris の前処理を簡易再現して glslangValidator で全プログラムを
 キャッシュ (tools/.cache/validate.json): include を展開し設定を差し替えた後の本文のハッシュを、成功したものだけ記録する
 本文には依存ファイルと設定値がすべて入っているので、どのファイルを変えても影響するプログラムだけが再コンパイルされる
 
+速さ (--full は約 2 万 3 千組)
+- 本文のキーは、コメントの外のどこからも参照されない define (有効・無効・値の差) と、参照されない注入マクロを無視する。
+  設定の組やローダーが違っても、そのプログラムに効かない差だけなら同じ本文として 1 回だけ glslang に掛け、結果を全部の組に配る
+- glslang は起動に約 0.15〜0.2 秒かかるので、1 回の起動に複数のファイルを渡す (拡張子で段が決まり、ファイルごとに別々にコンパイルされる)。
+  出力が読み切れないファイルは 1 本ずつやり直す
+- ローダーの検査 (Python) は同じ本文なら 1 回にして、ラッパーごとに別のプロセスで回す (プロセスが持つ include の展開を 1 つにする)
+- 並列数 (--jobs) の既定は物理コア数まで (最大 8)。ゲームと並べる時は --jobs 2
+
 glslangValidator の場所: 環境変数 RAY_GLSLANG > PATH 上の glslangValidator / glslang
 """
 
@@ -54,7 +62,14 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+# gen_block_properties が numpy を読み込む。OpenBLAS は import だけで CPU 数に比例したスレッドの領域をコミットする
+# (24 スレッドで約 750MB)。検査の子プロセスごとに積み上がって MemoryError になるので、読み込む前に 1 スレッドにする
+for _blas in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_blas, "1")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_slots  # noqa: E402
@@ -358,30 +373,98 @@ def is_setting_line(line: str) -> bool:
     return head.startswith("#") or head.startswith("//") or head.startswith("const")
 
 
-def apply_overrides(lines: list[str], overrides: dict[str, str | bool], options: dict[str, Option],
-                    candidates: tuple[int, ...] | None = None) -> list[str]:
-    result = list(lines)
-    if not overrides:
-        return result
-    for idx in candidates if candidates is not None else range(len(lines)):
-        line = lines[idx]
-        if candidates is None and not is_setting_line(line):
-            continue
-        m = DEFINE_RE.match(line)
-        if m and m.group(3) in overrides and options.get(m.group(3)):
-            name = m.group(3)
-            opt = options[name]
-            val = overrides[name]
-            if opt.kind == "bool":
-                line = f"#define {name}" if val is True or val == "true" else f"//#define {name}"
-            elif opt.kind == "value" and m.group(2) is None:
-                line = f"#define {name} {val}"
-        else:
+COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+TOKEN_RE = re.compile(r"[A-Za-z_]\w*")
+# colortex の使用や RENDERTARGETS を含む define は、有効か無効かで loader_checks の結果が変わるので本文のキーから外さない
+KEEP_WORDS = ("colortex", "shadowcolor", "RENDERTARGETS", "DRAWBUFFERS")
+# 本文のキーの作り方を変えたら上げる (古い成功のキャッシュと混ざらないように)
+KEY_VERSION = "body-v2"
+
+
+class WrapperInfo:
+    """
+    # WrapperInfo
+    1 つのラッパーを include 展開した本文 (設定に依らない) と、設定の差し替えの索引・本文のキーの材料
+
+    ### 特徴
+    - 設定の差し替えは、差し替える名前の行だけを触る (全行を正規表現で調べない)
+    - 本文のキーは「前処理の後の本文が同じなら同じ」になるよう、どこからも参照されない define の差を無視する。
+      参照されない define は、有効にしても無効にしても値を変えてもコンパイルの結果に影響しない
+      (コメントの外にその名前が現れない。## が無い。同じ名前の define が複数あるときは同じ文面)
+    """
+
+    def __init__(self, wrapper: Path):
+        self.raw, self.linemap, candidates = expanded(wrapper)
+        self.digest = hashlib.sha1("\n".join(self.raw).encode("utf-8", "surrogatepass")).hexdigest()
+        # 名前 -> [(行, 正規表現の結果, const か)]
+        self.index: dict[str, list[tuple[int, re.Match, bool]]] = {}
+        for idx in candidates:
+            line = self.raw[idx]
+            m = DEFINE_RE.match(line)
+            if m:
+                self.index.setdefault(m.group(3), []).append((idx, m, False))
+                continue
             c = CONST_RE.match(line)
-            if c and c.group(3) in overrides:
-                line = f"const {c.group(2)} {c.group(3)} = {overrides[c.group(3)]};"
-        result[idx] = line
-    return result
+            if c:
+                self.index.setdefault(c.group(3), []).append((idx, c, True))
+        stripped = COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), "\n".join(self.raw))
+        counts = Counter(TOKEN_RE.findall(stripped))
+        self.words = frozenset(counts)
+        self.normalizable = "##" not in stripped
+        unref: set[int] = set()
+        if self.normalizable:
+            for name, entries in self.index.items():
+                defs = [(idx, m) for idx, m, is_const in entries if not is_const]
+                if not defs:
+                    continue
+                active = sum(1 for _, m in defs if m.group(2) is None)
+                texts = {self.raw[idx].strip() for idx, _ in defs}
+                if counts[name] == active and len(texts) == 1 and not any(w in t for t in texts for w in KEEP_WORDS):
+                    unref.update(idx for idx, _ in defs)
+        self.unref_idx = frozenset(unref)
+
+    def override_lines(self, overrides: dict[str, str | bool], options: dict[str, Option]) -> dict[int, str]:
+        """設定の差し替えで文面が変わる行 (行番号 -> 新しい文面)"""
+        changed: dict[int, str] = {}
+        for name, val in overrides.items():
+            for idx, m, is_const in self.index.get(name, ()):
+                if is_const:
+                    line = f"const {m.group(2)} {name} = {val};"
+                else:
+                    opt = options.get(name)
+                    if not opt:
+                        continue
+                    if opt.kind == "bool":
+                        line = f"#define {name}" if val is True or val == "true" else f"//#define {name}"
+                    elif opt.kind == "value" and m.group(2) is None:
+                        line = f"#define {name} {val}"
+                    else:
+                        continue
+                if line != self.raw[idx]:
+                    changed[idx] = line
+        return changed
+
+    def body_key(self, overrides: dict[str, str | bool], options: dict[str, Option], env: Env, features: list[str],
+                 stage: str, glslang_id: str) -> str:
+        """前処理の後の本文が同じ組で同じになるキー (未参照の define と注入するマクロの差を無視する)"""
+        changed = self.override_lines(overrides, options)
+        if self.normalizable:
+            changed = {i: ln for i, ln in changed.items() if i not in self.unref_idx}
+        inject = [ln for name, ln in inject_lines(env, features) if not self.normalizable or name in self.words]
+        return SuccessCache.key(glslang_id, stage, KEY_VERSION, self.digest, repr(sorted(changed.items())), "\n".join(inject))
+
+
+@functools.lru_cache(maxsize=None)
+def wrapper_info(wrapper: Path) -> WrapperInfo:
+    return WrapperInfo(wrapper)
+
+
+def inject_lines(env: Env, features: list[str]) -> list[tuple[str, str]]:
+    """本文の #version の次に差し込む Iris のマクロ (名前, 行)"""
+    out = [(k, f"#define {k} {v}".rstrip()) for k, v in {**IRIS_MACROS, **env.macros}.items()]
+    out += [(f"MC_RENDER_STAGE_{s}", f"#define MC_RENDER_STAGE_{s} {i}") for i, s in enumerate(RENDER_STAGES)]
+    out += [(f"IRIS_FEATURE_{f}", f"#define IRIS_FEATURE_{f}") for f in features]
+    return out
 
 
 @functools.lru_cache(maxsize=None)
@@ -406,13 +489,13 @@ def build_source(wrapper: Path, overrides: dict[str, str | bool], options: dict[
                  env: Env | None = None) -> tuple[str, list[tuple[str, int]]]:
     # 既定値を定義時の ENVS[0] にすると、呼び出し側で選んだローダーが届かない経路が残るので呼ぶ時に決める
     env = env or ENVS[0]
-    raw, raw_map, candidates = expanded(wrapper)
-    linemap = list(raw_map)
-    lines = apply_overrides(list(raw), overrides, options, candidates)
+    info = wrapper_info(wrapper)
+    linemap = list(info.linemap)
+    lines = list(info.raw)
+    for idx, line in info.override_lines(overrides, options).items():
+        lines[idx] = line
     assert lines[0].startswith("#version"), f"{wrapper}: 1 行目が #version ではない"
-    inject = [f"#define {k} {v}".rstrip() for k, v in {**IRIS_MACROS, **env.macros}.items()]
-    inject += [f"#define MC_RENDER_STAGE_{s} {i}" for i, s in enumerate(RENDER_STAGES)]
-    inject += [f"#define IRIS_FEATURE_{f}" for f in features]
+    inject = [ln for _, ln in inject_lines(env, features)]
     out = [lines[0]] + inject + lines[1:]
     lm = [linemap[0]] + [("<iris>", 0)] * len(inject) + linemap[1:]
     return "\n".join(out) + "\n", lm
@@ -465,7 +548,8 @@ class SuccessCache:
         if not self.enabled:
             return
         # 古いエントリが溜まり続けないよう、今回参照したものだけを残す (フルと高速で別ファイルにはしない)
-        keep = {k: v for k, v in self.data.items() if k in self.used} if len(self.data) > 20000 else self.data
+        # --full は本文と検査で約 2 万キーを使うので、その倍以上まで残す (超えたら部分実行が --full の分を捨ててしまう)
+        keep = {k: v for k, v in self.data.items() if k in self.used} if len(self.data) > 60000 else self.data
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(keep), encoding="utf-8")
 
@@ -494,46 +578,173 @@ def find_glslang() -> str:
     sys.exit("glslangValidator が見つからない。RAY_GLSLANG を設定するか PATH に置くこと")
 
 
-def compile_one(glslang: str, tmpdir: Path, wrapper: Path, cfg_name: str, overrides, options, features,
-                cache: SuccessCache | None = None, glslang_id: str = "", env: Env | None = None) -> tuple[str, list[str], str | None]:
-    """戻り値: (表示名, メッセージ, 成功時に記録するキャッシュキー。キャッシュから返した時と失敗時は None)"""
-    env = env or ENVS[0]
-    label = f"[{env.name}/{cfg_name}] {wrapper.relative_to(SHADERS).as_posix()}"
-    try:
-        src, linemap = build_source(wrapper, overrides, options, features, env)
-    except Exception as e:  # noqa: BLE001 - 前処理の失敗はそのまま報告する
-        return label, [f"preprocess: {e}"], None
-    stage = STAGE_OF_EXT[wrapper.suffix]
-    key = SuccessCache.key(glslang_id, stage, src)
-    if cache is not None and cache.get(key) is not None:
-        return label, [], None
-    safe = re.sub(r"[^\w.-]", "_", f"{env.name}_{cfg_name}_{wrapper.parent.name}_{wrapper.stem}")
-    tmp = tmpdir / f"{safe}.{stage}"
-    tmp.write_text(src, encoding="utf-8")
-    proc = subprocess.run([glslang, "-S", stage, str(tmp)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+@dataclass
+class Pair:
+    """1 つのローダー x 設定の組 x プログラム"""
+
+    env: Env
+    cfg_name: str
+    overrides: dict[str, str | bool]
+    wrapper: Path
+    scan: bool  # shaders.properties で止められていない (ローダーの検査を掛ける)
+    label: str = ""
+    key: str = ""  # 前処理の後の本文のキー。前処理に失敗した組は空
+    msgs: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.label = f"[{self.env.name}/{self.cfg_name}] {self.wrapper.relative_to(SHADERS).as_posix()}"
+
+    @property
+    def failed(self) -> bool:
+        return any(m.startswith("ERROR") or m.startswith("preprocess") for m in self.msgs)
+
+
+def plan_pairs(pairs: list[Pair], options: dict[str, Option], features: list[str], glslang_id: str) -> dict[str, list[Pair]]:
+    """
+    ### plan_pairs
+    各組の本文のキーを作り、同じキーの組をまとめる。前処理に失敗した組は msgs に入れて除く
+
+    @returns キー -> 同じ本文の組 (最初の組がコンパイルする)
+    """
+    groups: dict[str, list[Pair]] = {}
+    for p in pairs:
+        try:
+            p.key = wrapper_info(p.wrapper).body_key(p.overrides, options, p.env, features, STAGE_OF_EXT[p.wrapper.suffix], glslang_id)
+        except Exception as e:  # noqa: BLE001 - 前処理の失敗はそのまま報告する
+            p.msgs = [f"preprocess: {e}"]
+            continue
+        groups.setdefault(p.key, []).append(p)
+    return groups
+
+
+def glslang_messages(lines: list[str], linemap: list[tuple[str, int]]) -> list[str]:
+    """glslang の出力から ERROR / WARNING を拾い、元のファイルの行に直す"""
     msgs: list[str] = []
-    for line in (proc.stdout + proc.stderr).splitlines():
+    for line in lines:
         m = ERROR_RE.match(line.strip())
         if not m:
             continue
         idx = int(m.group(2)) - 1
         where = f"{linemap[idx][0]}:{linemap[idx][1]}" if 0 <= idx < len(linemap) else f"?:{idx + 1}"
         msgs.append(f"{m.group(1)} {where}: {m.group(3)}")
+    return msgs
+
+
+def glslang_single(glslang: str, cwd: Path, name: str, linemap: list[tuple[str, int]]) -> tuple[list[str], bool]:
+    """1 ファイルだけを glslang に掛ける。戻り値: (メッセージ, 終了コードが 0 か)"""
+    proc = subprocess.run([glslang, name], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    out = proc.stdout + proc.stderr
+    msgs = glslang_messages(out.splitlines(), linemap)
     if proc.returncode != 0 and not any(s.startswith("ERROR") for s in msgs):
-        msgs.append("ERROR (glslang): " + (proc.stdout + proc.stderr).strip().splitlines()[-1] if (proc.stdout + proc.stderr).strip() else "ERROR (glslang): unknown")
-    # 警告付きも記録しない (毎回表示されるように)
-    return label, msgs, (key if proc.returncode == 0 and not msgs else None)
+        msgs.append("ERROR (glslang): " + out.strip().splitlines()[-1] if out.strip() else "ERROR (glslang): unknown")
+    return msgs, proc.returncode == 0
+
+
+def compile_batch(glslang: str, tmpdir: Path, batch_id: int, reps: list[Pair], options: dict[str, Option],
+                  features: list[str]) -> list[tuple[list[str], bool]]:
+    """
+    ### compile_batch
+    本文を書き出し、複数のファイルを 1 回の glslang の起動で検証する。
+    glslang の起動 1 回が約 0.15〜0.2 秒で、本文のコンパイル (数十ミリ秒) より重いため、ファイルをまとめて渡す
+
+    - 拡張子で段が決まる (.vert / .frag / .geom / .comp / .tesc / .tese)。ファイルごとに別々にコンパイルされ (-l を付けない)、
+      出力はファイル名の行で区切られる
+    - 出力が読み切れない (ファイル名の行がない・ERROR の行が解釈できない・終了コードだけ失敗) ファイルは 1 本ずつやり直し、
+      失敗の見え方 (メッセージ) を 1 本ずつの実行と同じにする
+
+    @param reps - 本文ごとの代表の組
+    @returns 代表ごとの (メッセージ, 成功か)。成功は終了コード 0 で、メッセージが空とは限らない (警告)
+    """
+    d = tmpdir / f"b{batch_id}"
+    d.mkdir(parents=True, exist_ok=True)
+    results: list[tuple[list[str], bool] | None] = [None] * len(reps)
+    ready: list[tuple[int, str, list[tuple[str, int]]]] = []
+    for n, p in enumerate(reps):
+        try:
+            src, linemap = build_source(p.wrapper, p.overrides, options, features, p.env)
+        except Exception as e:  # noqa: BLE001 - 前処理の失敗はそのまま報告する
+            results[n] = ([f"preprocess: {e}"], False)
+            continue
+        name = f"{n}.{STAGE_OF_EXT[p.wrapper.suffix]}"
+        (d / name).write_text(src, encoding="utf-8")
+        ready.append((n, name, linemap))
+    if ready:
+        proc = subprocess.run([glslang, *(name for _, name, _ in ready)], cwd=d, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+        names = {name for _, name, _ in ready}
+        blocks: dict[str, list[str]] = {}
+        current: list[str] | None = None
+        for line in (proc.stdout + proc.stderr).splitlines():
+            if line.strip() in names:
+                current = blocks.setdefault(line.strip(), [])
+            elif current is not None:
+                current.append(line)
+        redo: list[tuple[int, str, list[tuple[str, int]]]] = []
+        attributed = False  # 失敗の原因をファイルに結べたか
+        for n, name, linemap in ready:
+            block = blocks.get(name)
+            if block is None:
+                redo.append((n, name, linemap))
+                continue
+            msgs = glslang_messages(block, linemap)
+            if any(m.startswith("ERROR") for m in msgs):
+                attributed = True
+                results[n] = (msgs, False)
+            elif any(ln.strip().startswith("ERROR") for ln in block):
+                redo.append((n, name, linemap))
+            else:
+                results[n] = (msgs, True)
+        if proc.returncode != 0 and not attributed:
+            redo = ready
+        for n, name, linemap in redo:
+            results[n] = glslang_single(glslang, d, name, linemap)
+    shutil.rmtree(d, ignore_errors=True)
+    return [r if r is not None else (["ERROR (glslang): no result"], False) for r in results]
+
+
+def compile_groups(groups: dict[str, list[Pair]], options: dict[str, Option], features: list[str], glslang: str, tmpdir: Path,
+                   cache: SuccessCache | None, ex: cf.Executor, jobs: int, batch_size: int = 32) -> tuple[int, int]:
+    """
+    ### compile_groups
+    本文のキーごとに 1 回だけコンパイルし、同じキーの組すべてに結果を入れる。成功 (警告なし) は cache に記録する
+
+    @returns (キャッシュにあって省いたキーの数, コンパイルしたキーの数)
+    """
+    todo: list[list[Pair]] = []
+    cached = 0
+    for key, members in groups.items():
+        if cache is not None and cache.get(key) is not None:
+            cached += 1
+        else:
+            todo.append(members)
+    # 同じラッパーの include の展開を使い回すので、ラッパーごとに並べる
+    todo.sort(key=lambda members: str(members[0].wrapper))
+    # 少ない本数でも jobs 本に散らす (1 回の起動のまとめすぎで並列が使えなくならないように)
+    size = max(1, min(batch_size, -(-len(todo) // max(1, jobs))))
+    batches = [todo[i:i + size] for i in range(0, len(todo), size)]
+    futs = [(ex.submit(compile_batch, glslang, tmpdir, i, [m[0] for m in b], options, features), b) for i, b in enumerate(batches)]
+    for fut, batch in futs:
+        for members, (msgs, ok) in zip(batch, fut.result()):
+            for p in members:
+                p.msgs = list(msgs)
+            # 警告付きも記録しない (毎回表示されるように)
+            if cache is not None and ok and not msgs:
+                cache.put(members[0].key)
+    return cached, len(todo)
 
 
 _SCAN_STATE: dict[str, tuple[dict[str, Option], list[str]]] = {}
 
 
-def scan_one(shaders: str, wrapper: str, cfg_name: str, overrides: dict, env_name: str) -> tuple[str, loader_checks.ScanResult]:
+def scan_wrapper(shaders: str, wrapper: str, variants: list[tuple[int, str, str, dict]]) -> list[tuple[int, list[loader_checks.ColortexUse], list[str]]]:
     """
-    ### scan_one
-    1 プログラムのローダーの検査 (loader_checks.program_scan)。前処理の評価は Python で重いので、別のプロセスで回す
+    ### scan_wrapper
+    1 つのラッパーのローダーの検査 (loader_checks.program_scan) を、ローダー x 設定の組ごとにまとめて行う。
+    前処理の評価は Python で重いので、別のプロセスで回す。ラッパー単位にするのは、プロセスが持つ include の展開を 1 つにするため
+    (全ラッパーを展開すると 1 プロセスで数百 MB になる)
 
-    @returns (表示名, 結果)
+    @param variants - (呼び出し側の番号, ローダー名, 設定の組の名前, 設定の差し替え)
+    @returns (呼び出し側の番号, colortex の使用, 問題)
     """
     if Path(shaders) != SHADERS:
         set_shaders_dir(Path(shaders))
@@ -541,10 +752,58 @@ def scan_one(shaders: str, wrapper: str, cfg_name: str, overrides: dict, env_nam
         req, opt = parse_features()
         _SCAN_STATE[shaders] = (parse_settings(), req + opt)
     options, features = _SCAN_STATE[shaders]
-    env = env_named(env_name)
     path = Path(wrapper)
-    src, linemap = build_source(path, overrides, options, features, env)
-    return f"[{env.name}/{cfg_name}]", loader_checks.program_scan(env, cfg_name, f"{path.parent.name}/{path.name}", src, linemap)
+    out = []
+    for sid, env_name, cfg_name, overrides in variants:
+        env = env_named(env_name)
+        src, linemap = build_source(path, overrides, options, features, env)
+        found, msgs = loader_checks.program_scan(env, cfg_name, f"{path.parent.name}/{path.name}", src, linemap)
+        out.append((sid, found, msgs))
+    wrapper_info.cache_clear()
+    expanded.cache_clear()
+    return out
+
+
+def scan_tool_id() -> str:
+    """ローダーの検査の成功のキャッシュのキーに入れる、検査のコードの識別子 (検査を直したら無効にする)"""
+    tools = Path(__file__).resolve().parent
+    h = hashlib.sha1()
+    for name in ("loader_checks.py", "capabilities.py", "include_deps.py", "lib/cpp.py"):
+        h.update((tools / name).read_bytes())
+    return h.hexdigest()
+
+
+def submit_scans(px: cf.Executor, pairs: list[Pair], cache: SuccessCache | None = None
+                 ) -> tuple[list[list[Pair]], list[str], list[cf.Future]]:
+    """
+    ### submit_scans
+    ローダーの検査を、同じローダー・同じ本文・同じプログラムの組で 1 回にして、ラッパーごとに別のプロセスへ出す
+    (前処理の後の本文が同じなら結果は同じ。設定の組の名前だけ付け替える)。問題が無かった検査は cache に記録し、次回は省く
+
+    @returns (検査の番号 -> その結果を使う組, 検査の番号 -> キャッシュのキー, 実行中の検査)
+    """
+    by_scan: dict[tuple[str, str, str], list[Pair]] = {}
+    for p in pairs:
+        if p.scan and p.key:
+            by_scan.setdefault((p.env.name, p.key, p.wrapper.parent.name + "/" + p.wrapper.name), []).append(p)
+    tool_id = scan_tool_id()
+    scan_groups: list[list[Pair]] = []
+    scan_keys: list[str] = []
+    variants: dict[Path, list[tuple[int, str, str, dict]]] = {}
+    for (env_name, key, program), members in by_scan.items():
+        skey = SuccessCache.key("scan", tool_id, env_name, key, program)
+        if cache is not None and cache.get(skey) is not None:
+            continue
+        rep = members[0]
+        variants.setdefault(rep.wrapper, []).append((len(scan_groups), env_name, rep.cfg_name, rep.overrides))
+        scan_groups.append(members)
+        scan_keys.append(skey)
+    return scan_groups, scan_keys, [px.submit(scan_wrapper, str(SHADERS), str(w), v) for w, v in variants.items()]
+
+
+def default_jobs() -> int:
+    """既定の並列数。ゲームが動いていない時の値で、物理コアの数までに抑える (ゲームと並べる時は --jobs 2)"""
+    return max(1, min(8, (os.cpu_count() or 4) // 2))
 
 
 def properties_checks() -> list[str]:
@@ -706,7 +965,7 @@ def main() -> int:
     ap.add_argument("--full", action="store_true", help="既定値 x 3 ディメンション + 全プロファイルと検証用の組")
     ap.add_argument("--quick", action="store_true", help="既定値 x world0 のみ (既定の動作。互換のため残す)")
     ap.add_argument("--no-cache", action="store_true", help="前回成功したものも含めて全部コンパイルする")
-    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    ap.add_argument("--jobs", type=int, default=default_jobs(), help="並列数 (glslang の起動と、ローダーの検査のプロセスの数)")
     ap.add_argument("--shaders", type=Path, help="検証するシェーダーのフォルダ (既定: このリポジトリの shaders/)")
     ap.add_argument("--env", help="このローダーだけ検証する (カンマ区切り。tools/capabilities.py の ENVS の名前)")
     ap.add_argument("--colortex-report", type=Path, help="colortex の上限を超える使用の一覧を Markdown で書く")
@@ -748,50 +1007,45 @@ def main() -> int:
         if len(envs) != len(names):
             sys.exit(f"--env: 未知のローダー (候補: {', '.join(e.name for e in ENVS)})")
 
-    jobs = []
     tmpdir = Path(tempfile.mkdtemp(prefix="ray_glsl_"))
     glslang_id = tool_version(glslang)
-    cached = 0
     loader: dict[str, str] = {}  # 同じ文面は最初の組だけ出す (文面 -> 表示)
     uses: list[loader_checks.ColortexUse] = []
-    scans = []
-    # glslang はプロセスとして起動するのでスレッドから呼べば CPU コア数だけ並列に走る。ローダーの検査は Python の処理なので別のプロセスで回す
+    pairs: list[Pair] = []
+    for env in envs:
+        for cfg_name, ov, worlds in configs:
+            skipped, props_problems, props_uses = properties_by_loader(env, cfg_name, ov, options)
+            for p in props_problems:
+                loader.setdefault(p.split("] ", 1)[1], p)
+            uses += props_uses
+            for w in worlds:
+                for f in sorted((SHADERS / w).glob("*")):
+                    if f.suffix in STAGE_OF_EXT and args.filter in f.name:
+                        pairs.append(Pair(env, cfg_name, ov, f, f"{w}/{f.stem}" not in skipped))
+    # glslang はプロセスとして起動するのでスレッドから呼べば並列に走る。ローダーの検査は Python の処理なので別のプロセスで回す
     # Linux の既定の fork は、コンパイルのスレッドが _EXPAND_LOCK を持った瞬間の状態を複製し、子が expanded() で永久に待つので spawn にそろえる
     spawn = multiprocessing.get_context("spawn")
     with cf.ThreadPoolExecutor(max_workers=args.jobs) as ex, cf.ProcessPoolExecutor(max_workers=args.jobs, mp_context=spawn) as px:
-        for env in envs:
-            for cfg_name, ov, worlds in configs:
-                skipped, props_problems, props_uses = properties_by_loader(env, cfg_name, ov, options)
-                for p in props_problems:
-                    loader.setdefault(p.split("] ", 1)[1], p)
-                uses += props_uses
-                for w in worlds:
-                    for f in sorted((SHADERS / w).glob("*")):
-                        if f.suffix not in STAGE_OF_EXT or args.filter not in f.name:
-                            continue
-                        jobs.append(ex.submit(compile_one, glslang, tmpdir, f, cfg_name, ov, options, features, cache, glslang_id, env))
-                        if f"{w}/{f.stem}" not in skipped:
-                            scans.append(px.submit(scan_one, str(SHADERS), str(f), cfg_name, ov, env.name))
+        groups = plan_pairs(pairs, options, features, glslang_id)
+        scan_groups, scan_keys, scans = submit_scans(px, pairs, cache)
+        cached, compiled = compile_groups(groups, options, features, glslang, tmpdir, cache, ex, args.jobs)
         for fut in cf.as_completed(scans):
-            tag, (found, msgs) = fut.result()
-            uses += found
-            for p in msgs:
-                loader.setdefault(p, f"{tag} {p}")
+            for sid, found, msgs in fut.result():
+                if not found and not msgs:
+                    cache.put(scan_keys[sid])
+                for p in scan_groups[sid]:
+                    uses += [replace(u, config=p.cfg_name) for u in found]
+                    for m in msgs:
+                        loader.setdefault(m, f"[{p.env.name}/{p.cfg_name}] {m}")
         failed = 0
         warned = 0
-        for fut in cf.as_completed(jobs):
-            label, msgs, new_key = fut.result()
-            if new_key:
-                cache.put(new_key)
-            elif not msgs:
-                cached += 1
-            errors = [m for m in msgs if m.startswith("ERROR") or m.startswith("preprocess")]
-            if errors:
+        for p in pairs:
+            if p.failed:
                 failed += 1
-                print(f"FAIL {label}")
-                for m in msgs[:20]:
+                print(f"FAIL {p.label}")
+                for m in p.msgs[:20]:
                     print(f"    {m}")
-            elif msgs:
+            elif p.msgs:
                 warned += 1
         for p in loader.values():
             print(f"[loader] {p}")
@@ -809,12 +1063,13 @@ def main() -> int:
             write_colortex_report(args.colortex_report, rows, envs, configs)
     if args.full and not args.filter:
         # 分け合う枠の区間の外の読み書き (check_slots.py --intervals の既定値 x 3 ディメンション)。glslang を全プログラムにもう 1 回掛けるので --full だけ
-        for p in check_slots.interval_check(SHADERS, ["DEFAULT"], args.jobs, False, V=sys.modules[__name__]):
+        for p in check_slots.interval_check(SHADERS, ["DEFAULT"], args.jobs, False, V=sys.modules[__name__], use_cache=not args.no_cache):
             print(f"[slots] {p}")
             problems.append(p)
     shutil.rmtree(tmpdir, ignore_errors=True)
     cache.save()
-    print(f"\n{len(jobs)} compiled ({cached} unchanged, cached), {failed} failed, {warned} with warnings, {len(problems)} static problem(s)")
+    print(f"\n{len(pairs)} compiled ({len(groups)} distinct bodies: {compiled} compiled, {cached} unchanged, cached), "
+          f"{failed} failed, {warned} with warnings, {len(problems)} static problem(s)")
     return 1 if failed or problems else 0
 
 
