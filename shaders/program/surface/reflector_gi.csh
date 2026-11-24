@@ -115,6 +115,8 @@ layout(local_size_x = 8, local_size_y = 8) in;
     const vec2 workGroupsRender = vec2(0.5, 0.5);
 #endif
 
+// REFLECTOR_LIGHT が無い時はプログラムごと止まる (gen_wrappers.py)。本文は空にしてコンパイルだけ通す
+#ifdef REFLECTOR_LIGHT
 #if defined REFLECTOR_BOUNCE && REFLECTOR_BOUNCES > 0
 const int REFLECTOR_HOPS = REFLECTOR_BOUNCES;
 #else
@@ -170,8 +172,10 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise)
     }
     return direct + giBounceGrade(bounce) * (GI_EFFECTIVE_STRENGTH * REFLECTOR_BOUNCE_SPLIT);
 }
+#endif
 
 void main() {
+#ifdef REFLECTOR_LIGHT
     ivec2 low = ivec2(gl_GlobalInvocationID.xy);
     ivec2 screen = ivec2(viewSize());
 #if GI_RES == 1
@@ -195,4 +199,5 @@ void main() {
     if (maxOf(refl) <= 0.0) return;
     vec4 raw = hdrFromStore(imageLoad(STORE_GI_RAW, low));
     imageStore(STORE_GI_RAW, low, vec4(hdrToStore(max(raw.rgb + refl, 0.0)), raw.a));
+#endif
 }
