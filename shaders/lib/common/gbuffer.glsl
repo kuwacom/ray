@@ -97,6 +97,9 @@ vec4 encodeTranslucentData(vec3 normal, vec2 lightmap, int materialId) {
  */
 const float ARMOR_ENV_WEIGHT_SCALE = 1e-4;
 
+// 透過色の index は 0〜100 なので、予備 8bit の最上位で色付きガラスの透過部分を区別できる
+const int STAINED_GLASS_DOF_BEHIND = 0x80;
+
 void decodeTranslucentData(vec4 d, out vec3 normal, out vec2 lightmap, out int materialId) {
     normal = octDecode(d.rg);
     lightmap = unpack2x8(d.b);

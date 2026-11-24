@@ -172,6 +172,8 @@ const float ARMOR_GENERATED_NORMAL_SCALE = 0.5;
 const float HAND_LIGHT_BOUNCE = 2.5;
 // WATER_TEXTURE でバニラの水テクスチャを重ねる不透明度
 const float WATER_TEXTURE_OPACITY = 0.3;
+// バニラの色付きガラスは透過部分が 102/255、模様と枠は 155/255 以上
+const float STAINED_GLASS_DOF_ALPHA = 0.5;
 
 // colortex5.a の予備 8bit に透過色の index (+1, 0 = なし) を入れる
 vec4 encodeTranslucentDataTint(vec3 normal, vec2 lightmap, int materialId, int tintIndex) {
@@ -443,6 +445,10 @@ void main() {
 #ifdef GBUF_WATER
     // 光を散乱する割合は a (既定のブレンドで a が掛かる)。残り (1 - a) の透過分に composite2 が透過色を掛ける
     if (isTintBlock(blockId)) tintIndex = getTintIndex(blockId) + 1;
+    #ifdef DOF
+        // 重ねた後の不透明度では複数枚のガラスを枠と誤認するので、この面のアルファで区別する
+        if (materialId == MAT_STAINED_GLASS && tex.a < STAINED_GLASS_DOF_ALPHA) tintIndex |= STAINED_GLASS_DOF_BEHIND;
+    #endif
 #endif
 
     outColor = vec4(color, albedo.a);
