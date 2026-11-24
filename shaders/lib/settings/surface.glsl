@@ -69,6 +69,9 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define REFLECTOR_METAL_PATTERN_STRENGTH 1.5 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 金属の模様の濃さ
 #define REFLECTOR_PATTERN_MODE 1 // [0 1] 金属・鉱物の模様の作り方 0=まっすぐ (平面の鏡の帯の濃淡) 1=リアル (凹凸の小さな面ごとに反射の向きがずれ、光が散ってまばらになる)
 #define REFLECTOR_DISTANCE 32 // [16 24 32 48 64] 太陽・月の反射光が届く距離 (ブロック)。窓の高さ = 地面に落ちる距離 (太陽高度 45 度)
+#define REFLECTOR_BOUNCE // 反射光が当たった先の照り返し: 反射光に照らされた面が、ほかの光と同じく周りを照らす
+#define REFLECTOR_REREFLECT // 反射光の再反射: 太陽・月の反射光がもう 1 枚の反射体の面で反射する (縦の面どうし)
+#define REFLECTOR_BOUNCES 2 // [0 1 2 3] 反射光が当たった先で照り返す・再反射する回数の上限。0=最初の反射だけ
 #define REFLECTOR_ENTITY_SHADOWS // 反射光にもプレイヤーなどエンティティの影を付ける (ボクセルのレイの光と同じ遮り)
 #define REFLECTOR_BLOCKLIGHT_COUNT 2 // [1 2 3 4] ブロックライトの反射を求める光源の数 (受ける点のビンの明るい順)
 //#define REFLECTOR_GLINT // 金属・鉱物ブロックの面のキラキラ: テクセルごとの細かい面が太陽・灯りの像を映し、歩くと点が入れ替わる

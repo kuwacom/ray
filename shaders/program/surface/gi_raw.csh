@@ -430,6 +430,53 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
  * (テクスチャの位置を毎フレームずらすだけでは、1 画素の時間方向の並びは白色ノイズに近い)
  * 周期で回すのは、frameCounter を掛けたままだと float の精度で列が崩れるため
  */
+#ifdef REFLECTOR_LIGHT
+#if defined REFLECTOR_BOUNCE && REFLECTOR_BOUNCES > 0
+const int REFLECTOR_HOPS = REFLECTOR_BOUNCES;
+#else
+const int REFLECTOR_HOPS = 0;
+#endif
+// 反射光の照り返しのレイの届く距離 (ブロック)
+const float REFLECTOR_BOUNCE_DISTANCE = 16.0;
+// 照り返しのレイの乱数の列の位置 (GI のレイの列と重ならないよう後ろへずらす)
+const int REFLECTOR_BOUNCE_NOISE_OFFSET = 64;
+
+/*
+ * 反射光の経路 (ほかの光の照り返しと同じ扱い)
+ * 回 0: 着色点が受ける反射光 (全部の経路)
+ * 回 1 以降 (REFLECTOR_BOUNCE): 前の点から余弦分布のボクセルのレイを 1 本飛ばし、当たった面が受ける反射光 x その面のアルベドを照り返しとして足す。
+ *   当たった面の経路は 1 つだけ乱数で選ぶ (時間の蓄積で平均)。照り返しは GI と同じ強さと色の調整 (GI_EFFECTIVE_STRENGTH、giBounceGrade、giSkyBounceAlbedo) を受ける
+ *   SSGI / ボクセル RT で画面に映る当たりは、GI の多重反射の履歴 (反射光込み) が照り返すので数えない
+ * 鏡 2 枚の経路 (REFLECTOR_REREFLECT) も 1 回と数え、回数 (REFLECTOR_BOUNCES) の残りがある所だけ求める
+ * 経路の評価は 1 つのループの 1 か所で呼び、重い関数の展開を 1 つにする
+ */
+vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise) {
+    ReflectorReceiver r = reflectorSurface(playerToVoxel(originPlayer), N, skipStart, -1.0);
+    vec3 direct = vec3(0.0);
+    vec3 bounce = vec3(0.0);
+    vec3 throughput = vec3(1.0);
+    for (int hop = 0; hop <= REFLECTOR_HOPS; hop++) {
+        vec3 e = throughput * reflectorLightAt(r, hop < REFLECTOR_BOUNCES ? 2 : 1);
+        if (hop == 0) direct = e;
+        else bounce += e;
+        if (hop == REFLECTOR_HOPS) break;
+        vec3 dir = tbnFromNormal(r.N) * cosineHemisphere(fract(noise.xy + r2Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + hop)));
+        vec3 hv, hn;
+        int hb;
+        if (!traceVoxelRay(r.xVox, dir, REFLECTOR_BOUNCE_DISTANCE, hv, hn, hb)) break;
+        vec3 hp = voxelToPlayer(hv);
+#if GI_MODE == 2 || GI_MODE == 3
+        ivec2 t;
+        vec3 sp;
+        if (hop == 0 && GI_MULTI_BOUNCE > 0.0 && voxelHitOnScreen(hp, hn, t, sp)) break;
+#endif
+        throughput *= giSkyBounceAlbedo(readVoxelAlbedo(readVoxelBlock(ivec3(floor(hv - hn * VOXEL_HIT_INSET))), hb, hn));
+        r = reflectorSurface(playerToVoxel(voxelRayOrigin(hp, hn)), hn, TRACE_ENTITY_SKIP_START, fract(noise.z + r1Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + hop)));
+    }
+    return direct + giBounceGrade(bounce) * GI_EFFECTIVE_STRENGTH;
+}
+#endif
+
 const int GI_NOISE_PERIOD = 1023;
 vec4 giRayNoise(ivec2 low) {
     int n = (frameCounter & GI_NOISE_PERIOD) * GI_SAMPLES;
@@ -506,7 +553,7 @@ void main() {
     // 鏡像の光はレイの方式の補正を受けない (反射率と設定の強さだけで決まる)
     // エンティティの表面は自分の体で遮らないよう、光源の影 (deferred1) と同じく無視する区間を長くする
     float reflectorSkip = isEntityMaterial(g.materialId) || g.materialId == MAT_BLOCK_ENTITY ? TRACE_ENTITY_SKIP_START_ENTITY : TRACE_ENTITY_SKIP_START;
-    gi += reflectorLight(voxelRayOrigin(playerPos, g.geoNormal), g.geoNormal, reflectorSkip);
+    gi += reflectorLightPaths(voxelRayOrigin(playerPos, g.geoNormal), g.geoNormal, reflectorSkip, giRayNoise(low));
 #endif
 
     imageStore(STORE_GI_RAW, low, vec4(hdrToStore(max(gi, 0.0)), ao));
