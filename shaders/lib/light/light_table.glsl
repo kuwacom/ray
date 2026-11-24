@@ -27,6 +27,14 @@ uint packBox(vec3 bmin, vec3 bmax) {
 
 const uint NO_BOX = 16u; // min.x = 16/16、max.x = 0
 
+// 形が面全体をふさぐ向き (lib/buffers/block_data.glsl の shapeFaces)
+// 箱の組み合わせは形ごとに決まっているので、面を 8x8 点で調べるループを setup に展開せず、形と一緒に求める
+const uint SHAPE_FACE_EAST = 1u << 0, SHAPE_FACE_WEST = 1u << 1;
+const uint SHAPE_FACE_UP = 1u << 2, SHAPE_FACE_DOWN = 1u << 3;
+const uint SHAPE_FACE_SOUTH = 1u << 4, SHAPE_FACE_NORTH = 1u << 5;
+const uint SHAPE_FACE_ALL = (1u << 6) - 1u;
+const uint SHAPE_SIDE_FACES[4] = uint[4](SHAPE_FACE_NORTH, SHAPE_FACE_EAST, SHAPE_FACE_SOUTH, SHAPE_FACE_WEST);
+
 uvec4 packShape(vec3 min0, vec3 max0, vec3 min1, vec3 max1) {
     return uvec4(packBox(min0, max0), packBox(min1, max1), NO_BOX, NO_BOX);
 }
@@ -61,9 +69,12 @@ const vec4 STAIR_STEP_XZ[8] = vec4[8](
     vec4(0.0, 0.0, 0.5, 0.5), vec4(0.5, 0.0, 1.0, 0.5), vec4(0.5, 0.5, 1.0, 1.0), vec4(0.0, 0.5, 0.5, 1.0)
 );
 
-uvec4 stairShape(int k) {
+uvec4 stairShape(int k, out uint faces) {
     bool top = k >= 8;
-    vec4 s = STAIR_STEP_XZ[k & 7];
+    int side = k & 7;
+    vec4 s = STAIR_STEP_XZ[side];
+    // 段が 1/4 の外角は側面を埋めきらない
+    faces = (top ? SHAPE_FACE_UP : SHAPE_FACE_DOWN) | (side < 4 ? SHAPE_SIDE_FACES[side] : 0u);
     float slabY = top ? 0.5 : 0.0;
     float stepY = top ? 0.0 : 0.5;
     return packShape(vec3(0.0, slabY, 0.0), vec3(1.0, slabY + 0.5, 1.0), vec3(s.x, stepY, s.y), vec3(s.z, stepY + 0.5, s.w));
@@ -74,11 +85,14 @@ uvec4 stairShape(int k) {
  * 直線で近似すると欠けた象限の反対側の 1/4 が空き、角の階段で光が抜けた
  * 段の半分は欠けた象限と反対の北か南の半分、1/4 は欠けた象限の東西の隣 (象限の番号の bit 0 を反転)
  */
-uvec4 stairInnerShape(int k) {
+uvec4 stairInnerShape(int k, out uint faces) {
     bool top = k >= 4;
     int q = k & 3;
     vec4 h = STAIR_STEP_XZ[q >= 2 ? 0 : 2];
     vec4 s = STAIR_STEP_XZ[4 + (q ^ 1)];
+    // 段が欠けた象限と反対側の 2 面は、ハーフと段で全面が埋まる
+    faces = (top ? SHAPE_FACE_UP : SHAPE_FACE_DOWN) | (q >= 2 ? SHAPE_FACE_NORTH : SHAPE_FACE_SOUTH)
+          | (q == 0 || q == 3 ? SHAPE_FACE_EAST : SHAPE_FACE_WEST);
     float slabY = top ? 0.5 : 0.0;
     float stepY = top ? 0.0 : 0.5;
     return uvec4(packBox(vec3(0.0, slabY, 0.0), vec3(1.0, slabY + 0.5, 1.0)),
@@ -90,7 +104,7 @@ uvec4 stairInnerShape(int k) {
 // ドア・トラップドアの板 (厚さ 3/16)。side = 0-3 で北・東・南・西の縦の板、4 で下、5 で上の横の板
 const float PANEL_THICKNESS = 0.1875;
 
-uvec4 panelShape(int side) {
+uvec4 panelShape(int side, out uint faces) {
     const vec3 NO_MIN = vec3(1.0), NO_MAX = vec3(0.0);
     const float t = PANEL_THICKNESS;
     vec3 bmin = vec3(0.0), bmax = vec3(1.0);
@@ -100,66 +114,44 @@ uvec4 panelShape(int side) {
     else if (side == 3) bmax.x = t;
     else if (side == 4) bmax.y = t;
     else bmin.y = 1.0 - t;
+    faces = side < 4 ? SHAPE_SIDE_FACES[side] : (side == 4 ? SHAPE_FACE_DOWN : SHAPE_FACE_UP);
     return packShape(bmin, bmax, NO_MIN, NO_MAX);
 }
 
-/*
- * 形が面全体をふさぐ向き (lib/buffers/block_data.glsl の shapeFaces)。面を 8x8 の点で調べ、どれかの箱が面に接して覆うかを見る
- * 箱は 1/16 刻みだが、面全体をふさぐ組み合わせ (ハーフ・階段・板) は 1/8 の境界で分かれるので 8x8 で足りる
- */
-const int SHAPE_FACE_SAMPLES = 8;
-
-uint shapeCoveredFaces(uvec4 s) {
-    uint mask = 0u;
-    for (int f = 0; f < 6; f++) {
-        int a = f >> 1;
-        float plane = (f & 1) == 0 ? 1.0 : 0.0;
-        int u = (a + 1) % 3, v = (a + 2) % 3;
-        bool covered = true;
-        for (int k = 0; k < SHAPE_FACE_SAMPLES * SHAPE_FACE_SAMPLES && covered; k++) {
-            vec3 p;
-            p[a] = plane;
-            p[u] = (float(k % SHAPE_FACE_SAMPLES) + 0.5) / float(SHAPE_FACE_SAMPLES);
-            p[v] = (float(k / SHAPE_FACE_SAMPLES) + 0.5) / float(SHAPE_FACE_SAMPLES);
-            bool hit = false;
-            for (int b = 0; b < 4; b++) {
-                vec3 bmin, bmax;
-                unpackShapeBox(s[b], bmin, bmax);
-                if (any(greaterThan(bmin, bmax))) continue;
-                bool touches = (f & 1) == 0 ? bmax[a] >= 1.0 : bmin[a] <= 0.0;
-                if (touches && p[u] > bmin[u] && p[u] < bmax[u] && p[v] > bmin[v] && p[v] < bmax[v]) hit = true;
-            }
-            covered = hit;
-        }
-        if (covered) mask |= 1u << uint(f);
-    }
-    return mask;
-}
-
-uvec4 shapeStatic(int i) {
+uvec4 shapeStatic(int i, out uint faces) {
     const vec3 NO_MIN = vec3(1.0), NO_MAX = vec3(0.0);
     /*
      * 積もった雪は層の数 x 1/8 の高さ。層の数によらず 1/4 の箱にすると、自然に積もる 1 層 (1/8) では見えている面が
      * 箱の中に埋まる。面から少し浮かせたレイ (GI・反射・ブロックライトの影) が隣の雪の箱の側面に当たり、
      * 近い距離 (浮かせる量が 1/8 に届かない範囲) でだけブロックの継ぎ目に線が出る
      */
+    faces = SHAPE_FACE_DOWN;
     if (i == BLOCK_SNOW_LAYER - 300) return packShape(vec3(0.0), vec3(1.0, 0.125, 1.0), NO_MIN, NO_MAX);
     if (i >= BLOCK_SNOW_LAYER_2 - 300 && i <= BLOCK_SNOW_LAYER_8 - 300) {
+        if (i == BLOCK_SNOW_LAYER_8 - 300) faces = SHAPE_FACE_ALL;
         return packShape(vec3(0.0), vec3(1.0, float(i + 300 - BLOCK_SNOW_LAYER) / 8.0, 1.0), NO_MIN, NO_MAX);
     }
-    if (i >= BLOCK_STAIRS_FIRST - 300 && i <= BLOCK_STAIRS_LAST - 300) return stairShape(i - (BLOCK_STAIRS_FIRST - 300));
-    if (i >= BLOCK_STAIRS_INNER_FIRST - 300 && i <= BLOCK_STAIRS_INNER_LAST - 300) return stairInnerShape(i - (BLOCK_STAIRS_INNER_FIRST - 300));
-    if (i >= BLOCK_PANEL_OPEN_FIRST - 300 && i < BLOCK_PANEL_OPEN_FIRST - 300 + 4) return panelShape(i - (BLOCK_PANEL_OPEN_FIRST - 300));
-    if (i >= BLOCK_PANEL_CLOSED_FIRST - 300 && i <= BLOCK_PANEL_CLOSED_LAST - 300) return panelShape(i - (BLOCK_PANEL_CLOSED_FIRST - 300));
+    if (i >= BLOCK_STAIRS_FIRST - 300 && i <= BLOCK_STAIRS_LAST - 300) return stairShape(i - (BLOCK_STAIRS_FIRST - 300), faces);
+    if (i >= BLOCK_STAIRS_INNER_FIRST - 300 && i <= BLOCK_STAIRS_INNER_LAST - 300) return stairInnerShape(i - (BLOCK_STAIRS_INNER_FIRST - 300), faces);
+    if (i >= BLOCK_PANEL_OPEN_FIRST - 300 && i < BLOCK_PANEL_OPEN_FIRST - 300 + 4) return panelShape(i - (BLOCK_PANEL_OPEN_FIRST - 300), faces);
+    if (i >= BLOCK_PANEL_CLOSED_FIRST - 300 && i <= BLOCK_PANEL_CLOSED_LAST - 300) return panelShape(i - (BLOCK_PANEL_CLOSED_FIRST - 300), faces);
     // 腕はフェンスが上下 2 本の横木 (6/16-15/16)、塀は低い腕 14/16 と高い腕 16/16 の間、鉄格子は柱と同じ太さの板 (中は棒の並び)
+    faces = 0u;
     if (i >= BLOCK_FENCE_FIRST - 300 && i < BLOCK_FENCE_FIRST - 300 + 16) return connectedShape(i - (BLOCK_FENCE_FIRST - 300), 0.125, 0.0625, 0.375, 0.9375, false);
     if (i >= BLOCK_WALL_FIRST - 300 && i < BLOCK_WALL_FIRST - 300 + 16) return connectedShape(i - (BLOCK_WALL_FIRST - 300), 0.25, 0.1875, 0.0, 0.9375, false);
     if (i >= BLOCK_PANE_BARS_FIRST - 300 && i < BLOCK_PANE_BARS_FIRST - 300 + 16) return connectedShape(i - (BLOCK_PANE_BARS_FIRST - 300), 0.0625, 0.0625, 0.0, 1.0, true);
     switch (i) {
-        case BLOCK_SLAB_BOTTOM - 300:   return packShape(vec3(0.0), vec3(1.0, 0.5, 1.0), NO_MIN, NO_MAX);
-        case BLOCK_SLAB_TOP - 300:      return packShape(vec3(0.0, 0.5, 0.0), vec3(1.0), NO_MIN, NO_MAX);
-        case BLOCK_LOW - 300:           return packShape(vec3(0.0), vec3(1.0, 0.5625, 1.0), NO_MIN, NO_MAX);
+        case BLOCK_SLAB_BOTTOM - 300:
+            faces = SHAPE_FACE_DOWN;
+            return packShape(vec3(0.0), vec3(1.0, 0.5, 1.0), NO_MIN, NO_MAX);
+        case BLOCK_SLAB_TOP - 300:
+            faces = SHAPE_FACE_UP;
+            return packShape(vec3(0.0, 0.5, 0.0), vec3(1.0), NO_MIN, NO_MAX);
+        case BLOCK_LOW - 300:
+            faces = SHAPE_FACE_DOWN;
+            return packShape(vec3(0.0), vec3(1.0, 0.5625, 1.0), NO_MIN, NO_MAX);
     }
+    faces = SHAPE_FACE_ALL;
     return packShape(vec3(0.0), vec3(1.0), NO_MIN, NO_MAX);
 }
 
