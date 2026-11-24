@@ -8,6 +8,8 @@
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_COLORIMG12
 #define IMG_FOG_HISTORY
+// 媒質の量は main の先頭で 1 回だけ求める (lib/sky/fog.glsl の FOG_MEDIUM_ONCE。霧のマーチと反射光の光芒の 2 か所で呼ぶ)
+#define FOG_MEDIUM_ONCE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/temporal.glsl"
 //@include "/lib/buffers/frame_data.glsl"
@@ -15,6 +17,7 @@
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/light/light.glsl"
 //@include "/lib/sky/volumetrics.glsl"
+//@include "/lib/sky/reflector_fog.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -103,6 +106,8 @@
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
 #include "/lib/sky/volumetrics.glsl"
+#include "/lib/surface/reflector_light.glsl"
+#include "/lib/sky/reflector_fog.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -129,6 +134,7 @@ vec4 sampleFogHistory(vec2 prevLowPos) {
 }
 
 void main() {
+    fogMediumInit();
     ivec2 lowTexel = ivec2(gl_GlobalInvocationID.xy);
     ivec2 local = ivec2(gl_LocalInvocationID.xy);
     bool inRange = all(lessThan(lowTexel, vlLowResSize()));
@@ -163,6 +169,10 @@ void main() {
             float surfaceSkyLm = opaqueSky ? 1.0 : unpack2x8(texelFetch(colortex2, texel, 0).a).y;
             raw = marchAirFog(dir, dist, dither, farVisibility, vlCaveGate(surfaceSkyLm), !isSky);
         }
+#if defined REFLECTOR_FOG || defined REFLECTOR_WATER_FOG
+        // 反射光の光芒 (空気中と水中で 1 か所から呼ぶ)
+        if (isEyeInWater <= 1) raw.rgb += reflectorFogScatter(dir, dist, blueNoise(texel).a, isEyeInWater == 1);
+#endif
     }
 
     sharedFog[local.y][local.x] = raw;

@@ -19,6 +19,7 @@
 //@include "/lib/buffers/block_data.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/math.glsl"
+//@include "/lib/common/phase.glsl"
 //@include "/lib/common/shading_types.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
@@ -450,12 +451,16 @@ int reflectorProbePane(vec3 x, vec3 lightPos, bool directional, int a, float mid
  * xVox: 受ける点 (ボクセル空間、面から浮かせた点)、N: 面の幾何法線
  * skipStart: 受ける点の側でエンティティの遮りを見ない区間 (受ける点がエンティティの表面なら自分の体を除く)
  * pick: 0-1 なら、経路 (太陽の面の組・光源と面の組) を 1 つだけこの乱数で選び、数の比で戻す (照り返しの先は時間の蓄積で平均する)。負なら全部
+ * 霧・水の粒 (volume、fog_march の光芒): 面の cos の代わりに、視線 view (カメラ -> 点) と光の来る向きの位相関数 (Henyey-Greenstein の g と等方の割合 phase) を掛ける
  */
 struct ReflectorReceiver {
     vec3 xVox;
     vec3 N;
     float skipStart;
     float pick;
+    bool volume;
+    vec3 view;
+    vec2 phase;
 };
 
 ReflectorReceiver reflectorSurface(vec3 xVox, vec3 N, float skipStart, float pick) {
@@ -464,7 +469,23 @@ ReflectorReceiver reflectorSurface(vec3 xVox, vec3 N, float skipStart, float pic
     r.N = N;
     r.skipStart = skipStart;
     r.pick = pick;
+    r.volume = false;
+    r.view = vec3(0.0);
+    r.phase = vec2(0.0);
     return r;
+}
+
+ReflectorReceiver reflectorVolume(vec3 xVox, vec3 view, vec2 phase) {
+    ReflectorReceiver r = reflectorSurface(xVox, vec3(0.0), 0.0, -1.0);
+    r.volume = true;
+    r.view = view;
+    r.phase = phase;
+    return r;
+}
+
+// 粒の位相関数。dir は粒から光の来る向き (光は -dir へ進み、カメラへ -view へ曲がる。その角の cos は dot(dir, view))
+float reflectorPhase(ReflectorReceiver r, vec3 dir) {
+    return mix(phaseHG(dot(r.view, dir), r.phase.x), PHASE_ISOTROPIC, r.phase.y);
 }
 
 // 経路の数 count から、pick で選ぶ範囲 [first, last) と戻す倍率
@@ -560,8 +581,8 @@ vec3 reflectorSun(ReflectorReceiver r, LightSample sun, int chain) {
         float cosI = dot(n1, L1);
         if (cosI <= REFLECTOR_MIN_COS) continue;
         vec3 dir = L1 - 2.0 * cosI * n1;
-        float cosR = dot(r.N, dir);
-        if (cosR <= REFLECTOR_MIN_COS) continue;
+        float cosR = r.volume ? reflectorPhase(r, dir) : dot(r.N, dir);
+        if (!r.volume && cosR <= REFLECTOR_MIN_COS) continue;
         // 区間 0: 受ける点 -> 鏡 1 (向き dir)、区間 1: 鏡 1 -> 鏡 2 (向き L1)
         vec3 from = r.xVox;
         vec3 d = dir;
@@ -667,7 +688,7 @@ vec3 reflectorBlockLights(ReflectorReceiver r) {
             vec3 dir = toImage / dist;
             vec3 n = vec3(0.0);
             n[a] = -s;
-            float cosR = sphereLightNdotL(N, dir, dist, lightSourceSize(L));
+            float cosR = r.volume ? reflectorPhase(r, dir) : sphereLightNdotL(N, dir, dist, lightSourceSize(L));
             float cosI = dot(n, normalize(lp - h.q));
             if (cosR <= 0.0 || cosI <= REFLECTOR_MIN_COS) break;
             // 点光源から面までの距離 D と面から受ける点までの距離 d1 では、光源の広がりの分だけ集光の効きが d1 D / (d1 + D) になる
