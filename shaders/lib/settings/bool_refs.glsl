@@ -108,6 +108,16 @@
 #endif
 #ifdef REFLECTOR_METAL_PATTERN
 #endif
+#ifdef REFLECTOR_BOUNCE
+#endif
+#ifdef REFLECTOR_REREFLECT
+#endif
+#ifdef REFLECTOR_FOG
+#endif
+#ifdef REFLECTOR_WATER_FOG
+#endif
+#ifdef REFLECTOR_ENTITY_SHADOWS
+#endif
 #ifdef REFLECTOR_GLINT
 #endif
 #ifdef NORMAL_MAPPING

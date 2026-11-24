@@ -163,6 +163,10 @@ void main() {
             float surfaceSkyLm = opaqueSky ? 1.0 : unpack2x8(texelFetch(colortex2, texel, 0).a).y;
             raw = marchAirFog(dir, dist, dither, farVisibility, vlCaveGate(surfaceSkyLm), !isSky);
         }
+#if defined REFLECTOR_FOG || defined REFLECTOR_WATER_FOG
+        // 反射光の光芒: composite_b (reflector_fog.csh) がこのフレームの書き先の枠に置いた値を、時間蓄積の前に足す
+        if (isEyeInWater <= 1) raw.rgb += hdrFromStore(vlWritesColortex12() ? imageLoad(colorimg12, lowTexel) : imageLoad(fogHistoryImg, lowTexel)).rgb;
+#endif
     }
 
     sharedFog[local.y][local.x] = raw;

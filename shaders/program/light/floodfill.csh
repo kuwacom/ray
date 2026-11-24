@@ -6,6 +6,8 @@
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_GLOBAL_LIGHTS_WRITE
+// 近くに反射体があるビンの印 (lib/light/reflector_near.glsl)
+#define SSBO_LIGHT_BINS_WRITE
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_VOXEL_BLOCK
 #define IMG_VOXEL_EMIT
@@ -18,6 +20,7 @@
 //@include "/lib/light/light.glsl"
 //@include "/lib/light/voxel_lod.glsl"
 //@include "/lib/light/far_lights.glsl"
+//@include "/lib/light/reflector_near.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -71,6 +74,7 @@
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
+#include "/lib/light/reflector_near.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
@@ -323,6 +327,43 @@ void buildVoxelCoarse(ivec3 aligned) {
 }
 #endif
 
+#ifdef REFLECTOR_LIGHT
+// 周り radius ビンの印を組 set に付ける。行 (y, z) ごとに x の範囲の bit をまとめて立てる
+void markReflectorRows(ivec3 bin, int radius, int set) {
+    int x0 = max(bin.x - radius, 0);
+    int x1 = min(bin.x + radius, REFLECTOR_NEAR_GRID.x - 1);
+    for (int dz = -radius; dz <= radius; dz++) {
+        for (int dy = -radius; dy <= radius; dy++) {
+            ivec3 b = ivec3(0, bin.y + dy, bin.z + dz);
+            if (b.y < 0 || b.z < 0 || b.y >= REFLECTOR_NEAR_GRID.y || b.z >= REFLECTOR_NEAR_GRID.z) continue;
+            int word = set * REFLECTOR_NEAR_SET + reflectorNearWord(b);
+            for (int w = 0; w < REFLECTOR_NEAR_ROW_WORDS; w++) {
+                int lo = max(x0 - 32 * w, 0);
+                int hi = min(x1 - 32 * w, 31);
+                if (lo > hi) continue;
+                uint bits = (hi - lo == 31 ? 0xFFFFFFFFu : ((1u << uint(hi - lo + 1)) - 1u)) << uint(lo);
+                atomicOr(lightBins.reflectorNearBits[word + w], bits);
+            }
+        }
+    }
+}
+
+/*
+ * 反射体のセルのスレッドが、自分のビンの印 (3 組目、金属・鉱物は 4 組目) を立てる。立てる前が 0 だった 1 スレッドだけが、
+ * 周り REFLECTOR_NEAR_RADIUS ビンに「近くに反射体がある」(1 組目)、金属・鉱物なら周り 1 ビンに 2 組目の印を付ける (lib/light/reflector_near.glsl)
+ * 作業グループで反射体の有無をまとめる共有メモリと barrier を使わない (反射体の無いセルは比べるだけ)。ビンは作業グループと同じ窓の格子なので、
+ * ワールドにそろえた格子のための各軸 1 グループ多い dispatch も要らない
+ */
+void markReflectorCell(ivec3 cell, int kind) {
+    ivec3 bin = cell / REFLECTOR_NEAR_BIN;
+    int word = reflectorNearWord(bin);
+    uint bit = 1u << uint(bin.x & 31);
+    if ((atomicOr(lightBins.reflectorNearBits[2 * REFLECTOR_NEAR_SET + word], bit) & bit) == 0u) markReflectorRows(bin, REFLECTOR_NEAR_RADIUS, 0);
+    if (kind != REFLECTOR_KIND_METAL && kind != REFLECTOR_KIND_GEM) return;
+    if ((atomicOr(lightBins.reflectorNearBits[3 * REFLECTOR_NEAR_SET + word], bit) & bit) == 0u) markReflectorRows(bin, 1, 1);
+}
+#endif
+
 /*
  * ブロックの光源を光源の一覧に登録し、floodfill の種 (揺らぎなし) を返す
  * cell は細かい窓の座標のセル。窓の外の光源 (inWindow = false、lib/light/far_lights.glsl の表) も同じ式で登録する。溶岩は窓の中だけ
@@ -400,6 +441,10 @@ void main() {
     // packed は NVIDIA の GLSL で予約語なので変数名に使わない
     uint voxelData = imageLoad(voxelBlockImg, cell).r;
     int voxelId = unpackVoxelBlockId(voxelData);
+#ifdef REFLECTOR_LIGHT
+    int reflector = reflectorKind(voxelId);
+    if (reflector != REFLECTOR_KIND_NONE) markReflectorCell(cell, reflector);
+#endif
     int lightIndex = getBlockLightIndex(voxelId);
     vec3 emission = registerVoxelLight(cell, worldCell, voxelData, true);
 

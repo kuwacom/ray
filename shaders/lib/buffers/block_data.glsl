@@ -1,6 +1,6 @@
 /*
  * SSBO binding 1: ブロックデータ表 (setup.csh が起動時に 1 回だけ書く。以降は読み取り専用)
- * 確保: 65536 バイト (使用 63728、shaders.properties の bufferObject.1)
+ * 確保: 65536 バイト (使用 64208、shaders.properties の bufferObject.1)
  * 既定は readonly。書くプログラム (setup) は include の前に SSBO_BLOCK_DATA_WRITE を定義する
  */
 #ifndef BUFFERS_BLOCK_DATA_GLSL
@@ -21,7 +21,7 @@ const int LIGHT_MASK_FACE_CLASSES = 4; // 面の種類: 0 = 上、1 = 下、2 = 
 const int LIGHT_MASK_TABLE_SIZE = LIGHT_MASK_LIGHTS * LIGHT_MASK_FACE_CLASSES;
 // 反射体の面の凹凸 (lightMasks の LIGHT_MASK_TABLE_SIZE の後ろ)。tools/gen_block_properties.py の REFLECTOR_MAP_BLOCKS / REFLECTOR_MAP_VEC4S と同じ値
 const int REFLECTOR_MAP_BLOCKS = 5;     // 鉄・ラピスラズリ・エメラルド・ダイヤモンド・金
-const int REFLECTOR_MAP_VEC4S = 22;     // 1 ブロックの uvec4 の数
+const int REFLECTOR_MAP_VEC4S = 28;     // 1 ブロックの uvec4 の数
 const int REFLECTOR_MAP_BASE = LIGHT_MASK_TABLE_SIZE;
 
 struct LightDef {

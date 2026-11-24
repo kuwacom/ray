@@ -2,7 +2,7 @@
  * SSBO binding 3: ワールド空間のライトビン (light, deferred_a.csh が書く) とエンティティ光源の蓄積表
  * ビン = LIGHT_BIN_SIZE^3 ブロック。index = x + y*GRID.x + z*GRID.x*GRID.y
  * 確保: LIGHT_BIN_LIGHTS <= 64 で 10944512 バイト, それより上で 21430272 バイト (shaders.properties の bufferObject.3)
- * 既定は readonly。書くプログラム (setup・begin・deferred_a、蓄積表に足す shadow_entities / shadow_block) は
+ * 既定は readonly。書くプログラム (setup・begin・deferred (反射体の印)・deferred_a、蓄積表に足す shadow_entities / shadow_block) は
  * include の前に SSBO_LIGHT_BINS_WRITE を定義する。gbuffers_entities / gbuffers_entities_translucent はここで定義する
  * 設定で変わる大きさ (LIGHT_BIN_CAPACITY, LIGHT_BIN_GRID, LIGHT_BIN_KEYS_ALLOC) は lib/light/light_bins.glsl
  */
@@ -28,11 +28,16 @@ const int LIGHT_BINS_ALLOC = 40960;    // 最大体積 (384x128x384) のワー�
 const int ENTITY_ACC_SIZE = 4096;      // エントリ数 (2 のべき乗)
 const int ENTITY_ACC_STRIDE = 8;       // 1 エントリの uint 数: key, count, sumX, sumY, sumZ, 予備 x3
 const int ENTITY_ACC_UINTS = ENTITY_ACC_SIZE * ENTITY_ACC_STRIDE;
+// 近くに反射体があるビンの印の語数 (lib/light/reflector_near.glsl。最大の格子 32x32 の行 x 2 語 = 2048 語の 4 組)
+const int REFLECTOR_NEAR_SET = 2048;
+const int REFLECTOR_NEAR_ALLOC = 4 * REFLECTOR_NEAR_SET;
 
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     uint binCount[LIGHT_BINS_ALLOC]; // 登録しようとした数 (容量超過を含む)
     // エンティティ光源の蓄積表。begin でクリア -> shadow / gbuffers で蓄積 -> deferred で読む
     uint entityAcc[ENTITY_ACC_UINTS];
+    // 近くに反射体があるビンの印 (REFLECTOR_LIGHT)。begin で 0 -> deferred (floodfill) が付ける -> 反射光を受ける点が読む
+    uint reflectorNearBits[REFLECTOR_NEAR_ALLOC];
     // ビンの中身 (キー, lib/light/light_select.glsl)。下位 13 bit が globalLights.lights のインデックス
     // 細かい窓の外の光源 (VOXEL_FAR_RANGE) の表とビンも後ろに置く (lib/light/light_bins.glsl)
     uint binLights[]; // 要素数: LIGHT_BIN_ARRAY_ALLOC

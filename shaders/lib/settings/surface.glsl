@@ -59,17 +59,25 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define REFLECTOR_LIGHT // 反射体の反射光: 窓の形の明るい帯が隣の地面に落ち、金属・鉱物のブロックの色が周りを照らす
 #define REFLECTOR_SUN // 太陽・月の光の反射
 #define REFLECTOR_BLOCKLIGHT // ブロックライトの反射 (夜・洞窟・屋内)
-#define REFLECTOR_STRENGTH 1.5 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0 8.0] 反射光全体の強さ。1 が反射率どおり
+#define REFLECTOR_STRENGTH 3.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0 8.0] 反射光全体の強さ。1 が反射率どおり
 #define REFLECTOR_GLASS_STRENGTH 2.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0 8.0] ガラス・氷の反射光の倍率。1 は板 1 枚 (約 8%)。既定 2 は建築の反射コート・複層ガラス (約 15%) 相当で、全体の強さと合わせて鏡に近い反射
 #define REFLECTOR_METAL_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0] 金属ブロックの鏡の反射光の倍率。GI が拡散の照り返しとして既に返している分とは別に、鏡の反射が見える強さ
 #define REFLECTOR_GEM_STRENGTH 2.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0 8.0] 鉱物ブロック (ラピスラズリ・エメラルド・ダイヤモンド) の反射光の倍率
 #define REFLECTOR_GEM_PATTERN // 鉱物ブロックの反射光の模様: 面の凹凸で反射の向きがずれ、受ける面に光の集まる所と散る所ができる
-#define REFLECTOR_GEM_PATTERN_STRENGTH 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 鉱物の模様の濃さ
+#define REFLECTOR_GEM_PATTERN_STRENGTH 1.5 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 鉱物の模様の濃さ
 #define REFLECTOR_METAL_PATTERN // 金属ブロックの反射光の模様。鉱物より凹凸が小さく、穏やか
-#define REFLECTOR_METAL_PATTERN_STRENGTH 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 金属の模様の濃さ
+#define REFLECTOR_METAL_PATTERN_STRENGTH 1.5 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 金属の模様の濃さ
+#define REFLECTOR_PATTERN_MODE 1 // [0 1] 金属・鉱物の模様の作り方 0=まっすぐ (平面の鏡の帯の濃淡) 1=リアル (ブロックごとのゆるい凸面と凹凸で、光が四方へ広がり筋に分かれる)
+#define REFLECTOR_PATTERN_SPREAD 8 // [2 4 6 8 12 16 24] リアルな模様の広がりの角度 (度)。金属・鉱物のブロックの縁の反射の向きのずれ
 #define REFLECTOR_DISTANCE 32 // [16 24 32 48 64] 太陽・月の反射光が届く距離 (ブロック)。窓の高さ = 地面に落ちる距離 (太陽高度 45 度)
+#define REFLECTOR_BOUNCE // 反射光が当たった先の照り返し: 反射光に照らされた面が、ほかの光と同じく周りを照らす (高で +0.4〜1.5 ms、中以下は OFF)
+#define REFLECTOR_REREFLECT // 反射光の再反射: 太陽・月の反射光がもう 1 枚の反射体の面で反射する (縦の面どうし)
+#define REFLECTOR_BOUNCES 2 // [0 1 2 3] 反射光が当たった先で照り返す・再反射する回数の上限。0=最初の反射だけ
+#define REFLECTOR_FOG // 空気中の反射光の光芒: 霧・もやの中で反射光の通り道が光る (VL が ON の時)
+#define REFLECTOR_WATER_FOG // 水中の反射光の光芒: 水の中で反射光の通り道が光る (VL が ON の時)
+#define REFLECTOR_ENTITY_SHADOWS // 反射光にもプレイヤーなどエンティティの影を付ける (ボクセルのレイの光と同じ遮り)
 #define REFLECTOR_BLOCKLIGHT_COUNT 2 // [1 2 3 4] ブロックライトの反射を求める光源の数 (受ける点のビンの明るい順)
-#define REFLECTOR_GLINT // 金属・鉱物ブロックの面のキラキラ: テクセルごとの細かい面が太陽・灯りの像を映し、歩くと点が入れ替わる
+//#define REFLECTOR_GLINT // 金属・鉱物ブロックの面のキラキラ: テクセルごとの細かい面が太陽・灯りの像を映し、歩くと点が入れ替わる
 #define REFLECTOR_GLINT_STRENGTH 0.75 // [0.0 0.25 0.5 0.75 1.0] キラキラの強さ。照り返しの平均は変えず、テクセルごとの明るさのばらつきだけを上げる
 
 // マテリアル / 水 / 反射 (surface モジュール)

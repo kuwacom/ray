@@ -210,12 +210,9 @@ bool traceSubcells(uint mask, vec3 ro, vec3 dir, vec3 rdInv, ivec3 stepDir, floa
  * (光源ブロック自身・着色点のブロック自身で遮らないため)
  * エンティティ占有は区間 [entSkipStart, 長さ - entSkipEnd] だけで判定する (着色点・光源自身の体を除くため)
  * 体積の外に出たら以降は遮蔽なしとみなす
- * VOXEL_FAR_RANGE: 端のどちらかが細かい窓の外なら、窓の外のボクセル (1 bit、形・色付け・エンティティなし) で辿る (lib/light/voxel_far.glsl)
+ * traceVisibilityNear は細かい窓のボクセルだけで辿る (窓の外の分岐を持たない。展開ごとに分岐の両側が付き、リンクが伸びるため。反射光が使う)
  */
-vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd) {
-#if VOXEL_FAR_RANGE > 0
-    if (!isInVoxelVolume(fromVoxel) || !isInVoxelVolume(toVoxel)) return vec3(traceVisibilityVoxelFar(fromVoxel, toVoxel));
-#endif
+vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd) {
     vec3 delta = toVoxel - fromVoxel;
     float len = length(delta);
     if (len < 1e-4) return vec3(1.0);
@@ -297,6 +294,14 @@ vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, flo
     }
 #endif
     return transmit;
+}
+
+// VOXEL_FAR_RANGE: 端のどちらかが細かい窓の外なら、窓の外のボクセル (1 bit、形・色付け・エンティティなし) で辿る (lib/light/voxel_far.glsl)
+vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd) {
+#if VOXEL_FAR_RANGE > 0
+    if (!isInVoxelVolume(fromVoxel) || !isInVoxelVolume(toVoxel)) return vec3(traceVisibilityVoxelFar(fromVoxel, toVoxel));
+#endif
+    return traceVisibilityNear(fromVoxel, toVoxel, flags, dither, entSkipStart, entSkipEnd);
 }
 
 /*

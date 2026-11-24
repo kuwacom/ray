@@ -10,6 +10,7 @@
 //@include "/lib/common/frame_offset.glsl"
 //@include "/lib/common/look_presets.glsl"
 //@include "/lib/common/math.glsl"
+//@include "/lib/common/noise.glsl"
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/slots.glsl"
@@ -190,5 +191,19 @@ float skylightCurve(float lm) {
 const ivec2 LOW_RES_OFFSETS[4] = BAYER2_ORDER;
 
 ivec2 lowResOffset(int frame) { return LOW_RES_OFFSETS[frame & 3]; }
+
+/*
+ * GI のレイの乱数: ブルーノイズを低解像度の画素で読み (2x2 の巡回の画素で読むと 2 画素おきになり、ブルーノイズの性質が崩れる)、
+ * 全画素を同じだけずらす回転 (Cranley-Patterson) を r2(フレーム x サンプル数) で進める
+ * 1 画素の方向がフレームをまたいで 1 本の R2 列になるので、時間方向の蓄積で方向が層別され、空間フィルタも隣と打ち消し合う
+ * (テクスチャの位置を毎フレームずらすだけでは、1 画素の時間方向の並びは白色ノイズに近い)
+ * 周期で回すのは、frameCounter を掛けたままだと float の精度で列が崩れるため
+ * deferred10 (GI) と deferred10_a (反射光) が同じ画素で同じ値を使う
+ */
+const int GI_NOISE_PERIOD = 1023;
+vec4 giRayNoise(ivec2 low) {
+    int n = (frameCounter & GI_NOISE_PERIOD) * GI_SAMPLES;
+    return fract(blueNoise(low, 0) + vec4(r2Sequence(n), vec2(r1Sequence(n))));
+}
 
 #endif

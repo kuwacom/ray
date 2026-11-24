@@ -25,7 +25,6 @@
 //@include "/lib/light/light.glsl"
 //@include "/lib/surface/screen_trace.glsl"
 //@include "/lib/surface/lighting.glsl"
-//@include "/lib/surface/reflector_light.glsl"
 //@include "/lib/light/sky_height.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/pre_exposure.glsl"
@@ -54,11 +53,11 @@
 #include "/lib/surface/brdf.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/common/look_presets.glsl"
+#include "/lib/common/noise.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/slots.glsl"
 #include "/lib/surface/gi.glsl"
-#include "/lib/common/noise.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/water_waves.glsl"
@@ -117,7 +116,6 @@
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/lighting.glsl"
-#include "/lib/surface/reflector_light.glsl"
 #include "/lib/light/sky_height.glsl"
 // END GENERATED includes
 
@@ -423,19 +421,6 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
 }
 #endif
 
-/*
- * GI のレイの乱数: ブルーノイズを低解像度の画素で読み (2x2 の巡回の画素で読むと 2 画素おきになり、ブルーノイズの性質が崩れる)、
- * 全画素を同じだけずらす回転 (Cranley-Patterson) を r2(フレーム x サンプル数) で進める
- * 1 画素の方向がフレームをまたいで 1 本の R2 列になるので、時間方向の蓄積で方向が層別され、空間フィルタも隣と打ち消し合う
- * (テクスチャの位置を毎フレームずらすだけでは、1 画素の時間方向の並びは白色ノイズに近い)
- * 周期で回すのは、frameCounter を掛けたままだと float の精度で列が崩れるため
- */
-const int GI_NOISE_PERIOD = 1023;
-vec4 giRayNoise(ivec2 low) {
-    int n = (frameCounter & GI_NOISE_PERIOD) * GI_SAMPLES;
-    return fract(blueNoise(low, 0) + vec4(r2Sequence(n), vec2(r1Sequence(n))));
-}
-
 void main() {
     ivec2 low = ivec2(gl_GlobalInvocationID.xy);
     ivec2 screen = ivec2(viewSize());
@@ -502,10 +487,6 @@ void main() {
     gi = voxelIndirect(playerPos, g.geoNormal, g.geoNormal, g.lightmap.y, giNoise, skyIrr);
 #endif
     gi = gi * GI_EFFECTIVE_STRENGTH + skyIrr * GI_RAY_SKY_GAIN;
-#ifdef REFLECTOR_LIGHT
-    // 鏡像の光はレイの方式の補正を受けない (反射率と設定の強さだけで決まる)
-    gi += reflectorLight(voxelRayOrigin(playerPos, g.geoNormal), g.geoNormal);
-#endif
 
     imageStore(STORE_GI_RAW, low, vec4(hdrToStore(max(gi, 0.0)), ao));
 }

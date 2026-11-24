@@ -62,6 +62,7 @@ BODIES: dict[str, str] = {
     "prepare2.csh": "sky/cloud_weather.csh",
     "deferred20.fsh": "sky/cloud_march.fsh",
     "deferred21.fsh": "sky/cloud_upscale.fsh",
+    "composite_b.csh": "sky/reflector_fog.csh",
     "composite1_a.csh": "sky/fog_march.csh",
     "composite19.fsh": "sky/fog_apply.fsh",
     "gbuffers_skybasic.vsh": "sky/vanilla_sky.vsh",
@@ -78,6 +79,7 @@ BODIES: dict[str, str] = {
     "gbuffers_lightning.vsh": "surface/lightning.vsh",
     "gbuffers_lightning.fsh": "surface/lightning.fsh",
     "deferred10.csh": "surface/gi_raw.csh",
+    "deferred10_a.csh": "surface/reflector_gi.csh",
     "deferred11.fsh": "surface/gi_denoise.fsh",
     "deferred30.fsh": "surface/opaque_shading.fsh",
     "composite.csh": "surface/reflection_trace.csh",
@@ -161,14 +163,16 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "deferred": ["csh", "csh_a", "csh_b"],
     "deferred1": ["csh"],
     "deferred2": fullscreen("fsh"),
-    "deferred10": ["csh"],
+    # deferred10_a は反射光を GI の生値に足す (GI と 1 本にするとリンクが超線形に伸びる)
+    "deferred10": ["csh", "csh_a"],
     "deferred11": fullscreen("fsh"),
     "deferred20": fullscreen("fsh"),
     "deferred21": fullscreen("fsh"),
     "deferred30": fullscreen("fsh"),
     # composite
     # composite_a は composite の反射を空間でぼかす (Iris が compute の間にバリアを入れる)
-    "composite": ["csh", "csh_a"],
+    # composite_b は反射光の光芒を composite1_a の書き先の枠に置く (fog_march と 1 本にするとリンクが伸びる)
+    "composite": ["csh", "csh_a", "csh_b"],
     "composite1": fullscreen("fsh", "csh_a"),
     # composite2_a は composite1 の imageStore の後のバリアを Iris に出させる空の compute
     "composite2": fullscreen("fsh", "csh_a"),
@@ -244,6 +248,7 @@ class Disable:
 DISABLED: list[Disable] = [
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
+    Disable(("deferred10_a",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"),
     # 空のレイの先の列の高さ場 (lib/settings/internal.glsl の GI_SKY_HEIGHT と同じ条件。properties からは #undef が見えないので親の設定も書く)
     Disable(("deferred_b",), "#if !defined GI_SKY_HEIGHTFIELD || defined GI_VANILLA_SKYLIGHT || !defined VOXEL_LOD"
             " || VOXEL_FAR_RANGE == 0 || (GI_MODE == 0 && AO_MODE == 0)", ("world0",)),
@@ -257,6 +262,8 @@ DISABLED: list[Disable] = [
     Disable(("setup1", "setup2", "prepare"), "#if ATMOSPHERE_MODE == 0", ("world0",)),
     Disable(("composite", "composite_a"), "#if REFLECTIONS == 0"),
     Disable(("composite1_a",), "#ifndef VL"),
+    # properties からは internal.glsl の #undef が見えないので親の REFLECTOR_LIGHT も条件に書く
+    Disable(("composite_b",), "#if !defined VL || !defined REFLECTOR_LIGHT || (!defined REFLECTOR_FOG && !defined REFLECTOR_WATER_FOG)"),
     Disable(("composite20",), "#ifndef TAA"),
     # シャッター速度の反映はモーションブラーが OFF でもシャッターのぶれを掛ける
     Disable(("composite21",), "#if !defined MOTION_BLUR && !defined SHUTTER"),
