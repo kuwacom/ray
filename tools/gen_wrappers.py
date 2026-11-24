@@ -62,6 +62,7 @@ BODIES: dict[str, str] = {
     "prepare2.csh": "sky/cloud_weather.csh",
     "deferred20.fsh": "sky/cloud_march.fsh",
     "deferred21.fsh": "sky/cloud_upscale.fsh",
+    "composite_b.csh": "sky/reflector_fog.csh",
     "composite1_a.csh": "sky/fog_march.csh",
     "composite19.fsh": "sky/fog_apply.fsh",
     "gbuffers_skybasic.vsh": "sky/vanilla_sky.vsh",
@@ -170,7 +171,8 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "deferred30": fullscreen("fsh"),
     # composite
     # composite_a は composite の反射を空間でぼかす (Iris が compute の間にバリアを入れる)
-    "composite": ["csh", "csh_a"],
+    # composite_b は反射光の光芒を composite1_a の書き先の枠に置く (fog_march と 1 本にするとリンクが伸びる)
+    "composite": ["csh", "csh_a", "csh_b"],
     "composite1": fullscreen("fsh", "csh_a"),
     # composite2_a は composite1 の imageStore の後のバリアを Iris に出させる空の compute
     "composite2": fullscreen("fsh", "csh_a"),
@@ -260,6 +262,8 @@ DISABLED: list[Disable] = [
     Disable(("setup1", "setup2", "prepare"), "#if ATMOSPHERE_MODE == 0", ("world0",)),
     Disable(("composite", "composite_a"), "#if REFLECTIONS == 0"),
     Disable(("composite1_a",), "#ifndef VL"),
+    # properties からは internal.glsl の #undef が見えないので親の REFLECTOR_LIGHT も条件に書く
+    Disable(("composite_b",), "#if !defined VL || !defined REFLECTOR_LIGHT || (!defined REFLECTOR_FOG && !defined REFLECTOR_WATER_FOG)"),
     Disable(("composite20",), "#ifndef TAA"),
     # シャッター速度の反映はモーションブラーが OFF でもシャッターのぶれを掛ける
     Disable(("composite21",), "#if !defined MOTION_BLUR && !defined SHUTTER"),
