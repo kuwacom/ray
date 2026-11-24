@@ -62,19 +62,27 @@ int reflectorCausticFind(uint key) {
 }
 
 vec3 reflectorCausticTexel(int base, int offset, ivec2 t, int size) {
+    if (base < 0) return vec3(0.0);
     int i = base + offset + (t.y * size + t.x) * 3;
     return vec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
 }
 
-// 段 (size 16 か 4) の双線形。タイルの外は縁のテクセル
-vec3 reflectorCausticLevel(int base, int offset, vec2 uv, int size) {
-    vec2 p = clamp(uv * float(size) - 0.5, vec2(0.0), vec2(float(size - 1)));
+/*
+ * 段 (size 16 か 4) の双線形。タイルの外の隅は、となりのセルのタイル (bases。reflectorCausticAt が o0 と o1 の向きで引く) から読む
+ * (タイルの中で切ると、受ける面のブロックの境目に段ができた)
+ */
+vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size) {
+    vec2 p = uv * float(size) - 0.5;
     ivec2 t0 = ivec2(floor(p));
-    ivec2 t1 = min(t0 + 1, ivec2(size - 1));
     vec2 f = p - vec2(t0);
-    vec3 a = mix(reflectorCausticTexel(base, offset, t0, size), reflectorCausticTexel(base, offset, ivec2(t1.x, t0.y), size), f.x);
-    vec3 b = mix(reflectorCausticTexel(base, offset, ivec2(t0.x, t1.y), size), reflectorCausticTexel(base, offset, t1, size), f.x);
-    return mix(a, b, f.y);
+    vec3 c[4];
+    for (int k = 0; k < 4; k++) {
+        ivec2 t = t0 + ivec2(k & 1, k >> 1);
+        ivec2 o = ivec2(floor(vec2(t) / float(size)));
+        int b = bases[(o.x == o0.x ? 0 : 1) + (o.y == o0.y ? 0 : 2)];
+        c[k] = reflectorCausticTexel(b, offset, t - o * size, size);
+    }
+    return mix(mix(c[0], c[1], f.x), mix(c[2], c[3], f.x), f.y);
 }
 
 /*
@@ -86,13 +94,26 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     if (axis < 0) return vec3(0.0);
     ivec3 cell = ivec3(floor(xs - n * REFLECTOR_CAUSTIC_INSET));
     if (!isInVoxelVolume(cell)) return vec3(0.0);
-    int base = reflectorCausticFind(reflectorCausticKey(cell, axis, n[axis] > 0.0));
-    if (base < 0) return vec3(0.0);
+    bool positive = n[axis] > 0.0;
     int ua = (axis + 1) % 3;
     int va = (axis + 2) % 3;
     vec2 uv = vec2(xs[ua] - float(cell[ua]), xs[va] - float(cell[va]));
-    vec3 e = reflectorCausticLevel(base, REFLECTOR_CAUSTIC_HEAD, uv, 16) + reflectorCausticLevel(base, REFLECTOR_CAUSTIC_COARSE, uv, 4);
-    uint d = lightBins.causticTiles[base + 1];
+    // 粗い段の隅がタイルの外へ出る向き (細かい段が出る時は必ず同じ向きに出る)
+    vec2 pc = uv * 4.0 - 0.5;
+    ivec2 o0 = -ivec2(lessThan(pc, vec2(0.0)));
+    ivec2 o1 = ivec2(greaterThanEqual(pc, vec2(3.0)));
+    int base0 = reflectorCausticFind(reflectorCausticKey(cell, axis, positive));
+    if (base0 < 0 && o0 == ivec2(0) && o1 == ivec2(0)) return vec3(0.0);
+    int bases[4];
+    for (int k = 0; k < 4; k++) {
+        ivec2 o = ivec2((k & 1) == 0 ? o0.x : o1.x, (k & 2) == 0 ? o0.y : o1.y);
+        ivec3 c = cell;
+        c[ua] += o.x;
+        c[va] += o.y;
+        bases[k] = o == ivec2(0) ? base0 : (isInVoxelVolume(c) ? reflectorCausticFind(reflectorCausticKey(c, axis, positive)) : -1);
+    }
+    vec3 e = reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_HEAD, uv, 16) + reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_COARSE, uv, 4);
+    uint d = base0 >= 0 ? lightBins.causticTiles[base0 + 1] : 0u;
     if (d != 0u) dir = octDecode(vec2(float(d & 255u), float((d >> 8u) & 255u)) / 255.0);
     return e * (1.0 / REFLECTOR_CAUSTIC_FIXED);
 }
