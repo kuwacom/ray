@@ -174,7 +174,7 @@ void main() {
         }
 #if defined REFLECTOR_FOG || defined REFLECTOR_WATER_FOG
         // 反射光の光芒 (空気中と水中で 1 か所から呼ぶ)
-        if (isEyeInWater <= 1) raw.rgb += reflectorFogScatter(dir, dist, blueNoise(texel).a, isEyeInWater == 1);
+        if (isEyeInWater <= 1) raw.rgb += reflectorFogScatter(dir, dist, blueNoise(texel).ab, isEyeInWater == 1);
 #endif
     }
 

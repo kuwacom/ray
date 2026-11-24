@@ -494,8 +494,8 @@ ReflectorReceiver reflectorSurface(vec3 xVox, vec3 N, float skipStart, float pic
     return r;
 }
 
-ReflectorReceiver reflectorVolume(vec3 xVox, vec3 view, vec2 phase) {
-    ReflectorReceiver r = reflectorSurface(xVox, vec3(0.0), 0.0, -1.0);
+ReflectorReceiver reflectorVolume(vec3 xVox, vec3 view, vec2 phase, float pick) {
+    ReflectorReceiver r = reflectorSurface(xVox, vec3(0.0), 0.0, pick);
     r.volume = true;
     r.view = view;
     r.phase = phase;
