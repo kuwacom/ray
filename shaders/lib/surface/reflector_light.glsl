@@ -238,11 +238,17 @@ const float REFLECTOR_FACET_BRIGHT_GAIN = 3.0;
 // 明るさの模様がぼけて消える、反射のぼけの半径 (ブロック)。鉄の横縞の周期 (3/16) と同じくらい
 const float REFLECTOR_FACET_BRIGHT_BLUR = 0.2;
 // 金属の芯の縁のぼかしに使うローブの半幅 (ラジアン)。粗さ全体の REFLECTOR_SPREAD_METAL より狭く、近くで縞が残る
-const float REFLECTOR_CORE_SPREAD_METAL = 0.05;
-// 散らす標本の法線の傾きの分布の半幅 (広がりの角度に対する比)。額縁 (1) と鉱物の小さな面 (2.5 まで) を覆う
-const float REFLECTOR_SCATTER_SAMPLE = 1.4;
-// 標本の分布の裾の重みの上限 (指数)。裾で選ばれた狭いローブの面の重みが飛び抜けないように
-const float REFLECTOR_SCATTER_TAIL = 3.0;
+const float REFLECTOR_CORE_SPREAD_METAL = 0.1;
+/*
+ * 散らす標本の重み (経路を選んだ確率の逆数 x ローブの密度 / 標本の密度) の上限。反射体の一部だけに日が当たる所 (洞窟の窓の光) では、
+ * 日の当たる点に当たった標本だけが重みのまま光り、白い壁一面の点のノイズになった。上限で切った分は暗くなる (弱い寄与は捨てる)
+ */
+const float REFLECTOR_SCATTER_MAX_WEIGHT = 6.0;
+/*
+ * 散らす標本の法線の傾きの分布: 半幅の違う 2 つの正規分布を半分ずつ (傾きの単位に対する比)。狭い方は鉱物の面 (1.5 まで) と鉄の中の筋、
+ * 広い方は鉄の額縁の丸い縁 (1.5) の裾まで覆う。面のローブ (0.8-1.0) との比が大きいと、まれに当たった画素だけが何十倍にもなる点のノイズになった
+ */
+const vec2 REFLECTOR_SCATTER_SAMPLE = vec2(1.2, 3.0);
 
 struct ReflectorFacet {
     vec2 tilt;    // 法線の傾き (ラジアン、テクスチャの u, v の向き)
@@ -299,10 +305,15 @@ void reflectorFaceBasis(int axis, float outward, out vec3 U, out vec3 V) {
     else U.x = outward > 0.0 ? 1.0 : -1.0;
 }
 
-// 2 次元の正規分布の密度の対数を除いた比: 標本の分布 (半幅 sampleSigma) で選んだ傾き s の、面のローブ (半幅 sigma、中心からのずれ d) に対する重み
-float reflectorScatterWeight(vec2 d, float sigma, vec2 s, float sampleSigma) {
-    float logW = min(dot(s, s) / (2.0 * sampleSigma * sampleSigma), REFLECTOR_SCATTER_TAIL) - dot(d, d) / (2.0 * sigma * sigma);
-    return sqr(sampleSigma / sigma) * exp(logW);
+// 2 次元の正規分布の密度 (半幅 sigma、中心からのずれ d)
+float reflectorGauss2(vec2 d, float sigma) {
+    return exp(-dot(d, d) / (2.0 * sigma * sigma)) / (TAU * sigma * sigma);
+}
+
+// 散らす標本の重み: 面のローブ (半幅 sigma、中心からのずれ d) の密度を、傾き s を選んだ分布 (REFLECTOR_SCATTER_SAMPLE の 2 つを半分ずつ) の密度で割る
+float reflectorScatterWeight(vec2 d, float sigma, vec2 s) {
+    vec2 w = REFLECTOR_SCATTER_SAMPLE * REFLECTOR_SPREAD_RAD;
+    return reflectorGauss2(d, sigma) / (0.5 * (reflectorGauss2(s, w.x) + reflectorGauss2(s, w.y)));
 }
 #endif
 
@@ -565,8 +576,8 @@ float reflectorPathWeight(ReflectorReceiver r, int p, int sunPaths, vec3 sunDir,
 }
 
 // 平らな鏡の経路 (芯) の照度。r.split の受け手で reflectorLightAt が書く (光源の向きに垂直な面の照度と、明るさで重みを付けた光の来る向きの和)
-vec3 reflectorCoreIrradiance;
-vec3 reflectorCoreDirection;
+vec3 reflectorCoreIrradiance = vec3(0.0);
+vec3 reflectorCoreDirection = vec3(0.0);
 
 /*
  * 受ける点 r の反射光の照度。REFLECTOR_STRENGTH 込み。chain: 太陽の鏡の枚数の上限 (2 で REFLECTOR_REREFLECT の鏡 2 枚の経路も)
@@ -710,7 +721,8 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         int axis = 0;
         float side = 1.0;
         float cosIn = 1.0;
-        vec3 e = vec3(jitter ? scatterWeight : pickWeight);
+        // 散らす標本の経路を選んだ確率の逆数は、ローブの重みと合わせて頭打ちにする (下の REFLECTOR_SCATTER_MAX_WEIGHT)
+        vec3 e = vec3(jitter ? 1.0 : pickWeight);
         // 受ける点の cos (粒は位相関数)。芯を光源の向きに垂直な照度で返すため、e とは別に持つ
         float recv = 1.0;
         // 鏡 2 枚の経路の 2 区間目
@@ -764,10 +776,12 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         vec3 tu, tv;
         reflectorFaceBasis(axis, n1[axis], tu, tv);
         if (jitter) {
-            // 法線の傾きを 2 次元の正規分布 (半幅 REFLECTOR_SCATTER_SAMPLE x 広がりの角度) で選ぶ
-            float radius = sqrt(-2.0 * log(max(r.scatterNoise.y, 1e-6)));
+            // 法線の傾きを 2 つの正規分布 (半幅 REFLECTOR_SCATTER_SAMPLE x 傾きの単位) の片方で選ぶ。y の下半分と上半分で分布を分け、残りを半径に使う
+            bool wide = r.scatterNoise.y >= 0.5;
+            float u = fract(r.scatterNoise.y * 2.0);
+            float radius = sqrt(-2.0 * log(max(u, 1e-6)));
             float angle = TAU * r.scatterNoise.z;
-            tilt = vec2(cos(angle), sin(angle)) * (radius * REFLECTOR_SCATTER_SAMPLE * REFLECTOR_SPREAD_RAD);
+            tilt = vec2(cos(angle), sin(angle)) * (radius * (wide ? REFLECTOR_SCATTER_SAMPLE.y : REFLECTOR_SCATTER_SAMPLE.x) * REFLECTOR_SPREAD_RAD);
             hn = normalize(n1 + tu * tilt.x + tv * tilt.y);
         }
 #endif
@@ -859,7 +873,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     if (hz > REFLECTOR_MIN_COS && f.flatShare < 1.0) {
                         vec2 actual = vec2(dot(hv, tu), dot(hv, tv)) / hz;
                         float lobe = sqrt(sqr(f.lobe) + sqr(0.5 * lightSpread));
-                        float w = reflectorScatterWeight(actual - f.tilt, lobe, tilt, REFLECTOR_SCATTER_SAMPLE * REFLECTOR_SPREAD_RAD);
+                        float w = min(reflectorScatterWeight(actual - f.tilt, lobe, tilt) * scatterWeight, REFLECTOR_SCATTER_MAX_WEIGHT);
                         refl = reflectorReflectance(h.kind, h.id, h.cell, saturate(dot(hv, toLightDir))) * (w * (1.0 - f.flatShare) * f.bright);
                     }
                 }

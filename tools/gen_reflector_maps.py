@@ -42,11 +42,15 @@ NORM = 50.0
 # 傾きの 6bit の符号付きの最大値と、明るさの 4bit の符号付きの最大値
 TILT_STEPS = 31
 BRIGHT_STEPS = 7
-# 勾配の傾きの上限 (二乗平均平方根 1 に対して)。孤立した明るい点の勾配だけが飛び抜けて量子化の段を潰さないように
-TILT_CLIP = 2.5
-# ローブの半幅 (傾きの単位に対する比)。額縁は丸い縁の傾きの幅、鉱物は小さな面の平らさ
-SIGMA_FRAMED = 0.5
-SIGMA_FACET = 0.3
+# 勾配の傾きの上限 (二乗平均平方根 1 に対して)。孤立した明るい点の勾配だけが飛び抜けて量子化の段を潰さず、散らす標本の分布の外へ出ないように
+TILT_CLIP = 1.5
+# 額縁の縁の傾き (傾きの単位)。丸い縁は外へ大きく傾き、光を隣の面へ広げる
+FRAME_TILT = 1.5
+# 額縁の中の傾きの二乗平均平方根 (傾きの単位)。横縞の段差でわずかに傾き、芯の一部が筋に散る
+FRAMED_INNER = 0.2
+# ローブの半幅 (傾きの単位に対する比)。額縁は丸い縁の傾きの幅、鉱物は小さな面のゆがみ。散らす標本の分布 (lib/surface/reflector_light.glsl) より狭すぎると、まれな大きな重みの点のノイズになる
+SIGMA_FRAMED = 0.8
+SIGMA_FACET = 0.8
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 
 
@@ -67,19 +71,26 @@ def laplacian_levels(lum: np.ndarray) -> list[np.ndarray]:
 
 def facet_tilts(lum: np.ndarray, framed: bool) -> tuple[np.ndarray, np.ndarray]:
     """テクセルごとの法線の傾き (u, v。行 = v は下向き、列 = u)"""
+    step = 1.0 / SIZE
+    gu = (np.roll(lum, -1, 1) - np.roll(lum, 1, 1)) / (2.0 * step)
+    gv = (np.roll(lum, -1, 0) - np.roll(lum, 1, 0)) / (2.0 * step)
     if framed:
-        tu = np.zeros((SIZE, SIZE))
-        tv = np.zeros((SIZE, SIZE))
+        # 中は周りの額縁を含めない勾配 (明るい方から離れる向き) を二乗平均平方根 FRAMED_INNER に
+        inner = np.zeros((SIZE, SIZE), dtype=bool)
+        inner[2:-2, 2:-2] = True
+        rms = max(float(np.sqrt((gu[inner] ** 2 + gv[inner] ** 2).mean())), 1e-9)
+        tu = np.where(inner, -gu / rms * FRAMED_INNER, 0.0)
+        tv = np.where(inner, -gv / rms * FRAMED_INNER, 0.0)
         tu[:, 0] = -1.0
         tu[:, -1] = 1.0
         tv[0, :] = -1.0
         tv[-1, :] = 1.0
-        # 角は斜め外向きで、大きさは辺と同じ
+        # 外周は外向きに FRAME_TILT。角は斜め外向きで、大きさは辺と同じ
+        ring = ~np.pad(np.ones((SIZE - 2, SIZE - 2), dtype=bool), 1, constant_values=False)
         n = np.maximum(np.sqrt(tu**2 + tv**2), 1.0)
-        return tu / n, tv / n
-    step = 1.0 / SIZE
-    gu = (np.roll(lum, -1, 1) - np.roll(lum, 1, 1)) / (2.0 * step)
-    gv = (np.roll(lum, -1, 0) - np.roll(lum, 1, 0)) / (2.0 * step)
+        tu = np.where(ring, tu / n * FRAME_TILT, tu)
+        tv = np.where(ring, tv / n * FRAME_TILT, tv)
+        return tu, tv
     # 法線は明るい (高い) 方から離れる向きに傾く
     rms = max(float(np.sqrt((gu**2 + gv**2).mean())), 1e-9)
     return np.clip(-gu / rms, -TILT_CLIP, TILT_CLIP), np.clip(-gv / rms, -TILT_CLIP, TILT_CLIP)
