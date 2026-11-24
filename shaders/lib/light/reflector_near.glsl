@@ -3,7 +3,7 @@
  * 印はボクセルの窓の 8 ブロック格子 (floodfill の作業グループ) のビンごとの 1 bit (lightBins.reflectorNearBits)。毎フレーム作り直すのでワールドにそろえない。floodfill (program/light/floodfill.csh) が、反射体のあるビンから
  * REFLECTOR_NEAR_RADIUS ビンの範囲に付け、反射光を受ける点 (lib/surface/reflector_light.glsl) は自分のビンの bit だけを見て、0 なら面を探さない
  * 反射体の無い所 (平地・洞窟) で、受ける点ごとに太陽の 5 面・ブロックライトの鏡像の面を最大 REFLECTOR_DISTANCE 枚引いていた分を外す
- * 2 組目 (REFLECTOR_NEAR_SET 語の後ろ) は金属・鉱物のブロックのあるビンの周り REFLECTOR_NEAR_RADIUS ビンの印。リアルな模様の散らす標本
+ * 2 組目 (REFLECTOR_NEAR_SET 語の後ろ) は金属・鉱物のブロックのあるビンの周り REFLECTOR_SCATTER_RADIUS ビンの印。リアルな模様の散らす標本
  * (傾けた鏡の線をもう 1 本辿る) を、金属・鉱物の光が届きうる所だけで求める
  * 3 組目 (2 x REFLECTOR_NEAR_SET 語の後ろ) は反射体の、4 組目は金属・鉱物のあるビンそのもの。floodfill が 1 組目・2 組目を付けるのをビンごとに 1 回にするだけ
  * frame_begin.csh が毎フレーム 0 に戻す
@@ -52,6 +52,8 @@ const int REFLECTOR_NEAR_LIGHT_REACH = 32;
  */
 const int REFLECTOR_NEAR_REACH = REFLECTOR_DISTANCE > REFLECTOR_NEAR_LIGHT_REACH ? REFLECTOR_DISTANCE : REFLECTOR_NEAR_LIGHT_REACH;
 const int REFLECTOR_NEAR_RADIUS = (REFLECTOR_NEAR_REACH + REFLECTOR_NEAR_BIN - 1) / REFLECTOR_NEAR_BIN + 1;
+// 2 組目 (金属・鉱物) の印の範囲 (ビン)。リアルな模様の散らす標本は 16 面 (REFLECTOR_SCATTER_PLANES) までしか辿らない
+const int REFLECTOR_SCATTER_RADIUS = 3;
 
 int reflectorNearWord(ivec3 b) { return (b.z * REFLECTOR_NEAR_GRID.y + b.y) * REFLECTOR_NEAR_ROW_WORDS + (b.x >> 5); }
 

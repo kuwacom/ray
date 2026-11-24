@@ -244,6 +244,8 @@ const float REFLECTOR_CORE_SPREAD_METAL = 0.1;
  * 日の当たる点に当たった標本だけが重みのまま光り、白い壁一面の点のノイズになった。上限で切った分は暗くなる (弱い寄与は捨てる)
  */
 const float REFLECTOR_SCATTER_MAX_WEIGHT = 6.0;
+// 散らす標本が辿る面の枚数の上限 (lib/light/reflector_near.glsl の REFLECTOR_SCATTER_RADIUS の範囲に収まる)
+const int REFLECTOR_SCATTER_PLANES = 16;
 /*
  * 散らす標本の法線の傾きの分布: 半幅の違う 2 つの正規分布を半分ずつ (傾きの単位に対する比)。狭い方は鉱物の面 (1.5 まで) と鉄の中の筋、
  * 広い方は鉄の額縁の丸い縁 (1.5) の裾まで覆う。面のローブ (0.8-1.0) との比が大きいと、まれに当たった画素だけが何十倍にもなる点のノイズになった
@@ -257,8 +259,18 @@ struct ReflectorFacet {
     float lobe;   // ローブの半幅 (ラジアン)
 };
 
+// テクセル t の傾き (傾きの単位の段) と明るさ (段)
+ivec3 reflectorFacetTexel(int base, ivec2 t) {
+    int i = t.y * 16 + t.x;
+    uint w = reflectorMapWord(base, REFLECTOR_FACET_WORD + (i >> 1)) >> (16u * uint(i & 1));
+    ivec3 q = ivec3(int(w & 63u), int((w >> 6u) & 63u), int((w >> 12u) & 15u));
+    return q - ivec3(greaterThanEqual(q, ivec3(32, 32, 8))) * ivec3(64, 64, 16);
+}
+
 /*
- * 面の点のテクセルの小さな面 (tools/gen_reflector_maps.py)。表の無いブロックと模様の OFF は平らな鏡 (芯だけ)
+ * 面の点の小さな面 (tools/gen_reflector_maps.py)。表の無いブロックと模様の OFF は平らな鏡 (芯だけ)
+ * テクセルの中心の間を双線形で補う (ブロックの縁で折り返さない)。テクセルごとに一定の傾きでは、受ける面に四角い像がずれて並ぶだけで、
+ * 傾きがなめらかに変わる面の光が集まる筋・網目 (コップの水やガラスのコースティクスと同じ模様) にならない
  * blur: 反射のぼけの半径 (ブロック)。ぼけるほど明るさの模様を弱める
  */
 ReflectorFacet reflectorFacet(int kind, int id, vec2 uv, float blur) {
@@ -277,16 +289,17 @@ ReflectorFacet reflectorFacet(int kind, int id, vec2 uv, float blur) {
     int index = reflectorMapIndex(id);
     if (amp <= 0.0 || index < 0) return f;
     int base = REFLECTOR_MAP_BASE + index * REFLECTOR_MAP_VEC4S;
-    ivec2 t = clamp(ivec2(uv * 16.0), ivec2(0), ivec2(15));
-    int i = t.y * 16 + t.x;
-    uint w = reflectorMapWord(base, REFLECTOR_FACET_WORD + (i >> 1)) >> (16u * uint(i & 1));
-    ivec3 q = ivec3(int(w & 63u), int((w >> 6u) & 63u), int((w >> 12u) & 15u));
-    q -= ivec3(greaterThanEqual(q, ivec3(32, 32, 8))) * ivec3(64, 64, 16);
+    vec2 p = clamp(uv * 16.0 - 0.5, vec2(0.0), vec2(15.0));
+    ivec2 t0 = ivec2(floor(p));
+    ivec2 t1 = min(t0 + 1, ivec2(15));
+    vec2 a = p - vec2(t0);
+    vec3 q = mix(mix(vec3(reflectorFacetTexel(base, t0)), vec3(reflectorFacetTexel(base, ivec2(t1.x, t0.y))), a.x),
+                 mix(vec3(reflectorFacetTexel(base, ivec2(t0.x, t1.y))), vec3(reflectorFacetTexel(base, t1)), a.x), a.y);
     vec2 s = unpackHalf2x16(reflectorMapWord(base, REFLECTOR_FACET_SCALE_WORD));
-    vec2 unit = vec2(q.xy) * s.x;
+    vec2 unit = q.xy * s.x;
     f.tilt = unit * REFLECTOR_SPREAD_RAD;
     f.flatShare = 1.0 - smoothstep(REFLECTOR_FACET_FLAT.x, REFLECTOR_FACET_FLAT.y, length(unit));
-    f.bright = max(1.0 + float(q.z) * s.y * amp * REFLECTOR_FACET_BRIGHT_GAIN * saturate(1.0 - blur / REFLECTOR_FACET_BRIGHT_BLUR), 0.0);
+    f.bright = max(1.0 + q.z * s.y * amp * REFLECTOR_FACET_BRIGHT_GAIN * saturate(1.0 - blur / REFLECTOR_FACET_BRIGHT_BLUR), 0.0);
     f.lobe = unpackHalf2x16(reflectorMapWord(base, REFLECTOR_FACET_SCALE_WORD + 1)).x * REFLECTOR_SPREAD_RAD;
     return f;
 }
@@ -821,6 +834,10 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     start = side > 0.0 ? floor(near) + 1.0 : ceil(near) - 1.0;
                     steps = min(int(L.posRadius.w * 0.5) + 1, REFLECTOR_BLOCKLIGHT_PLANES);
                 }
+#ifdef REFLECTOR_FACET_PATTERN
+                // 散らす光は遠くでは薄く広がって見えないので、近い面だけを辿る
+                if (jitter) steps = min(steps, REFLECTOR_SCATTER_PLANES);
+#endif
                 // 2 区間目 (鏡 2 枚の経路の鏡 2) は平らな鏡
                 if (!reflectorWalk(from, target, directional, axis, side, start, steps, s == 0 ? hn : vec3(0.0), h)) { ok = false; break; }
                 n[axis] = -side;
