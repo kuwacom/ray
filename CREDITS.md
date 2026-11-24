@@ -49,6 +49,7 @@
 | 反射体の面の縁を粗さの広がり (経路長 x ローブの半幅) でぼかす | 平面の仮想光源を面光源として扱う考え方 (Real-time indirect illumination by virtual planar area lights, Computers & Graphics 2021 を参考に独自実装) | lib/surface/reflector_light.glsl |
 | 金属・鉱物ブロックのキラキラ (法線分布の確率を、ワールドに固定した 1/16 ブロックのセルごとの微小面に置き換える) | Yan et al., "Rendering Glints on High-Resolution Normal-Mapped Specular Surfaces", ACM TOG 2014 / Zirr & Kaplanyan, "Real-time Rendering of Procedural Multiscale Materials", I3D 2016 の考え方を参考に独自実装 | lib/surface/reflector_glint.glsl |
 | 鉱物・金属ブロックの反射光の模様 (凹凸のある面が反射の向きをずらし、受ける点の光の密度が写像のヤコビアンの逆数になる。1 次近似でテクスチャの明るさのラプラシアンから求め、反射のぼけをミップの段で受ける) | Mitchell & Hanrahan, "Illumination from Curved Reflectors", SIGGRAPH 1992 の考え方を参考に独自実装 | lib/surface/reflector_light.glsl、tools/gen_reflector_maps.py |
+| 鉱物・金属ブロックの反射光のリアルな模様 (受ける点から鏡の法線を傾けた分布で面の点を標本にし、当たったテクセルの微小面の法線のローブを、光源と受ける点の中間の向きで読んで標本の密度で割る) | 微小面の法線分布の重点的標本化 (Walter et al., "Microfacet Models for Refraction through Rough Surfaces", EGSR 2007) と、テクセルごとの法線の分布で光の点を出す考え方 (Yan et al. 2014、上と同じ) を参考に独自実装 | lib/surface/reflector_light.glsl、tools/gen_reflector_maps.py |
 | 粗い誘電体の透過 | Walter et al., "Microfacet Models for Refraction through Rough Surfaces", EGSR 2007 | lib/surface/water_shading.glsl, program/surface/translucent_composite.fsh |
 | 純水の吸収係数 | Pope & Fry, "Absorption spectrum (380-700 nm) of pure water", Applied Optics 1997 | lib/common/water_waves.glsl |
 | POM | Tatarchuk, "Dynamic Parallax Occlusion Mapping with Approximate Soft Shadows", I3D 2006 | program/surface/gbuffers_solid.fsh |
