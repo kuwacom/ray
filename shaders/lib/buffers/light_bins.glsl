@@ -28,9 +28,9 @@ const int LIGHT_BINS_ALLOC = 40960;    // 最大体積 (384x128x384) のワー�
 const int ENTITY_ACC_SIZE = 4096;      // エントリ数 (2 のべき乗)
 const int ENTITY_ACC_STRIDE = 8;       // 1 エントリの uint 数: key, count, sumX, sumY, sumZ, 予備 x3
 const int ENTITY_ACC_UINTS = ENTITY_ACC_SIZE * ENTITY_ACC_STRIDE;
-// 近くに反射体があるビンの印の語数 (lib/light/reflector_near.glsl。最大の格子 33x33 の行 x 2 語 = 2178 を 256 の倍数にした 2304 語の 2 組)
-const int REFLECTOR_NEAR_SET = 2304;
-const int REFLECTOR_NEAR_ALLOC = 2 * REFLECTOR_NEAR_SET;
+// 近くに反射体があるビンの印の語数 (lib/light/reflector_near.glsl。最大の格子 32x32 の行 x 2 語 = 2048 語の 4 組)
+const int REFLECTOR_NEAR_SET = 2048;
+const int REFLECTOR_NEAR_ALLOC = 4 * REFLECTOR_NEAR_SET;
 
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     uint binCount[LIGHT_BINS_ALLOC]; // 登録しようとした数 (容量超過を含む)

@@ -79,8 +79,8 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 // Iris はリテラルしか読めないので VOXEL_VOLUME ごとに書く (VOXEL_SIZE / 8)
-// 粗いセルの印・反射体の印を作る時は各軸 1 グループ多い (ワールドにそろえた格子が窓からはみ出す分、buildVoxelCoarse・buildReflectorNear)
-#if VOXEL_RAY_LOD_MODE == 2 || defined GI_SKY_RAY_COARSE || defined REFLECTOR_LIGHT
+// 粗いセルの印を作る時は各軸 1 グループ多い (ワールドにそろえた格子が窓からはみ出す分、buildVoxelCoarse)
+#if VOXEL_RAY_LOD_MODE == 2 || defined GI_SKY_RAY_COARSE
     #if VOXEL_VOLUME == 0
     const ivec3 workGroups = ivec3(17, 9, 17);
     #elif VOXEL_VOLUME == 1
@@ -328,47 +328,39 @@ void buildVoxelCoarse(ivec3 aligned) {
 #endif
 
 #ifdef REFLECTOR_LIGHT
-// bit 0 = 反射体、bit 1 = 金属・鉱物
-shared uint reflectorHere;
-
-/*
- * 作業グループ (ワールドにそろえた 8^3 のビン) に反射体があれば、周り REFLECTOR_NEAR_RADIUS ビンに「近くに反射体がある」の印を付ける (lib/light/reflector_near.glsl)
- * 印の行 (y, z) ごとに 1 スレッドが x の範囲の bit をまとめて立てる。反射体のあるビンは少ないので atomic は少ない
- * 金属・鉱物があれば 2 組目に周り 1 ビンの印も付ける (リアルな模様の広がり)
- */
-void markReflectorRows(ivec3 bin, int radius, int set, int row) {
-    int span = 2 * radius + 1;
-    ivec3 b = ivec3(0, bin.y + row % span - radius, bin.z + row / span - radius);
-    if (b.y < 0 || b.z < 0 || b.y >= REFLECTOR_NEAR_GRID.y || b.z >= REFLECTOR_NEAR_GRID.z) return;
+// 周り radius ビンの印を組 set に付ける。行 (y, z) ごとに x の範囲の bit をまとめて立てる
+void markReflectorRows(ivec3 bin, int radius, int set) {
     int x0 = max(bin.x - radius, 0);
     int x1 = min(bin.x + radius, REFLECTOR_NEAR_GRID.x - 1);
-    int word = set * REFLECTOR_NEAR_SET + reflectorNearWord(b);
-    for (int w = 0; w < REFLECTOR_NEAR_ROW_WORDS; w++) {
-        int lo = max(x0 - 32 * w, 0);
-        int hi = min(x1 - 32 * w, 31);
-        if (lo > hi) continue;
-        uint bits = (hi - lo == 31 ? 0xFFFFFFFFu : ((1u << uint(hi - lo + 1)) - 1u)) << uint(lo);
-        atomicOr(lightBins.reflectorNearBits[word + w], bits);
+    for (int dz = -radius; dz <= radius; dz++) {
+        for (int dy = -radius; dy <= radius; dy++) {
+            ivec3 b = ivec3(0, bin.y + dy, bin.z + dz);
+            if (b.y < 0 || b.z < 0 || b.y >= REFLECTOR_NEAR_GRID.y || b.z >= REFLECTOR_NEAR_GRID.z) continue;
+            int word = set * REFLECTOR_NEAR_SET + reflectorNearWord(b);
+            for (int w = 0; w < REFLECTOR_NEAR_ROW_WORDS; w++) {
+                int lo = max(x0 - 32 * w, 0);
+                int hi = min(x1 - 32 * w, 31);
+                if (lo > hi) continue;
+                uint bits = (hi - lo == 31 ? 0xFFFFFFFFu : ((1u << uint(hi - lo + 1)) - 1u)) << uint(lo);
+                atomicOr(lightBins.reflectorNearBits[word + w], bits);
+            }
+        }
     }
 }
 
-void buildReflectorNear(ivec3 aligned) {
-    uint lid = gl_LocalInvocationIndex;
-    ivec3 cell = aligned - reflectorNearAlign();
-    if (lid == 0u) reflectorHere = 0u;
-    barrier();
-    if (isInVoxelVolume(cell)) {
-        int kind = reflectorKind(unpackVoxelBlockId(imageLoad(voxelBlockImg, cell).r));
-        if (kind != REFLECTOR_KIND_NONE) atomicOr(reflectorHere, kind == REFLECTOR_KIND_METAL || kind == REFLECTOR_KIND_GEM ? 3u : 1u);
-    }
-    barrier();
-    uint here = reflectorHere;
-    if (here == 0u) return;
-    ivec3 bin = ivec3(gl_WorkGroupID);
-    const int span = 2 * REFLECTOR_NEAR_RADIUS + 1;
-    if (int(lid) < span * span) markReflectorRows(bin, REFLECTOR_NEAR_RADIUS, 0, int(lid));
-    // 2 組目は 3x3 の行を後ろのスレッドが受け持つ
-    if ((here & 2u) != 0u && lid >= 503u) markReflectorRows(bin, 1, 1, int(lid) - 503);
+/*
+ * 反射体のセルのスレッドが、自分のビンの印 (3 組目、金属・鉱物は 4 組目) を立てる。立てる前が 0 だった 1 スレッドだけが、
+ * 周り REFLECTOR_NEAR_RADIUS ビンに「近くに反射体がある」(1 組目)、金属・鉱物なら周り 1 ビンに 2 組目の印を付ける (lib/light/reflector_near.glsl)
+ * 作業グループで反射体の有無をまとめる共有メモリと barrier を使わない (反射体の無いセルは比べるだけ)。ビンは作業グループと同じ窓の格子なので、
+ * ワールドにそろえた格子のための各軸 1 グループ多い dispatch も要らない
+ */
+void markReflectorCell(ivec3 cell, int kind) {
+    ivec3 bin = cell / REFLECTOR_NEAR_BIN;
+    int word = reflectorNearWord(bin);
+    uint bit = 1u << uint(bin.x & 31);
+    if ((atomicOr(lightBins.reflectorNearBits[2 * REFLECTOR_NEAR_SET + word], bit) & bit) == 0u) markReflectorRows(bin, REFLECTOR_NEAR_RADIUS, 0);
+    if (kind != REFLECTOR_KIND_METAL && kind != REFLECTOR_KIND_GEM) return;
+    if ((atomicOr(lightBins.reflectorNearBits[3 * REFLECTOR_NEAR_SET + word], bit) & bit) == 0u) markReflectorRows(bin, 1, 1);
 }
 #endif
 
@@ -428,9 +420,6 @@ void main() {
     // barrier があるので、体積の外で戻る前に全スレッドで呼ぶ。印の格子はワールドにそろえるので、スレッドの受け持つセルは floodfill のセルと違う
     buildVoxelCoarse(cell);
 #endif
-#ifdef REFLECTOR_LIGHT
-    buildReflectorNear(cell);
-#endif
     if (!isInVoxelVolume(cell)) return;
     ivec3 worldCell = getCameraBlock() - VOXEL_HALF + cell;
 
@@ -452,6 +441,10 @@ void main() {
     // packed は NVIDIA の GLSL で予約語なので変数名に使わない
     uint voxelData = imageLoad(voxelBlockImg, cell).r;
     int voxelId = unpackVoxelBlockId(voxelData);
+#ifdef REFLECTOR_LIGHT
+    int reflector = reflectorKind(voxelId);
+    if (reflector != REFLECTOR_KIND_NONE) markReflectorCell(cell, reflector);
+#endif
     int lightIndex = getBlockLightIndex(voxelId);
     vec3 emission = registerVoxelLight(cell, worldCell, voxelData, true);
 

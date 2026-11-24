@@ -1,10 +1,11 @@
 /*
  * 反射体の種類と「近くに反射体がある」の印 (REFLECTOR_LIGHT、light モジュール)
- * 印はワールドの 8 ブロック格子のビンごとの 1 bit (lightBins.reflectorNear)。floodfill (program/light/floodfill.csh) が、反射体のあるビンから
+ * 印はボクセルの窓の 8 ブロック格子 (floodfill の作業グループ) のビンごとの 1 bit (lightBins.reflectorNearBits)。毎フレーム作り直すのでワールドにそろえない。floodfill (program/light/floodfill.csh) が、反射体のあるビンから
  * REFLECTOR_NEAR_RADIUS ビンの範囲に付け、反射光を受ける点 (lib/surface/reflector_light.glsl) は自分のビンの bit だけを見て、0 なら面を探さない
  * 反射体の無い所 (平地・洞窟) で、受ける点ごとに太陽の 5 面・ブロックライトの鏡像の面を最大 REFLECTOR_DISTANCE 枚引いていた分を外す
  * 2 組目 (REFLECTOR_NEAR_SET 語の後ろ) は金属・鉱物のブロックのあるビンの周り 1 ビンの印。リアルな模様で反射体の無い壁の面に当たった時、
  * 隣の金属・鉱物から広がる光 (周り 3x3 のブロック) が無いと分かる所は、面探しを壁で止める (広がりの 3x3 を読まない)
+ * 3 組目 (2 x REFLECTOR_NEAR_SET 語の後ろ) は反射体の、4 組目は金属・鉱物のあるビンそのもの。floodfill が 1 組目・2 組目を付けるのをビンごとに 1 回にするだけ
  * frame_begin.csh が毎フレーム 0 に戻す
  */
 #ifndef LIGHT_REFLECTOR_NEAR_GLSL
@@ -38,10 +39,10 @@ int reflectorKind(int id) {
 }
 
 #ifdef REFLECTOR_LIGHT
-// ビンの 1 辺 (ブロック)。floodfill の作業グループ (8^3、ワールドの 8 の倍数にそろえた格子) と同じ
+// ビンの 1 辺 (ブロック)。floodfill の作業グループ (8^3) と同じ
 const int REFLECTOR_NEAR_BIN = 8;
-// ビンの格子 (ワールドにそろえると窓から 1 つはみ出す)。x の行は 2 語 (64 ビン) まで
-const ivec3 REFLECTOR_NEAR_GRID = VOXEL_SIZE / REFLECTOR_NEAR_BIN + 1;
+// ビンの格子。x の行は 2 語 (64 ビン) まで
+const ivec3 REFLECTOR_NEAR_GRID = VOXEL_SIZE / REFLECTOR_NEAR_BIN;
 const int REFLECTOR_NEAR_ROW_WORDS = 2;
 // ブロックライトの鏡像が届く距離 (受ける点から鏡の面まで。光の届く距離の上限 LIGHT_RANGE_*_MAX の最大と同じ)
 const int REFLECTOR_NEAR_LIGHT_REACH = 32;
@@ -52,14 +53,11 @@ const int REFLECTOR_NEAR_LIGHT_REACH = 32;
 const int REFLECTOR_NEAR_REACH = REFLECTOR_DISTANCE > REFLECTOR_NEAR_LIGHT_REACH ? REFLECTOR_DISTANCE : REFLECTOR_NEAR_LIGHT_REACH;
 const int REFLECTOR_NEAR_RADIUS = (REFLECTOR_NEAR_REACH + REFLECTOR_NEAR_BIN - 1) / REFLECTOR_NEAR_BIN + 1;
 
-// 細かい窓のセルに足すとワールドの 8 の倍数にそろう量 (VOXEL_HALF は 8 の倍数。voxelLodAlign と同じ)
-ivec3 reflectorNearAlign() { return getCameraBlock() & (REFLECTOR_NEAR_BIN - 1); }
-
 int reflectorNearWord(ivec3 b) { return (b.z * REFLECTOR_NEAR_GRID.y + b.y) * REFLECTOR_NEAR_ROW_WORDS + (b.x >> 5); }
 
-// 印の組 set (0 = 反射体、1 = 金属・鉱物) のセルのビンの bit
+// 印の組 set (0 = 近くに反射体、1 = 近くに金属・鉱物) のセルのビンの bit。体積の外のセルは端のビン
 bool reflectorNearBit(ivec3 cell, int set) {
-    ivec3 b = clamp((cell + reflectorNearAlign()) / REFLECTOR_NEAR_BIN, ivec3(0), REFLECTOR_NEAR_GRID - 1);
+    ivec3 b = clamp(cell / REFLECTOR_NEAR_BIN, ivec3(0), REFLECTOR_NEAR_GRID - 1);
     return ((lightBins.reflectorNearBits[set * REFLECTOR_NEAR_SET + reflectorNearWord(b)] >> uint(b.x & 31)) & 1u) != 0u;
 }
 
