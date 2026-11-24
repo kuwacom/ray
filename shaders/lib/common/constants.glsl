@@ -40,27 +40,28 @@ const float PHYSICAL_NIGHT_SKY_SLOPE = 8.0 / 8.5;
 const float PHYSICAL_NIGHT_SKY_MIN_STOPS = -8.0;
 const float PHYSICAL_MIN_AMBIENT_SLOPE = 16.0 / 8.5;
 const float PHYSICAL_MIN_AMBIENT_MIN_STOPS = -16.0;
-const float PHYSICAL_MOON = exp2(EXPOSURE_PHYSICAL_NIGHT);
-const float PHYSICAL_NIGHT_SKY = exp2(max(EXPOSURE_PHYSICAL_NIGHT * PHYSICAL_NIGHT_SKY_SLOPE, PHYSICAL_NIGHT_SKY_MIN_STOPS));
-const float PHYSICAL_MIN_AMBIENT = exp2(max(EXPOSURE_PHYSICAL_NIGHT * PHYSICAL_MIN_AMBIENT_SLOPE, PHYSICAL_MIN_AMBIENT_MIN_STOPS));
-const float PHYSICAL_BLOCKLIGHT = exp2(EXPOSURE_PHYSICAL_BLOCKLIGHT);
-const float PHYSICAL_EMISSION = exp2(EXPOSURE_PHYSICAL_EMISSION);
-const float PHYSICAL_DIMENSION = PHYSICAL_BLOCKLIGHT;
+// 設定値が参照されないシェーダーの本文にも残り、ドライバのキャッシュを外すのを避ける
+#define PHYSICAL_MOON exp2(EXPOSURE_PHYSICAL_NIGHT)
+#define PHYSICAL_NIGHT_SKY exp2(max(EXPOSURE_PHYSICAL_NIGHT * PHYSICAL_NIGHT_SKY_SLOPE, PHYSICAL_NIGHT_SKY_MIN_STOPS))
+#define PHYSICAL_MIN_AMBIENT exp2(max(EXPOSURE_PHYSICAL_NIGHT * PHYSICAL_MIN_AMBIENT_SLOPE, PHYSICAL_MIN_AMBIENT_MIN_STOPS))
+#define PHYSICAL_BLOCKLIGHT exp2(EXPOSURE_PHYSICAL_BLOCKLIGHT)
+#define PHYSICAL_EMISSION exp2(EXPOSURE_PHYSICAL_EMISSION)
+#define PHYSICAL_DIMENSION PHYSICAL_BLOCKLIGHT
 #else
-const float PHYSICAL_MOON = 1.0;
-const float PHYSICAL_NIGHT_SKY = 1.0;
-const float PHYSICAL_MIN_AMBIENT = 1.0;
-const float PHYSICAL_BLOCKLIGHT = 1.0;
-const float PHYSICAL_EMISSION = 1.0;
-const float PHYSICAL_DIMENSION = 1.0;
+#define PHYSICAL_MOON 1.0
+#define PHYSICAL_NIGHT_SKY 1.0
+#define PHYSICAL_MIN_AMBIENT 1.0
+#define PHYSICAL_BLOCKLIGHT 1.0
+#define PHYSICAL_EMISSION 1.0
+#define PHYSICAL_DIMENSION 1.0
 #endif
 /*
  * 光の明るさを比べる絶対の下限・しきい値に掛ける倍率。ON で光が下がった分だけ下げ、元と同じ相対の位置で効かせる
  * (下限が値より大きいと、暗い夜に比が潰れたり、灯りの届く範囲が縮んだりする)
  */
-const float PHYSICAL_DARKEST = min(min(PHYSICAL_MOON, PHYSICAL_NIGHT_SKY), min(PHYSICAL_MIN_AMBIENT, PHYSICAL_BLOCKLIGHT));
+#define PHYSICAL_DARKEST min(min(PHYSICAL_MOON, PHYSICAL_NIGHT_SKY), min(PHYSICAL_MIN_AMBIENT, PHYSICAL_BLOCKLIGHT))
 const float SUN_ILLUMINANCE = 6.0;        // 正午の太陽直達照度 (大気透過前)
-const float MOON_ILLUMINANCE = 0.012 * PHYSICAL_MOON; // 満月の直達照度
+#define MOON_ILLUMINANCE (0.012 * PHYSICAL_MOON) // 満月の直達照度
 /*
  * 夜の月の放射の倍率 (見た目の調整)。物理的な放射のままだと、鏡像が空の月より桁違いに明るい白い塊になり、
  * フレアも小さな円盤から昼の太陽並みに伸びるので、地球照・フレアの基準はこの値にする。
@@ -87,10 +88,10 @@ float moonDiscBoost(float sunY, float nightGain) {
     return mix(MOON_NIGHT_BRIGHTNESS * nightGain, 1.0, day) / mix(MOON_NIGHT_BRIGHTNESS, 1.0, day);
 }
 const float SKY_ILLUMINANCE = 1.0;        // 空の拡散照度の基準
-const float BLOCKLIGHT_ILLUMINANCE = 2.5 * PHYSICAL_BLOCKLIGHT; // 光源レベル 15 の光源から 1 ブロック離れた面の照度
-const float EMISSION_LUMINANCE = 4.0 * PHYSICAL_BLOCKLIGHT;     // 発光テクスチャ (emission=1) の輝度
-const float MIN_AMBIENT = 0.004 * PHYSICAL_MIN_AMBIENT;          // 洞窟の最低限の可視光 (真っ暗を避ける)
-const float NIGHT_VISION_AMBIENT = 0.6 * PHYSICAL_BLOCKLIGHT;
+#define BLOCKLIGHT_ILLUMINANCE (2.5 * PHYSICAL_BLOCKLIGHT) // 光源レベル 15 の光源から 1 ブロック離れた面の照度
+#define EMISSION_LUMINANCE (4.0 * PHYSICAL_BLOCKLIGHT)     // 発光テクスチャ (emission=1) の輝度
+#define MIN_AMBIENT (0.004 * PHYSICAL_MIN_AMBIENT)          // 洞窟の最低限の可視光 (真っ暗を避ける)
+#define NIGHT_VISION_AMBIENT (0.6 * PHYSICAL_BLOCKLIGHT)
 const float LIGHT_LEVEL_MAX = 15.0;       // バニラの光源レベルの最大値
 
 // ライトマップ座標を [0,1] に直す: (x - 1/32) * 32 / 30 で、1/32 が 0、31/32 が 1
