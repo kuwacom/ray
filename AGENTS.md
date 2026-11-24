@@ -62,7 +62,7 @@ glslang は `RAY_GLSLANG`、PATH、`tools/glslang/bin/glslang.exe` の順に探�
 
 ## コミット
 
-- メッセージは「種類: 件名」 (feat / fix / update / docs / merge / ci など)。小さいものは件名だけ、大きめのものは本文に「何をしたか」を箇条書きで (diff で分かることは書かない)
+- メッセージは「種類: 件名」 (feat / fix / update / refactor / docs / merge / ci など)。速く・軽くする変更も `refactor` (`perf` は使わない)。小さいものは件名だけ、大きめのものは本文に「何をしたか」を箇条書きで (diff で分かることは書かない)
 
 ## ゲーム内での確認
 
