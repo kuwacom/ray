@@ -78,6 +78,7 @@ BODIES: dict[str, str] = {
     "gbuffers_lightning.vsh": "surface/lightning.vsh",
     "gbuffers_lightning.fsh": "surface/lightning.fsh",
     "deferred10.csh": "surface/gi_raw.csh",
+    "deferred10_a.csh": "surface/reflector_gi.csh",
     "deferred11.fsh": "surface/gi_denoise.fsh",
     "deferred30.fsh": "surface/opaque_shading.fsh",
     "composite.csh": "surface/reflection_trace.csh",
@@ -161,7 +162,8 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "deferred": ["csh", "csh_a", "csh_b"],
     "deferred1": ["csh"],
     "deferred2": fullscreen("fsh"),
-    "deferred10": ["csh"],
+    # deferred10_a は反射光を GI の生値に足す (GI と 1 本にするとリンクが超線形に伸びる)
+    "deferred10": ["csh", "csh_a"],
     "deferred11": fullscreen("fsh"),
     "deferred20": fullscreen("fsh"),
     "deferred21": fullscreen("fsh"),
@@ -244,6 +246,7 @@ class Disable:
 DISABLED: list[Disable] = [
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
+    Disable(("deferred10_a",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"),
     # 空のレイの先の列の高さ場 (lib/settings/internal.glsl の GI_SKY_HEIGHT と同じ条件。properties からは #undef が見えないので親の設定も書く)
     Disable(("deferred_b",), "#if !defined GI_SKY_HEIGHTFIELD || defined GI_VANILLA_SKYLIGHT || !defined VOXEL_LOD"
             " || VOXEL_FAR_RANGE == 0 || (GI_MODE == 0 && AO_MODE == 0)", ("world0",)),
