@@ -331,12 +331,9 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
     } else if (sunMode == SL_SUN_SHADOW_MAP_FALLBACK) {
         L.celestial = getCelestialLight();
         SunShadow ss = evalSunShadow(p.playerPos, p.geoNormal, p.sss, p.dither);
-#ifdef GI_RAY_SKY
-        // 影マップの外は日向とみなす (スカイライトを使わない)
-        float fallback = 1.0;
-#else
+        // 影マップの外はスカイライトから日向を推定する。GI_RAY_SKY でも、影の距離の外はボクセルのデータが届かず空の光もライトマップに戻る範囲なので同じにする
+        // (日向 1 にすると、影の距離の外の洞窟の口や張り出しの下に日が射す)
         float fallback = smoothstep(SHADOW_FALLBACK_SKYLIGHT.x, SHADOW_FALLBACK_SKYLIGHT.y, p.lightmap.y);
-#endif
         if (p.hand) {
             fallback = handSunVisibility(fallback);
             // SSS の厚さ (opaque_shading.fsh) も手の位置の影マップではなく推定から決める
