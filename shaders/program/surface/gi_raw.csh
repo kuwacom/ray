@@ -437,6 +437,8 @@ const int REFLECTOR_HOPS = REFLECTOR_BOUNCES;
 #else
 const int REFLECTOR_HOPS = 0;
 #endif
+// 照り返しを求めるフレームの割合の逆数 (作業グループの市松で 2 フレームに 1 回)
+const float REFLECTOR_BOUNCE_SPLIT = 2.0;
 // 反射光の照り返しのレイの届く距離 (ブロック)
 const float REFLECTOR_BOUNCE_DISTANCE = 16.0;
 // 照り返しのレイの乱数の列の位置 (GI のレイの列と重ならないよう後ろへずらす)
@@ -459,11 +461,16 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise)
     vec3 direct = vec3(0.0);
     vec3 bounce = vec3(0.0);
     vec3 throughput = vec3(1.0);
+    /*
+     * 照り返しは作業グループの市松で 1 フレームおきに求め、2 倍して戻す (GI の時間の蓄積 (GI_HISTORY_MAX) が平均する)。
+     * 画素ごとに分けるとワープの中で分かれるだけで軽くならない
+     */
+    int hops = ((gl_WorkGroupID.x + gl_WorkGroupID.y + uint(frameCounter)) & 1u) == 0u ? REFLECTOR_HOPS : 0;
     for (int hop = 0; hop <= REFLECTOR_HOPS; hop++) {
         vec3 e = throughput * reflectorLightAt(r, hop < REFLECTOR_BOUNCES ? 2 : 1);
         if (hop == 0) direct = e;
         else bounce += e;
-        if (hop == REFLECTOR_HOPS) break;
+        if (hop >= hops) break;
         vec3 dir = tbnFromNormal(r.N) * cosineHemisphere(fract(noise.xy + r2Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + hop)));
         vec3 hv, hn;
         int hb;
@@ -478,7 +485,7 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise)
         r = reflectorSurface(playerToVoxel(voxelRayOrigin(hp, hn)), hn, TRACE_ENTITY_SKIP_START, fract(noise.z + r1Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + hop)));
         r.chainPick = fract(noise.w + r1Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + REFLECTOR_HOPS + hop));
     }
-    return direct + giBounceGrade(bounce) * GI_EFFECTIVE_STRENGTH;
+    return direct + giBounceGrade(bounce) * (GI_EFFECTIVE_STRENGTH * REFLECTOR_BOUNCE_SPLIT);
 }
 #endif
 
