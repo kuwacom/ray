@@ -808,7 +808,8 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                 }
 #if defined REFLECTOR_CAUSTIC && !defined REFLECTOR_LIGHT_LITE
                 if (directional && segments == 1 && r.causticReceiver && reflectorCausticKind(h.kind)) {
-                    float forward = reflectorCausticSourceWeight(h.cell) * reflectorCausticPathWeight(path);
+                    float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
+                    float forward = reflectorCausticSourceWeight(h.cell, cutoff) * reflectorCausticPathWeight(path);
                     if (forward >= 1.0) { ok = false; break; }
                     e *= 1.0 - forward;
                 }

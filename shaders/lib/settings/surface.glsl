@@ -69,6 +69,10 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define REFLECTOR_METAL_PATTERN_STRENGTH 1.5 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 金属の模様の濃さ
 #define REFLECTOR_PATTERN_MODE 1 // [0 1] 金属・鉱物の模様の作り方 0=まっすぐ (平面の鏡の帯の濃淡) 1=リアル (テクセルごとの面の傾き。平らな所は模様の明暗のまま鏡に近く返り、鉄の縁・鉱石の面は向きを変えて四方へ散る)
 #define REFLECTOR_PATTERN_SPREAD 6 // [2 4 6 8 12 16 24] リアルな模様の傾きの角度 (度)。鉄の額縁の縁と鉱石の面 (傾きの二乗平均平方根) の法線の傾き
+#define REFLECTOR_CAUSTIC_RANGE 24 // [16 24 32 40] リアルな模様の範囲 (ブロック)
+#define REFLECTOR_CAUSTIC_CELLS 64 // [32 64 128 256] リアルな模様の反射体の上限
+#define REFLECTOR_CAUSTIC_PHOTONS 64 // [32 48 64] 反射面の 1 辺に並べる光子の数
+#define REFLECTOR_CAUSTIC_TILES 512 // [512 1024 2048] リアルな模様の受け面タイルの容量
 #define REFLECTOR_DISTANCE 32 // [16 24 32 48 64] 太陽・月の反射光が届く距離 (ブロック)。窓の高さ = 地面に落ちる距離 (太陽高度 45 度)
 //#define REFLECTOR_BOUNCE // 反射光が当たった先の照り返し: 反射光に照らされた面が、ほかの光と同じく周りを照らす (高で +0.4〜1.5 ms)。余弦分布のレイが小さな帯にまれに当たる点のノイズが出るので既定は OFF
 #define REFLECTOR_REREFLECT // 反射光の再反射: 太陽・月の反射光がもう 1 枚の反射体の面で反射する (縦の面どうし)

@@ -1,6 +1,6 @@
 /*
  * deferred_c (compute): 金属・鉱物の反射光のコースティクスの光子 (lib/surface/reflector_caustic.glsl、REFLECTOR_CAUSTIC)
- * floodfill (deferred) が作った金属・鉱物のセルの一覧の、日の当たる面ごとに 64x64 の光子 (テクセルあたり 4x4、決まった位置) を、
+ * floodfill (deferred) が作った金属・鉱物のセルの一覧の、日の当たる面ごとに光子 (テクセルあたり最大 4x4、決まった位置) を、
  * テクセルの傾き (reflectorFacet) の局所の法線で反射させ、ボクセルのレイで当たった受ける面のタイルに積む
  * 光子ごとに隣の光子が同じ受ける面に落ちる位置との差を足跡にして箱で積む。足跡が大きい (傾きが急に変わる所で光子の間が空く) 光子は粗い段へ。
  * 光子の間が空くと破線や点になった (.work/reflcaustic526/offline.png)
@@ -95,12 +95,36 @@
 // END GENERATED includes
 
 layout(local_size_x = 16, local_size_y = 16) in;
-// x: 面の 64x64 の光子の 16x16 の区画、y: 日の当たる面の何番目か (±x ±z +y のうち最大 3)、z: 一覧の番号 (REFLECTOR_CAUSTIC_CELLS)
+// x: 面の光子の 16x16 の区画、y: 日の当たる面の何番目か (±x ±z +y のうち最大 3)、z: 一覧の開始番号
 const ivec3 workGroups = ivec3(16, 3, 64);
 
 #if defined REFLECTOR_CAUSTIC && defined HAS_SUN_SHADOWS && defined REFLECTOR_FACET_PATTERN
-// 1 面の光子の格子の 1 辺 (テクスチャの 16 テクセル x 4)
-const int REFLECTOR_CAUSTIC_PHOTONS = 64;
+const uint CAUSTIC_GROUPS_PER_SIDE = uint(REFLECTOR_CAUSTIC_PHOTONS / 16);
+shared uint causticSourceCode;
+shared float causticSourceCutoff;
+
+void selectCausticSource(uint index) {
+    uint used = 0u;
+    uint code = 0u;
+    int cutoff = REFLECTOR_CAUSTIC_RANGE;
+    for (int ring = 0; ring < REFLECTOR_CAUSTIC_RANGE; ring++) {
+        uint count = lightBins.causticList[REFLECTOR_CAUSTIC_RING_START + ring];
+        // 容量の境目の帯を丸ごと外せば、同じ距離の反射体が実行順で入れ替わらない
+        if (used + count > uint(REFLECTOR_CAUSTIC_CELLS)) {
+            cutoff = ring;
+            break;
+        }
+        if (index >= used && index < used + count) {
+            int start = REFLECTOR_CAUSTIC_LIST_START + ring * REFLECTOR_CAUSTIC_CELLS;
+            code = 1u + lightBins.causticList[uint(start) + index - used];
+        }
+        used += count;
+    }
+    causticSourceCode = code;
+    causticSourceCutoff = float(cutoff);
+    if (index == 0u && all(equal(gl_WorkGroupID.xy, uvec2(0u)))) lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] = uint(cutoff);
+}
+
 // 足跡 (テクセル) がこれより大きい光子は粗い段へ。粗い段の足跡の上限 (粗いテクセル)
 const float REFLECTOR_CAUSTIC_FINE_MAX = 3.0;
 const float REFLECTOR_CAUSTIC_COARSE_MAX = 6.0;
@@ -198,12 +222,11 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
         }
     }
 }
-#endif
 
-void main() {
-#if defined REFLECTOR_CAUSTIC && defined HAS_SUN_SHADOWS && defined REFLECTOR_FACET_PATTERN
-    uint count = lightBins.causticList[REFLECTOR_CAUSTIC_COUNT];
-    if (count > uint(REFLECTOR_CAUSTIC_CELLS) || gl_WorkGroupID.z >= count) return;
+void emitCausticSource(uint index) {
+    if (gl_LocalInvocationIndex == 0u) selectCausticSource(index);
+    barrier();
+    if (causticSourceCode == 0u) return;
     LightSample sun = getCelestialLight();
     if (maxOf(sun.irradiance) <= 0.0) return;
     vec3 L = sun.direction;
@@ -219,11 +242,11 @@ void main() {
         lit++;
     }
     if (face < 0) return;
-    uint code = lightBins.causticList[uint(REFLECTOR_CAUSTIC_LIST_START) + gl_WorkGroupID.z];
+    uint code = causticSourceCode - 1u;
     ivec3 cell = ivec3(code & 1023u, (code >> 10u) & 1023u, code >> 20u);
     int id = fetchVoxelBlockId(cell);
     int kind = reflectorKind(id);
-    float sourceWeight = reflectorCausticSourceWeight(cell);
+    float sourceWeight = reflectorCausticSourceWeight(cell, causticSourceCutoff);
     vec3 N = reflectorFaceNormal(face);
     int axis = reflectorFaceAxis(face);
     // 面の前が固体・反射体なら面は隠れている (reflectorProbe の手前のセルと同じ判定)
@@ -232,7 +255,7 @@ void main() {
 
     vec3 U, V;
     reflectorFaceBasis(axis, N[axis], U, V);
-    ivec2 pi = ivec2(gl_WorkGroupID.x & 3u, gl_WorkGroupID.x >> 2u) * 16 + ivec2(gl_LocalInvocationID.xy);
+    ivec2 pi = ivec2(gl_WorkGroupID.x % CAUSTIC_GROUPS_PER_SIDE, gl_WorkGroupID.x / CAUSTIC_GROUPS_PER_SIDE) * 16 + ivec2(gl_LocalInvocationID.xy);
     float du = 1.0 / float(REFLECTOR_CAUSTIC_PHOTONS);
     vec2 uv = (vec2(pi) + 0.5) * du;
     vec3 q = vec3(cell) + 0.5 + 0.5 * N + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
@@ -266,5 +289,22 @@ void main() {
     float weight = sourceWeight * pathWeight * voxelEdgeFade(hv, REFLECTOR_VOLUME_FADE);
     e *= transmit * weight;
     if (maxOf(e) > 0.0) causticDeposit(hv, hn, a, xu, xv, e, -r, 2.0 * sun.angularSize * path);
+}
+#endif
+
+void main() {
+#if defined REFLECTOR_CAUSTIC && defined HAS_SUN_SHADOWS && defined REFLECTOR_FACET_PATTERN
+    if (gl_WorkGroupID.x >= CAUSTIC_GROUPS_PER_SIDE * CAUSTIC_GROUPS_PER_SIDE) return;
+    uint count = min(lightBins.causticList[REFLECTOR_CAUSTIC_COUNT], uint(REFLECTOR_CAUSTIC_CELLS));
+    uint index = gl_WorkGroupID.z;
+    #if REFLECTOR_CAUSTIC_CELLS <= 64
+    if (index < count) emitCausticSource(index);
+    #else
+    // 上限を上げた時だけ同じグループを再利用し、既定で空のグループを増やさない
+    for (; index < count; index += gl_NumWorkGroups.z) {
+        emitCausticSource(index);
+        barrier();
+    }
+    #endif
 #endif
 }

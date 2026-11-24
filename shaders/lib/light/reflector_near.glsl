@@ -54,8 +54,9 @@ const int REFLECTOR_NEAR_LIGHT_REACH = 32;
  */
 const int REFLECTOR_NEAR_REACH = REFLECTOR_DISTANCE > REFLECTOR_NEAR_LIGHT_REACH ? REFLECTOR_DISTANCE : REFLECTOR_NEAR_LIGHT_REACH;
 const int REFLECTOR_NEAR_RADIUS = (REFLECTOR_NEAR_REACH + REFLECTOR_NEAR_BIN - 1) / REFLECTOR_NEAR_BIN + 1;
+const int REFLECTOR_CAUSTIC_REACH = min(REFLECTOR_CAUSTIC_RANGE, REFLECTOR_DISTANCE);
 // 2 組目 (金属・鉱物) の印の範囲 (ビン)。コースティクスの光子が届く距離 (REFLECTOR_CAUSTIC_DISTANCE) を覆う
-const int REFLECTOR_SCATTER_RADIUS = 3;
+const int REFLECTOR_SCATTER_RADIUS = (REFLECTOR_CAUSTIC_REACH + REFLECTOR_NEAR_BIN - 1) / REFLECTOR_NEAR_BIN + 1;
 
 #if defined WORLD_OVERWORLD && REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN) && defined REFLECTOR_SUN
 /*
@@ -63,10 +64,7 @@ const int REFLECTOR_SCATTER_RADIUS = 3;
  * floodfill がカメラから REFLECTOR_CAUSTIC_RANGE ブロック以内の金属・鉱物のセルを一覧 (lightBins.causticList) に足す
  */
 #define REFLECTOR_CAUSTIC
-const int REFLECTOR_CAUSTIC_RANGE = 24;
-// 一覧に入れるセルの上限 (deferred_c の workGroups の z と同じ)
-const int REFLECTOR_CAUSTIC_CELLS = 64;
-const float REFLECTOR_CAUSTIC_DISTANCE = float(min(REFLECTOR_CAUSTIC_RANGE, REFLECTOR_DISTANCE));
+const float REFLECTOR_CAUSTIC_DISTANCE = float(REFLECTOR_CAUSTIC_REACH);
 const float REFLECTOR_CAUSTIC_FADE = 4.0;
 
 bool reflectorCausticKind(int kind) {
@@ -79,9 +77,12 @@ bool reflectorCausticKind(int kind) {
     return false;
 }
 
-float reflectorCausticSourceWeight(ivec3 cell) {
-    float d = float(maxOf(vec3(abs(cell - VOXEL_HALF))));
-    return 1.0 - smoothstep(float(REFLECTOR_CAUSTIC_RANGE) - REFLECTOR_CAUSTIC_FADE, float(REFLECTOR_CAUSTIC_RANGE), d);
+float reflectorCausticSourceDistance(ivec3 cell) {
+    return maxOf(abs(vec3(cell - VOXEL_HALF) + 0.5 - getCameraFract()));
+}
+
+float reflectorCausticSourceWeight(ivec3 cell, float cutoff) {
+    return 1.0 - smoothstep(max(cutoff - REFLECTOR_CAUSTIC_FADE, 0.0), cutoff, reflectorCausticSourceDistance(cell));
 }
 
 float reflectorCausticPathWeight(float distance) {
@@ -89,9 +90,8 @@ float reflectorCausticPathWeight(float distance) {
 }
 
 bool reflectorCausticAvailable() {
-    uint count = lightBins.causticList[REFLECTOR_CAUSTIC_COUNT];
-    // 部分的な登録では実行順で暗くなる面が変わるので、そのフレームはすべて平面に戻す
-    return count > 0u && count <= uint(REFLECTOR_CAUSTIC_CELLS) && lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] == 0u;
+    // タイルが足りない場合は同じ面の中で欠けた箇所だけ平面を足さない (REFLECTOR_CAUSTIC_TILES)
+    return lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] > 0u && lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] == 0u;
 }
 #endif
 

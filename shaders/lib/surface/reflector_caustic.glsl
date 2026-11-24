@@ -22,10 +22,10 @@
 //@include "/lib/light/voxel_read.glsl"
 
 #ifdef REFLECTOR_CAUSTIC
-// 64 セルの全光束が細かい 1 テクセルに重なっても uint に収まるよう、天体光と全体の強さは蓄積に含めない
-const float REFLECTOR_CAUSTIC_FIXED = 8192.0;
-// 512 枠のハッシュの添字に残す上位 bit の位置
-const uint REFLECTOR_CAUSTIC_HASH_SHIFT = 23u;
+// 上限の全光束が細かい 1 テクセルに重なっても uint に収まるよう、天体光と全体の強さは蓄積に含めない
+const float REFLECTOR_CAUSTIC_FIXED = 8192.0 * min(1.0, 64.0 / float(REFLECTOR_CAUSTIC_CELLS));
+// ハッシュの添字に残す上位 bit の位置
+const uint REFLECTOR_CAUSTIC_HASH_SHIFT = REFLECTOR_CAUSTIC_SLOTS == 512 ? 23u : (REFLECTOR_CAUSTIC_SLOTS == 1024 ? 22u : 21u);
 // 受ける面の点からセルの中へ入れる量 (ブロック)。深度から戻した位置の誤差でとなりのセルを引かないように
 const float REFLECTOR_CAUSTIC_INSET = 0.03;
 // 見出しの語数と、細かい段 (16x16) の後ろの粗い段 (4x4) の位置

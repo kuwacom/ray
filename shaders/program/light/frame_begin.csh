@@ -121,7 +121,7 @@ void main() {
     if (i < uint(REFLECTOR_NEAR_ALLOC)) lightBins.reflectorNearBits[i] = 0u;
 #ifdef REFLECTOR_CAUSTIC
     // コースティクスのタイル (約 42 万 uint) はスレッドの数より多いので飛ばしながら消す
-    if (i < uint(REFLECTOR_CAUSTIC_LIST_ALLOC)) lightBins.causticList[i] = 0u;
+    if (i < uint(REFLECTOR_CAUSTIC_LIST_START)) lightBins.causticList[i] = 0u;
     for (uint k = i; k < uint(REFLECTOR_CAUSTIC_UINTS); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.causticTiles[k] = 0u;
 #endif
     clearEntityTriangles(i);
