@@ -214,9 +214,9 @@ float reflectorMapLevel(int base, int level, vec2 uv) {
  * 凹凸はテクスチャの明るさを高さとみなして tools/gen_reflector_maps.py が測った表を引く (バニラには法線も高さも無い)
  * 反射のローブが広い (距離 x 広がり) ほど面の広い範囲の平均になるので粗い段のミップを引き、遠いほど模様は大きくぼける
  * 段の強さは二乗平均平方根をそろえてあり、ぼけた段でも模様が平均に消えない (遠くの大きなまだらとして残す)
- * q: 反射の点 (ボクセル空間)、outward: 面の外向きの法線の軸の符号、focus: 光が面から受ける点まで進む実効の距離、path: 面から受ける点までの距離、lightSpread: 光源の見かけの広がり (ラジアン)
+ * uv: 面の点のテクスチャの座標、focus: 光が面から受ける点まで進む実効の距離、path: 面から受ける点までの距離、lightSpread: 光源の見かけの広がり (ラジアン)
  */
-float reflectorPattern(int kind, int id, int axis, float outward, vec3 q, float focus, float path, float lightSpread) {
+float reflectorPatternUv(int kind, int id, vec2 uv, float focus, float path, float lightSpread) {
     float amp = 0.0;
 #ifdef REFLECTOR_GEM_PATTERN
     if (kind == REFLECTOR_KIND_GEM) amp = REFLECTOR_PATTERN_GEM_AMP * REFLECTOR_GEM_PATTERN_STRENGTH;
@@ -226,7 +226,6 @@ float reflectorPattern(int kind, int id, int axis, float outward, vec3 q, float 
 #endif
     int index = reflectorMapIndex(id);
     if (amp <= 0.0 || index < 0) return 1.0;
-    vec2 uv = reflectorFaceUv(axis, outward, q);
     int base = REFLECTOR_MAP_BASE + index * REFLECTOR_MAP_VEC4S;
     float blur = path * length(vec2(kind == REFLECTOR_KIND_METAL ? REFLECTOR_PATTERN_SPREAD_METAL : REFLECTOR_SPREAD_GEM, lightSpread));
     float lod = log2(max(blur / REFLECTOR_MAP_TEXEL, 1.0));
@@ -237,24 +236,31 @@ float reflectorPattern(int kind, int id, int axis, float outward, vec3 q, float 
     float y = 2.0 * (1.0 - exp(-focus / REFLECTOR_PATTERN_FOCUS)) * amp * lap;
     return exp(REFLECTOR_PATTERN_LOG_LIMIT * tanh(y / REFLECTOR_PATTERN_LOG_LIMIT));
 }
+
+// q: 反射の点 (ボクセル空間)、outward: 面の外向きの法線の軸の符号
+float reflectorPattern(int kind, int id, int axis, float outward, vec3 q, float focus, float path, float lightSpread) {
+    return reflectorPatternUv(kind, id, reflectorFaceUv(axis, outward, q), focus, path, lightSpread);
+}
 #else
 float reflectorPattern(int kind, int id, int axis, float outward, vec3 q, float focus, float path, float lightSpread) { return 1.0; }
 #endif
 
-#if REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN)
-// 小さな面の傾きの強さ (ラジアン。表の傾き 1 は最も細かい明るさの勾配の二乗平均平方根が 1 / ブロックの凹凸、設定の濃さ 1 の時)
+#if REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN) && !defined REFLECTOR_LIGHT_LITE
+#define REFLECTOR_SPREAD_PATTERN
+// 凹凸の小さな面の傾きの強さ (ラジアン。表の傾き 1 は最も細かい明るさの勾配の二乗平均平方根が 1 / ブロックの凹凸、設定の濃さ 1 の時)
 const float REFLECTOR_SCATTER_GEM_TILT = 0.03;
 const float REFLECTOR_SCATTER_METAL_TILT = 0.025;
-// 表の段より細かい凹凸の広がり (傾きの何倍か)。小さな面の像のぼけになる
-const float REFLECTOR_SCATTER_RESIDUAL = 0.5;
-// 窓の小さな面の数 (一辺) と、ずれを許す大きさ (小さな面の何個分)。これより大きくずれる遠い受ける点は粗い段の小さな面で拾う
-const int REFLECTOR_SCATTER_WINDOW = 5;
-const float REFLECTOR_SCATTER_REACH = 2.0;
-// 小さな面の像のぼけの下限 (ブロック)。0 だと重なりの割合が割り切れない
-const float REFLECTOR_SCATTER_BLUR_MIN = 1e-3;
+// 凸面の広がりの半角 (ラジアン)。ブロックの縁の点の反射の向きのずれ
+const float REFLECTOR_SPREAD_RAD = float(REFLECTOR_PATTERN_SPREAD) * PI / 180.0;
+// 広がりの倍率の上限。受ける点に届くのは周り 3x3 のブロックの光だけなので、1 ブロックの光が 3 ブロックより広がる遠い所は広がりを抑える
+const float REFLECTOR_SPREAD_MAX_MAG = 3.0;
+// ブロックの縁のぼかしの下限 (ブロック)
+const float REFLECTOR_SPREAD_EDGE_MIN = 0.01;
 // 表の中の傾きの位置 (語)。ラプラシアンの 88 語の後ろに 84 バイト、その後ろに段の倍率
 const int REFLECTOR_TILT_WORD = 88;
 const int REFLECTOR_TILT_SCALE_WORD = REFLECTOR_TILT_WORD + 21;
+// 使う傾きの段 (8x8 の小さな面)
+const int REFLECTOR_TILT_LEVEL = 1;
 
 // 段 level (1 = 8x8、2 = 4x4、3 = 2x2) の小さな面 t の傾き (u, v。段の倍率を掛ける前の -1..1、周期的)
 vec2 reflectorTilt(int base, int level, ivec2 t) {
@@ -280,77 +286,64 @@ ivec3 reflectorUvCellOffset(int axis, float outward, ivec2 d) {
 }
 
 /*
- * リアルな模様 (REFLECTOR_PATTERN_MODE 1): 面を小さな面に分け、テクスチャの明るさの勾配で傾ける。傾き t の小さな面は反射の向きを 2t ずらすので、
- * 受ける点に光を届けるのは、平面の鏡の点 q から 2 x 距離 x t だけ戻った所にある小さな面だけ。q の周りの窓の小さな面ごとに、
- * 戻った点の周りのぼけの四角 (光源の広がりと表より細かい凹凸) と小さな面の重なりの割合を足す
- * 光は向きの違う複数の小さな面から届き、帯の中に光の集まる点と抜けた穴ができ、帯の縁は小さな面の形でほつれる (面の外へはみ出した光は拾えない)
- * 傾きが無ければ割合の和は 1 (平面の鏡) で、平均の明るさは変わらない。面の縁は隣のセルが反射体でない小さな面を数えないことで決まる
- * 受ける点が遠いほどずれが大きいので、窓に収まる粗い段の小さな面を使う。最も粗い段でも収まらない分は傾きを縮めてぼけへ回す
- * focus: ずれの距離 (点光源は d1 D / (d1 + D))、path: 面から受ける点までの距離、edgeRadius: 平面の鏡の縁のぼかしの半径 (表の無い反射体)
+ * リアルな模様 (REFLECTOR_PATTERN_MODE 1): 金属・鉱物のブロック 1 つを、凹凸の付いたゆるい凸面の鏡とみなす
+ * 凸面: ブロックの中心から o (ブロック) 離れた点の法線は o x 広がりの半角 だけ外へ傾き、反射の向きは 2 倍ずれる。距離 f 先では
+ * ブロックの像が m = 1 + 2 f x 半角 倍に広がり (光は集まらずに四方へ広がる)、明るさは 1 / m^2 になる
+ * 凹凸: テクスチャの明るさの勾配で 8x8 の小さな面を傾け、ずれ 2 f x 傾き を足す。小さな面ごとに別の向きへずれるので、広がった像が筋に分かれ、
+ * 明るさの濃淡 (ラプラシアンの集光・散光、距離は f / m) も付く
+ * 受ける点 x の平面の鏡の点 q から、周り 3x3 のブロックごとに、どの点の光が x に届くかを逆に解く (凸面は式で、凹凸は 1 回の置き直し)。
+ * 届く点がブロックの中にあれば、そのブロックの反射率 x 濃淡 / m^2 を足す。隣のブロックの光も届くので、反射体の縁の外 (q が石の壁の上) でも光る
+ * cell: q のセル (反射体でなくてもよい)、focus: ずれの距離 (点光源は d1 D / (d1 + D))、path: 面から受ける点までの距離、cosI: 面が光を受ける cos
+ * 戻り値: 受ける点に届く割合 x 反射率 (色)
  */
-float reflectorScatter(int kind, int id, ivec3 cell, int axis, float outward, vec3 q, float focus, float path, float lightSpread, float edgeRadius) {
-    float amp = 0.0;
+vec3 reflectorConvexSpread(ivec3 cell, int axis, float outward, vec3 q, float focus, float path, float lightSpread, float cosI) {
+    float m = min(1.0 + 2.0 * focus * REFLECTOR_SPREAD_RAD, REFLECTOR_SPREAD_MAX_MAG);
+    vec2 uv = reflectorFaceUv(axis, outward, q);
+    vec3 sum = vec3(0.0);
+    for (int dv = -1; dv <= 1; dv++) {
+        for (int du = -1; du <= 1; du++) {
+            vec2 center = vec2(du, dv) + 0.5;
+            vec2 src = center + (uv - center) / m;
+            // 凹凸のずれは凸面の広がりより小さいので、凸面だけで縁から大きく外れるブロックは読まない
+            if (any(greaterThan(abs(src - center), vec2(0.75)))) continue;
+            ivec3 c = cell + reflectorUvCellOffset(axis, outward, ivec2(du, dv));
+            int id = reflectorBlockId(c);
+            int kind = reflectorKind(id);
+            float amp = 0.0;
 #ifdef REFLECTOR_GEM_PATTERN
-    if (kind == REFLECTOR_KIND_GEM) amp = REFLECTOR_SCATTER_GEM_TILT * REFLECTOR_GEM_PATTERN_STRENGTH;
+            if (kind == REFLECTOR_KIND_GEM) amp = REFLECTOR_SCATTER_GEM_TILT * REFLECTOR_GEM_PATTERN_STRENGTH;
 #endif
 #ifdef REFLECTOR_METAL_PATTERN
-    if (kind == REFLECTOR_KIND_METAL) amp = REFLECTOR_SCATTER_METAL_TILT * REFLECTOR_METAL_PATTERN_STRENGTH;
+            if (kind == REFLECTOR_KIND_METAL) amp = REFLECTOR_SCATTER_METAL_TILT * REFLECTOR_METAL_PATTERN_STRENGTH;
 #endif
-    int index = reflectorMapIndex(id);
-    if (amp <= 0.0 || index < 0) return reflectorCoverage(cell, axis, q, edgeRadius);
-    int base = REFLECTOR_MAP_BASE + index * REFLECTOR_MAP_VEC4S;
-    int level = 3;
-    float size = 0.5;
-    float tilt = 0.0;
-    float shrink = 1.0;
-    for (int l = 1; l <= 3; l++) {
-        float s = float(1 << l) / 16.0;
-        float t = amp * reflectorTiltScale(base, l);
-        float reach = 2.0 * focus * t;
-        if (reach <= REFLECTOR_SCATTER_REACH * s || l == 3) {
-            level = l;
-            size = s;
-            tilt = t;
-            shrink = min(REFLECTOR_SCATTER_REACH * s / max(reach, 1e-6), 1.0);
-            break;
+            int index = reflectorMapIndex(id);
+            if (amp <= 0.0 || index < 0) continue;
+            // 面の手前が固体なら、そのブロックの面は隠れている
+            ivec3 front = c;
+            front[axis] += int(outward);
+            int fid = reflectorBlockId(front);
+            if (isPlainSolidBlock(fid) || (fid >= 10 && fid < 100)) continue;
+            int base = REFLECTOR_MAP_BASE + index * REFLECTOR_MAP_VEC4S;
+            vec2 local = src - vec2(du, dv);
+            vec2 tilt = reflectorTilt(base, REFLECTOR_TILT_LEVEL, ivec2(floor(local * float(16 >> REFLECTOR_TILT_LEVEL))))
+                      * (amp * reflectorTiltScale(base, REFLECTOR_TILT_LEVEL));
+            local = center + (uv - center - 2.0 * focus * tilt) / m - vec2(du, dv);
+            float residual = kind == REFLECTOR_KIND_METAL ? REFLECTOR_PATTERN_SPREAD_METAL : REFLECTOR_SPREAD_GEM;
+            float edge = max(path * length(vec2(residual, lightSpread)) / m, REFLECTOR_SPREAD_EDGE_MIN);
+            vec2 inside = clamp((0.5 - abs(local - 0.5)) / edge + 0.5, 0.0, 1.0);
+            float w = inside.x * inside.y;
+            if (w <= 0.0) continue;
+            float pattern = reflectorPatternUv(kind, id, fract(local), focus / m, path / m, lightSpread);
+            sum += reflectorReflectance(kind, id, c, cosI) * (w * pattern / (m * m));
         }
     }
-    float residual = kind == REFLECTOR_KIND_METAL ? REFLECTOR_PATTERN_SPREAD_METAL : REFLECTOR_SPREAD_GEM;
-    float blur = length(vec2(path * length(vec3(residual, lightSpread, REFLECTOR_SCATTER_RESIDUAL * amp)), 2.0 * focus * tilt * (1.0 - shrink)));
-    blur = max(blur, REFLECTOR_SCATTER_BLUR_MIN);
-    float shift = 2.0 * focus * tilt * shrink;
-    int n = 16 >> level;
-    vec2 uv = reflectorFaceUv(axis, outward, q);
-    ivec2 i0 = ivec2(floor(uv * float(n) - 0.5 * float(REFLECTOR_SCATTER_WINDOW)));
-    ivec2 c0 = ivec2(floor(vec2(i0) / float(n)));
-    ivec2 c1 = ivec2(floor(vec2(i0 + REFLECTOR_SCATTER_WINDOW - 1) / float(n)));
-    // 窓が掛かるセル (最大 3x3) が反射体か
-    uint mask = 0u;
-    for (int dv = c0.y; dv <= c1.y; dv++) {
-        for (int du = c0.x; du <= c1.x; du++) {
-            bool on = (du == 0 && dv == 0) || reflectorKind(reflectorBlockId(cell + reflectorUvCellOffset(axis, outward, ivec2(du, dv)))) != REFLECTOR_KIND_NONE;
-            if (on) mask |= 1u << uint((du - c0.x) + (dv - c0.y) * 3);
-        }
-    }
-    float sum = 0.0;
-    for (int j = 0; j < REFLECTOR_SCATTER_WINDOW; j++) {
-        for (int i = 0; i < REFLECTOR_SCATTER_WINDOW; i++) {
-            ivec2 f = i0 + ivec2(i, j);
-            ivec2 c = ivec2(floor(vec2(f) / float(n))) - c0;
-            if (((mask >> uint(c.x + c.y * 3)) & 1u) == 0u) continue;
-            vec2 src = uv - shift * reflectorTilt(base, level, f);
-            vec2 center = (vec2(f) + 0.5) * size;
-            vec2 o = clamp(min(center + 0.5 * size, src + blur) - max(center - 0.5 * size, src - blur), 0.0, 2.0 * blur);
-            sum += o.x * o.y;
-        }
-    }
-    return sum / (4.0 * blur * blur);
+    return sum;
 }
 #endif
 
 struct ReflectorHit {
     vec3 q;       // 反射の点 (ボクセル空間)
-    ivec3 cell;   // 反射体のセル
+    ivec3 cell;   // 反射体のセル (REFLECTOR_SPREAD_PATTERN で反射体の無い壁に当たった時は、その壁のセル)
     int id;
     int kind;
     ivec3 entryCell; // 整数の面で最後に引いたセルと ID (ガラス板の中央の面が同じセルなら引き直さない)
@@ -358,26 +351,33 @@ struct ReflectorHit {
 };
 
 /*
- * 反射の点 h から受ける点に届く割合 (面の縁のぼかし x 模様)。REFLECTOR_PATTERN_MODE 1 の金属・鉱物は小さな面の散らばり
+ * 反射の点 h から受ける点に届く割合 x 反射率 (色)。面の縁のぼかし x 模様、REFLECTOR_PATTERN_MODE 1 の金属・鉱物は凸面の広がりと凹凸の筋
  * REFLECTOR_LIGHT_LITE (霧の光芒。プログラムが include の前に定義する): 縁のぼかしだけ。霧の光の通り道は模様が見えないうえ、模様の本文が大きく、
  * 光芒のパス (composite1_a) が NVIDIA の最適化の打ち切りを越えた (docs/shader-guidelines.md の「最適化の打ち切り」)
- * edgeRadius: 縁のぼかしの半径 (ブロック)、focus / path / lightSpread は reflectorPattern と同じ
+ * edgeRadius: 縁のぼかしの半径 (ブロック)、focus / path / lightSpread は reflectorPattern と同じ、cosI: 面が光を受ける cos
  */
-float reflectorFootprint(ReflectorHit h, int axis, float outward, float edgeRadius, float focus, float path, float lightSpread) {
-#ifdef REFLECTOR_LIGHT_LITE
-    return reflectorCoverage(h.cell, axis, h.q, edgeRadius);
-#elif REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN)
-    return reflectorScatter(h.kind, h.id, h.cell, axis, outward, h.q, focus, path, lightSpread, edgeRadius);
-#else
-    float cover = reflectorCoverage(h.cell, axis, h.q, edgeRadius);
-    if (cover <= 0.0) return 0.0;
-    return cover * reflectorPattern(h.kind, h.id, axis, outward, h.q, focus, path, lightSpread);
+vec3 reflectorFootprint(ReflectorHit h, int axis, float outward, float edgeRadius, float focus, float path, float lightSpread, float cosI) {
+#ifdef REFLECTOR_SPREAD_PATTERN
+    if (h.kind == REFLECTOR_KIND_NONE || h.kind == REFLECTOR_KIND_METAL || h.kind == REFLECTOR_KIND_GEM) {
+        vec3 spread = reflectorConvexSpread(h.cell, axis, outward, h.q, focus, path, lightSpread, cosI);
+        // 反射体の無い壁の上は、隣の金属・鉱物のブロックから広がった光だけ
+        if (h.kind == REFLECTOR_KIND_NONE) return spread;
+        // 表の無い金属・鉱物 (銅の種類など) は平面の鏡のまま
+        if (reflectorMapIndex(h.id) >= 0) return spread;
+    }
 #endif
+    if (h.kind == REFLECTOR_KIND_NONE) return vec3(0.0);
+    float cover = reflectorCoverage(h.cell, axis, h.q, edgeRadius);
+    if (cover <= 0.0) return vec3(0.0);
+#ifndef REFLECTOR_LIGHT_LITE
+    cover *= reflectorPattern(h.kind, h.id, axis, outward, h.q, focus, path, lightSpread);
+#endif
+    return reflectorReflectance(h.kind, h.id, h.cell, cosI) * cover;
 }
 
 /*
  * 軸 a の面 plane (反射体は s の側) のセルを引く。鏡像へ向かう線 x -> end と面の交点のセルが反射体なら 1 (h に入れる)、
- * 光を遮る固体なら 2 (これより先は見えない)、どちらでもなければ 0
+ * 光を遮る固体なら 2 (これより先は見えない)、どちらでもなければ 0。REFLECTOR_SPREAD_PATTERN では、反射体の無い壁の面なら 3 (h に壁の点、これより先は見えない)
  * lightPos: 光源の位置 (directional = false)、または光の向き (directional = true、x + 向き が線の終点)
  * ブロックライトは面の位置で光源を鏡映した点が終点。パネルは面がセルの中央にあるので、面を中央にして交点を引き直す
  */
@@ -407,7 +407,18 @@ int reflectorProbe(vec3 x, vec3 lightPos, bool directional, int a, float s, floa
     h.entryId = id;
     if (id == BLOCK_AIR) return 0;
     int kind = reflectorKind(id);
-    if (kind == REFLECTOR_KIND_NONE) return (isPlainSolidBlock(id) || (id >= 10 && id < 100)) ? 2 : 0;
+    if (kind == REFLECTOR_KIND_NONE) {
+        if (!isPlainSolidBlock(id) && !(id >= 10 && id < 100)) return 0;
+#ifdef REFLECTOR_SPREAD_PATTERN
+        // 反射体の無い壁でも、隣の金属・鉱物のブロックから凸面で広がった光が届くので、壁の面の点を返す (3)。これより先は見えない
+        h.q = q;
+        h.cell = cell;
+        h.id = id;
+        return 3;
+#else
+        return 2;
+#endif
+    }
     // パネルは面がセルの中央にあるので reflectorProbePane が引く
     if (kind == REFLECTOR_KIND_PANE) return 0;
     // 面の手前のセルが固体なら面は隠れている (線が手前のセルの横から入ると、面の位置の 1 枚前では見つからない)。
@@ -536,6 +547,7 @@ bool reflectorFindDirectional(vec3 from, vec3 d, int a, float s, out ReflectorHi
         float plane = start + s * float(i);
         int st = reflectorProbe(from, d, true, a, s, plane, h);
         if (st == 2) return false;
+        if (st == 3) return true;
         if (st == 0) st = reflectorProbePane(from, d, true, a, plane + 0.5 * s, h);
         if (st == 1) return true;
     }
@@ -602,12 +614,12 @@ vec3 reflectorSun(ReflectorReceiver r, LightSample sun, int chain) {
             if (abs(d[axis]) < 1e-3 || !reflectorFindDirectional(from, d, axis, -n[axis], h)) { ok = false; break; }
             pathLen += length(h.q - from);
             float spread = sqrt(sqr(reflectorSpread(h.kind)) + sqr(SUN_ANGULAR_RADIUS));
-            float cover = reflectorFootprint(h, axis, n[axis], pathLen * spread, pathLen, pathLen, SUN_ANGULAR_RADIUS);
-            if (cover <= 0.0) { ok = false; break; }
+            vec3 refl = reflectorFootprint(h, axis, n[axis], pathLen * spread, pathLen, pathLen, SUN_ANGULAR_RADIUS, cosIn);
+            if (maxOf(refl) <= 0.0) { ok = false; break; }
             float skip = s == 0 ? r.skipStart : 0.0;
             vec3 vis = traceVisibility(from, h.q - d * REFLECTOR_FACE_OFFSET, reflectorTraceFlags(), 0.5, skip, 0.0);
             if (maxOf(vis) <= 0.0) { ok = false; break; }
-            e *= reflectorReflectance(h.kind, h.id, h.cell, cosIn) * (vis * cover);
+            e *= refl * vis;
             from = h.q + n * REFLECTOR_FACE_OFFSET;
             d = L1;
             n = n2;
@@ -697,12 +709,12 @@ vec3 reflectorBlockLights(ReflectorReceiver r) {
             if (cosR <= 0.0 || cosI <= REFLECTOR_MIN_COS) break;
             // 点光源から面までの距離 D と面から受ける点までの距離 d1 では、光源の広がりの分だけ集光の効きが d1 D / (d1 + D) になる
             float d1 = length(h.q - xVox);
-            float cover = reflectorFootprint(h, a, n[a], dist * reflectorSpread(h.kind), d1 * (dist - d1) / dist, d1, 0.0);
-            if (cover <= 0.0) break;
+            vec3 refl = reflectorFootprint(h, a, n[a], dist * reflectorSpread(h.kind), d1 * (dist - d1) / dist, d1, 0.0, cosI);
+            if (maxOf(refl) <= 0.0) break;
             vec3 vis = traceVisibility(xVox, h.q - dir * REFLECTOR_FACE_OFFSET, reflectorTraceFlags(), 0.5, r.skipStart, 0.0);
             if (maxOf(vis) <= 0.0) break;
             vis *= traceVisibility(h.q + n * REFLECTOR_FACE_OFFSET, lp, reflectorTraceFlags(), 0.5, 0.0, lightEntitySkip(L));
-            sum += L.colorSize.rgb * lightFalloff(dist, reach) * lightOneSidedGate(L, h.q) * reflectorReflectance(h.kind, h.id, h.cell, cosI) * (vis * (cosR * cover * weight));
+            sum += L.colorSize.rgb * lightFalloff(dist, reach) * lightOneSidedGate(L, h.q) * refl * (vis * (cosR * weight));
             break;
         }
     }
