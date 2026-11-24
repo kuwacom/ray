@@ -39,6 +39,13 @@ bool isVoxelLodOccluder(int voxelId) {
     return isVoxelOpaque(voxelId) || voxelId == BLOCK_LEAVES || isShapeOccluderWithoutTrace(voxelId);
 }
 
+/*
+ * 粗いセルの区切りをワールドの格子にそろえるずらし。細かい窓の座標 + これが 8 の倍数の所が、ワールドの 8 の倍数の所 (VOXEL_HALF は 8 の倍数)
+ * 窓の座標のまま区切ると、同じワールドの点がカメラが 1 ブロック動くたびに別の粗いセルに入り、粗いセル丸ごとで遮る所が歩くとちらつく
+ * 窓の縁で欠けた粗いセルのうち、印の texel が窓の外に出るものは空として扱う (floodfill.csh が書けない)
+ */
+ivec3 voxelLodAlign() { return getCameraBlock() & 7; }
+
 // 段 l の粗いセル (細かいセルの座標で base) の印の texel
 ivec3 voxelLodTexel(ivec3 base, int lvl) {
     return base + (lvl == 2 ? ivec3(0, 1, 0) : (lvl == 3 ? ivec3(0, 0, 1) : ivec3(0)));
@@ -111,6 +118,11 @@ float traceVoxelLod(vec3 o, vec3 dir, float tStart, float tEnd, float lodOffset,
     vec3 rdInv = vec3(stepDir) * tDelta;
     vec3 stepPos = vec3(greaterThan(stepDir, ivec3(0)));
     vec3 cam = playerToVoxel(vec3(0.0));
+    // q はワールドにそろえた座標 (細かい窓の座標 + align) の粗いセル
+    ivec3 align = voxelLodAlign();
+    vec3 oa = o + vec3(align);
+    ignoreA += align;
+    ignoreB += align;
     int lvl = 0;
     float s = 1.0;
     ivec3 q = ivec3(0);
@@ -126,13 +138,15 @@ float traceVoxelLod(vec3 o, vec3 dir, float tStart, float tEnd, float lodOffset,
         if (want != lvl) {
             lvl = want;
             s = float(1 << lvl);
-            q = ivec3(floor(p / s));
-            tMax = ((vec3(q) + stepPos) * s - o) * rdInv;
+            q = ivec3(floor((p + vec3(align)) / s));
+            tMax = ((vec3(q) + stepPos) * s - oa) * rdInv;
         }
-        ivec3 base = q << lvl;
-        if (any(lessThan(base, ivec3(0))) || any(greaterThanEqual(base, VOXEL_SIZE))) return -1.0;
+        // 細かい窓の座標のセルの角。窓を出たら -1、縁で欠けたセルは印の texel が窓の中にある時だけ読む
+        ivec3 base = (q << lvl) - align;
+        if (any(lessThanEqual(base + (1 << lvl), ivec3(0))) || any(greaterThanEqual(base, VOXEL_SIZE))) return -1.0;
         float tNext = min(minOf(tMax), tEnd);
-        uint mask = (texelFetch(voxelEntitySampler, voxelLodTexel(base, lvl), 0).r >> VOXEL_LOD_SHIFT) & 0xFFu;
+        ivec3 lodTexel = voxelLodTexel(base, lvl);
+        uint mask = isInVoxelVolume(lodTexel) ? (texelFetch(voxelEntitySampler, lodTexel, 0).r >> VOXEL_LOD_SHIFT) & 0xFFu : 0u;
         if (lvl == 1) {
             if ((ignoreA >> 1) == q) mask &= ~voxelLodChildBit(ignoreA & 1);
             if ((ignoreB >> 1) == q) mask &= ~voxelLodChildBit(ignoreB & 1);
