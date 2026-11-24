@@ -26,7 +26,6 @@ import argparse
 import concurrent.futures as cf
 import difflib
 import io
-import re
 import shutil
 import subprocess
 import sys
@@ -49,7 +48,6 @@ SALT_COUNT = 3
 # NVIDIA のバイナリの先頭近くで、同じ本文でも変わる 2 バイト。プロセスごとに違い、同じプロセスの中でも途中で 1 増えることがあるので、
 # 足し直しでは見つけられないことがある (ディスクキャッシュから返ったバイナリは、作った時のプロセスの値を持つ)
 NV_NOISE_OFFSETS = (68, 69)
-COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 
 
 @dataclass
@@ -122,16 +120,6 @@ def salted(stages: list[gcc.StageSource], salt: str) -> list[gcc.StageSource]:
 
 def same_source(a: list[gcc.StageSource], b: list[gcc.StageSource]) -> bool:
     return [(s.stage, s.source) for s in a] == [(s.stage, s.source) for s in b]
-
-
-def normalize(pre: str) -> list[str]:
-    """glslang -E の本文からコメント・空行・#line を除き、行内の空白をそろえる"""
-    out = []
-    for line in COMMENT_RE.sub("", pre).splitlines():
-        line = " ".join(line.split())
-        if line and not line.startswith("#line"):
-            out.append(line)
-    return out
 
 
 class Linker:
@@ -274,7 +262,7 @@ def main() -> int:
             lines: list[str] = []
             for s, fu in zip(stages, futs):
                 pre = fu.result()
-                lines += [f"<{s.stage}>"] + (normalize(pre) if pre else ["<glslang -E failed>"])
+                lines += [f"<{s.stage}>"] + (gcc.normalize(pre) if pre else ["<glslang -E failed>"])
             pre_cache[key] = lines
         return pre_cache[key]
 

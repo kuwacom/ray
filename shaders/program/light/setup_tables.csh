@@ -91,9 +91,9 @@ void main() {
     }
 #endif
     if (i < SHAPE_TABLE_SIZE) {
-        uvec4 s = shapeStatic(i);
-        blockData.shapes[i] = s;
-        blockData.shapeFaces[i] = shapeCoveredFaces(s);
+        uint faces;
+        blockData.shapes[i] = shapeStatic(i, faces);
+        blockData.shapeFaces[i] = faces;
     }
     if (i < TINT_TABLE_SIZE) blockData.tints[i] = tintStatic(i);
     for (int j = i; j < ALBEDO_TABLE_SIZE; j += 256) {

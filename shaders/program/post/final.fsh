@@ -12,6 +12,8 @@
 #ifdef FINAL_DEVELOP_PASS
 #define SSBO_ANALOG_SMEAR_USE
 #endif
+#define LOOK_GRADE_PRESET
+#define FINAL_TONEMAP
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/global_lights.glsl"

@@ -14,10 +14,10 @@ Ray のシェーダーを書くときに、読み込み (Iris の前処理とド
 | コンパイル | `glCompileShader` | 本文の大きさに比例するが小さい (NVIDIA は構文と意味の解析だけ) |
 | リンク | `glLinkProgram` | 関数を inline した後の命令の量。NVIDIA は最適化とコード生成をここで行う |
 
-- Iris はプログラムを 1 本ずつ順にコンパイル・リンクする (composite・deferred・compute は完了を待ってから次へ進む)。いちばん重いリンクがそのまま全体の時間に足される
-- 設定を 1 つ変えても、R キーで再読み込みしても、ディメンションが変わっても、パイプラインは全部作り直す
-- `program.<フォルダ>/<名前>.enabled = false` にしたプログラムは、include の展開も前処理もされない。使わないパスは `#ifdef` で中を空にするより、こちらで止めるほうが読み込みが速い
-- gbuffers と shadow の本体は、Iris が頂点の形式やアルファテストの違い (ShaderKey) と Sodium の地形の 6 パスごとに別々にコンパイル・リンクする。1 つの gbuffers の本体が何十回もリンクされるので、gbuffers に重い関数を入れるとその回数分だけ読み込みが伸びる
+- Iris は 1 本ずつコンパイルする。Minecraft 26.1 の Iris は gbuffers と shadow のリンク結果を後でまとめて確認する。composite・deferred・compute・Sodium のリンクはその場で完了を待つ
+- 設定の適用、R キーでの再読み込み、パックの ON/OFF は全ディメンションのパイプラインを破棄する。Iris に差分コンパイルはないが、ドライバは同じ本文のキャッシュを再利用できる。ディメンションのパイプラインは初回訪問時に作り、再訪問では使い回す。`WORLD_*` で本文が変わるプログラムは、初回訪問時にそのディメンション用のリンクが必要になる
+- `program.<フォルダ>/<名前>.enabled = false` で composite・deferred などを止めると、展開・前処理・リンクを省ける。gbuffers と shadow は、無効にした名前や書かなかった名前でも、親のプログラムへの fallback があるためリンク回数は減らない
+- Minecraft 26.1 の Iris は、頂点の形式やアルファテストなどが異なる ShaderKey 72 本 (うち影 19 本) と、Sodium の地形 6 パスを別々にリンクする (Iris 1.7 の ShaderKey は 64 本)。Ray では不透明の gbuffers の本体が 27 回、半透明の本体が 14 回、地形の影が 13 回、エンティティの影が 9 回使われる。とくに重いのは 14 回リンクされる半透明の本体
 
 ## include と本文の大きさ
 
@@ -130,12 +130,13 @@ Ray のシェーダーを書くときに、読み込み (Iris の前処理とド
 
 ## ドライバのキャッシュ
 
-- NVIDIA のシェーダーのディスクキャッシュは、プログラムの全ステージのソースの文字列をそのまま鍵にしている。コメントの 1 文字、空白 1 つ、別のステージのコメントだけの違いでも外れる (GTX 1070 で確かめた)。Iris もドライバのプログラムバイナリは使っていない
-- そのため、多くのプログラムが読む lib を 1 文字変えると、読むプログラムがすべてコンパイルし直しになる。設定の値が前処理後の本文に残るファイルも同じで、その設定を変えると読むプログラムがすべてやり直しになる。設定で変わる値は、それを使うプログラムだけが読むファイルに置く ([architecture.md](architecture.md) の SSBO の節)
-- 設定の値から作る定数は、グローバルの `const` ではなく `#define` (マクロ) にする。グローバルの `const` は使われていなくても本文に残るので、その設定を変えると読むプログラムがすべてやり直しになる。マクロは使った所にしか残らない (`look_presets.glsl` の `LK_*`・`LOOK_*`、雲とフォグのスタイルの表)
+- NVIDIA のシェーダーのディスクキャッシュは、ドライバへ直接渡した全ステージのソースを鍵にする。直接渡す場合はコメントの 1 文字、空白 1 つ、別のステージのコメントだけの違いでも外れる (GTX 1070 で確認)。Iris は glsl-transformer で印字し直すときにコメントを消す (コメントだけを変えた場合のキャッシュの当たりは実ゲームで未確認)。Iris はドライバのプログラムバイナリを使っていない
+- 多くのプログラムが読む lib の変更がドライバに渡る本文に残ると、その分だけキャッシュが外れる。設定の値が前処理後の本文に残る場合も同じ。設定で変わる値は、それを使うプログラムだけが読むファイルに置く ([architecture.md](architecture.md) の SSBO の節)
+- 設定の値から作る定数は、グローバルの `const` ではなく `#define` (マクロ) にする。グローバルの `const` は使われていなくても本文に残るので、その設定を変えると読むプログラムがすべてやり直しになる。マクロは使った所にしか残らない (`constants.glsl` の `PHYSICAL_*`、雲のスタイルの表)
 - 強さ・倍率・距離のように、値を掛けるだけで処理の選択に関わらない設定は、`shaders.properties` のカスタム uniform (`uniform.float.optXxx = 設定名`、宣言は `lib/common/uniforms.glsl`) で渡すと、値を変えても本文が変わらずキャッシュに当たる。ON/OFF や、0 で計算が消える設定は `#ifdef` / `#if` のままにする。Iris は `setup` にはカスタム uniform を渡さないので、setup の中では読まない
+- `LOOK_PRESET` と `FOG_STYLE` の共有係数は `shaders.properties` で選んで uniform で渡す。ルックのグレーディングと `TONEMAP` の分岐だけを最終段に閉じ込め、重い描画のパスまで再リンクしない
 - 生成するファイル (ラッパー、include の生成ブロック、ID の表) は、入力が同じなら同じ文字列になるようにする (並び順・日付・コメントを毎回変えない)
-- 再読み込みがいつも約 2 分かかるときは、ドライバのキャッシュが上限 (NVIDIA の既定 5 GiB) で満杯になって新しいプログラムを書けなくなっている。`%LOCALAPPDATA%\NVIDIA\GLCache` の合計が上限ちょうどでないか見て、ゲームを閉じて空け、上限を上げる。検証や計測を撮影と重ねても 1.5〜3 倍に伸びる
+- 内容を変えずに再読み込みしても遅いときは、`%LOCALAPPDATA%\NVIDIA\GLCache` の合計と設定した上限を比べる。NVIDIA の説明では上限に近づくと古い項目を消すが、Ray の開発環境では満杯のときに新しい書き込みが見られなくなった。5 GiB はこの環境でユーザーが 5 GB に設定した値 (#89) であり、NVIDIA の既定値は未確認。重い検証や計測が再読み込みと重なっていないかも確かめる
 - 時間を測るとき、`#define` やコメントを足して作った「キャッシュの外れ」は、コードを変えたときより短く出る。GTX 1070 での例: composite2 (測った時は composite1) のリンクが `#define` だけの違いで 7.3〜8.2 秒、定数を 1 つ変えると 12.0〜12.9 秒。編集の後の実際の待ち時間を見積もるなら、定数を 1 つ変えて測る
 
 ## エラーを調べる
@@ -174,4 +175,5 @@ Khronos
 - NVIDIA, Identifying Shader Limiters with the Shader Profiler in NVIDIA Nsight Graphics: https://developer.nvidia.com/blog/identifying-shader-limiters-with-the-shader-profiler-in-nvidia-nsight-graphics/
 - NVIDIA Nsight Graphics, Shader Profiler: https://docs.nvidia.com/nsight-graphics/UserGuide/shader-profiler.html
 - NVIDIA Linux ドライバ README, OpenGL のシェーダーのディスクキャッシュ: https://download.nvidia.com/XFree86/Linux-x86_64/580.65.06/README/openglenvvariables.html
+- NVIDIA コントロールパネル、Shader Cache Size: https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/nv3d/Manage_3D_Settings_(reference).htm
 - Mesa の環境変数 (シェーダーキャッシュ): https://docs.mesa3d.org/envvars.html

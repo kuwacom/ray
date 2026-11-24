@@ -111,6 +111,25 @@ uniform float optFogDensity;     // FOG_DENSITY
 uniform float optVlStrength;     // VL_STRENGTH
 uniform float optSunBrightness;  // SUN_BRIGHTNESS
 uniform float optExposureBias;   // EXPOSURE_BIAS
+
+// ルックの基準値は設定を変えても各パスの本文が変わらないように渡す
+uniform float optLookSkyAmbient;
+uniform float optLookSkyAmbientSat;
+uniform float optLookSkySat;
+uniform float optLookSunWarmth;
+uniform float optLookGiBounce;
+uniform float optLookGiBounceSat;
+uniform float optLookSkyOcclusion;
+uniform float optLookExposureEv;
+uniform float optLookHighlight;
+uniform float optLookDarkLift;
+uniform float optLookSaturation;
+uniform float optLookBloom;
+uniform float optLookBloomFog;
+uniform float optLookBloomSpread;
+uniform float optLookBloomFogClear;
+uniform float optLookFog;
+
 uniform float optDofStrength;    // DOF_STRENGTH
 uniform float optDofManualFocus; // DOF_MANUAL_FOCUS
 uniform float optDofFocusSpeed;  // DOF_FOCUS_SPEED

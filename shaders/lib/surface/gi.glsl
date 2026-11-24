@@ -50,13 +50,13 @@ const float GI_EFFECTIVE_STRENGTH = GI_STRENGTH * GI_MODE_GAIN;
  * RSM は影マップの色 (shadowcolor0) が G バッファより緑が濃い (照り返しの G/R が草の 1.75 に対して 1.97) ので、彩度は半分だけ上げる
  */
 #if GI_MODE == 1
-    const float GI_BOUNCE_SAT = mix(1.0, LK_GI_BOUNCE_SAT, 0.5);
+    float bounceSat = mix(1.0, LK_GI_BOUNCE_SAT, 0.5);
 #else
-    const float GI_BOUNCE_SAT = LK_GI_BOUNCE_SAT;
+    float bounceSat = LK_GI_BOUNCE_SAT;
 #endif
 vec3 giBounceGrade(vec3 c) {
-    if (LK_GI_BOUNCE == 1.0 && GI_BOUNCE_SAT == 1.0) return c;
-    return max(mix(vec3(luminance(c)), c, GI_BOUNCE_SAT), 0.0) * LK_GI_BOUNCE;
+    if (LK_GI_BOUNCE == 1.0 && bounceSat == 1.0) return c;
+    return max(mix(vec3(luminance(c)), c, bounceSat), 0.0) * LK_GI_BOUNCE;
 }
 
 /*

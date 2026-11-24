@@ -227,16 +227,14 @@ const float BORDER_FOG_START = 0.95;
  * 手前から描画距離の中ほどまではほぼ本当の距離のまま霞み、端に近づくほど強く縮めて、描画距離の外の遠景の霞みを端の手前に入れる。
  * d (1 + d / D) では D が描画距離の 1/4 ほどになり、高い所から見下ろす中景 (描画距離の半分前後) まで白く霞んだ
  * FOG_EDGE_DEPTH: 晴れた昼に y FOG_SCENIC_REF_Y から水平に見た描画距離の端の光学的深さ。尾根の重なりが読める濃さ
- * FOG_SCENIC_SIGMA0: その高さの景色の成分の消散 (もや + 空中遠近の緑)。D はこれと R から決める
+ * scenicSigma0: その高さの景色の成分の消散 (もや + 空中遠近の緑)。D はこれと R から決める
  */
-const float FOG_EDGE_DEPTH = FS_EDGE;
+#define FOG_EDGE_DEPTH FS_EDGE
 const float FOG_SCENIC_REF_Y = 70.0;
 const float BLOCKS_TO_KM = 1e-3;
 const float FOG_GROUND_FADE_FAR = 24.0;  // 海面からこの深さ (ブロック) で地表の霧が 0 になり、FOG_GROUND_FADE_NEAR で 1 になる
 const float FOG_GROUND_FADE_NEAR = 4.0;
 const float FOG_FLAT_SPAN = 0.05;      // 区間がこれより短いなら中点の値で代用する (ブロック)
-const float FOG_SCENIC_SIGMA0 = FOG_HAZE_DENSITY * FS_HAZE * (1.0 + FOG_HAZE_FREE_SHARE)
-    + (13.558e-3 + ATMO_MIE_EXTINCT * exp(-(FOG_SCENIC_REF_Y - FOG_T_SEA) * FOG_T_LIGHT_SCALE * BLOCKS_TO_KM / ATMO_MIE_HEIGHT)) * BLOCKS_TO_KM * AERIAL_PERSPECTIVE_SCALE;
 // (R / D)^2 の上限。短い描画距離で中景まで急に霞まないように
 const float FOG_SCENIC_MAX_STRETCH = 20.0;
 // 遠景の空の色のうち、太陽の単散乱とみなして影で引いてよい割合の上限 (残りは多重散乱と空の光)
@@ -250,7 +248,7 @@ const float FOG_HAZE_SHADOW_HUE = 3.0;
 // 日の当たるもやと霧の太陽の分の強さ (光芒の強さ x スタイルの前方の輝き)
 #define FOG_VL_STRENGTH float(optVlStrength * FS_FORWARD)
 // もやの上端の柔らかさ (テンプレート x スタイル)
-const float FOG_HAZE_SOFT = FOG_T_HAZE_SOFT * FS_HAZE_SOFT;
+#define FOG_HAZE_SOFT (FOG_T_HAZE_SOFT * FS_HAZE_SOFT)
 
 /*
  * バイオームのフォグの倍率 (FOG_BIOME): x = もや, y = 霧の層, z = 地表の霧
@@ -311,7 +309,9 @@ float fogRenderDistance() { return far; }
 // 景色の成分の写像の 1 / D。物理のままで端の光学的深さが FOG_EDGE_DEPTH に届くなら 0 (縮めない)
 float fogScenicInvD() {
     float R = fogRenderDistance();
-    float ratio = FOG_EDGE_DEPTH / (FOG_SCENIC_SIGMA0 * R);
+    float scenicSigma0 = FOG_HAZE_DENSITY * FS_HAZE * (1.0 + FOG_HAZE_FREE_SHARE)
+        + (13.558e-3 + ATMO_MIE_EXTINCT * exp(-(FOG_SCENIC_REF_Y - FOG_T_SEA) * FOG_T_LIGHT_SCALE * BLOCKS_TO_KM / ATMO_MIE_HEIGHT)) * BLOCKS_TO_KM * AERIAL_PERSPECTIVE_SCALE;
+    float ratio = FOG_EDGE_DEPTH / (scenicSigma0 * R);
     return sqrt(min(max(ratio - 1.0, 0.0), FOG_SCENIC_MAX_STRETCH)) / R;
 }
 
