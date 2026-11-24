@@ -314,7 +314,7 @@ option.SHADOW_PROP_LOD.comment=Does not draw far grass, flowers and crops in the
 option.SHADOW_PROP_TEXEL=Prop Skip Texel Size
 option.SHADOW_PROP_TEXEL.comment=Where one shadow map texel is larger than this (blocks), small prop shadows are not drawn. Smaller skips them closer and is lighter, and the shadows of nearby grass disappear.
 option.SHADOW_BACK_FACE_LOD=Skip Shadow Back Faces
-option.SHADOW_BACK_FACE_LOD.comment=Does not draw opaque terrain faces that face away from the sun or moon in the shadow pass (cave ceilings, the shaded side of cliffs). The shadow of a closed shape is decided by the faces that face the light, so shadows stay the same and the shadow pass gets lighter. Leaves, plants and translucent blocks stay.
+option.SHADOW_BACK_FACE_LOD.comment=Does not draw opaque terrain faces that face away from the sun or moon in the shadow pass (cave ceilings, the shaded side of cliffs). The shadow of a closed shape is decided by the faces that face the light, so shadows stay the same and the shadow pass gets lighter. Where the lit faces are not drawn (chunks still loading), light can leak into caves. Leaves, plants and translucent blocks stay.
 option.SUN_SHADOW_STRENGTH=Sun Shadow Darkness
 option.SUN_SHADOW_STRENGTH.comment=How dark the shadows cast by the sun are. 0 = no shadows, 1 = full shadows. Cloud shadows are not affected.
 option.MOON_SHADOW_STRENGTH=Moon Shadow Darkness
