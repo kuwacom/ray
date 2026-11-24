@@ -1,7 +1,7 @@
 /*
- * deferred10_a (compute): 反射体の反射光 (lib/surface/reflector_light.glsl、REFLECTOR_LIGHT)。平らな鏡の経路 (芯) と、
- * 金属・鉱物のコースティクス (deferred_c が積んだ受ける面のタイル、lib/surface/reflector_caustic.glsl) は光の向きと照度で
- * TEX_REFLECTOR_LIGHT (lib/surface/reflector_store.glsl) に書いて deferred30 が光源と同じく受け、照り返しは GI の生値 giRawImg に足す
+ * deferred10_a (compute): 反射体の反射光 (lib/surface/reflector_light.glsl、REFLECTOR_LIGHT)。平らな鏡の経路 (芯) は光の向きと照度で
+ * TEX_REFLECTOR_LIGHT (lib/surface/reflector_store.glsl) に書いて deferred30 が光源と同じく受ける。
+ * 金属・鉱物のコースティクスの一次は deferred30 がタイルから読み、ここでは照り返しだけ GI の生値 giRawImg に足す
  * (乱数の標本なので GI のデノイズと時間の蓄積で平均する)
  * surface モジュール (lib/surface)
  *
@@ -136,10 +136,6 @@ const float REFLECTOR_BOUNCE_SPLIT = 2.0;
 const float REFLECTOR_BOUNCE_DISTANCE = 16.0;
 // 照り返しのレイの乱数の列の位置 (GI のレイの列と重ならないよう後ろへずらす)
 const int REFLECTOR_BOUNCE_NOISE_OFFSET = 64;
-#ifdef REFLECTOR_CAUSTIC
-// コースティクスの照度を光源の向きに垂直な照度に直す時の、受ける面の cos の下限 (かすめる光で割りすぎない)
-const float REFLECTOR_CAUSTIC_MIN_COS = 0.2;
-#endif
 
 /*
  * 反射光の経路 (ほかの光の照り返しと同じ扱い)
@@ -160,7 +156,7 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, bool terrai
     if (!reflectorNear(r.xVox)) return vec3(0.0);
     r.split = true;
 #ifdef REFLECTOR_CAUSTIC
-    float causticSun = luminance(getCelestialLight().irradiance);
+    vec3 causticSun = getCelestialLight().irradiance * REFLECTOR_STRENGTH;
     bool causticAvailable = reflectorCausticAvailable();
     ivec3 cell;
     r.causticReceiver = terrain && causticAvailable && reflectorCausticSurface(playerToVoxel(originPlayer), N, cell) >= 0;
@@ -228,18 +224,6 @@ void main() {
         float skip = terrain ? TRACE_ENTITY_SKIP_START : TRACE_ENTITY_SKIP_START_ENTITY;
         vec3 coreIrr, coreDir;
         vec3 refl = reflectorLightPaths(playerPos, g.geoNormal, skip, terrain, giRayNoise(low), coreIrr, coreDir);
-#ifdef REFLECTOR_CAUSTIC
-        // 金属・鉱物の印のある所だけ、受ける面のタイルを引く。面の照度を光の来る向きに垂直な照度に直して芯に足す
-        vec3 xs = playerToVoxel(playerPos);
-        if (terrain && reflectorSpreadNear(ivec3(floor(xs)))) {
-            vec3 causticDir;
-            vec3 caustic = reflectorCausticAt(xs, g.geoNormal, causticDir) * luminance(getCelestialLight().irradiance);
-            if (maxOf(caustic) > 0.0) {
-                coreIrr += caustic / max(dot(g.geoNormal, causticDir), REFLECTOR_CAUSTIC_MIN_COS);
-                coreDir += causticDir * luminance(caustic);
-            }
-        }
-#endif
         if (maxOf(coreIrr) > 0.0) {
             float len = length(coreDir);
             core = vec4(hdrToStore(coreIrr), reflectorDirEncode(len > 0.0 ? coreDir / len : g.geoNormal));

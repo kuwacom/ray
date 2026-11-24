@@ -2,13 +2,13 @@
  * 金属・鉱物の反射光のコースティクス (REFLECTOR_CAUSTIC、surface モジュール)
  * deferred_c (program/surface/reflector_caustic.csh) が、日の当たる金属・鉱物の面のテクセルごとの傾き (lib/surface/reflector_light.glsl の reflectorFacet) で
  * 太陽の光を光の側から反射させ、ボクセルのレイで当たった受ける面のタイル (世界の格子、1 ブロック 16x16) に積む。
- * deferred10_a (program/surface/reflector_gi.csh) が受ける点の面のタイルを引き、芯 (TEX_REFLECTOR_LIGHT) に足す
+ * deferred30 が受ける点の面のタイルを引く。拡散は面に入る照度のまま、鏡面だけ光の方向を使う
  * 光が密に集まる所が明るい筋、まばらな所が暗い所になる (水の入ったコップや凹凸のガラスの模様と同じ)。受ける点の側から面の点を選ぶ作りは、
  * 傾いた面が受ける点へ光を向ける経路を偶然でしか引けず、網目にならないか点のノイズになった (.work/reflcaustic526/offline.png)
  *
  * タイル: lightBins.causticTiles の枠 (REFLECTOR_CAUSTIC_SLOTS 個のハッシュ、キー = 受ける面のセルと面の向き)。
  * 見出し [0] キー、[1] 光の来る向き (明るさ 16bit と八面体 8+8bit の atomicMax)。その後ろに細かい段 16x16 と粗い段 4x4 の RGB。
- * 値は太陽の照度の明るさに対する受ける面の照度 (面に垂直な成分) の比の固定小数点。光子の位置が毎フレーム同じなので時間の蓄積は要らない
+ * 値は天体の照度に対する受け面の照度の比 (RGB ごとの固定小数点)。固定した光子の格子を使うので時間蓄積は要らない
  */
 #ifndef SURFACE_REFLECTOR_CAUSTIC_GLSL
 #define SURFACE_REFLECTOR_CAUSTIC_GLSL
@@ -22,8 +22,8 @@
 //@include "/lib/light/voxel_read.glsl"
 
 #ifdef REFLECTOR_CAUSTIC
-// 固定小数点の 1 (太陽の照度の明るさに対する比)
-const float REFLECTOR_CAUSTIC_FIXED = 4096.0;
+// 64 セルの全光束が細かい 1 テクセルに重なっても uint に収まるよう、天体光と全体の強さは蓄積に含めない
+const float REFLECTOR_CAUSTIC_FIXED = 8192.0;
 // 512 枠のハッシュの添字に残す上位 bit の位置
 const uint REFLECTOR_CAUSTIC_HASH_SHIFT = 23u;
 // 受ける面の点からセルの中へ入れる量 (ブロック)。深度から戻した位置の誤差でとなりのセルを引かないように
@@ -95,11 +95,11 @@ vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size
 }
 
 /*
- * 受ける面の点 xs (ボクセル空間、面の上) の照度 (面に垂直な成分、太陽の照度の明るさに対する比)。dir: 光の来る向き (無ければ n)
+ * 受ける面の点 xs (ボクセル空間、面の上) の照度 (天体光に対する比)。dir: 鏡面用の光の来る向き (無ければ 0)
  */
 vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
-    dir = n;
-    if (!reflectorCausticAvailable()) return vec3(0.0);
+    dir = vec3(0.0);
+    if (!reflectorCausticAvailable() || !reflectorSpreadNear(ivec3(floor(xs)))) return vec3(0.0);
     ivec3 cell;
     int axis = reflectorCausticSurface(xs, n, cell);
     if (axis < 0) return vec3(0.0);
@@ -123,6 +123,11 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     }
     vec3 e = reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_HEAD, uv, 16) + reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_COARSE, uv, 4);
     uint d = base0 >= 0 ? lightBins.causticTiles[base0 + 1] : 0u;
+    if (d == 0u) {
+        for (int k = 0; k < 4; k++) {
+            if (bases[k] >= 0) d = max(d, lightBins.causticTiles[bases[k] + 1]);
+        }
+    }
     if (d != 0u) dir = octDecode(vec2(float(d & 255u), float((d >> 8u) & 255u)) / 255.0);
     return e * (1.0 / REFLECTOR_CAUSTIC_FIXED);
 }

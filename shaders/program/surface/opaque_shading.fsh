@@ -24,6 +24,7 @@
 //@include "/lib/common/polarizer.glsl"
 //@include "/lib/surface/reflector_glint.glsl"
 //@include "/lib/surface/reflector_store.glsl"
+//@include "/lib/surface/reflector_caustic.glsl"
 //@include "/lib/buffers/slots.glsl"
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_light.glsl"
@@ -120,6 +121,8 @@
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/reflector_glint.glsl"
 #include "/lib/surface/reflector_store.glsl"
+#include "/lib/light/reflector_near.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
@@ -291,6 +294,10 @@ const float SPARKLE_TEXEL_SIZE = 1.0 / 16.0;
  * 磨いた面 (MAT_GLOSSY の滑らかさ 0.72-0.87) と宝石 (0.93) は照り返しの芯がはっきり出るので対象
  */
 const vec2 BLOCK_SPECULAR_TRACE_ROUGHNESS = vec2(0.4, 0.55);
+#ifdef REFLECTOR_CAUSTIC
+// 代表方向で照度を戻すのは鏡面だけ。かすめ角で割りすぎると鏡面のピークが跳ねる
+const float REFLECTOR_CAUSTIC_SPECULAR_MIN_COS = 0.2;
+#endif
 
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
@@ -415,6 +422,23 @@ void main() {
             if (plant) color += evalDiffuseIrradiance(m, mirrored.irradiance * PLANT_LIGHT_NDOTL);
             else color += directLight(m, g.normal, V, mirrored, puddleVar, 1.0, 1.0, 1.0, specSum);
         }
+#ifdef REFLECTOR_CAUSTIC
+        if (!isEntityMaterial(g.materialId)) {
+            // 半解像度の芯に混ぜると、細い筋がフレームごとの読み取り位置の違いで点滅する
+            LightSample caustic;
+            vec3 e = reflectorCausticAt(playerToVoxel(playerPos), g.geoNormal, caustic.direction);
+            if (maxOf(e) > 0.0) {
+                e *= L.celestial.irradiance * REFLECTOR_STRENGTH;
+                color += evalDiffuseIrradiance(m, e);
+                float ndl = dot(g.geoNormal, caustic.direction);
+                if (!plant && ndl > 0.0) {
+                    caustic.irradiance = e / max(ndl, REFLECTOR_CAUSTIC_SPECULAR_MIN_COS);
+                    caustic.angularSize = REFLECTOR_IMAGE_ANGULAR_SIZE;
+                    directSpecular(m, g.normal, V, caustic, puddleVar, 1.0, specSum);
+                }
+            }
+        }
+#endif
     }
 #endif
 

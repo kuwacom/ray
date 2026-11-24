@@ -132,16 +132,18 @@ int causticClaim(ivec3 cell, int axis, bool positive) {
 }
 
 /*
- * 受ける面の点 hv (法線 hn) に光子 e (面に垂直な照度 x 面積、太陽の明るさに対する比) を積む。xu / xv: 隣の光子の同じ面の上の位置
- * 足跡の箱がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。head: 光の来る向き (toLight) を見出しに書く光子
+ * 受ける面の点 hv (法線 hn) に光子 e (天体光に対する面照度 x 面積の比) を積む。xu / xv: 隣の光子の同じ面の上の位置
+ * 足跡の箱がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。鏡面用の方向は光が届く各タイルに残す
  */
-void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, bool head) {
+void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth) {
     bool positive = hn[axis] > 0.0;
     ivec3 cell = ivec3(floor(hv - hn * REFLECTOR_CAUSTIC_INSET));
     int ua = (axis + 1) % 3;
     int va = (axis + 2) % 3;
     vec2 c = vec2(hv[ua] - float(cell[ua]), hv[va] - float(cell[va])) * 16.0;
-    vec2 w = vec2(abs(xu[ua] - hv[ua]) + abs(xv[ua] - hv[ua]), abs(xu[va] - hv[va]) + abs(xv[va] - hv[va])) * 16.0;
+    vec2 w = vec2(abs(xu[ua] - hv[ua]) + abs(xv[ua] - hv[ua]), abs(xu[va] - hv[va]) + abs(xv[va] - hv[va]));
+    vec2 slope = vec2(toLight[ua], toLight[va]) / max(abs(toLight[axis]), REFLECTOR_MIN_COS);
+    w = max(w, discWidth * sqrt(1.0 + slope * slope)) * 16.0;
     bool coarse = max(w.x, w.y) > REFLECTOR_CAUSTIC_FINE_MAX;
     int size = coarse ? 4 : 16;
     int offset = coarse ? REFLECTOR_CAUSTIC_COARSE : REFLECTOR_CAUSTIC_HEAD;
@@ -153,42 +155,46 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
     }
     // テクセルの面積 (細かい段 1/256、粗い段 1/16 ブロック^2) で割って照度に
     vec3 add = e * (float(size * size) * REFLECTOR_CAUSTIC_FIXED);
+    float directionWeight = luminance(e) * (256.0 * REFLECTOR_CAUSTIC_FIXED);
     vec2 lo = c - 0.5 * w;
     vec2 hi = c + 0.5 * w;
     ivec2 i0 = ivec2(floor(lo));
     ivec2 i1 = ivec2(ceil(hi)) - 1;
-    ivec2 lastTile = ivec2(0x7fff);
-    int base = -1;
-    for (int j = i0.y; j <= i1.y; j++) {
-        float ob = (min(hi.y, float(j + 1)) - max(lo.y, float(j))) / w.y;
-        for (int i = i0.x; i <= i1.x; i++) {
-            ivec2 tile = ivec2(floor(vec2(i, j) / float(size)));
-            if (tile != lastTile) {
-                lastTile = tile;
-                ivec3 tc = cell;
-                tc[ua] += tile.x;
-                tc[va] += tile.y;
-                bool samePlane = tile == ivec2(0) || (reflectorCausticFullBlock(reflectorBlockId(tc)) &&
-                                                        !reflectorCausticFullBlock(reflectorBlockId(tc + ivec3(hn))));
-                base = samePlane ? causticClaim(tc, axis, positive) : -1;
-            }
+    ivec2 t0 = ivec2(floor(vec2(i0) / float(size)));
+    ivec2 t1 = ivec2(floor(vec2(i1) / float(size)));
+    uvec2 oct = uvec2(octEncode(toLight) * 255.0 + 0.5);
+    for (int ty = t0.y; ty <= t1.y; ty++) {
+        for (int tx = t0.x; tx <= t1.x; tx++) {
+            ivec2 tile = ivec2(tx, ty);
+            ivec3 tc = cell;
+            tc[ua] += tx;
+            tc[va] += ty;
+            bool samePlane = tile == ivec2(0) || (reflectorCausticFullBlock(reflectorBlockId(tc)) &&
+                                                  !reflectorCausticFullBlock(reflectorBlockId(tc + ivec3(hn))));
+            if (!samePlane) continue;
+            int base = causticClaim(tc, axis, positive);
             if (base < 0) continue;
-            float oa = (min(hi.x, float(i + 1)) - max(lo.x, float(i))) / w.x;
-            uvec3 v = uvec3(add * (oa * ob) + 0.5);
-            ivec2 t = ivec2(i, j) - tile * size;
-            int idx = base + offset + (t.y * size + t.x) * 3;
-            if (v.r > 0u) atomicAdd(lightBins.causticTiles[idx], v.r);
-            if (v.g > 0u) atomicAdd(lightBins.causticTiles[idx + 1], v.g);
-            if (v.b > 0u) atomicAdd(lightBins.causticTiles[idx + 2], v.b);
+            ivec2 start = tile * size;
+            vec2 a = max(lo, vec2(start));
+            vec2 b = min(hi, vec2(start + size));
+            vec2 share = (b - a) / w;
+            uint lum = uint(clamp(directionWeight * share.x * share.y, 1.0, 65535.0));
+            atomicMax(lightBins.causticTiles[base + 1], (lum << 16u) | (oct.y << 8u) | oct.x);
+            ivec2 first = max(i0, start);
+            ivec2 last = min(i1, start + size - 1);
+            for (int j = first.y; j <= last.y; j++) {
+                float ob = (min(hi.y, float(j + 1)) - max(lo.y, float(j))) / w.y;
+                for (int i = first.x; i <= last.x; i++) {
+                    float oa = (min(hi.x, float(i + 1)) - max(lo.x, float(i))) / w.x;
+                    uvec3 v = uvec3(add * (oa * ob) + 0.5);
+                    ivec2 t = ivec2(i, j) - start;
+                    int idx = base + offset + (t.y * size + t.x) * 3;
+                    if (v.r > 0u) atomicAdd(lightBins.causticTiles[idx], v.r);
+                    if (v.g > 0u) atomicAdd(lightBins.causticTiles[idx + 1], v.g);
+                    if (v.b > 0u) atomicAdd(lightBins.causticTiles[idx + 2], v.b);
+                }
+            }
         }
-    }
-    if (head) {
-        // 光の来る向きは明るい光子のものを残す (タイルごとに 1 つ。同じ番地の atomic を減らすため 16 光子に 1 つだけ)
-        int b0 = causticClaim(cell, axis, positive);
-        if (b0 < 0) return;
-        uvec2 o = uvec2(octEncode(toLight) * 255.0 + 0.5);
-        uint lum = uint(min(luminance(e) * (256.0 * REFLECTOR_CAUSTIC_FIXED), 65535.0));
-        atomicMax(lightBins.causticTiles[b0 + 1], (lum << 16u) | (o.y << 8u) | o.x);
     }
 }
 #endif
@@ -198,8 +204,7 @@ void main() {
     uint count = lightBins.causticList[REFLECTOR_CAUSTIC_COUNT];
     if (count > uint(REFLECTOR_CAUSTIC_CELLS) || gl_WorkGroupID.z >= count) return;
     LightSample sun = getCelestialLight();
-    float sunLum = luminance(sun.irradiance);
-    if (sunLum <= 0.0) return;
+    if (maxOf(sun.irradiance) <= 0.0) return;
     vec3 L = sun.direction;
     // 日の当たる面のうち gl_WorkGroupID.y 番目 (面の並びは reflectorFaceNormal)
     int face = -1;
@@ -238,25 +243,27 @@ void main() {
     if (dot(r, N) <= REFLECTOR_MIN_COS) return;
     vec3 qPlayer = voxelToPlayer(q);
     float vis = reflectorSunVisibility(qPlayer, N) * getCloudShadow(qPlayer);
-    if (vis <= 0.0) return;
+    if (vis <= 0.0 || f.bright <= 0.0) return;
     // 隣の光子の線 (足跡)。同じ面の上の u, v に 1 つ先
     vec3 ou = q + U * du;
     vec3 ov = q + V * du;
     vec3 ru = reflect(-L, causticNormal(kind, id, uv + vec2(du, 0.0), N, U, V));
     vec3 rv = reflect(-L, causticNormal(kind, id, uv + vec2(0.0, du), N, U, V));
-    // 光子 1 つが運ぶ光 (面の照度 x 光子の受け持つ面積)。太陽の明るさに対する比で持ち、読む時に掛ける
-    vec3 e = sun.irradiance * (dot(N, L) * du * du * f.bright * vis * REFLECTOR_STRENGTH / sunLum) * reflectorReflectance(kind, id, cell, cosI);
-    bool head = ((pi.x | pi.y) & 3) == 0;
+    // 天体の色・全体の強さを受光時に掛け、暗い月でも蓄積の刻みを保つ
+    vec3 e = reflectorReflectance(kind, id, cell, cosI) * (dot(N, L) * du * du * f.bright * vis);
     vec3 o = q + N * REFLECTOR_FACE_OFFSET;
     vec3 hv, hn, transmit;
     int hb;
     if (!traceVoxelRayWithVisibility(o, r, REFLECTOR_CAUSTIC_DISTANCE, reflectorTraceFlags(), transmit, hv, hn, hb)) return;
     int a = reflectorCausticAxis(hn);
     if (a < 0 || !reflectorCausticFullBlock(hb)) return;
-    float pathWeight = reflectorCausticPathWeight(length(hv - q));
+    float path = length(hv - q);
+    float pathWeight = reflectorCausticPathWeight(path);
     if (pathWeight <= 0.0) return;
     vec3 xu = causticOnPlane(ou, ru, a, hv[a]);
     vec3 xv = causticOnPlane(ov, rv, a, hv[a]);
-    causticDeposit(hv, hn, a, xu, xv, e * transmit * (sourceWeight * pathWeight), -r, head);
+    float weight = sourceWeight * pathWeight * voxelEdgeFade(hv, REFLECTOR_VOLUME_FADE);
+    e *= transmit * weight;
+    if (maxOf(e) > 0.0) causticDeposit(hv, hn, a, xu, xv, e, -r, 2.0 * sun.angularSize * path);
 #endif
 }
