@@ -154,8 +154,12 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
     vec3 vis = pixelLodTier > 0 ? traceVisibilityFar(fromVoxel, target, pixelLodOffset)
                                 : traceVisibility(fromVoxel, target, flags, dither, skipStart, lightEntitySkip(L));
 #elif VOXEL_RAY_LOD_MODE == 1
-    // 遠くはエンティティ・形・色付けを見ない (遮るブロックと葉と遮光ガラスだけ)。同じ関数をフラグだけ替えて 1 回呼ぶ
-    vec3 vis = traceVisibility(fromVoxel, target, pixelLodTier > 0 ? 0u : flags, dither, skipStart, lightEntitySkip(L));
+    /*
+     * 中の段はエンティティだけ、遠い段は形・色付けも見ない (遮るブロックと葉と遮光ガラスだけ)。同じ関数をフラグだけ替えて 1 回呼ぶ
+     * 中の段で形を外すと、ハーフブロックの屋根・フェンス・開いた扉から光源の光が漏れる
+     */
+    uint tierFlags = pixelLodTier == 0 ? flags : (pixelLodTier == 1 ? (flags & ~(TRACE_ENTITIES | TRACE_PLAYER)) : 0u);
+    vec3 vis = traceVisibility(fromVoxel, target, tierFlags, dither, skipStart, lightEntitySkip(L));
 #endif
 #if VOXEL_RAY_LOD_MODE > 0
     // 遠くの接触影は画素より細かいので付けない
