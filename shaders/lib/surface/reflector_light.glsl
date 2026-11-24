@@ -642,7 +642,11 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
     int found = 0;
 #ifdef REFLECTOR_BLOCKLIGHT
     int bin = lightBinIndex(ivec3(floor(r.xVox)));
-    uint count = min(lightBinCount(bin), uint(REFLECTOR_BLOCKLIGHT_CANDIDATES));
+    /*
+     * 経路を 1 つだけ選ぶ受け手 (照り返しの先・霧の粒) は、ビンの先頭 (重要度の降順) の REFLECTOR_BLOCKLIGHT_COUNT 個だけを候補にする。
+     * 候補を 16 個読んで受ける点からの重みで並べるのは、全部の経路を求める着色点だけ (照り返しの 2 回で読みが 3 倍になっていた)
+     */
+    uint count = min(lightBinCount(bin), uint(r.pick < 0.0 ? REFLECTOR_BLOCKLIGHT_CANDIDATES : REFLECTOR_BLOCKLIGHT_COUNT));
     int topIdx[REFLECTOR_BLOCKLIGHT_COUNT];
     float topW[REFLECTOR_BLOCKLIGHT_COUNT];
     for (int j = 0; j < REFLECTOR_BLOCKLIGHT_COUNT; j++) { topIdx[j] = -1; topW[j] = 0.0; }
