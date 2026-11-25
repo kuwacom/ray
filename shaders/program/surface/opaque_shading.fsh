@@ -366,8 +366,8 @@ vec3 reflectorDebugColor(ivec2 texel, vec3 pos, vec3 n) {
     }
     vec3 dir;
     float realLight = luminance(reflectorCausticAt(vox, n, dir));
-    LightSample flat = reflectorReadCore(texel, pos, n);
-    float flatLight = luminance(flat.irradiance) * max(0.0, dot(flat.direction, n));
+    LightSample planar = reflectorReadCore(texel, pos, n);
+    float flatLight = luminance(planar.irradiance) * max(0.0, dot(planar.direction, n));
     return vec3(0.018) + 0.8 * vec3(saturate(flatLight), saturate(realLight * REFLECTOR_STRENGTH), 0.0);
 }
 #endif
