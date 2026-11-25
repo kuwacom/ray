@@ -265,6 +265,8 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | 7 | ShutterAccumBuffer (`shutterAccum`) | `shutter.glsl` | 画面比 16 バイト/画素 (`16 true 1.0 1.0`、1080p で 33.2 MB。SHUTTER の時だけ確保) | `vec4 accum[]` (画素ごと、添字 y x int(viewWidth) + x。rgb = 溜めた平均の色 (露出前の線形、fp32)、a = colortex0.a の平均)。宣言は opt-in (`SSBO_SHUTTER_USE`) | `SHUTTER`: composite21 |
 | 8 | ShutterShownBuffer (`shutterShown`) | `shutter.glsl` | 画面比 8 バイト/画素 (`8 true 1.0 1.0`、1080p で 16.6 MB。SHUTTER かつ SHUTTER_MODE=1 の時だけ確保) | `uvec2 shown[]` (撮り終えた露光の絵、packHalf2x16 の rgba)。Iris 1.7 と Oculus の `bufferObject` の添字は 8 まで (最新の Iris は 12 まで) | `SHUTTER_MODE=1`: composite21 |
 
+SSBO 3 の反射光は、表の 824 語/面の基礎タイル (既定 512 面で 1.61 MiB) に加え、解像度 64 以上で 4096 枚の 16×16 RGB ページとキーを確保する (+12,599,296 B、1024 も同じ)。ページは受け面の枠・段・ページの座標で引く。細かい段の使われたページだけ次の begin で消す。枠不足ならその光子を同じ面の 16×16 へ積む。受け面の枠 `REFLECTOR_CAUSTIC_TILES` は独立で、増やしてもページ数は増えない
+
 world0 の既定値で SSBO を 1 つも宣言しないのは 17 プログラム (gbuffers の 14 と composite21/23・deferred11)。frameData だけを宣言するのは 13 プログラム (prepare・prepare1/2・setup1/2・composite20/22/24/25・deferred20/21・gbuffers_lightning/skytextured)。光源モジュール (`lib/light/light.glsl`) を読むプログラムは 0-4 の 5 つを宣言する。花火の光 (5) は FIREWORK_LIGHT の時だけ、begin・gbuffers_particles_translucent・deferred30・composite19 が宣言する
 
 ```glsl
@@ -616,6 +618,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | REFLECTOR_CAUSTIC_RANGE | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 |
 | REFLECTOR_CAUSTIC_CELLS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
 | REFLECTOR_CAUSTIC_PHOTONS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
+| REFLECTOR_CAUSTIC_RESOLUTION | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
 | REFLECTOR_CAUSTIC_TILES | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 |
 | REFLECTOR_DISTANCE | 32 | **16** | **16** | 32 | 32 | 32 | 32 | **48** | **48** | **48** |
 | REFLECTOR_BOUNCE | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |

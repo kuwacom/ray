@@ -1,14 +1,14 @@
 /*
  * 金属・鉱物の反射光のコースティクス (REFLECTOR_CAUSTIC、surface モジュール)
  * deferred_c (program/surface/reflector_caustic.csh) が、日の当たる金属・鉱物の面のテクセルごとの傾き (lib/surface/reflector_light.glsl の reflectorFacet) で
- * 太陽の光を光の側から反射させ、ボクセルのレイで当たった受ける面のタイル (世界の格子、1 ブロック 16x16) に積む。
+ * 太陽の光を光の側から反射させ、ボクセルのレイで当たった受ける面のタイル (世界の格子、面ごとに 1 ブロック) に積む。
  * deferred30 が受ける点の面のタイルを引く。拡散は面に入る照度のまま、鏡面だけ光の方向を使う
  * 光が密に集まる所が明るい筋、まばらな所が暗い所になる (水の入ったコップや凹凸のガラスの模様と同じ)。受ける点の側から面の点を選ぶ作りは、
  * 傾いた面が受ける点へ光を向ける経路を偶然でしか引けず、網目にならないか点のノイズになった (.work/reflcaustic526/offline.png)
  *
  * タイル: lightBins.causticTiles の枠 (REFLECTOR_CAUSTIC_SLOTS 個のハッシュ、キー = 受ける面のセルと面の向き)。
- * 見出し [0] キー、[1] 光の来る向き (明るさ 16bit と八面体 8+8bit の atomicMax)。その後ろに細かい段 16x16 と粗い段 4x4 の RGB。
- * 値は天体の照度に対する受け面の照度の比 (RGB ごとの固定小数点)。固定した光子の格子を使うので時間蓄積は要らない
+ * 見出し [0] キー、[1] 光の来る向き (明るさ 16bit と八面体 8+8bit の atomicMax)、[2] 細かい段の使用ビット。その後ろに 16x16 と 4x4 の RGB。
+ * さらに細かい段は実際に当たった所だけ 16x16 ページを取る。値は受け面の照度 x 露出 (RGB ごとの固定小数点)。固定した光子の格子を使うので時間蓄積は要らない
  */
 #ifndef SURFACE_REFLECTOR_CAUSTIC_GLSL
 #define SURFACE_REFLECTOR_CAUSTIC_GLSL
@@ -18,6 +18,7 @@
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/light/reflector_near.glsl"
 //@include "/lib/common/encoding.glsl"
+//@include "/lib/common/noise.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/voxel_read.glsl"
@@ -41,6 +42,45 @@ const float REFLECTOR_CAUSTIC_MAX_GAIN = 1.0;
 const float REFLECTOR_CAUSTIC_FIXED = 8192.0 * min(1.0, 64.0 / float(REFLECTOR_CAUSTIC_CELLS)) / REFLECTOR_CAUSTIC_MAX_GAIN;
 // ハッシュの添字に残す上位 bit の位置
 const uint REFLECTOR_CAUSTIC_HASH_SHIFT = REFLECTOR_CAUSTIC_SLOTS == 512 ? 23u : (REFLECTOR_CAUSTIC_SLOTS == 1024 ? 22u : 21u);
+#ifdef REFLECTOR_CAUSTIC_PAGES
+const int REFLECTOR_CAUSTIC_LEVEL_BITS = 2;
+const int REFLECTOR_CAUSTIC_PAGE_COORD_BITS = 6; // 最大 1024 / 16 = 64 ページ/辺
+const int REFLECTOR_CAUSTIC_PAGE_PROBES = 16;
+const int REFLECTOR_CAUSTIC_FINE_MASK = 2;
+
+int reflectorCausticPageLevel(int size) { return findMSB(size / REFLECTOR_CAUSTIC_PAGE_SIDE); }
+
+uint reflectorCausticPageKey(int base, int size, ivec2 page) {
+    uint tile = uint(base / REFLECTOR_CAUSTIC_STRIDE);
+    uint level = uint(reflectorCausticPageLevel(size));
+    uint plane = (tile << REFLECTOR_CAUSTIC_LEVEL_BITS) | level / 2u;
+    return 1u + ((plane << (2 * REFLECTOR_CAUSTIC_PAGE_COORD_BITS)) | (uint(page.y) << REFLECTOR_CAUSTIC_PAGE_COORD_BITS) | uint(page.x));
+}
+
+uint reflectorCausticPageSlot(uint key, int probe) {
+    return (pcgHash(key) + uint(probe)) & uint(REFLECTOR_CAUSTIC_PAGE_COUNT - 1);
+}
+
+int reflectorCausticPageData(uint slot) {
+    return REFLECTOR_CAUSTIC_PAGE_DATA + int(slot) * REFLECTOR_CAUSTIC_PAGE_WORDS;
+}
+
+// 上の段では面の同じ光束がより狭いマスへ集まるため、整数の蓄積が溢れないよう刻みを変える
+float reflectorCausticFineScale(int size) {
+    float ratio = max(float(size) / 64.0, 1.0);
+    return ratio * ratio;
+}
+
+int reflectorCausticPageFind(uint key) {
+    for (int i = 0; i < REFLECTOR_CAUSTIC_PAGE_PROBES; i++) {
+        uint slot = reflectorCausticPageSlot(key, i);
+        uint found = lightBins.causticTiles[uint(REFLECTOR_CAUSTIC_PAGE_KEYS) + slot];
+        if (found == key) return reflectorCausticPageData(slot);
+        if (found == 0u) break;
+    }
+    return -1;
+}
+#endif
 #endif
 
 #if defined REFLECTOR_CAUSTIC || defined GLASS_CAUSTIC
@@ -101,7 +141,7 @@ vec3 reflectorCausticTexel(int base, int offset, ivec2 t, int size) {
 }
 
 /*
- * 段 (size 16 か 4) の双線形。タイルの外の隅は、となりのセルのタイル (bases。reflectorCausticAt が o0 と o1 の向きで引く) から読む
+ * 段ごとの双線形。タイルの外の隅は、となりのセルのタイル (bases。reflectorCausticAt が o0 と o1 の向きで引く) から読む
  * (タイルの中で切ると、受ける面のブロックの境目に段ができた)
  */
 vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size) {
@@ -109,11 +149,30 @@ vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size
     ivec2 t0 = ivec2(floor(p));
     vec2 f = p - vec2(t0);
     vec3 c[4];
+#ifdef REFLECTOR_CAUSTIC_PAGES
+    uint lastKey = 0u;
+    int lastPage = -1;
+#endif
     for (int k = 0; k < 4; k++) {
         ivec2 t = t0 + ivec2(k & 1, k >> 1);
         ivec2 o = ivec2(floor(vec2(t) / float(size)));
         int b = bases[(o.x == o0.x ? 0 : 1) + (o.y == o0.y ? 0 : 2)];
-        c[k] = reflectorCausticTexel(b, offset, t - o * size, size);
+        t -= o * size;
+#ifdef REFLECTOR_CAUSTIC_PAGES
+        if (size > REFLECTOR_CAUSTIC_PAGE_SIDE) {
+            uint bit = 1u << uint(reflectorCausticPageLevel(size));
+            c[k] = vec3(0.0);
+            if (b < 0 || (lightBins.causticTiles[b + REFLECTOR_CAUSTIC_FINE_MASK] & bit) == 0u) continue;
+            uint key = reflectorCausticPageKey(b, size, t / REFLECTOR_CAUSTIC_PAGE_SIDE);
+            if (key != lastKey) {
+                lastKey = key;
+                lastPage = reflectorCausticPageFind(key);
+            }
+            c[k] = reflectorCausticTexel(lastPage, 0, t % REFLECTOR_CAUSTIC_PAGE_SIDE, REFLECTOR_CAUSTIC_PAGE_SIDE);
+            continue;
+        }
+#endif
+        c[k] = reflectorCausticTexel(b, offset, t, size);
     }
     return mix(mix(c[0], c[1], f.x), mix(c[2], c[3], f.x), f.y);
 }
@@ -139,14 +198,27 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     int base0 = reflectorCausticFind(reflectorCausticKey(cell, axis, positive));
     if (base0 < 0 && o0 == ivec2(0) && o1 == ivec2(0)) return vec3(0.0);
     int bases[4];
+#ifdef REFLECTOR_CAUSTIC_PAGES
+    uint fineMask = 0u;
+#endif
     for (int k = 0; k < 4; k++) {
         ivec2 o = ivec2((k & 1) == 0 ? o0.x : o1.x, (k & 2) == 0 ? o0.y : o1.y);
         ivec3 c = cell;
         c[ua] += o.x;
         c[va] += o.y;
         bases[k] = o == ivec2(0) ? base0 : (isInVoxelVolume(c) ? reflectorCausticFind(reflectorCausticKey(c, axis, positive)) : -1);
+#ifdef REFLECTOR_CAUSTIC_PAGES
+        if (bases[k] >= 0) fineMask |= lightBins.causticTiles[bases[k] + REFLECTOR_CAUSTIC_FINE_MASK];
+#endif
     }
     vec3 e = reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_HEAD, uv, 16) + reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_COARSE, uv, 4);
+#ifdef REFLECTOR_CAUSTIC_PAGES
+    for (int size = REFLECTOR_CAUSTIC_RESOLUTION; size > 16; size /= 4) {
+        if ((fineMask & (1u << uint(reflectorCausticPageLevel(size)))) != 0u) {
+            e += reflectorCausticLevel(bases, o0, 0, uv, size) * reflectorCausticFineScale(size);
+        }
+    }
+#endif
     // 照度だけをつないでも鏡面の代表方向をタイルごとに切り替えると、受け面の格子が見える
     vec2 f = fract(pc);
     vec3 sumDir = vec3(0.0);
