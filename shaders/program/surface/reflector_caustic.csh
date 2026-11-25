@@ -114,10 +114,10 @@ shared float causticSourceCutoff;
 #ifdef REFLECTOR_CAUSTIC_LAMPS
 /*
  * 点光源の光子は 1 辺の区画を半分 (面あたり 1/4) にする。光源の数だけ重さが増えるので天体より粗くし、光子の間は足跡の箱が埋める
- * カメラから CAUSTIC_LAMP_FINE_RANGE より遠い反射体はさらに 1 区画 (ガラスの光子と同じく距離で密度を下げる)
+ * 遠い反射体の区画をさらに減らした版は、夜の多灯の場面で約 1 ms 重かった。足跡の箱が広がって受ける面のタイルの枠が増え、
+ * ハッシュの探索 (積む所と deferred30 の読み) が伸びる見立て (切り分けは未。.work/reflblock533/decisions.md)
  */
 const uint CAUSTIC_LAMP_GROUPS_PER_SIDE = CAUSTIC_GROUPS_PER_SIDE > 1u ? CAUSTIC_GROUPS_PER_SIDE / 2u : 1u;
-const float CAUSTIC_LAMP_FINE_RANGE = 8.0;
 /*
  * 面から光源への遮り: 面の中央と 4 隅 (CAUSTIC_LAMP_VIS_INSET) の 5 本を先に辿り、全部が通れば光子ごとのトレースを省き、全部が遮られれば面ごと捨てる。
  * 割れた面 (影の縁が面にかかる) だけ光子ごとに辿る
@@ -476,7 +476,7 @@ void emitCausticSource(uint index) {
     int sources = 1;
     uint lampGroups = 0u;
 #ifdef REFLECTOR_CAUSTIC_LAMPS
-    lampGroups = reflectorCausticSourceDistance(cell) < CAUSTIC_LAMP_FINE_RANGE ? CAUSTIC_LAMP_GROUPS_PER_SIDE : 1u;
+    lampGroups = CAUSTIC_LAMP_GROUPS_PER_SIDE;
     // 点光源の区画のグループだけが、面と遮りの 5 本を先に求める (グループの番号で決まるので barrier はグループの全員が通る)
     if (gl_WorkGroupID.x < lampGroups * lampGroups) {
         sources += causticLampCount;
