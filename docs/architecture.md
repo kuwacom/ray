@@ -609,7 +609,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | SCREEN_SPACE_SHADOWS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | AO_MODE | 2 | **0** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | GI_MODE | 1 | **0** | **0** | 1 | 1 | 1 | **2** | **3** | **3** | **3** |
-| GI_ENTITY_OCCLUSION | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
+| GI_ENTITY_OCCLUSION | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 | GI_SAMPLES | 2 | **1** | **1** | **1** | **1** | 2 | **4** | **4** | **4** | **8** |
 | GI_VANILLA_SKYLIGHT | OFF | **ON** | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 | GI_SKY_RAY_DISTANCE | 48 | 48 | 48 | 48 | 48 | 48 | **96** | **64** | **128** | **128** |

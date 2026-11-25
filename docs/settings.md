@@ -149,7 +149,7 @@
 | AO_MODE | 2 | 0, 1, 2 |
 | AO_STRENGTH | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0 |
 | GI_MODE | 1 | 0, 1, 2, 3 |
-| GI_ENTITY_OCCLUSION | ON | ON / OFF |
+| GI_ENTITY_OCCLUSION | OFF | ON / OFF |
 | GI_SAMPLES | 2 | 1, 2, 4, 8 |
 | GI_STRENGTH | 2.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0 |
 | GI_MULTI_BOUNCE | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0 |
