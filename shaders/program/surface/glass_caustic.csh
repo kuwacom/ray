@@ -119,10 +119,6 @@ shared int glassSourceCutoff;
 #ifdef GLASS_CAUSTIC_LAMPS
 const float GLASS_CAUSTIC_LAMP_NEAR = 0.05;
 const int GLASS_CAUSTIC_LAMP_SLOTS = REFLECTOR_CAUSTIC_LIGHTS + REFLECTOR_HANDS;
-const uint GLASS_LAMP_PROBES = 5u;
-const uint GLASS_LAMP_PROBE_MASK = (1u << GLASS_LAMP_PROBES) - 1u;
-const uint GLASS_LAMP_BLOCKED_SHIFT = 8u;
-const float GLASS_LAMP_PROBE_INSET = 0.4;
 #if GLASS_CAUSTIC_MODE == 1
 const uint GLASS_LAMP_MAX_GROUPS = 4u;
 #else
@@ -131,7 +127,6 @@ const uint GLASS_LAMP_MAX_GROUPS = 1u;
 shared LightInstance glassLamps[GLASS_CAUSTIC_LAMP_SLOTS];
 shared int glassLampCount;
 shared uint glassLampHands;
-shared uint glassLampVisibility[GLASS_CAUSTIC_LAMP_SLOTS];
 #endif
 
 ivec3 glassSourceCell(uint code) { return ivec3(code & 1023u, (code >> 10u) & 1023u, code >> 20u); }
@@ -225,7 +220,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     if (!directional) side /= CAUSTIC_POINT_GRID_DIVISOR;
 #endif
     uint groups = max(side / GLASS_PHOTON_GROUP_SIDE, 1u);
-    if (gl_WorkGroupID.x >= groups * groups) return;
+    if (gl_WorkGroupID.x >= groups * groups || any(greaterThanEqual(gl_LocalInvocationID.xy, uvec2(side)))) return;
     vec3 center = vec3(cell) + 0.5;
     vec3 L = sun.direction;
     uint traceFlags = TRACE_TINT;
@@ -284,33 +279,12 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     vec3 U, V;
     glassCausticFaceBasis(axis, N[axis], U, V);
     if (N.y < 0.0) V = -V;
-    float span = glassPaneFaceWidth(paneFace);
-    if (pane && U.x + U.z < 0.0) paneFace.bounds = 1.0 - paneFace.bounds.yx;
-    vec3 faceCenter = center + (pane ? GLASS_PANE_HALF_THICKNESS : 0.5) * N;
-#ifdef GLASS_CAUSTIC_LAMPS
-    bool traceIncident = false;
-    if (!directional) {
-        // 金属の反射と同じく、面の中央と 4 隅で遮りが混ざるときだけ光子ごとに辿る
-        uint probe = gl_LocalInvocationIndex;
-        if (probe < GLASS_LAMP_PROBES) {
-            vec2 corner = probe == 0u ? vec2(0.0) : vec2((probe & 1u) == 0u ? -1.0 : 1.0, probe < 3u ? -1.0 : 1.0) * GLASS_LAMP_PROBE_INSET;
-            corner.x = glassPaneFaceSample(paneFace, corner.x + 0.5, span) - 0.5;
-            vec3 start = faceCenter + corner.x * U + corner.y * V + N * GLASS_CAUSTIC_RAY_INSET;
-            vec3 vis = traceVisibilityNear(start, lamp.posRadius.xyz, traceFlags, 0.5, 0.0, skipEnd);
-            if (minOf(vis) >= 1.0) atomicOr(glassLampVisibility[s - 1], 1u << probe);
-            else if (maxOf(vis) <= 0.0) atomicOr(glassLampVisibility[s - 1], 1u << (GLASS_LAMP_BLOCKED_SHIFT + probe));
-        }
-        barrier();
-        uint visibility = glassLampVisibility[s - 1];
-        if (visibility == (GLASS_LAMP_PROBE_MASK << GLASS_LAMP_BLOCKED_SHIFT)) return;
-        traceIncident = visibility != GLASS_LAMP_PROBE_MASK;
-    }
-#endif
-    if (any(greaterThanEqual(gl_LocalInvocationID.xy, uvec2(side)))) return;
     float du = 1.0 / float(side);
     vec2 uv = causticPhotonUv(groups, du);
+    float span = glassPaneFaceWidth(paneFace);
+    if (pane && U.x + U.z < 0.0) paneFace.bounds = 1.0 - paneFace.bounds.yx;
     uv.x = glassPaneFaceSample(paneFace, uv.x, span);
-    vec3 p = faceCenter + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
+    vec3 p = center + (pane ? GLASS_PANE_HALF_THICKNESS : 0.5) * N + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
     vec3 pu = p + U * (du * span);
     vec3 pv = p + V * du;
     vec3 d = -sun.direction;
@@ -366,7 +340,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     }
 #ifdef GLASS_CAUSTIC_LAMPS
     else {
-        vec3 vis = traceIncident ? traceVisibilityNear(p + N * GLASS_CAUSTIC_RAY_INSET, lamp.posRadius.xyz, traceFlags, 0.5, 0.0, skipEnd) : vec3(1.0);
+        vec3 vis = traceVisibilityNear(p + N * GLASS_CAUSTIC_RAY_INSET, lamp.posRadius.xyz, traceFlags, 0.5, 0.0, skipEnd);
         incident *= vis * segmentTint;
         if (maxOf(incident) <= 0.0) return;
     }
@@ -421,7 +395,6 @@ void main() {
     uint index = gl_WorkGroupID.z;
     if (index >= lightBins.causticList[GLASS_CAUSTIC_COUNT]) return;
 #ifdef GLASS_CAUSTIC_LAMPS
-    if (gl_LocalInvocationIndex < uint(GLASS_CAUSTIC_LAMP_SLOTS)) glassLampVisibility[gl_LocalInvocationIndex] = 0u;
     const uint lanes = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
     if (gl_WorkGroupID.x < GLASS_LAMP_MAX_GROUPS) glassCausticClearSplats(lanes);
 #endif
