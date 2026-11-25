@@ -79,10 +79,6 @@ vec3 vlShadowAt(vec3 playerPos, vec3 s, bool attenuateWater, float depth, out bo
 #endif
 }
 
-vec3 vlShadow(vec3 playerPos, out bool inside) {
-    return vlShadowAt(playerPos, playerToShadowScreen(waterShadowPoint(playerPos, vec3(0.0))), true, 0.0, inside);
-}
-
 /*
  * 点から光源方向に水面までの水の厚さ (ブロック)。shadowtex0 (半透明込み) は水面の深度を持つので、
  * 点の影空間の深度との差を view 空間の距離へ戻す (水中の光芒の減衰に使う)
@@ -245,7 +241,8 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
         if (extinction < 1e-7) continue;
 
         bool inside;
-        vec3 shadow = vlShadow(p, inside);
+        // 空中のマーチは水面を含む depthtex0 で止まるので、水中の座標への歪みは要らない
+        vec3 shadow = vlShadowAt(p, playerToShadowScreen(p), true, 0.0, inside);
 #if defined FOG_CLOUD_SHADOWS && defined HAS_SKY
         shadow *= getCloudShadow(p);
 #endif
@@ -378,14 +375,14 @@ vec3 marchWaterFog(vec3 dir, float endDist, float dither) {
         if (h > 0.0) warped = waterShadowColumnPoint(p, c, warpSlope, h, warpLight);
 #endif
         vec3 shadowPos = playerToShadowScreen(warped);
-        float column = vlWaterColumn(shadowPos);
 #ifdef WATER_LIGHT_REFRACTION_SUN
         // 水中のマーチではこの直後に経路の吸収を掛けるので、色付き影には水の吸収を重ねない
         vec3 shadow = vlShadowAt(p, shadowPos, false, h, inside);
-        float vertical = h > 0.0 ? h : column * lightY;
+        float vertical = h > 0.0 ? h : vlWaterColumn(shadowPos) * lightY;
         vec3 lightT = exp(-extinction * (vertical / refractedY));
         vec3 ambientT = exp(-extinction * vertical);
 #else
+        float column = vlWaterColumn(shadowPos);
         vec3 shadow = vlShadowAt(p, shadowPos, true, h, inside);
         vec3 lightT = exp(-extinction * column);
         // 空の光は水面からの深さ (光源方向の水の厚さ x 光源の高さ) だけ減衰する
