@@ -853,7 +853,6 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         vec3 from = r.xVox;
         float pathLen = 0.0;
         ReflectorHit h;
-        vec3 faceN = vec3(0.0);
         vec3 toLightDir = vec3(0.0, 1.0, 0.0);
         // 受ける点から見た光の来る向き (鏡 1 の点の向き)
         vec3 recvDir = vec3(0.0, 1.0, 0.0);
@@ -888,7 +887,6 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                 // 2 区間目 (鏡 2 枚の経路の鏡 2) は平らな鏡
                 if (!reflectorWalk(from, target, directional, axis, side, start, steps, s == 0 ? hn : vec3(0.0), h)) { ok = false; break; }
                 n[axis] = -side;
-                faceN = n;
                 // 縁のぼかしの半径・模様の距離・光源の広がり・面の cos と、受ける点から面へ向かう向き
                 float edge, focus, path, lightSpread, cosI;
                 vec3 toFace;
@@ -944,6 +942,14 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                 vec3 refl = reflectorFootprint(h, axis, n[axis], edge, focus, path, lightSpread, cosI);
                 if (maxOf(refl) <= 0.0) { ok = false; break; }
                 e *= refl;
+#if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
+                if (directional && s == segments - 1) {
+                    // 最後の鏡の面の太陽の可視率。影の中の鏡は遮りのトレースの前に捨てる (夜の屋内・洞窟では月の経路を辿り切ってから 0 になっていた)
+                    vec3 qPlayer = voxelToPlayer(h.q);
+                    e *= sunIrr * (reflectorSunVisibility(qPlayer, n) * getCloudShadow(qPlayer));
+                    if (maxOf(e) <= 0.0) { ok = false; break; }
+                }
+#endif
                 to = h.q - toFace * REFLECTOR_FACE_OFFSET;
                 if (s == 0) recvDir = toFace;
             }
@@ -964,13 +970,6 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
             cosIn = cos2;
         }
         if (!ok) continue;
-#if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
-        if (directional) {
-            // 最後の鏡の面の太陽の可視率
-            vec3 qPlayer = voxelToPlayer(h.q);
-            e *= sunIrr * (reflectorSunVisibility(qPlayer, faceN) * getCloudShadow(qPlayer));
-        }
-#endif
         if (r.split) {
             // 芯は光源と同じく、向きと垂直な照度で返す (受ける面の cos は deferred30 がテクスチャの法線で掛ける)
             reflectorCoreIrradiance += e;
