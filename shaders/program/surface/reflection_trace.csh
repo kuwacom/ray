@@ -281,14 +281,18 @@ void main() {
             float voxelLen;
             bool hitEmissive;
             vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, emissive, shadeWorld, voxelLen, hitEmissive);
-            vec3 point = origin + R * voxelLen;
-            if (v.a > 0.0 && (!hitEmissive || !waterTop || point.y >= playerPos.y - WATER_REFLECT_HIT_EPS)) {
+            if (v.a > 0.0) {
+                vec3 point = origin + R * voxelLen;
                 voxelLen = distance(point, playerPos);
-                // 同じ距離の当たりは SSR 優先。別の物を画面が拾った時はレイ上で手前の発光形状を残す
-                if (hitEmissive && found && voxelLen + REFLECT_LIGHT_SSR_TOLERANCE < screenLen) edge *= 1.0 - v.a;
-                radiance = mix(radiance, v.rgb, v.a);
-                reflLen = hitEmissive ? mix(reflLen, voxelLen, v.a) : 0.5 * voxelDist;
-                found = true;
+                // SSR が見つけた別の表面が手前なら、画面端であってもその奥の発光体を混ぜない
+                bool behindScreenHit = hitEmissive && found && screenLen + REFLECT_LIGHT_SSR_TOLERANCE < voxelLen;
+                if (!behindScreenHit && (!hitEmissive || !waterTop || point.y >= playerPos.y - WATER_REFLECT_HIT_EPS)) {
+                    // 同じ距離の当たりは SSR 優先。別の物を画面が拾った時はレイ上で手前の発光形状を残す
+                    if (hitEmissive && found && voxelLen + REFLECT_LIGHT_SSR_TOLERANCE < screenLen) edge *= 1.0 - v.a;
+                    radiance = mix(radiance, v.rgb, v.a);
+                    reflLen = hitEmissive ? mix(reflLen, voxelLen, v.a) : 0.5 * voxelDist;
+                    found = true;
+                }
             }
         }
 #endif
