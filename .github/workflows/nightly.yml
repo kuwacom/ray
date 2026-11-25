@@ -77,12 +77,25 @@ jobs:
             git log -10 --format='- %s (%h)'
           } > notes.md
 
-          # 単一の nightly だけを置くため、前のリリースとタグを消して作り直す
-          gh release delete nightly --cleanup-tag --yes || true
-          gh release create nightly "dist/${name}.zip" \
-            --prerelease \
-            --target "${GITHUB_SHA}" \
-            --title "Nightly (${version}, ${sha})" \
-            --notes-file notes.md
+          # リリースを消すとリアクションも消えるので、ある時はタグを動かしてリリースとアセットを差し替える
+          if gh release view nightly >/dev/null 2>&1; then
+            git tag -f nightly "${GITHUB_SHA}"
+            git push -f origin refs/tags/nightly
+            old_assets=$(gh release view nightly --json assets --jq '.assets[].name')
+            gh release upload nightly "dist/${name}.zip" --clobber
+            printf '%s\n' "$old_assets" | while read -r asset; do
+              [ -z "$asset" ] || [ "$asset" = "${name}.zip" ] || gh release delete-asset nightly "$asset" --yes
+            done
+            gh release edit nightly \
+              --prerelease \
+              --title "Nightly (${version}, ${sha})" \
+              --notes-file notes.md
+          else
+            gh release create nightly "dist/${name}.zip" \
+              --prerelease \
+              --target "${GITHUB_SHA}" \
+              --title "Nightly (${version}, ${sha})" \
+              --notes-file notes.md
+          fi
 
           echo "累計ダウンロード: ${total} (前回まで ${prev} + 前のリリース ${live})" | tee -a "$GITHUB_STEP_SUMMARY"
