@@ -787,7 +787,15 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                 } else {
                     float near = side > 0.0 ? max(from[axis], target[axis]) : min(from[axis], target[axis]);
                     start = side > 0.0 ? floor(near) + 1.0 : ceil(near) - 1.0;
-                    steps = min(int(L.posRadius.w * 0.5) + 1, REFLECTOR_BLOCKLIGHT_PLANES);
+                    /*
+                     * 鏡像は面の軸だけが折り返るので、受ける点から鏡像までの距離は 横の差 と 軸の差 (gap + 面までの 2 倍) で決まる。
+                     * 届く距離の内に鏡像が入る面だけを辿る (面の向きを 6 つにした分、届かない面の読みを減らす)
+                     */
+                    vec3 d = target - from;
+                    float gap = abs(d[axis]);
+                    float reach = sqrt(max(sqr(L.posRadius.w) - (dot(d, d) - gap * gap), 0.0));
+                    float room = (reach - gap) * 0.5 - (start - near) * side;
+                    steps = min(int(floor(room)) + 1, REFLECTOR_BLOCKLIGHT_PLANES);
                 }
                 // 2 区間目 (鏡 2 枚の経路の鏡 2) は平らな鏡
                 if (!reflectorWalk(from, target, directional, axis, side, start, steps, s == 0 ? hn : vec3(0.0), h)) { ok = false; break; }
