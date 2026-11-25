@@ -71,6 +71,50 @@ int causticClaim(ivec3 cell, int axis, bool positive) {
 
 int causticBlockId(ivec3 cell) { return isInVoxelVolume(cell) ? fetchVoxelBlockId(cell) : BLOCK_AIR; }
 
+void glassCausticAddRgb(int index, uvec3 delta) {
+    if (delta.r != 0u) atomicAdd(lightBins.causticTiles[index], delta.r);
+    if (delta.g != 0u) atomicAdd(lightBins.causticTiles[index + 1], delta.g);
+    if (delta.b != 0u) atomicAdd(lightBins.causticTiles[index + 2], delta.b);
+}
+
+#ifdef GLASS_CAUSTIC_LAMPS
+const uint GLASS_LAMP_SPLAT_SLOTS = 512u;
+const uint GLASS_LAMP_SPLAT_PROBES = 4u;
+shared uvec4 glassLampSplat[GLASS_LAMP_SPLAT_SLOTS];
+
+void glassCausticClearSplats(uint lanes) {
+    for (uint i = gl_LocalInvocationIndex; i < GLASS_LAMP_SPLAT_SLOTS; i += lanes) {
+        glassLampSplat[i] = uvec4(0u);
+    }
+}
+
+void glassCausticFlushSplats(uint lanes) {
+    barrier();
+    for (uint i = gl_LocalInvocationIndex; i < GLASS_LAMP_SPLAT_SLOTS; i += lanes) {
+        uvec4 splat = glassLampSplat[i];
+        if (splat.x != 0u) glassCausticAddRgb(int(splat.x - 1u), splat.yzw);
+    }
+}
+
+void glassCausticAddLamp(int index, uvec3 delta) {
+    // 同じ画素に重なった符号付きの光束をまとめ、相殺分を SSBO の atomic に送らない
+    if (delta == uvec3(0u)) return;
+    uint key = uint(index) + 1u;
+    uint hash = (key * 2654435761u) >> 23u;
+    for (uint j = 0u; j < GLASS_LAMP_SPLAT_PROBES; j++) {
+        uint i = (hash + j) & (GLASS_LAMP_SPLAT_SLOTS - 1u);
+        uint prev = atomicCompSwap(glassLampSplat[i].x, 0u, key);
+        if (prev != 0u && prev != key) continue;
+        if (delta.r != 0u) atomicAdd(glassLampSplat[i].y, delta.r);
+        if (delta.g != 0u) atomicAdd(glassLampSplat[i].z, delta.g);
+        if (delta.b != 0u) atomicAdd(glassLampSplat[i].w, delta.b);
+        return;
+    }
+    // 局所表でまとめられない光束も、同じ固定小数点値を直接足す
+    glassCausticAddRgb(index, delta);
+}
+#endif
+
 /*
  * 受ける面の点 hv (法線 hn) に光子 e (天体光の比、または点光源の面照度 x 露出、それぞれ光子の面積込み) を積む。xu / xv: 隣の光子の同じ面の上の位置
  * 足跡がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。金属と違い、影の直射を補正するので鏡面の方向は持たない
@@ -126,9 +170,11 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
                     ivec2 t = ivec2(i, j) - start;
                     int idx = base + offset + (t.y * size + t.x) * 3;
                     uvec3 delta = subtract ? uvec3(0u) - v : v;
-                    if (v.r > 0u) atomicAdd(lightBins.causticTiles[idx], delta.r);
-                    if (v.g > 0u) atomicAdd(lightBins.causticTiles[idx + 1], delta.g);
-                    if (v.b > 0u) atomicAdd(lightBins.causticTiles[idx + 2], delta.b);
+#ifdef GLASS_CAUSTIC_LAMPS
+                    if (!directional) glassCausticAddLamp(idx, delta);
+                    else
+#endif
+                    glassCausticAddRgb(idx, delta);
                 }
             }
         }

@@ -422,6 +422,8 @@ void main() {
     if (index >= lightBins.causticList[GLASS_CAUSTIC_COUNT]) return;
 #ifdef GLASS_CAUSTIC_LAMPS
     if (gl_LocalInvocationIndex < uint(GLASS_CAUSTIC_LAMP_SLOTS)) glassLampVisibility[gl_LocalInvocationIndex] = 0u;
+    const uint lanes = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
+    if (gl_WorkGroupID.x < GLASS_LAMP_MAX_GROUPS) glassCausticClearSplats(lanes);
 #endif
     if (gl_LocalInvocationIndex == 0u) selectGlassSource(index);
     barrier();
@@ -448,6 +450,7 @@ void main() {
     for (int s = first; s <= glassLampCount; s++) {
         emitGlassPhoton(cell, id, sprite, groups, weight, sun, s);
     }
+    if (glassLampCount > 0) glassCausticFlushSplats(lanes);
 #else
     emitGlassPhoton(cell, id, sprite, groups, weight, sun, 0);
 #endif
