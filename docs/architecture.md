@@ -553,7 +553,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 |---|---|---|---|---|---|---|---|---|---|---|
 | VOXEL_VOLUME | 2 | **0** | **1** | 2 | 2 | 2 | 2 | 2 | **4** | **4** |
 | VOXEL_LOD | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| VOXEL_FAR_RANGE | 192 | **0** | **128** | 192 | 192 | 192 | **256** | **256** | **512** | **512** |
+| VOXEL_FAR_RANGE | 128 | **0** | 128 | 128 | 128 | 128 | **256** | **256** | **512** | **512** |
 | VOXEL_RAY_LOD_MODE | 1 | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
 | FLOODFILL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | GLASS_CAUSTIC_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
