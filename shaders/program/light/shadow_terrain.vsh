@@ -137,7 +137,12 @@ void main() {
 #ifdef WATER_LIGHT_COLUMNS
         if (blockId == BLOCK_WATER && rawBlockId != BLOCK_WATER_FLOWING && abs(normalPlayer.y) > 0.9
                 && (gl_VertexID & 3) == 0 && any(notEqual(at_midBlock.xyz, vec3(0.0)))) {
-            storeWaterColumn(playerPos, playerPos.xz + at_midBlock.xz / 64.0, normalPlayer.y > 0.0, skyLight);
+            // 流体の上面は裏側にも描かれる。法線だけで判定すると裏面が底として記録され、水面直下以外が水中から外れる
+            const float waterBottomMidOffset = 0.4375 * 64.0;
+            bool upper = at_midBlock.y < waterBottomMidOffset;
+            if (upper == (normalPlayer.y > 0.0)) {
+                storeWaterColumn(playerPos, playerPos.xz + at_midBlock.xz / 64.0, upper, skyLight);
+            }
         }
 #endif
 #ifdef GLASS_CAUSTIC_SPRITE
