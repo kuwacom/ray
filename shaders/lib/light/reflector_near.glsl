@@ -136,17 +136,11 @@ bool reflectorCausticAvailable() {
 #if defined REFLECTOR_CAUSTIC || defined WATER_REFLECT
 #define CAUSTIC_TILE_BUFFER
 bool causticTilesReadable() {
+    // 枠を取らなかったフレームは補間範囲の印が空なので、ここでは平面へ戻す条件だけを見る
 #ifdef REFLECTOR_CAUSTIC
-    if (lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] != 0u) return false;
-    if (lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] > 0u) return true;
-    #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
-    if (lightBins.causticList[REFLECTOR_CAUSTIC_FAR_CUTOFF] > uint(REFLECTOR_CAUSTIC_RANGE)) return true;
-    #endif
-#endif
-#ifdef WATER_REFLECT
-    return lightBins.waterReflectList[WATER_REFLECT_CLAIMS] > 0u;
+    return lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] == 0u;
 #else
-    return false;
+    return true;
 #endif
 }
 #endif

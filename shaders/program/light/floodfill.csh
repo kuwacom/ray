@@ -492,7 +492,7 @@ void main() {
     if (reflector != REFLECTOR_KIND_NONE) markReflectorCell(cell, reflector, voxelId);
 #endif
 #ifdef WATER_REFLECT
-    if (voxelId == BLOCK_WATER) {
+    if (voxelId == BLOCK_WATER && WATER_REFLECT_LIGHT_STRENGTH > 0.0 && REFLECTOR_SUN_STRENGTH > 0.0) {
         int ring = int(reflectorCausticSourceDistance(cell));
         if (ring < WATER_REFLECT_RANGE_END) {
             int above = cell.y + 1 < VOXEL_SIZE.y ? fetchVoxelBlockId(cell + ivec3(0, 1, 0)) : BLOCK_AIR;

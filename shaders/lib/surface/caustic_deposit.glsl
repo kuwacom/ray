@@ -12,6 +12,18 @@
 #if defined CAUSTIC_TILE_BUFFER && (!defined CAUSTIC_WATER_WRITER || defined WATER_REFLECT)
 #if defined CAUSTIC_REFLECTOR_WRITER && (REFLECTOR_METAL_PATTERN_BLUR != 100 || REFLECTOR_GEM_PATTERN_BLUR != 100)
 #define CAUSTIC_MATERIAL_BLUR
+#define CAUSTIC_BLUR_PARAM , float materialBlur
+#define CAUSTIC_BLUR_ARG(kind) , ((kind) == REFLECTOR_KIND_METAL ? 0.01 * float(REFLECTOR_METAL_PATTERN_BLUR) : ((kind) == REFLECTOR_KIND_GEM ? 0.01 * float(REFLECTOR_GEM_PATTERN_BLUR) : 1.0))
+#else
+#define CAUSTIC_BLUR_PARAM
+#define CAUSTIC_BLUR_ARG(kind)
+#endif
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+#define CAUSTIC_LOD_PARAM , int lodLevel
+#define CAUSTIC_LOD_ARG , lodLevel
+#else
+#define CAUSTIC_LOD_PARAM
+#define CAUSTIC_LOD_ARG
 #endif
 
 // 隣のセルで補間するときにだけビンをまたぐので、面に沿った端のセルでは隣のビンにも印を付ける
@@ -78,14 +90,7 @@ int causticClaimPage(uint key) {
  * 受ける面の点 hv (法線 hn) に光子 e (面照度 x 面積 x 露出) を積む。xu / xv: 隣の光子の同じ面の上の位置
  * 足跡がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。鏡面用の方向は光が届く各タイルに残す
  */
-void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth, uint photonSeed
-#ifdef CAUSTIC_MATERIAL_BLUR
-    , float materialBlur
-#endif
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
-    , int lodLevel
-#endif
-) {
+void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth, uint photonSeed CAUSTIC_BLUR_PARAM CAUSTIC_LOD_PARAM) {
     bool positive = hn[axis] > 0.0;
     ivec3 cell = ivec3(floor(hv - hn * REFLECTOR_CAUSTIC_INSET));
     int ua = (axis + 1) % 3;

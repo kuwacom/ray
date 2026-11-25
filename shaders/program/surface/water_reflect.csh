@@ -221,11 +221,7 @@ void emitWaterGrid(ivec3 cell, LightSample sun, float openSky, float sourceWeigh
     xv = hv + float(sv) * (xv - hv);
     uvec3 world = uvec3(worldCell);
     uint seed = pcgHash(world.x ^ pcgHash(world.y ^ pcgHash(world.z)) ^ (pi.x << 8u) ^ pi.y);
-    causticDeposit(hv, hn, axis, xu, xv, e, -r, 2.0 * sun.angularSize * WATER_REFLECT_CELESTIAL_BLUR * path, seed
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
-        , lodLevel
-#endif
-    );
+    causticDeposit(hv, hn, axis, xu, xv, e, -r, 2.0 * sun.angularSize * WATER_REFLECT_CELESTIAL_BLUR * path, seed CAUSTIC_LOD_ARG);
 }
 
 void emitWaterSource(uint index, uint nearCount, LightSample sun) {

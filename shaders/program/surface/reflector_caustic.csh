@@ -449,15 +449,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
         uint sourceSeed = pcgHash(worldCell.x ^ pcgHash(worldCell.y ^ pcgHash(worldCell.z)));
         photonSeed = pcgHash(sourceSeed ^ (uint(face + 6 * s) << 16u) ^ (uint(pi.y) << 8u) ^ uint(pi.x));
 #endif
-        causticDeposit(hv, hn, a, xu, xv, e * weight, -r, 2.0 * discRadius * path, photonSeed
-#ifdef CAUSTIC_MATERIAL_BLUR
-            , kind == REFLECTOR_KIND_METAL ? 0.01 * float(REFLECTOR_METAL_PATTERN_BLUR)
-                : (kind == REFLECTOR_KIND_GEM ? 0.01 * float(REFLECTOR_GEM_PATTERN_BLUR) : 1.0)
-#endif
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
-            , lodLevel
-#endif
-        );
+        causticDeposit(hv, hn, a, xu, xv, e * weight, -r, 2.0 * discRadius * path, photonSeed CAUSTIC_BLUR_ARG(kind) CAUSTIC_LOD_ARG);
         if (hop + 1 == REFLECTOR_CAUSTIC_HOPS) break;
 
         int hitKind = reflectorKind(hb);
