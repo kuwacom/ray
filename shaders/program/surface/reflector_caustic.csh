@@ -327,7 +327,8 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
     int size = coarse ? 4 : 16;
     int offset = coarse ? REFLECTOR_CAUSTIC_COARSE : REFLECTOR_CAUSTIC_HEAD;
 #ifdef REFLECTOR_CAUSTIC_PAGES
-    for (int level = REFLECTOR_CAUSTIC_RESOLUTION; level > 16; level /= 4) {
+    for (int pages = REFLECTOR_CAUSTIC_TOP_PAGES; pages > 1; pages /= 4) {
+        int level = pages * REFLECTOR_CAUSTIC_PAGE_SIDE;
         if (width * float(level) > CAUSTIC_SPLAT_MAX) continue;
         size = level;
         break;

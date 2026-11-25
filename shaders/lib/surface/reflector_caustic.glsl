@@ -47,12 +47,15 @@ const int REFLECTOR_CAUSTIC_LEVEL_BITS = 2;
 const int REFLECTOR_CAUSTIC_PAGE_COORD_BITS = 6; // 最大 1024 / 16 = 64 ページ/辺
 const int REFLECTOR_CAUSTIC_PAGE_PROBES = 16;
 const int REFLECTOR_CAUSTIC_FINE_MASK = 2;
+// 保存済みの 16 は 32 として読み、段を落とす時も受け面の端をページ境界にそろえる
+const int REFLECTOR_CAUSTIC_TOP_PAGES = max(REFLECTOR_CAUSTIC_RESOLUTION, 32) / REFLECTOR_CAUSTIC_PAGE_SIDE;
 
 int reflectorCausticPageLevel(int size) { return findMSB(size / REFLECTOR_CAUSTIC_PAGE_SIDE); }
 
 uint reflectorCausticPageKey(int base, int size, ivec2 page) {
     uint tile = uint(base / REFLECTOR_CAUSTIC_STRIDE);
     uint level = uint(reflectorCausticPageLevel(size));
+    // ページ数を 4 で割るたびに最上位 bit は 2 つ下がるので、2 bit の段番号で区別できる
     uint plane = (tile << REFLECTOR_CAUSTIC_LEVEL_BITS) | level / 2u;
     return 1u + ((plane << (2 * REFLECTOR_CAUSTIC_PAGE_COORD_BITS)) | (uint(page.y) << REFLECTOR_CAUSTIC_PAGE_COORD_BITS) | uint(page.x));
 }
@@ -213,7 +216,8 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     }
     vec3 e = reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_HEAD, uv, 16) + reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_COARSE, uv, 4);
 #ifdef REFLECTOR_CAUSTIC_PAGES
-    for (int size = REFLECTOR_CAUSTIC_RESOLUTION; size > 16; size /= 4) {
+    for (int pages = REFLECTOR_CAUSTIC_TOP_PAGES; pages > 1; pages /= 4) {
+        int size = pages * REFLECTOR_CAUSTIC_PAGE_SIDE;
         if ((fineMask & (1u << uint(reflectorCausticPageLevel(size)))) != 0u) {
             e += reflectorCausticLevel(bases, o0, 0, uv, size) * reflectorCausticFineScale(size);
         }
