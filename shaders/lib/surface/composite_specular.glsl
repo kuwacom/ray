@@ -11,6 +11,7 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/polarizer.glsl"
+//@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/common/shading_types.glsl"
 //@include "/lib/common/transforms.glsl"
@@ -64,6 +65,10 @@ vec3 mirrorReflection(vec3 refl, vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, 
     return refl;
 }
 
+#ifdef GI_RAY_SKY
+const float GI_ROUGH_SKY_FULL = 0.8;
+#endif
+
 // 不透明面の環境光の鏡面
 vec3 opaqueEnvSpecular(ivec2 texel, float depth) {
     GBufferData g = readGBuffer(texel);
@@ -91,8 +96,25 @@ vec3 opaqueEnvSpecular(ivec2 texel, float depth) {
         refl = mirrorReflection(refl, playerToView(playerPos), playerPos, Ng, Rm, dist, true, false,
             interleavedGradientNoise(gl_FragCoord.xy, frameCounter));
     }
-    // 照度を集めるのではなく、環境光の鏡面の遮蔽に AO だけ読む
-    float ao = g.ao * getIndirectLight(texel).a;
+    // 環境光の鏡面の共通の遮蔽には AO を使う
+    vec4 indirect = getIndirectLight(texel);
+    float ao = g.ao * indirect.a;
+#ifdef GI_RAY_SKY
+    // レイを張らない粗い誘電体は、空に面していなくてもライトマップの空を映して白く浮く
+    // 広がった反射の上限を同じ面に届いた GI の放射輝度で近似する。体積の外と辿った反射は保つ
+    float roughSky = smoothstep(SSR_MAX_ROUGHNESS, GI_ROUGH_SKY_FULL, m.perceptualRoughness) * (1.0 - m.metalness);
+    if (!hand && roughSky > 0.0) {
+        vec3 p = playerPos + g.geoNormal * GI_VOLUME_TEST_OFFSET;
+    #ifdef GI_SKY_RAYS
+        float rayWeight = giSkyVoxelWeight(p);
+    #else
+        float rayWeight = giVoxelWeight(p);
+    #endif
+        // 粗くても GGX の山は一様ではないため、実際に照らされた面の反射まで落とさないよう余裕を持たせる
+        vec3 traced = hdrFromStore(indirect.rgb) * (RCP_PI * SH_LOOK_UNDO / sqr(m.roughness));
+        refl = mix(refl, min(refl * (1.0 - rayWeight) + traced, refl), roughSky);
+    }
+#endif
 #ifdef CAMERA_PL
     // PL フィルター: 誘電体の映り込みだけ (反射率の高い金属の反射はほとんど偏光しない)
     refl *= mix(polarizerReflection(V, g.normal, polarizerF0ToEta(m.f0.g)), 1.0, m.metalness);
