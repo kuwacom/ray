@@ -1859,3 +1859,17 @@ option.RAY_AUTHOR=Author
 value.RAY_AUTHOR.1=kuwacom
 option.RAY_REPO=Repository
 value.RAY_REPO.1=github.com/kuwacom/ray
+
+screen.GLASS_CAUSTIC_OPTIONS=Glass Caustics
+option.GLASS_CAUSTIC_MODE=Glass Surface
+option.GLASS_CAUSTIC_MODE.comment=Changes the pattern of sunlight and moonlight passing through glass. Flat preserves the original shadows.
+value.GLASS_CAUSTIC_MODE.0=Flat
+value.GLASS_CAUSTIC_MODE.2=Convex Lens
+value.GLASS_CAUSTIC_MODE.3=Concave Lens
+value.GLASS_CAUSTIC_MODE.4=Uneven Glass
+value.GLASS_CAUSTIC_MODE.5=Reeded Glass
+value.GLASS_CAUSTIC_MODE.6=Textured Dots
+option.GLASS_CAUSTIC_STRENGTH=Surface Strength
+option.GLASS_CAUSTIC_STRENGTH.comment=Multiplies the surface slopes that bend light.
+option.GLASS_LENS_FOCUS=Lens Focal Length
+option.GLASS_LENS_FOCUS.comment=Focal length in blocks for convex and concave lenses at unit strength.

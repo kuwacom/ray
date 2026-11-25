@@ -119,6 +119,8 @@
 #include "/lib/light/light.glsl"
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/common/joint_bilateral.glsl"
+#include "/lib/light/reflector_near.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflection.glsl"

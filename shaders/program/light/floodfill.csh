@@ -456,6 +456,19 @@ void main() {
     int reflector = reflectorKind(voxelId);
     if (reflector != REFLECTOR_KIND_NONE) markReflectorCell(cell, reflector);
 #endif
+#ifdef GLASS_CAUSTIC
+    if (voxelId == BLOCK_GLASS) {
+        int ring = int(reflectorCausticSourceDistance(cell));
+        if (ring < GLASS_CAUSTIC_RANGE) {
+            atomicAdd(lightBins.causticList[GLASS_CAUSTIC_COUNT], 1u);
+            uint slot = atomicAdd(lightBins.causticList[GLASS_CAUSTIC_RING_START + ring], 1u);
+            if (slot < uint(GLASS_CAUSTIC_CELLS)) {
+                lightBins.causticList[uint(GLASS_CAUSTIC_LIST_START + ring * GLASS_CAUSTIC_CELLS) + slot] =
+                    uint(cell.x) | (uint(cell.y) << 10u) | (uint(cell.z) << 20u);
+            }
+        }
+    }
+#endif
     int lightIndex = getBlockLightIndex(voxelId);
     vec3 emission = registerVoxelLight(cell, worldCell, voxelData, true);
 

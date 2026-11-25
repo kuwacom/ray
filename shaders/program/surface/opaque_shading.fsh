@@ -118,11 +118,11 @@
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
+#include "/lib/light/reflector_near.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/reflector_glint.glsl"
 #include "/lib/surface/reflector_store.glsl"
-#include "/lib/light/reflector_near.glsl"
-#include "/lib/surface/reflector_caustic.glsl"
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
@@ -437,7 +437,7 @@ void main() {
     sp.sss = m.sss;
 #endif
     // SSS が無ければ透過を足さないので、裏向きの面の厚みの探索と影のにじみも要らない
-    SurfaceLights L = gatherSurfaceLights(sp, SL_SUN_SHADOW_MAP_FALLBACK, SL_BLOCK_NONE, SL_SUN_CONTACT | SL_POM);
+    SurfaceLights L = gatherSurfaceLights(sp, SL_SUN_SHADOW_MAP_FALLBACK, SL_BLOCK_NONE, SL_SUN_CONTACT | SL_POM | SL_GLASS_CAUSTIC);
 
     // 太陽 / 月
     float moonGain = moonDielectricSpecularGain(m.metalness);

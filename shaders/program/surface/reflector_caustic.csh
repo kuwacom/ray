@@ -196,7 +196,7 @@ void emitCausticSource(uint index) {
         float weight = sourceWeight * pathWeight * voxelEdgeFade(hv, REFLECTOR_VOLUME_FADE);
         e *= transmit;
         if (maxOf(e) <= 0.0) return;
-        causticDeposit(hv, hn, a, xu, xv, e * weight, -r, 2.0 * sun.angularSize * path);
+        causticDeposit(hv, hn, a, xu, xv, e * weight, -r, 2.0 * sun.angularSize * path, REFLECTOR_CAUSTIC_STORAGE, false);
         if (hop + 1 == REFLECTOR_CAUSTIC_HOPS) break;
 
         int hitKind = reflectorKind(hb);

@@ -21,6 +21,17 @@
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/voxel_read.glsl"
 
+#if defined REFLECTOR_CAUSTIC || defined GLASS_CAUSTIC
+struct CausticStorage {
+    int tileStart;
+    int slots;
+    uint hashShift;
+    int nearSet;
+    int overflow;
+    float fixedPoint;
+    bool isSigned;
+};
+
 #ifdef REFLECTOR_CAUSTIC
 // 上限の全光束が細かい 1 テクセルに重なっても uint に収まるよう、天体光と全体の強さは蓄積に含めない
 #if defined REFLECTOR_REREFLECT && REFLECTOR_BOUNCES > 0
@@ -31,6 +42,13 @@ const float REFLECTOR_CAUSTIC_MAX_GAIN = 1.0;
 const float REFLECTOR_CAUSTIC_FIXED = 8192.0 * min(1.0, 64.0 / float(REFLECTOR_CAUSTIC_CELLS)) / REFLECTOR_CAUSTIC_MAX_GAIN;
 // ハッシュの添字に残す上位 bit の位置
 const uint REFLECTOR_CAUSTIC_HASH_SHIFT = REFLECTOR_CAUSTIC_SLOTS == 512 ? 23u : (REFLECTOR_CAUSTIC_SLOTS == 1024 ? 22u : 21u);
+const CausticStorage REFLECTOR_CAUSTIC_STORAGE = CausticStorage(0, REFLECTOR_CAUSTIC_SLOTS, REFLECTOR_CAUSTIC_HASH_SHIFT,
+    1, REFLECTOR_CAUSTIC_OVERFLOW, REFLECTOR_CAUSTIC_FIXED, false);
+#endif
+#ifdef GLASS_CAUSTIC
+const CausticStorage GLASS_CAUSTIC_STORAGE = CausticStorage(REFLECTOR_CAUSTIC_UINTS, GLASS_CAUSTIC_SLOTS, 24u,
+    GLASS_CAUSTIC_NEAR_SET, GLASS_CAUSTIC_OVERFLOW, 8192.0, true);
+#endif
 // 受ける面の点からセルの中へ入れる量 (ブロック)。深度から戻した位置の誤差でとなりのセルを引かないように
 const float REFLECTOR_CAUSTIC_INSET = 0.03;
 // 見出しの語数と、細かい段 (16x16) の後ろの粗い段 (4x4) の位置
@@ -64,13 +82,13 @@ uint reflectorCausticKey(ivec3 cell, int axis, bool positive) {
     return 1u + (uint(cell.x) | (uint(cell.y) << 9u) | (uint(cell.z) << 18u) | (face << 27u));
 }
 
-uint reflectorCausticHash(uint key) { return ((key ^ (key >> 16u)) * 2654435761u) >> REFLECTOR_CAUSTIC_HASH_SHIFT; }
+uint reflectorCausticHash(uint key, uint shift) { return ((key ^ (key >> 16u)) * 2654435761u) >> shift; }
 
 // 受ける面の枠の先頭の語。無ければ -1
-int reflectorCausticFind(uint key) {
-    uint h = reflectorCausticHash(key);
-    for (int i = 0; i < REFLECTOR_CAUSTIC_SLOTS; i++) {
-        int base = int((h + uint(i)) & uint(REFLECTOR_CAUSTIC_SLOTS - 1)) * REFLECTOR_CAUSTIC_STRIDE;
+int reflectorCausticFind(uint key, CausticStorage storage) {
+    uint h = reflectorCausticHash(key, storage.hashShift);
+    for (int i = 0; i < storage.slots; i++) {
+        int base = storage.tileStart + int((h + uint(i)) & uint(storage.slots - 1)) * REFLECTOR_CAUSTIC_STRIDE;
         uint k = lightBins.causticTiles[base];
         if (k == key) return base;
         if (k == 0u) return -1;
@@ -78,17 +96,18 @@ int reflectorCausticFind(uint key) {
     return -1;
 }
 
-vec3 reflectorCausticTexel(int base, int offset, ivec2 t, int size) {
+vec3 reflectorCausticTexel(int base, int offset, ivec2 t, int size, bool isSigned) {
     if (base < 0) return vec3(0.0);
     int i = base + offset + (t.y * size + t.x) * 3;
-    return vec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
+    uvec3 words = uvec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
+    return isSigned ? vec3(ivec3(words)) : vec3(words);
 }
 
 /*
  * 段 (size 16 か 4) の双線形。タイルの外の隅は、となりのセルのタイル (bases。reflectorCausticAt が o0 と o1 の向きで引く) から読む
  * (タイルの中で切ると、受ける面のブロックの境目に段ができた)
  */
-vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size) {
+vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size, bool isSigned) {
     vec2 p = uv * float(size) - 0.5;
     ivec2 t0 = ivec2(floor(p));
     vec2 f = p - vec2(t0);
@@ -97,7 +116,7 @@ vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size
         ivec2 t = t0 + ivec2(k & 1, k >> 1);
         ivec2 o = ivec2(floor(vec2(t) / float(size)));
         int b = bases[(o.x == o0.x ? 0 : 1) + (o.y == o0.y ? 0 : 2)];
-        c[k] = reflectorCausticTexel(b, offset, t - o * size, size);
+        c[k] = reflectorCausticTexel(b, offset, t - o * size, size, isSigned);
     }
     return mix(mix(c[0], c[1], f.x), mix(c[2], c[3], f.x), f.y);
 }
@@ -105,11 +124,10 @@ vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size
 /*
  * 受ける面の点 xs (ボクセル空間、面の上) の照度 (天体光に対する比)。dir: 鏡面用の光の来る向き (無ければ 0)
  */
-vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
+vec3 causticAt(vec3 xs, vec3 n, CausticStorage storage, out vec3 dir) {
     dir = vec3(0.0);
-    if (!reflectorCausticAvailable()) return vec3(0.0);
     ivec3 cell = reflectorCausticCell(xs, n);
-    if (!reflectorCausticTileNear(cell)) return vec3(0.0);
+    if (!reflectorNearBit(cell, storage.nearSet)) return vec3(0.0);
     int axis = reflectorCausticSurface(xs, n, cell);
     if (axis < 0) return vec3(0.0);
     bool positive = n[axis] > 0.0;
@@ -120,7 +138,7 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     vec2 pc = uv * 4.0 - 0.5;
     ivec2 o0 = -ivec2(lessThan(pc, vec2(0.0)));
     ivec2 o1 = ivec2(greaterThanEqual(pc, vec2(3.0)));
-    int base0 = reflectorCausticFind(reflectorCausticKey(cell, axis, positive));
+    int base0 = reflectorCausticFind(reflectorCausticKey(cell, axis, positive), storage);
     if (base0 < 0 && o0 == ivec2(0) && o1 == ivec2(0)) return vec3(0.0);
     int bases[4];
     for (int k = 0; k < 4; k++) {
@@ -128,13 +146,14 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
         ivec3 c = cell;
         c[ua] += o.x;
         c[va] += o.y;
-        bases[k] = o == ivec2(0) ? base0 : (isInVoxelVolume(c) ? reflectorCausticFind(reflectorCausticKey(c, axis, positive)) : -1);
+        bases[k] = o == ivec2(0) ? base0 : (isInVoxelVolume(c) ? reflectorCausticFind(reflectorCausticKey(c, axis, positive), storage) : -1);
     }
-    vec3 e = reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_HEAD, uv, 16) + reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_COARSE, uv, 4);
+    vec3 e = reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_HEAD, uv, 16, storage.isSigned)
+           + reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_COARSE, uv, 4, storage.isSigned);
     // 照度だけをつないでも鏡面の代表方向をタイルごとに切り替えると、受け面の格子が見える
     vec2 f = fract(pc);
     vec3 sumDir = vec3(0.0);
-    if (maxOf(e) > 0.0) {
+    if (!storage.isSigned && maxOf(e) > 0.0) {
         for (int k = 0; k < 4; k++) {
             if (bases[k] < 0) continue;
             uint d = lightBins.causticTiles[bases[k] + 1];
@@ -144,8 +163,25 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
         }
     }
     if (dot(sumDir, sumDir) > 0.0) dir = normalize(sumDir);
-    return e * (1.0 / REFLECTOR_CAUSTIC_FIXED);
+    return e * (1.0 / storage.fixedPoint);
 }
+
+#ifdef REFLECTOR_CAUSTIC
+vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
+    dir = vec3(0.0);
+    if (!reflectorCausticAvailable()) return vec3(0.0);
+    return causticAt(xs, n, REFLECTOR_CAUSTIC_STORAGE, dir);
+}
+#endif
+
+#ifdef GLASS_CAUSTIC
+vec3 glassCausticAt(vec3 xs, vec3 n) {
+    // 一方の枠が溢れたら差全体を読まない。曲げた光だけ失って黒い穴が開くのを避ける
+    if (lightBins.causticList[GLASS_CAUSTIC_OVERFLOW] != 0u) return vec3(0.0);
+    vec3 dir;
+    return causticAt(xs, n, GLASS_CAUSTIC_STORAGE, dir);
+}
+#endif
 #endif
 
 #endif

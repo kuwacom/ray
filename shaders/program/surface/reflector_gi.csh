@@ -93,6 +93,8 @@
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/surface/sun_shadow.glsl"
+#include "/lib/light/reflector_near.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
@@ -110,12 +112,10 @@
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/material.glsl"
-#include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/brdf.glsl"
 #include "/lib/surface/caustic_source.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/reflector_store.glsl"
-#include "/lib/surface/reflector_caustic.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;

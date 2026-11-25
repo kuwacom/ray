@@ -1859,3 +1859,17 @@ option.RAY_AUTHOR=作者
 value.RAY_AUTHOR.1=kuwacom
 option.RAY_REPO=リポジトリ
 value.RAY_REPO.1=github.com/kuwacom/ray
+
+screen.GLASS_CAUSTIC_OPTIONS=ガラスの集光模様
+option.GLASS_CAUSTIC_MODE=ガラスの面
+option.GLASS_CAUSTIC_MODE.comment=ガラスを通る太陽や月の光の模様。平面では元の影を保ちます。
+value.GLASS_CAUSTIC_MODE.0=平面
+value.GLASS_CAUSTIC_MODE.2=凸レンズ
+value.GLASS_CAUSTIC_MODE.3=凹レンズ
+value.GLASS_CAUSTIC_MODE.4=歪みのあるガラス
+value.GLASS_CAUSTIC_MODE.5=縦溝の型板ガラス
+value.GLASS_CAUSTIC_MODE.6=つぶ模様の型板ガラス
+option.GLASS_CAUSTIC_STRENGTH=凹凸の強さ
+option.GLASS_CAUSTIC_STRENGTH.comment=光を曲げる面の傾きの倍率。
+option.GLASS_LENS_FOCUS=レンズの焦点距離
+option.GLASS_LENS_FOCUS.comment=強さ 1 のときの凸・凹レンズの焦点距離（ブロック）。

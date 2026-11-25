@@ -10,6 +10,7 @@
 #define BUFFERS_LIGHT_BINS_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 
 // 同じプログラムの頂点とフラグメントで readonly が食い違うと AMD はリンクで落とす (NVIDIA は通す) ので、
 // 頂点側が書くプログラムはフラグメント側も同じ宣言にする。段ごとに定義せずここで 1 か所にそろえる
@@ -47,6 +48,23 @@ const int REFLECTOR_CAUSTIC_SLOTS = REFLECTOR_CAUSTIC_TILES;
 const int REFLECTOR_CAUSTIC_STRIDE = 8 + 256 * 3 + 16 * 3;
 const int REFLECTOR_CAUSTIC_UINTS = REFLECTOR_CAUSTIC_SLOTS * REFLECTOR_CAUSTIC_STRIDE;
 
+#if GLASS_CAUSTIC_MODE != 0 && defined WORLD_OVERWORLD
+#define GLASS_CAUSTIC
+const int GLASS_CAUSTIC_CELLS = 64;
+const int GLASS_CAUSTIC_RANGE = 16;
+const int GLASS_CAUSTIC_LIST_BASE = REFLECTOR_CAUSTIC_LIST_ALLOC;
+const int GLASS_CAUSTIC_COUNT = GLASS_CAUSTIC_LIST_BASE;
+const int GLASS_CAUSTIC_OVERFLOW = GLASS_CAUSTIC_LIST_BASE + 1;
+const int GLASS_CAUSTIC_RING_START = GLASS_CAUSTIC_LIST_BASE + 2;
+const int GLASS_CAUSTIC_LIST_START = GLASS_CAUSTIC_RING_START + GLASS_CAUSTIC_RANGE;
+const int GLASS_CAUSTIC_LIST_ALLOC = GLASS_CAUSTIC_LIST_START + GLASS_CAUSTIC_RANGE * GLASS_CAUSTIC_CELLS;
+const int GLASS_CAUSTIC_SLOTS = 256;
+const int GLASS_CAUSTIC_UINTS = GLASS_CAUSTIC_SLOTS * REFLECTOR_CAUSTIC_STRIDE;
+const int GLASS_CAUSTIC_NEAR_SET = 3;
+const int GLASS_SPRITE_SIDE = 16;
+const int GLASS_SPRITE_AREA = GLASS_SPRITE_SIDE * GLASS_SPRITE_SIDE;
+#endif
+
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     uint binCount[LIGHT_BINS_ALLOC]; // 登録しようとした数 (容量超過を含む)
     // エンティティ光源の蓄積表。begin でクリア -> shadow / gbuffers で蓄積 -> deferred で読む
@@ -54,8 +72,16 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     // 近くに反射体があるビンの印 (REFLECTOR_LIGHT)。begin で 0 -> deferred (floodfill) が付ける -> 反射光を受ける点が読む
     uint reflectorNearBits[REFLECTOR_NEAR_ALLOC];
     // 反射体のコースティクスの一覧とタイル (REFLECTOR_LIGHT)。begin で見出しとタイルをクリア -> deferred が一覧 -> deferred_c が積む -> deferred30 などが読む
+#ifdef GLASS_CAUSTIC
+    uint causticList[GLASS_CAUSTIC_LIST_ALLOC];
+    uint causticTiles[REFLECTOR_CAUSTIC_UINTS + GLASS_CAUSTIC_UINTS];
+    // 枠のマスクは影の頂点から読むので、影マップで捨てる中のテクセルも分かる
+    uint glassSpriteReady;
+    uint glassSprite[GLASS_SPRITE_AREA];
+#else
     uint causticList[REFLECTOR_CAUSTIC_LIST_ALLOC];
     uint causticTiles[REFLECTOR_CAUSTIC_UINTS];
+#endif
     // ビンの中身 (キー, lib/light/light_select.glsl)。下位 13 bit が globalLights.lights のインデックス
     // 細かい窓の外の光源 (VOXEL_FAR_RANGE) の表とビンも後ろに置く (lib/light/light_bins.glsl)
     uint binLights[]; // 要素数: LIGHT_BIN_ARRAY_ALLOC

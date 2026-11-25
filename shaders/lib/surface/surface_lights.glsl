@@ -8,6 +8,8 @@
 #ifndef SURFACE_SURFACE_LIGHTS_GLSL
 #define SURFACE_SURFACE_LIGHTS_GLSL
 
+//@include "/lib/surface/reflector_caustic.glsl"
+
 //@include "/lib/settings.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/look_presets.glsl"
@@ -57,6 +59,7 @@ const uint SL_CELESTIAL = 1u << 8;      // 太陽の影を取らなくても、�
 const uint SL_BLOCK_SPECULAR_TRACED = 1u << 9; // 鏡面の光源を 1 つずつトレースして可視率を出す (colortex7 に無い半透明の面用)
 // 呼ぶ側が決めた終点 (p.extraTraceTarget) への遮りを同じトレースのループで辿り、extraVis に返す (p.extraTrace の点だけ。花火の光など)
 const uint SL_EXTRA_TRACE = 1u << 10;
+const uint SL_GLASS_CAUSTIC = 1u << 1;
 
 // 影マップの外での日向の判定 (スカイライトがこれ以上なら日向とみなす)
 const vec2 SHADOW_FALLBACK_SKYLIGHT = vec2(0.8, 0.97);
@@ -352,6 +355,14 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
 #endif
         L.cloudShadow = getCloudShadow(p.playerPos);
         L.sunVis = mix(vec3(1.0), vis, shadowStrength) * L.cloudShadow * sunSkylightGate(p.lightmap.y);
+#ifdef GLASS_CAUSTIC
+        if ((terms & SL_GLASS_CAUSTIC) != 0u && !p.hand && ss.fade > 0.0) {
+            vec3 delta = glassCausticAt(playerToVoxel(p.playerPos), p.geoNormal);
+            float NoL = max(dot(p.geoNormal, L.celestial.direction), 0.05);
+            // 雲による減衰は入射時に積んでいるので、ここでは重ねない
+            L.sunVis = max(L.sunVis + delta * (ss.fade * shadowStrength / NoL) * sunSkylightGate(p.lightmap.y), vec3(0.0));
+        }
+#endif
         L.sun = L.celestial;
         L.sun.irradiance *= L.sunVis;
     } else if (sunMode == SL_SUN_VOLUME) {

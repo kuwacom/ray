@@ -2,6 +2,7 @@
 #define SURFACE_CAUSTIC_SOURCE_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/shadow_space.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
 
@@ -34,7 +35,7 @@ void reflectorFaceBasis(int axis, float outward, out vec3 U, out vec3 V) {
 const float REFLECTOR_SHADOW_BIAS_TEXELS = 1.5;
 const float REFLECTOR_SHADOW_OFFSET_MIN = 0.1;
 
-#if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
+#if defined HAS_SUN_SHADOWS && (defined REFLECTOR_SUN || defined GLASS_CAUSTIC)
 // 面の点の太陽の可視率 (影マップを 1 回引く。面から離して自分の影を避ける)。範囲外は 1
 float reflectorSunVisibility(vec3 qPlayer, vec3 n) {
     vec3 clip0 = playerToShadowClip(qPlayer);

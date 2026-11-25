@@ -10,6 +10,7 @@
 #define IMG_VOXEL_FAR
 // 窓の外の光源の表 (lib/light/far_lights.glsl)。古い Iris の shadow.gsh (shadow_fallback.gsh) も書くので、readonly を食い違わせない
 #define SSBO_LIGHT_BINS_WRITE
+#define GLASS_SPRITE_WRITE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/ids/id_decode.glsl"
@@ -17,6 +18,7 @@
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_far.glsl"
 //@include "/lib/light/far_lights.glsl"
+//@include "/lib/light/glass_sprite.glsl"
 //@include "/lib/common/shadow_space.glsl"
 //@include "/lib/surface/waving.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -56,6 +58,7 @@
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/light/far_lights.glsl"
+#include "/lib/light/glass_sprite.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/surface/waving.glsl"
 // END GENERATED includes
@@ -125,6 +128,9 @@ void main() {
     }
 #endif
     if (isTerrain) {
+#ifdef GLASS_CAUSTIC
+        storeGlassSprite(blockId, texcoord, mc_midTexCoord);
+#endif
         // ボクセルは揺れ適用前のブロック中心で書く
         // 流れる水は水として書き、発光の欄 (水は光らないので空いている) に印を残す
         // 水に浸った光源のセルの水 (Iris は流体の頂点に本体のブロックの発光を入れる) は書かない。水は不透明の後に描かれ、光源の ID を上書きしてしまう

@@ -5,7 +5,7 @@
  * 反射体の無い所 (平地・洞窟) で、受ける点ごとに太陽の 5 面・ブロックライトの鏡像の面を最大 REFLECTOR_DISTANCE 枚引いていた分を外す
  * 2 組目 (REFLECTOR_NEAR_SET 語の後ろ) は光子のタイルを補間できるビンの印。タイルを書いた所だけ印を付け、光路が長くても空の面を探さない
  * 3 組目 (2 x REFLECTOR_NEAR_SET 語の後ろ) は反射体のあるビンそのもの。floodfill が 1 組目を付けるのをビンごとに 1 回にするだけ
- * 4 組目は SSBO 内の配置を変えないための予約枠
+ * 4 組目はガラスの光子タイルの補間範囲 (GLASS_CAUSTIC、無効時は予約枠)
  * frame_begin.csh が毎フレーム 0 に戻す
  */
 #ifndef LIGHT_REFLECTOR_NEAR_GLSL
@@ -40,7 +40,7 @@ int reflectorKind(int id) {
     return REFLECTOR_KIND_NONE;
 }
 
-#ifdef REFLECTOR_LIGHT
+#if defined REFLECTOR_LIGHT || defined GLASS_CAUSTIC
 // ビンの 1 辺 (ブロック)。floodfill の作業グループ (8^3) と同じ
 const int REFLECTOR_NEAR_BIN = 8;
 // ビンの格子。x の行は 2 語 (64 ビン) まで
@@ -54,7 +54,7 @@ const int REFLECTOR_NEAR_LIGHT_REACH = 32;
  */
 const int REFLECTOR_NEAR_REACH = REFLECTOR_DISTANCE > REFLECTOR_NEAR_LIGHT_REACH ? REFLECTOR_DISTANCE : REFLECTOR_NEAR_LIGHT_REACH;
 const int REFLECTOR_NEAR_RADIUS = (REFLECTOR_NEAR_REACH + REFLECTOR_NEAR_BIN - 1) / REFLECTOR_NEAR_BIN + 1;
-#if defined WORLD_OVERWORLD && REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN) && defined REFLECTOR_SUN
+#if defined REFLECTOR_LIGHT && defined WORLD_OVERWORLD && REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN) && defined REFLECTOR_SUN
 /*
  * リアルな模様: 金属・鉱物の太陽の反射光を、面のテクセルごとの傾きで光の側から積むコースティクス (lib/surface/reflector_caustic.glsl)。
  * floodfill がカメラから REFLECTOR_CAUSTIC_RANGE ブロック以内の金属・鉱物のセルを一覧 (lightBins.causticList) に足す
@@ -74,10 +74,13 @@ bool reflectorCausticKind(int kind) {
     return false;
 }
 
+#endif
+
 float reflectorCausticSourceDistance(ivec3 cell) {
     return maxOf(abs(vec3(cell - VOXEL_HALF) + 0.5 - getCameraFract()));
 }
 
+#ifdef REFLECTOR_CAUSTIC
 float reflectorCausticSourceWeight(ivec3 cell, float cutoff) {
     return 1.0 - smoothstep(max(cutoff - REFLECTOR_CAUSTIC_FADE, 0.0), cutoff, reflectorCausticSourceDistance(cell));
 }

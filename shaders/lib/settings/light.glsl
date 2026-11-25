@@ -14,6 +14,9 @@
 #define VOXEL_RAY_LOD_BAND 8 // [0 4 8 16 32] 段の境目を画素ごとにずらす幅 (ブロック)。0 で境目が線になる
 #define VOXEL_RAY_LOD_GI_DISTANCE 32 // [32 48 64 96 128] VOXEL_RAY_LOD_MODE が 1 以上の時のボクセル GI のレイの長さ (ブロック、GI_MODE 3)。LOD は 32 より先を粗いセルで辿る
 #define FLOODFILL // 色付き floodfill (間接光のベース)
+#define GLASS_CAUSTIC_MODE 0 // [0 2 3 4 5 6] ガラスを通る天体光のコースティクス
+#define GLASS_CAUSTIC_STRENGTH 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0] ガラス面の傾きの倍率
+#define GLASS_LENS_FOCUS 3.0 // [1.5 2.0 2.5 3.0 4.0 5.0 6.0 8.0] レンズの焦点距離 (ブロック)
 #define LIGHT_VANILLA_BLOCKLIGHT // バニラのブロックライト (ライトマップの明るさ) を、ボクセル体積の外のフォールバックに使う。OFF は体積の外にブロックライトを置かない
 #define FLOODFILL_STRENGTH 0.25 // [0.0 0.1 0.2 0.25 0.3 0.35 0.4 0.5 0.6 0.8 1.0 1.25 1.5 2.0] 光源シャドウ ON 時の間接光の強さ
 #define BLOCKLIGHT_BOUNCE 0.5 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 1.0 1.25 1.5 2.0 3.0 4.0] floodfill の壁の照り返しの濃さ (壁の色が光に混ざる) 0=なし
