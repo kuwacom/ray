@@ -209,8 +209,8 @@ bool traceSubcells(uint mask, vec3 ro, vec3 dir, vec3 rdInv, ivec3 stepDir, floa
 }
 
 /*
- * fromVoxel -> toVoxel の透過率 (rgb, 0 = 完全に遮られた)。両端のセルは判定しない
- * (光源ブロック自身・着色点のブロック自身で遮らないため)
+ * fromVoxel -> toVoxel の透過率 (rgb, 0 = 完全に遮られた)。光源ブロック自身・着色点のブロック自身では遮らない
+ * ただし、水と部分形状は始点側、板の実体は両端で判定する
  * エンティティ占有は区間 [entSkipStart, 長さ - entSkipEnd] だけで判定する (着色点・光源自身の体を除くため)
  * 体積の外に出たら以降は遮蔽なしとみなす
  * traceVisibilityNear は細かい窓のボクセルだけで辿る (窓の外の分岐を持たない。展開ごとに分岐の両側が付き、リンクが伸びるため。反射光が使う)
@@ -238,6 +238,7 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
     vec3 tMax = mix(fr, 1.0 - fr, vec3(greaterThan(stepDir, ivec3(0)))) * tDelta;
 
     bool testEntities = (flags & (TRACE_ENTITIES | TRACE_PLAYER)) != 0u;
+    bool testTint = (flags & TRACE_TINT) != 0u;
     float entT0 = entSkipStart;
     float entT1 = len - entSkipEnd;
 
@@ -248,41 +249,45 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
      * 着色点のセルが形のあるブロックなら、そのセルの中の形でも遮る。判定しないと、柱や横木の足元の床 (同じセル)
      * には自分の影が落ちず、影がセルの境目から始まる。ハーフブロックの上面や階段の段の上 (同じセル) には、床の下の光が抜けていた
      */
-    if ((flags & (TRACE_TINT | TRACE_SHAPES)) != 0u && isInVoxelVolume(cell)) {
-        int startId = fetchVoxelBlockId(cell);
-        float tStartLeave = min(minOf(tMax), len);
-        if ((flags & TRACE_TINT) != 0u && (startId == BLOCK_WATER || isGlassPaneBlock(startId))) {
-            transmit = voxelCellTransmittance(startId, cell, fromVoxel, rdInv, 0.0, tStartLeave, flags);
-        }
-        if ((flags & TRACE_SHAPES) != 0u && isShapeBlock(startId)) {
-            float tHit;
-            vec3 n;
-            if (shapeIntersect(startId, fromVoxel - vec3(cell), rdInv, 0.0, tStartLeave, true, tHit, n)) return vec3(0.0);
-        }
-    }
-    for (int i = 0; i < TRACE_MAX_STEPS && cell != endCell; i++) {
-        float tEnter = minOf(tMax);
-        if (tEnter >= len) break;
-        if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; }
-        else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; }
-        else { cell.z += stepDir.z; tMax.z += tDelta.z; }
-        bool lastCell = cell == endCell;
-        if ((lastCell && (flags & TRACE_TINT) == 0u) || !isInVoxelVolume(cell)) break;
+    // 始点・途中・終点の板を 1 か所で判定し、通常のセルでは板の箱を計算しない
+    for (int i = -1; i < TRACE_MAX_STEPS; i++) {
+        bool firstCell = i < 0;
+        float tEnter = 0.0;
+        if (firstCell) {
+            if ((flags & (TRACE_TINT | TRACE_SHAPES)) == 0u || !isInVoxelVolume(cell)) {
+                if (cell == endCell) break;
+                continue;
+            }
+        } else {
+            tEnter = minOf(tMax);
+            if (tEnter >= len) break;
+            if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; }
+            else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; }
+            else { cell.z += stepDir.z; tMax.z += tDelta.z; }
+            if ((!testTint && cell == endCell) || !isInVoxelVolume(cell)) break;
 #ifdef VOXEL_RAY_STEP_DEBUG
-        voxelRayStepCount++;
+            voxelRayStepCount++;
 #endif
-        float tLeave = min(minOf(tMax), len);
-
-        int id = fetchVoxelBlockId(cell);
-        // 界面はセルの中にあるので、光線が板を横切れば端点のセルでも透過率を見る
-        if (lastCell && !isGlassPaneBlock(id)) break;
-        if (id != BLOCK_AIR) {
-            transmit *= voxelCellTransmittance(id, cell, fromVoxel, rdInv, tEnter, tLeave, flags);
-            if (maxOf(transmit) < TRACE_MIN_TRANSMITTANCE) return vec3(0.0);
         }
-        if (lastCell) break;
+        float tLeave = min(minOf(tMax), len);
+        int id = fetchVoxelBlockId(cell);
+        bool lastCell = cell == endCell;
+        if (id != BLOCK_AIR) {
+            if (firstCell && (flags & TRACE_SHAPES) != 0u && isShapeBlock(id)) {
+                float tHit;
+                vec3 n;
+                if (shapeIntersect(id, fr, rdInv, 0.0, tLeave, true, tHit, n)) return vec3(0.0);
+            }
+            // 界面はセルの中にあるので、光線が板を横切れば端点のセルでも透過率を見る
+            bool interior = !firstCell && !lastCell;
+            if (interior || (testTint && ((firstCell && id == BLOCK_WATER) || isGlassPaneBlock(id)))) {
+                transmit *= voxelCellTransmittance(id, cell, fromVoxel, rdInv, tEnter, tLeave, flags);
+                if (!firstCell && maxOf(transmit) < TRACE_MIN_TRANSMITTANCE) return vec3(0.0);
+            }
+        }
 
-        if (testEntities) {
+        if (lastCell) break;
+        if (testEntities && !firstCell) {
             float t0 = max(tEnter, entT0);
             float t1 = min(tLeave, entT1);
             if (t0 < t1) {

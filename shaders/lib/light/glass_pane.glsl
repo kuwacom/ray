@@ -66,16 +66,28 @@ GlassPaneRaySpan glassPaneRaySpan(vec3 ro, vec3 rdInv, vec2 x, vec2 z) {
     return GlassPaneRaySpan(maxOf(min(a, b)), farT[axis], axis);
 }
 
-bool glassPaneRayOverlaps(GlassPaneRaySpan span, float t0, float t1) {
-    return max(span.nearT, t0) < min(span.farT, t1);
-}
-
 bool glassPaneRayHit(ivec3 cell, vec3 origin, vec3 rdInv, float t0, float t1) {
-    uint links = glassPaneLinks(cell);
     vec3 ro = origin - vec3(cell);
+    vec3 lo = -ro * rdInv;
+    vec3 hi = (1.0 - ro) * rdInv;
+    t0 = max(t0, maxOf(min(lo, hi)));
+    t1 = min(t1, minOf(max(lo, hi)));
+    vec2 a = (GLASS_PANE_CENTER.x - ro.xz) * rdInv.xz;
+    vec2 b = (GLASS_PANE_CENTER.y - ro.xz) * rdInv.xz;
+    vec2 enter = max(min(a, b), vec2(t0));
+    vec2 leave = min(max(a, b), vec2(t1));
     // 柱を含む直交 2 本の箱。両方を通っても 1 セルの透過率は 1 回だけ掛ける
-    return glassPaneRayOverlaps(glassPaneRaySpan(ro, rdInv, glassPaneBounds(links, 0), GLASS_PANE_CENTER), t0, t1)
-        || glassPaneRayOverlaps(glassPaneRaySpan(ro, rdInv, GLASS_PANE_CENTER, glassPaneBounds(links, 2)), t0, t1);
+    if (maxOf(enter) < minOf(leave)) return true;
+    // 柱に当たらない区間は腕の片側にしかないので、実際に通る腕の隣だけを読む
+    if (enter.x < leave.x) {
+        int z = (enter.x >= leave.y) == (rdInv.z > 0.0) ? 1 : -1;
+        if (glassPaneConnects(cell + ivec3(0, 0, z))) return true;
+    }
+    if (enter.y < leave.y) {
+        int x = (enter.y >= leave.x) == (rdInv.x > 0.0) ? 1 : -1;
+        if (glassPaneConnects(cell + ivec3(x, 0, 0))) return true;
+    }
+    return false;
 }
 
 #endif
