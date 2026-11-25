@@ -321,11 +321,12 @@ void main() {
             sUv = viewToScreen(surfView + refrViewD * min(depthBelow / max(-refrDir.y, 0.05), WATER_REFRACT_D_DISTANCE)).xy;
             sValid = true;
         #endif
-            float sPath = WATER_SKY_PATH;
+            float sPath = 0.0;
             if (sValid) sValid = refractionInWater(sUv, d0, surfPlayer.y, true);
             if (sValid) {
                 float ds = texture(depthtex1, sUv).r;
-                if (ds < 1.0) {
+                sValid = ds < 1.0;
+                if (sValid) {
                     // 画面の点が屈折した光線の上にあるか (投影の平らな水底の仮定が外れた所・手前の物を拾わない)
                     vec3 rel = screenToPlayer(vec3(sUv, ds)) - surfPlayer;
                     float along = dot(rel, refrDir);
@@ -336,7 +337,9 @@ void main() {
             float wS = sValid ? waterRefractScreenWeight(texcoord, sUv) : 0.0;
             vec3 vColor = vec3(0.0);
             float vPath = WATER_SKY_PATH;
-            if (wS < 1.0 && waterRefractVoxel(surfPlayer, refrDir, floorPlayer, d1, lmT.y, vColor, vPath)) {
+            int vStatus = wS < 1.0 ? waterRefractVoxel(surfPlayer, refrDir, floorPlayer, d1, lmT.y, vColor, vPath) : WATER_VOXEL_OUTSIDE;
+            // 両方不明で窓内のときの着地は変えず、有限の床だけは未知の距離で吸収しない
+            if (vStatus == WATER_VOXEL_HIT || (vStatus == WATER_VOXEL_MISS && !sValid)) {
                 vec4 sColor = wS > 0.0 ? hdrFromStore(texture(colortex0, sUv)) : vec4(0.0);
                 behind = mix(vColor, sColor.rgb, wS);
                 behindExcess = behindSparkle(sColor) * wS;
@@ -346,7 +349,7 @@ void main() {
                 behindDir = refrDir;
                 refrDone = true;
             } else if (sValid) {
-                // ボクセルの範囲外 (遠景): 画面の像は 1 対 1 の対応なので端でも引き伸ばされない
+                // ボクセルで当たらなくても、画面の像は端で引き伸ばさずそのまま使える
                 vec4 sColor = hdrFromStore(texture(colortex0, sUv));
                 behind = sColor.rgb;
                 behindExcess = behindSparkle(sColor);

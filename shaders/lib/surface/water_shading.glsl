@@ -101,6 +101,10 @@ vec2 softClampRefractUv(vec2 uv, vec2 tuv) {
 }
 
 #if WATER_REFRACTION_MODE == 2
+const int WATER_VOXEL_OUTSIDE = -1;
+const int WATER_VOXEL_MISS = 0;
+const int WATER_VOXEL_HIT = 1;
+
 /*
  * 方式 D で画面の像を使う重み。屈折先 tuv がずれの向きの画面の端へ近いほど 0 (ボクセルの色) へ寄せる
  * ずれの小さい軸の端は関係しない (屈折のずれは大抵画面の下向きで、左右の端の像までぼかさないため)
@@ -118,18 +122,18 @@ float waterRefractScreenWeight(vec2 uv, vec2 tuv) {
  * (shadeSecondaryHitBorrowing)。それも無ければ、ボクセル反射と同じ照明の近似 (太陽の影の 1 タップ・雲影・floodfill・空, shadeSecondaryHit)
  * でブロックの平均の色の表を照らす。表の色は、この画素からまっすぐ見た水底の周りの平均との明るさの比で、画面の像との段を消す
  * (まっすぐ見た水底の像そのものを使うと、屈折先が画面に無い所が屈折していない像になる)
- * 戻り値 false = ボクセルの範囲外で分からない。true で何にも当たらなければ深い水 (pathLen = WATER_SKY_PATH, 色は 0)
+ * 窓内の無ヒットでも水の深さは分からないので、有限深度の画面ヒットと混ぜない
  */
-bool waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, float skyLm, out vec3 color, out float pathLen) {
+int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, float skyLm, out vec3 color, out float pathLen) {
     color = vec3(0.0);
     pathLen = WATER_SKY_PATH;
-    // 水面のすぐ下 (水のセル) から辿る。traceVoxelRay は始点のセルを判定しない
+    // 水面のすぐ下 (水のセル) から辿る。traceVoxelRay は始点セルの部分形状だけを判定する
     vec3 o = playerToVoxel(surfPlayer + dir * (0.02 + length(surfPlayer) * 0.002));
-    if (!isInVoxelVolume(o)) return false;
+    if (!isInVoxelVolume(o)) return WATER_VOXEL_OUTSIDE;
     vec3 hitVoxel, hitNormal;
     int hitBlock;
     if (!traceVoxelRay(o, dir, WATER_REFRACT_D_DISTANCE, hitVoxel, hitNormal, hitBlock)) {
-        return isInVoxelVolume(o + dir * WATER_REFRACT_D_DISTANCE);
+        return isInVoxelVolume(o + dir * WATER_REFRACT_D_DISTANCE) ? WATER_VOXEL_MISS : WATER_VOXEL_OUTSIDE;
     }
     vec3 hitPlayer = voxelToPlayer(hitVoxel);
     pathLen = distance(hitPlayer, surfPlayer);
@@ -144,7 +148,7 @@ bool waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, fl
     }
     if (wS >= 1.0) {
         color = screenColor;
-        return true;
+        return WATER_VOXEL_HIT;
     }
 
     /*
@@ -218,7 +222,7 @@ bool waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, fl
         }
     }
     color = mix(voxelColor, screenColor, wS);
-    return true;
+    return WATER_VOXEL_HIT;
 }
 #endif
 
