@@ -8,7 +8,7 @@
  * 遮蔽をトレースする。粗い面 (金属・氷) は、面の縁をレイの広がり (距離 x 粗さ) の分だけぼかす (セルの 4 近傍で縁までの距離を見る)
  *
  * - 太陽・月: 向きだけなので鏡像は 1 本。面の向き (±x ±z と上) ごとに、光の向きを面で鏡映した向きを辿る
- * - ブロックライト: ビンの明るい光源 REFLECTOR_BLOCKLIGHT_COUNT 個を、面の向き (±x ±z) ごとに面の位置で鏡映して辿る
+ * - ブロックライト: ビンの明るい光源 REFLECTOR_BLOCKLIGHT_COUNT 個を、面の向き (±x ±y ±z) ごとに面の位置で鏡映して辿る
  *   (光源の位置を面の位置で鏡映した点が、その面の鏡像の光源)
  * - 空の光の跳ね返しは持たない。金属・鉱物は GI (RSM・SSGI・ボクセル RT) が色の付いた拡散の照り返しとして既に出している
  */
@@ -479,6 +479,14 @@ vec3 reflectorFaceNormal(int k) {
 
 int reflectorFaceAxis(int k) { return k < 2 ? 0 : (k < 4 ? 2 : 1); }
 
+// ブロックライトの経路 c (光源 c / 6 と面の向き c % 6) の面の軸と、反射体の側 (受ける点・光源から見て軸の + か -)
+const int REFLECTOR_LIGHT_FACES = 6;
+int reflectorLightPathAxis(int c) {
+    int k = c % REFLECTOR_LIGHT_FACES;
+    return k < 2 ? 0 : (k < 4 ? 2 : 1);
+}
+float reflectorLightPathSide(int c) { return (c & 1) == 0 ? 1.0 : -1.0; }
+
 #if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
 // 面の点の太陽の可視率 (影マップを 1 回引く。面から離して自分の影を避ける)。範囲外は 1
 float reflectorSunVisibility(vec3 qPlayer, vec3 n) {
@@ -565,10 +573,8 @@ float reflectorPathWeight(ReflectorReceiver r, int p, int sunPaths, vec3 sunDir,
         float cosR = r.volume ? 1.0 : dot(r.N, sunDir - 2.0 * cosIn * n1);
         return cosR > REFLECTOR_MIN_COS ? sunLum * cosIn * cosR : 0.0;
     }
-    int k = (p - sunPaths) & 3;
-    int axis = k < 2 ? 0 : 2;
-    float side = (k & 1) == 0 ? 1.0 : -1.0;
-    return !r.volume && r.N[axis] * side < -0.99 ? 0.0 : lightW;
+    int c = p - sunPaths;
+    return !r.volume && r.N[reflectorLightPathAxis(c)] * reflectorLightPathSide(c) < -0.99 ? 0.0 : lightW;
 }
 
 // 平らな鏡の経路 (芯) の照度。r.split の受け手で reflectorLightAt が書く (光源の向きに垂直な面の照度と、明るさで重みを付けた光の来る向きの和)
@@ -586,7 +592,8 @@ vec3 reflectorCoreDirection = vec3(0.0);
  *   太陽は向きだけの光なので、鏡 2 の位置を知らなくても向きが決まり、受ける点 -> 鏡 1 (向き dir)、鏡 1 -> 鏡 2 (向き L1) と同じ面探しを区間ごとに回す。
  *   縦の面と上面のうち、向きの上で届く重みの最も大きい組だけを求める
  *   (乱数で選んで組の数を掛けると、2 枚目の鏡がある組を選んだ画素だけが明るい点になる。弱い組は捨てる)
- * - その後 ブロックライト。ビンの明るい REFLECTOR_BLOCKLIGHT_COUNT 個の光源 j と面の向き ±x ±z の組 (j x 4 + k)。面の位置で光源を鏡映した点が鏡像。
+ * - その後 ブロックライト。ビンの明るい REFLECTOR_BLOCKLIGHT_COUNT 個の光源 j と面の向き ±x ±z ±y の組 (j x 6 + k)。面の位置で光源を鏡映した点が鏡像。
+ *   上面・下面も鏡になる (設置光源の上下の面を外していたので、反射体の上や下に置いた光源の反射が出なかった)。
  *   光源が受信点と同じ側にある面だけが鏡になるので、面は受信点と光源の両方より先 (反射体の側) に置く。
  *   片面の光源 (点灯したかまど) は、光が当たる鏡の面の点 (反射点) が口の前にある時だけ光る (lightOneSidedGate)。
  *   鏡 2 枚の経路は持たない (鏡像の点が 2 枚の面の位置で決まり、面の組ごとに探すと光源 x 面 x 面の探しになる)
@@ -651,7 +658,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
     }
     for (int j = 0; j < REFLECTOR_BLOCKLIGHT_COUNT; j++) found += topIdx[j] >= 0 ? 1 : 0;
 #endif
-    int paths = sunPaths + found * 4;
+    int paths = sunPaths + found * REFLECTOR_LIGHT_FACES;
     int first = 0;
     int last = paths;
     float pickWeight = 1.0;
@@ -662,7 +669,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         for (int p = 0; p < paths; p++) {
             float lw = 0.0;
 #ifdef REFLECTOR_BLOCKLIGHT
-            if (p >= sunPaths) lw = topW[(p - sunPaths) >> 2];
+            if (p >= sunPaths) lw = topW[(p - sunPaths) / REFLECTOR_LIGHT_FACES];
 #endif
             total += reflectorPathWeight(r, p, sunPaths, sunDir, sunLum, chainW, lw);
         }
@@ -673,7 +680,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         for (int p = 0; p < paths; p++) {
             float lw = 0.0;
 #ifdef REFLECTOR_BLOCKLIGHT
-            if (p >= sunPaths) lw = topW[(p - sunPaths) >> 2];
+            if (p >= sunPaths) lw = topW[(p - sunPaths) / REFLECTOR_LIGHT_FACES];
 #endif
             float w = reflectorPathWeight(r, p, sunPaths, sunDir, sunLum, chainW, lw);
             if (w <= 0.0) continue;
@@ -733,11 +740,10 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         } else {
 #ifdef REFLECTOR_BLOCKLIGHT
             int c = p - sunPaths;
-            int k = c & 3;
-            L = lightBinLight(bin, uint(topIdx[c >> 2]));
+            L = lightBinLight(bin, uint(topIdx[c / REFLECTOR_LIGHT_FACES]));
             target = L.posRadius.xyz;
-            axis = k < 2 ? 0 : 2;
-            side = (k & 1) == 0 ? 1.0 : -1.0;
+            axis = reflectorLightPathAxis(c);
+            side = reflectorLightPathSide(c);
             n1[axis] = -side;
             // 2 区間目は鏡の点から光源までの遮蔽 (面探しなし)
             segments = 2;
