@@ -94,7 +94,8 @@ void main() {
     center.y = min(vPlayerPos[0].y, min(vPlayerPos[1].y, vPlayerPos[2].y));
     vec2 front = (vNormal[0].xz + vNormal[1].xz + vNormal[2].xz) / 12.0;
     WaterColumn column = readWaterColumn(center, center.xz + front);
-    vec2 slope = column.weight > 0.0 ? waterWarpSlope(waterShadowLightDir()) : vec2(0.0);
+    vec3 L = waterShadowLightDir();
+    vec2 slope = column.weight > 0.0 ? waterWarpSlope(L) : vec2(0.0);
 #endif
     for (int i = 0; i < 3; i++) {
         texcoord = vTexcoord[i];
@@ -102,7 +103,7 @@ void main() {
         normalPlayer = vNormal[i];
         vec3 p = vPlayerPos[i];
     #ifdef WATER_SHADOW_WARP
-        p = waterShadowEntityVertex(p, column, slope);
+        p = waterShadowColumnPoint(p, column, slope, waterColumnDepth(column, p.y), L);
     #endif
         vec3 clip = playerToShadowClip(p);
         gl_Position = vec4(distortShadowClip(clip), 1.0);

@@ -137,7 +137,7 @@ void main() {
 #ifdef WATER_LIGHT_COLUMNS
         if (blockId == BLOCK_WATER && rawBlockId != BLOCK_WATER_FLOWING && abs(normalPlayer.y) > 0.9
                 && (gl_VertexID & 3) == 0 && any(notEqual(at_midBlock.xyz, vec3(0.0)))) {
-            storeWaterColumn(playerPos, playerPos.xz + at_midBlock.xz / 64.0, normalPlayer.y > 0.0);
+            storeWaterColumn(playerPos, playerPos.xz + at_midBlock.xz / 64.0, normalPlayer.y > 0.0, skyLight);
         }
 #endif
 #ifdef GLASS_CAUSTIC_SPRITE
@@ -216,7 +216,7 @@ void main() {
         float h = waterColumnDepth(c, playerPos.y);
         if (h > 0.0) {
             vec3 L = waterShadowLightDir();
-            playerPos = waterShadowWarp(playerPos, waterWarpSlope(L), h * c.weight);
+            playerPos = waterShadowColumnPoint(playerPos, c, waterWarpSlope(L), h, L);
         #if defined SHADOW_BACK_FACE_LOD && (defined PROGRAM_SHADOW_SOLID || defined PROGRAM_SHADOW_FALLBACK)
             dropBack = renderStage == MC_RENDER_STAGE_TERRAIN_SOLID && dot(normalPlayer, waterRefractLightDir(L)) < 0.0;
         #endif

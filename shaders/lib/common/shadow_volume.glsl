@@ -78,7 +78,10 @@ vec3 sampleShadowVolume(vec3 playerPos, bool caustics, out float waterDepth) {
 #ifdef WATER_SHADOW_WARP
     WaterColumn c = readWaterColumn(p, p.xz);
     h = waterColumnDepth(c, p.y);
-    if (h > 0.0) p = waterShadowWarp(p, waterWarpSlope(waterShadowLightDir()), h * c.weight);
+    if (h > 0.0) {
+        vec3 L = waterShadowLightDir();
+        p = waterShadowColumnPoint(p, c, waterWarpSlope(L), h, L);
+    }
 #endif
     return sampleShadowVolumeScreen(playerPos, playerToShadowScreen(p), caustics, true, h, waterDepth);
 }

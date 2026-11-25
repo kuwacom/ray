@@ -119,7 +119,8 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
 #ifdef WATER_SHADOW_WARP
     vec2 slope = vec2(0.0);
     if (columnDepth > 0.0) {
-        slope = waterWarpSlope(waterShadowLightDir());
+        vec3 warpLight = waterShadowLightDir();
+        slope = waterShadowWaveSlope(playerPos, waterWarpSlope(warpLight), columnDepth, warpLight, column.sky);
         warped = waterShadowWarp(playerPos, slope, columnDepth * column.weight);
         biasNormal = waterShadowWarpNormal(geoNormal, slope * column.weight, columnDepth * column.weight);
     }

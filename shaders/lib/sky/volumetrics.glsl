@@ -346,7 +346,8 @@ vec3 marchWaterFog(vec3 dir, float endDist, float dither) {
     vec3 phaseDir = celestial.direction;
 #ifdef WATER_SHADOW_WARP
     phaseDir = waterRefractLightDir(celestial.direction);
-    vec2 warpSlope = waterWarpSlope(waterShadowLightDir());
+    vec3 warpLight = waterShadowLightDir();
+    vec2 warpSlope = waterWarpSlope(warpLight);
 #endif
     float phase = waterPhase(dot(dir, phaseDir));
     vec3 skyUp = shEvalIrradiance(vec3(0.0, 1.0, 0.0));
@@ -374,7 +375,7 @@ vec3 marchWaterFog(vec3 dir, float endDist, float dither) {
 #ifdef WATER_SHADOW_WARP
         WaterColumn c = readWaterColumn(p, p.xz);
         h = waterColumnDepth(c, p.y);
-        if (h > 0.0) warped = waterShadowWarp(p, warpSlope, h * c.weight);
+        if (h > 0.0) warped = waterShadowColumnPoint(p, c, warpSlope, h, warpLight);
 #endif
         vec3 shadowPos = playerToShadowScreen(warped);
         float column = vlWaterColumn(shadowPos);

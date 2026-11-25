@@ -36,6 +36,31 @@ vec2 waterWarpSlope(vec3 L) {
     return delta * min(1.0, WATER_WARP_MAX_SLOPE / max(length(delta), WATER_WARP_MAX_SLOPE));
 }
 
+// 水中の点を平らな水面に戻した位置で同じ長波長の法線を引き、書き手と受け手の影を一緒に動かす
+vec2 waterShadowWaveSlope(vec3 p, vec2 flatSlope, float h, vec3 L, float sky) {
+#ifdef WATER_WAVES
+    const int layer = 1;
+    const float waterWaveDepth = 4.0;
+    const float waterWaveMaxSlope = 0.10;
+    if (h > 0.0 && WATER_WAVE_HEIGHT > 0.0) {
+        vec3 flatDir = waterRefractLightDir(L);
+        vec2 tangent = flatDir.xz / flatDir.y;
+        vec2 entry = p.xz + cameraPosition.xz + h * tangent;
+        float tile = max(waterLayerTile(layer), WATER_LAYER0_TILE / WATER_LAYER_RATIO);
+        float height = waterKindMix(WATER_SEA_WAVE_HEIGHT, WATER_LAKE_WAVE_HEIGHT, WATER_RIVER_WAVE_HEIGHT);
+        float wind = WATER_WIND_SPEED * mix(WATER_SHELTER_WIND, 1.0, smoothstep(WATER_SHELTER_SKYLM.x, WATER_SHELTER_SKYLM.y, sky));
+        float amp = sqrt(waterSlopeDensity(wind) * log(WATER_LAYER_RATIO)) * WATER_WAVE_HEIGHT * height;
+        vec2 gradient = waterLayerTiled(entry, tile, WATER_LAYER_ANGLE[layer], WATER_LAYER_OFFSET[layer],
+            WATER_LAYER_MIRROR[layer], amp, frameTimeCounter / waterLayerPeriod(tile), 0.0).yz;
+        vec3 n = normalize(vec3(-gradient.x, 1.0, -gradient.y));
+        vec3 wave = -refract(-L, n, 1.0 / WATER_IOR);
+        vec2 change = wave.xz / max(wave.y, WATER_WARP_MIN_LY) - tangent;
+        return flatSlope - clamp(change, -waterWaveMaxSlope, waterWaveMaxSlope) * min(1.0, waterWaveDepth / h);
+    }
+#endif
+    return flatSlope;
+}
+
 vec3 waterShadowWarp(vec3 p, vec2 slope, float h) {
     p.xz -= slope * min(h, WATER_WARP_MAX_DEPTH);
     return p;
@@ -46,8 +71,8 @@ vec3 waterShadowWarpNormal(vec3 n, vec2 slope, float h) {
     return normalize(vec3(n.x, n.y - dot(slope, n.xz), n.z));
 }
 
-vec3 waterShadowEntityVertex(vec3 p, WaterColumn c, vec2 slope) {
-    return waterShadowWarp(p, slope, waterColumnDepth(c, p.y) * c.weight);
+vec3 waterShadowColumnPoint(vec3 p, WaterColumn c, vec2 slope, float h, vec3 L) {
+    return waterShadowWarp(p, waterShadowWaveSlope(p, slope, h, L, c.sky), h * c.weight);
 }
 #endif
 
@@ -56,7 +81,10 @@ vec3 waterShadowPoint(vec3 p, vec3 normal) {
 #ifdef WATER_SHADOW_WARP
     WaterColumn c = readWaterColumn(p, p.xz + normal.xz * WATER_WARP_COLUMN_PUSH);
     float h = waterColumnDepth(c, p.y);
-    if (h > 0.0) return waterShadowWarp(p, waterWarpSlope(waterShadowLightDir()), h * c.weight);
+    if (h > 0.0) {
+        vec3 L = waterShadowLightDir();
+        return waterShadowColumnPoint(p, c, waterWarpSlope(L), h, L);
+    }
 #endif
     return p;
 }

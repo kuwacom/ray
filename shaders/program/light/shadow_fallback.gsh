@@ -106,14 +106,15 @@ void main() {
 #endif
 
 #ifdef WATER_SHADOW_WARP
-    WaterColumn column = WaterColumn(0.0, 0.0, 0.0);
+    WaterColumn column = WaterColumn(0.0, 0.0, 0.0, 0.0);
+    vec3 L = waterShadowLightDir();
     vec2 slope = vec2(0.0);
     if (isEntity) {
         vec3 center = (vPlayerPos[0] + vPlayerPos[1] + vPlayerPos[2]) / 3.0;
         center.y = min(vPlayerPos[0].y, min(vPlayerPos[1].y, vPlayerPos[2].y));
         vec2 front = (vNormal[0].xz + vNormal[1].xz + vNormal[2].xz) / 12.0;
         column = readWaterColumn(center, center.xz + front);
-        if (column.weight > 0.0) slope = waterWarpSlope(waterShadowLightDir());
+        if (column.weight > 0.0) slope = waterWarpSlope(L);
     }
 #endif
     for (int i = 0; i < 3; i++) {
@@ -128,7 +129,11 @@ void main() {
         // 地形以外は揺れないので、エンティティの位置は shadow_entities.gsh で求めるものと同じ
         gl_Position = gl_in[i].gl_Position;
     #ifdef WATER_SHADOW_WARP
-        if (column.weight > 0.0) gl_Position = vec4(distortShadowClip(playerToShadowClip(waterShadowEntityVertex(vPlayerPos[i], column, slope))), 1.0);
+        if (column.weight > 0.0) {
+            vec3 p = vPlayerPos[i];
+            p = waterShadowColumnPoint(p, column, slope, waterColumnDepth(column, p.y), L);
+            gl_Position = vec4(distortShadowClip(playerToShadowClip(p)), 1.0);
+        }
     #endif
         EmitVertex();
     }

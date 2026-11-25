@@ -20,6 +20,7 @@ struct WaterColumn {
     float surface;
     float bottom;
     float weight;
+    float sky;
 };
 
 float decodeWaterColumnY(uint h) { return float(h) / WATER_COLUMN_SCALE + WATER_COLUMN_Y_ORIGIN; }
@@ -33,17 +34,17 @@ WaterColumn readWaterColumn(vec3 p, vec2 column) {
     int layer = (frameCounter + 1) & 1;
     float y = p.y + cameraPosition.y;
     uint top = lightBins.waterColumnTop[layer];
-    if (top == 0u || y >= decodeWaterColumnY(top)) return WaterColumn(0.0, 0.0, 0.0);
+    if (top == 0u || y >= decodeWaterColumnY(top)) return WaterColumn(0.0, 0.0, 0.0, 0.0);
     ivec2 c = ivec2(floor(column + getCameraFract().xz)) + getCameraBlock().xz - getPreviousCameraBlock().xz;
-    if (any(lessThan(c, ivec2(-WATER_LIGHT_REFRACTION_RANGE))) || any(greaterThanEqual(c, ivec2(WATER_LIGHT_REFRACTION_RANGE)))) return WaterColumn(0.0, 0.0, 0.0);
+    if (any(lessThan(c, ivec2(-WATER_LIGHT_REFRACTION_RANGE))) || any(greaterThanEqual(c, ivec2(WATER_LIGHT_REFRACTION_RANGE)))) return WaterColumn(0.0, 0.0, 0.0, 0.0);
     int i = layer * WATER_COLUMN_COUNT + waterColumnIndex(c);
     uint surface = lightBins.waterColumnSurface[i];
-    if (surface == 0u) return WaterColumn(0.0, 0.0, 0.0);
+    if (surface == 0u) return WaterColumn(0.0, 0.0, 0.0, 0.0);
     uint bottom = lightBins.waterColumnBottom[i];
     ivec2 edge = min(ivec2(WATER_LIGHT_REFRACTION_RANGE) + c, ivec2(WATER_LIGHT_REFRACTION_RANGE - 1) - c);
     float weight = smoothstep(0.0, WATER_COLUMN_EDGE, float(min(edge.x, edge.y)));
-    return WaterColumn(decodeWaterColumnY(surface) - cameraPosition.y,
-        decodeWaterColumnY(WATER_COLUMN_Y_MAX - bottom) - cameraPosition.y, weight);
+    return WaterColumn(decodeWaterColumnY(surface >> 8u) - cameraPosition.y,
+        decodeWaterColumnY(WATER_COLUMN_Y_MAX - bottom) - cameraPosition.y, weight, float(surface & 255u) / 255.0);
 }
 
 float waterColumnDepth(WaterColumn c, float y) {
@@ -51,14 +52,15 @@ float waterColumnDepth(WaterColumn c, float y) {
 }
 
 #ifdef SSBO_LIGHT_BINS_WRITE
-void storeWaterColumn(vec3 p, vec2 center, bool upper) {
+void storeWaterColumn(vec3 p, vec2 center, bool upper, float sky) {
     ivec2 c = ivec2(floor(center + getCameraFract().xz));
     if (any(lessThan(c, ivec2(-WATER_LIGHT_REFRACTION_RANGE))) || any(greaterThanEqual(c, ivec2(WATER_LIGHT_REFRACTION_RANGE)))) return;
     uint y = uint(clamp(round((p.y + cameraPosition.y - WATER_COLUMN_Y_ORIGIN) * WATER_COLUMN_SCALE), 1.0, float(WATER_COLUMN_Y_MAX - 1u)));
     int layer = frameCounter & 1;
     int i = layer * WATER_COLUMN_COUNT + waterColumnIndex(c);
     if (upper) {
-        atomicMax(lightBins.waterColumnSurface[i], y);
+        // 高さを優先し、同じ高さなら日陰でない面を使う
+        atomicMax(lightBins.waterColumnSurface[i], (y << 8u) | uint(round(sky * 255.0)));
         atomicMax(lightBins.waterColumnTop[layer], y);
     } else {
         atomicMax(lightBins.waterColumnBottom[i], WATER_COLUMN_Y_MAX - y);
