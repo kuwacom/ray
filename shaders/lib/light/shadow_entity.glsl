@@ -8,6 +8,7 @@
 #define LIGHT_SHADOW_ENTITY_GLSL
 
 //@include "/lib/common/uniforms.glsl"
+//@include "/lib/common/voxel_space.glsl"
 //@include "/lib/settings/capabilities.glsl"
 //@include "/lib/ids/entity_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
@@ -16,11 +17,21 @@
 //@include "/lib/light/entity_light.glsl"
 //@include "/lib/light/hand_pose.glsl"
 
+void voxelizeShadowEntity(vec3 p0, vec3 p1, vec3 p2, bool isPlayer, bool giOnly) {
+    voxelizeEntityTriangle(p0, p1, p2, isPlayer, giOnly);
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+    vec3 v0 = playerToVoxel(p0);
+    vec3 v1 = playerToVoxel(p1);
+    vec3 v2 = playerToVoxel(p2);
+    markGiEntityBounds(min(v0, min(v1, v2)), max(v0, max(v1, v2)), true);
+#endif
+}
+
 bool shadowBlockEntityTriangle(vec3 p0, vec3 p1, vec3 p2) {
     // 光るブロックエンティティ (エンダーチェスト・コンジット等) を三角形の重心で登録する
     injectBlockEntityLight((p0 + p1 + p2) / 3.0, blockEntityId);
 #ifdef LIGHT_ENTITY_OCCLUSION
-    voxelizeEntityTriangle(p0, p1, p2, false);
+    voxelizeShadowEntity(p0, p1, p2, false, false);
 #endif
 #ifdef BLOCK_ENTITY_SHADOWS
     return true;
@@ -55,11 +66,16 @@ bool shadowEntityTriangle(vec3 p0, vec3 p1, vec3 p2, vec2 uv0, vec2 uv1, vec2 uv
     bool ignored = entityId == ENTITY_NAME_TAG || entityId == ENTITY_SHADOW || entityId == ENTITY_BEAM
         || entLight == LIGHT_ENTITY_FLAME || entLight == LIGHT_ENTITY_LIGHTNING;
     bool voxelize = false;
+    bool giOnly = false;
 #ifdef LIGHT_PLAYER_OCCLUSION
     if (isPlayer) voxelize = true;
 #endif
 #ifdef LIGHT_ENTITY_OCCLUSION
     if (!isPlayer && entityId != ENTITY_ITEM && entityId != ENTITY_ITEM_FRAME) voxelize = true;
+    #ifdef GI_ENTITY_OCCLUSION_ACTIVE
+    giOnly = !isBlockEntity && entityId == ENTITY_ITEM_FRAME;
+    voxelize = voxelize || giOnly;
+    #endif
 #endif
     voxelize = voxelize && !ignored;
     // 手持ちのランタンはエンティティ ID が付かずに描かれるので、光る物を持つ手の近くなら外す (lib/light/hand_pose.glsl)
@@ -95,13 +111,13 @@ bool shadowEntityTriangle(vec3 p0, vec3 p1, vec3 p2, vec2 uv0, vec2 uv1, vec2 uv
      * 自分の退避はしない (一人称の手持ち光源が体のボクセルの中に入り、粗いサブセルで手の光が遮られるため)
      * 光る手持ちアイテム (たいまつ等) はその光源自身なので遮蔽物にしない
      */
-    if (voxelize && getItemLightIndex(currentRenderedItemId) == LIGHT_NONE) {
+    if (voxelize && (giOnly || getItemLightIndex(currentRenderedItemId) == LIGHT_NONE)) {
         vec4 tint = (c0 + c1 + c2) / 3.0;
-        bool stored = storeEntityTriangle(p0, p1, p2, uv0, uv1, uv2, tint, isPlayer);
-        if (!stored && !isPlayer) voxelizeEntityTriangle(p0, p1, p2, false);
+        bool stored = storeEntityTriangle(p0, p1, p2, uv0, uv1, uv2, tint, isPlayer, giOnly);
+        if (!stored && !isPlayer) voxelizeShadowEntity(p0, p1, p2, false, giOnly);
     }
 #else
-    if (voxelize) voxelizeEntityTriangle(p0, p1, p2, isPlayer);
+    if (voxelize) voxelizeShadowEntity(p0, p1, p2, isPlayer, giOnly);
 #endif
     return castShadow;
 }

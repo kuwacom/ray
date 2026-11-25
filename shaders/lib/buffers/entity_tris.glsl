@@ -5,7 +5,7 @@
  * クラスタ = ENTITY_TRI_CLUSTER 個の連続スロット, グループ = ENTITY_TRI_GROUP 個の連続スロット
  * AABB は 6 uint (min xyz, max xyz) の順序付き uint (entityTriOrderedFromFloat)。空は min = 0xFFFFFFFF, max = 0
  * atomicMin/Max を確実に通すため、ベクトルの成分ではなく uint の配列で持つ
- * 確保: 838672 バイト (shaders.properties の bufferObject.4)
+ * 確保: 857104 バイト (shaders.properties の bufferObject.4)
  * 既定は readonly。書くプログラム (begin・shadow_entities・shadow_block) は include の前に SSBO_ENTITY_TRIS_WRITE を定義する
  */
 #ifndef BUFFERS_ENTITY_TRIS_GLSL
@@ -22,17 +22,20 @@ const int ENTITY_TRI_CLUSTER = 8;
 const int ENTITY_TRI_GROUP = 128;
 const int ENTITY_TRI_MAX_CLUSTERS = ENTITY_TRI_MAX / ENTITY_TRI_CLUSTER;
 const int ENTITY_TRI_MAX_GROUPS = ENTITY_TRI_MAX / ENTITY_TRI_GROUP;
+const int GI_ENTITY_GRID_WIDTH = 48; // 最大の細かい窓は横 384、格子は幅 8 ブロック
+const int GI_ENTITY_GRID_COLS = GI_ENTITY_GRID_WIDTH * GI_ENTITY_GRID_WIDTH;
 
 struct EntityTriangle {
     vec3 v0; uint maskLo; // maskLo/Hi = 重心座標 8x8 格子のアルファ (bit = i + j*8, i は e1 方向)
     vec3 e1; uint maskHi;
-    vec3 e2; uint color;  // 不透明なセルのテクスチャ x 頂点色の平均 (sRGB の RGBA8、packUnorm4x8)。水の中の自分を屈折で描く色
+    vec3 e2; uint color;  // 不透明なセルのテクスチャ x 頂点色の平均 (sRGB の RGB8)。bit 31 = GI だけの遮蔽物
 };
 
 layout(std430, binding = 4) SSBO_ENTITY_TRIS_ACCESS buffer EntityTriangleBuffer {
     uint counts[4]; // 0 = プレイヤー, 1 = カメラ近傍, 2 = 遠方 の確保要求数 (容量超過を含む), 3 = 溢れ数
     uint groupBounds[ENTITY_TRI_MAX_GROUPS * 6];
     uint clusterBounds[ENTITY_TRI_MAX_CLUSTERS * 6];
+    uvec2 giEntityColumns[GI_ENTITY_GRID_COLS]; // Y を 32 bit に詰める。x = 三角形、y = 占有ボクセル
     EntityTriangle tris[]; // 要素数: ENTITY_TRI_MAX
 } entityTris;
 

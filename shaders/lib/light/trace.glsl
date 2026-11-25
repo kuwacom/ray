@@ -208,6 +208,65 @@ bool traceSubcells(uint mask, vec3 ro, vec3 dir, vec3 rdInv, ivec3 stepDir, floa
     return false;
 }
 
+#if defined GI_ENTITY_OCCLUSION_ACTIVE && (defined GI_RAW_ENTITY_RAYS || defined GI_REFLECTOR_ENTITY_RAYS)
+// 地形は呼び出し側が判定済み。細かい窓のレイの手前だけを辿り、体の色は照り返しに足さない
+bool traceGiEntityOcclusion(vec3 ro, uvec2 nearby, float start, vec3 dir, float endDist, float endInset) {
+    if (nearby == uvec2(0u)) return false;
+    uint flags = blockLightTraceFlags() & (TRACE_ENTITIES | TRACE_PLAYER);
+    float tEnd = min(endDist - endInset, GI_ENTITY_RANGE);
+#ifdef ENTITY_TRI_OCCLUSION
+    if (nearby.x != 0u && traceEntityTriangles(ro, dir, ENTITY_TRI_T_MIN, tEnd,
+            (flags & TRACE_PLAYER) != 0u, (flags & TRACE_ENTITIES) != 0u, true)) return true;
+#endif
+    if (nearby.y == 0u) return false;
+    if (endInset > 0.0) tEnd = min(endDist - TRACE_ENTITY_SKIP_START, tEnd);
+    float t = start;
+    if (t >= tEnd) return false;
+    ivec3 cell = ivec3(floor(ro + dir * t));
+    ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
+    vec3 tDelta = 1.0 / max(abs(dir), vec3(1e-7));
+    vec3 rdInv = vec3(stepDir) * tDelta;
+    vec3 tMax = (vec3(cell) + vec3(greaterThan(stepDir, ivec3(0))) - ro) * rdInv;
+    while (t < tEnd && isInVoxelVolume(cell)) {
+        float nextT = minOf(tMax);
+        if (t < nextT) {
+            uint raw = texelFetch(voxelEntitySampler, cell, 0).r;
+            uint mask = entityOccupancyForFlags(raw, flags);
+            if ((flags & TRACE_ENTITIES) != 0u) mask |= raw >> VOXEL_GI_ENTITY_SHIFT;
+            if (traceSubcells(mask, ro - vec3(cell), dir, rdInv, stepDir, t, min(nextT, tEnd))) return true;
+        }
+        t = nextT;
+        if (tMax.x == t) { cell.x += stepDir.x; tMax.x += tDelta.x; }
+        else if (tMax.y == t) { cell.y += stepDir.y; tMax.y += tDelta.y; }
+        else { cell.z += stepDir.z; tMax.z += tDelta.z; }
+    }
+    return false;
+}
+
+#ifdef GI_RAW_ENTITY_RAYS
+vec3 giEntityOrigin;
+uvec2 giEntityNearby;
+float giEntityStart;
+
+void setupGiEntityRays(vec3 originVoxel, bool entitySurface) {
+    giEntityOrigin = originVoxel;
+    giEntityNearby = giEntityCandidates(originVoxel);
+    giEntityStart = entitySurface ? TRACE_ENTITY_SKIP_START_ENTITY : ENTITY_TRI_T_MIN;
+}
+
+bool traceGiEntityOcclusion(vec3 dir, float endDist, float endInset) {
+    return traceGiEntityOcclusion(giEntityOrigin, giEntityNearby, giEntityStart, dir, endDist, endInset);
+}
+
+bool giEntityBlocksTo(vec3 hitPlayer) {
+    if (giEntityNearby == uvec2(0u)) return false;
+    vec3 delta = playerToVoxel(hitPlayer) - giEntityOrigin;
+    float len = length(delta);
+    return len > TRACE_NORMAL_OFFSET && traceGiEntityOcclusion(delta / len, len, TRACE_NORMAL_OFFSET);
+}
+#endif
+#endif
+
 /*
  * fromVoxel -> toVoxel の透過率 (rgb, 0 = 完全に遮られた)。光源ブロック自身・着色点のブロック自身では遮らない
  * ただし、水と部分形状は始点側、板の実体は両端で判定する
@@ -612,9 +671,9 @@ bool traceSkyCoarseSegment(vec3 o, vec3 dir, float tStart, float tEnd, bool far)
 #if VOXEL_FAR_RANGE > 0
         ivec3 farBase = q * ivec3(4, 2, 4);
         uint m = far ? texelFetch(voxelFarSampler, voxelFarTexel(farBase), 0).r
-                     : (isInVoxelVolume(lodTexel) ? texelFetch(voxelEntitySampler, lodTexel, 0).r >> VOXEL_LOD_SHIFT : 0u);
+                     : (isInVoxelVolume(lodTexel) ? (texelFetch(voxelEntitySampler, lodTexel, 0).r >> VOXEL_LOD_SHIFT) & 0xFFu : 0u);
 #else
-        uint m = isInVoxelVolume(lodTexel) ? texelFetch(voxelEntitySampler, lodTexel, 0).r >> VOXEL_LOD_SHIFT : 0u;
+        uint m = isInVoxelVolume(lodTexel) ? (texelFetch(voxelEntitySampler, lodTexel, 0).r >> VOXEL_LOD_SHIFT) & 0xFFu : 0u;
 #endif
         float tNext = minOf(tMax);
         /*

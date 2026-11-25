@@ -12,6 +12,7 @@
 // このプログラムで読み書きする image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_GI_RAW
 #define IMG_BLOCKLIGHT_RAW
+#define GI_REFLECTOR_ENTITY_RAYS
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/jitter.glsl"
@@ -186,6 +187,10 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, bool terrai
         vec3 hv, hn;
         int hb;
         if (!traceVoxelRay(r.xVox, dir, REFLECTOR_BOUNCE_DISTANCE, hv, hn, hb)) break;
+#if defined GI_ENTITY_OCCLUSION_ACTIVE && defined REFLECTOR_ENTITY_SHADOWS && defined REFLECTOR_BOUNCE && REFLECTOR_BOUNCES > 0
+        if (traceGiEntityOcclusion(r.xVox, giEntityCandidates(r.xVox), hop == 0 && !terrain ? TRACE_ENTITY_SKIP_START_ENTITY : ENTITY_TRI_T_MIN,
+                                   dir, distance(r.xVox, hv), 0.0)) break;
+#endif
         vec3 hp = voxelToPlayer(hv);
         throughput *= giSkyBounceAlbedo(readVoxelAlbedo(readVoxelBlock(ivec3(floor(hv - hn * VOXEL_HIT_INSET))), hb, hn));
 #ifdef CAUSTIC_TILE_BUFFER

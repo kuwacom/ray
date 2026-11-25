@@ -45,6 +45,39 @@ const float ENTITY_TRI_T_MIN = 0.01;
 // AABB の判定を少し太らせる (頂点の丸め誤差で縁の三角形を取りこぼさないため)
 const float ENTITY_TRI_AABB_PAD = 1e-3;
 
+const uint ENTITY_TRI_GI_ONLY = 0x80000000u;
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+const float GI_ENTITY_RANGE = 4.0;
+const float GI_ENTITY_GRID_CELL = 8.0;
+
+int giEntityColumnIndex(ivec3 cell) { return cell.z * GI_ENTITY_GRID_WIDTH + cell.x; }
+
+uvec2 giEntityCandidates(vec3 originVoxel) {
+    if (!isInVoxelVolume(originVoxel)) return uvec2(0u);
+    ivec3 cell = ivec3(originVoxel / GI_ENTITY_GRID_CELL);
+    return entityTris.giEntityColumns[giEntityColumnIndex(cell)] & (1u << uint(cell.y));
+}
+
+#ifdef SSBO_ENTITY_TRIS_WRITE
+// 受け面から GI_ENTITY_RANGE 以内のものだけを辿るので、遮蔽物の箱をその距離だけ広げて受け面の格子に印を付ける
+void markGiEntityBounds(vec3 lo, vec3 hi, bool subcells) {
+    ivec3 end = ivec3(vec3(VOXEL_SIZE) / GI_ENTITY_GRID_CELL) - 1;
+    float pad = GI_ENTITY_RANGE + (subcells ? 0.5 : ENTITY_TRI_AABB_PAD);
+    ivec3 a = max(ivec3(floor((lo - pad) / GI_ENTITY_GRID_CELL)), ivec3(0));
+    ivec3 b = min(ivec3(floor((hi + pad) / GI_ENTITY_GRID_CELL)), end);
+    if (a.y > b.y) return;
+    uint mask = (0xFFFFFFFFu << uint(a.y)) & (0xFFFFFFFFu >> uint(31 - b.y));
+    for (int z = a.z; z <= b.z; z++) {
+        for (int x = a.x; x <= b.x; x++) {
+            int index = giEntityColumnIndex(ivec3(x, 0, z));
+            if (subcells) atomicOr(entityTris.giEntityColumns[index].y, mask);
+            else atomicOr(entityTris.giEntityColumns[index].x, mask);
+        }
+    }
+}
+#endif
+#endif
+
 uint entityTriRegionStart(int region) {
     return region == 0 ? 0u : (region == 1 ? ENTITY_TRI_PLAYER_CAP : ENTITY_TRI_PLAYER_CAP + ENTITY_TRI_OTHER_CAP);
 }
@@ -113,7 +146,7 @@ void entityTriGrowBounds(bool group, uint index, vec3 lo, vec3 hi) {
  * 戻り値 false = 保持しなかった (遠すぎる・容量超過)。呼び出し側は占有ボクセルへ退避する
  * 透明・縮退・体積外の三角形は遮蔽物にならないので true (何もしない) を返す
  */
-bool storeEntityTriangle(vec3 p0, vec3 p1, vec3 p2, vec2 uv0, vec2 uv1, vec2 uv2, vec4 vertexColor, bool isPlayer) {
+bool storeEntityTriangle(vec3 p0, vec3 p1, vec3 p2, vec2 uv0, vec2 uv1, vec2 uv2, vec4 vertexColor, bool isPlayer, bool giOnly) {
     vec3 v0 = playerToVoxel(p0);
     vec3 v1 = playerToVoxel(p1);
     vec3 v2 = playerToVoxel(p2);
@@ -160,9 +193,13 @@ bool storeEntityTriangle(vec3 p0, vec3 p1, vec3 p2, vec2 uv0, vec2 uv1, vec2 uv2
         return false;
     }
     uint index = entityTriRegionStart(region) + slot;
-    entityTris.tris[index] = EntityTriangle(v0, mask.x, e1, mask.y, e2, packUnorm4x8(vec4(saturate(texColor * vertexColor.rgb), 1.0)));
+    uint color = packUnorm4x8(vec4(saturate(texColor * vertexColor.rgb), 0.0));
+    entityTris.tris[index] = EntityTriangle(v0, mask.x, e1, mask.y, e2, color | (giOnly ? ENTITY_TRI_GI_ONLY : 0u));
     entityTriGrowBounds(false, index / uint(ENTITY_TRI_CLUSTER), lo, hi);
     entityTriGrowBounds(true, index / uint(ENTITY_TRI_GROUP), lo, hi);
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+    markGiEntityBounds(lo, hi, false);
+#endif
     return true;
 }
 
@@ -171,6 +208,9 @@ void clearEntityTriangles(uint i) {
     if (i < uint(ENTITY_TRI_MAX_CLUSTERS * 6)) entityTris.clusterBounds[i] = (i % 6u) < 3u ? 0xFFFFFFFFu : 0u;
     if (i < uint(ENTITY_TRI_MAX_GROUPS * 6)) entityTris.groupBounds[i] = (i % 6u) < 3u ? 0xFFFFFFFFu : 0u;
     if (i < 4u) entityTris.counts[i] = 0u;
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+    if (i < uint(GI_ENTITY_GRID_COLS)) entityTris.giEntityColumns[i] = uvec2(0u);
+#endif
 }
 #endif
 
@@ -197,7 +237,7 @@ bool entityTriRayBox(bool group, uint index, vec3 ro, vec3 rdInv, float t0, floa
 }
 
 // Möller-Trumbore (両面)。透明なセルに当たった場合は外れ。戻り値は当たった距離 (外れは負)
-float entityTriHitT(uint index, vec3 ro, vec3 dir, float t0, float t1) {
+float entityTriHitT(uint index, vec3 ro, vec3 dir, float t0, float t1, bool includeGiOnly) {
     EntityTriangle tri = entityTris.tris[index];
     vec3 p = cross(dir, tri.e2);
     float det = dot(tri.e1, p);
@@ -211,6 +251,9 @@ float entityTriHitT(uint index, vec3 ro, vec3 dir, float t0, float t1) {
     if (b < 0.0 || a + b > 1.0) return -1.0;
     float t = dot(tri.e2, q) * inv;
     if (t < t0 || t > t1) return -1.0;
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+    if (!includeGiOnly && (tri.color & ENTITY_TRI_GI_ONLY) != 0u) return -1.0;
+#endif
     ivec2 c = min(ivec2(vec2(a, b) * 8.0), ivec2(7));
     if (c.x + c.y > 7) c.y = 7 - c.x;
     int bit = c.x + c.y * 8;
@@ -218,13 +261,11 @@ float entityTriHitT(uint index, vec3 ro, vec3 dir, float t0, float t1) {
     return (word & (1u << uint(bit & 31))) != 0u ? t : -1.0;
 }
 
-bool entityTriHit(uint index, vec3 ro, vec3 dir, float t0, float t1) { return entityTriHitT(index, ro, dir, t0, t1) >= 0.0; }
-
 /*
  * ボクセル空間のレイ ro + dir * t (dir は単位ベクトル) が区間 [t0, t1] でエンティティの三角形に当たるか
  * player: 自分 (current_player) の三角形, others: それ以外のエンティティの三角形
  */
-bool traceEntityTriangles(vec3 ro, vec3 dir, float t0, float t1, bool player, bool others) {
+bool traceEntityTriangles(vec3 ro, vec3 dir, float t0, float t1, bool player, bool others, bool includeGiOnly) {
     if (t1 <= t0) return false;
     vec3 rdInv = sign(dir + 1e-20) / max(abs(dir), vec3(1e-7));
     for (int region = 0; region < 3; region++) {
@@ -240,12 +281,16 @@ bool traceEntityTriangles(vec3 ro, vec3 dir, float t0, float t1, bool player, bo
                 if (!entityTriRayBox(false, c, ro, rdInv, t0, t1)) continue;
                 uint cEnd = min(gEnd, (c + 1u) * uint(ENTITY_TRI_CLUSTER));
                 for (uint i = c * uint(ENTITY_TRI_CLUSTER); i < cEnd; i++) {
-                    if (entityTriHit(i, ro, dir, t0, t1)) return true;
+                    if (entityTriHitT(i, ro, dir, t0, t1, includeGiOnly) >= 0.0) return true;
                 }
             }
         }
     }
     return false;
+}
+
+bool traceEntityTriangles(vec3 ro, vec3 dir, float t0, float t1, bool player, bool others) {
+    return traceEntityTriangles(ro, dir, t0, t1, player, others, false);
 }
 
 /*
@@ -270,7 +315,7 @@ uint traceEntityTrianglesClosest(vec3 ro, vec3 dir, float t0, float t1, int regi
             if (!entityTriRayBox(false, c, ro, rdInv, t0, tHit)) continue;
             uint cEnd = min(gEnd, (c + 1u) * uint(ENTITY_TRI_CLUSTER));
             for (uint i = c * uint(ENTITY_TRI_CLUSTER); i < cEnd; i++) {
-                float t = entityTriHitT(i, ro, dir, t0, tHit);
+                float t = entityTriHitT(i, ro, dir, t0, tHit, false);
                 if (t >= 0.0) {
                     tHit = t;
                     best = i;
