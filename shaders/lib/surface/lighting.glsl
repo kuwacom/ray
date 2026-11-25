@@ -484,9 +484,14 @@ vec3 emissiveShapeRadiance(int id, uint part, vec3 local, vec3 normal, vec3 albe
 }
 #endif
 
+// SSR が画面の発光画素に当たった時の像の倍率 (gain = emissiveImageGain)。ローブを渡す距離の外は従来どおり (ローブと二重にしない)
+float emissiveHitGain(ivec2 t, float gain, float hitDist) {
+    return readGBufferEmission(t) > 0.0 ? mix(1.0, gain, emissiveReflectionOwnership(hitDist)) : 1.0;
+}
+
 vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm, bool useSceneColor
 #if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
-        , bool emissive, bool shadeWorld, out float hitDist, out bool hitEmissive
+        , bool emissive, bool shadeWorld, float emissiveGain, out float hitDist, out bool hitEmissive
 #endif
 ) {
     vec3 hitVoxel, hitNormal;
@@ -546,9 +551,9 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         // 細い物では同じ平面だけでは隣のブロックの画素を借り得る。セルも一致した画面色だけを使う
         if (voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer)
                 && all(equal(playerToVoxelCell(scenePlayer - hitNormal * VOXEL_HIT_INSET), hitCell))) {
-            return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb), weight);
+            return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb) * (readGBufferEmission(t) > 0.0 ? emissiveGain : 1.0), weight);
         }
-        return vec4(emissiveShapeRadiance(hitBlock, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo), weight);
+        return vec4(emissiveShapeRadiance(hitBlock, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo) * emissiveGain, weight);
     }
 #endif
     if (voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer)) {

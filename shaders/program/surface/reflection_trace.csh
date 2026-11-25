@@ -241,6 +241,9 @@ void main() {
     float reflLen = fogRenderDistance();
 #if REFLECTIONS >= 2
     bool emissive = false;
+    // 像の倍率 (emissiveImageGain) と、それを掛けた当たりだけ上げる粗い反射の明るさの上限
+    float imageGain = 1.0;
+    float clampGain = 1.0;
 #endif
 
     if (s.perceptualRoughness < SSR_ROUGHNESS_LIMIT || waterRough) {
@@ -262,6 +265,9 @@ void main() {
                 readSurfaceExtra(texel, pomShadow, puddle);
                 emissive = puddle >= 0.5 && emissiveReflectionReceiver(dist, unpack2x8(texelFetch(colortex2, texel, 0).a).x);
             }
+            // 合成が掛ける F と同じ材質の屈折率 (水たまりは水)
+            float ior = s.materialId == MAT_ICE ? ICE_IOR : s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS ? GLASS_IOR : WATER_IOR;
+            if (emissive) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
         }
 #if REFLECTIONS == 3
         // 画面端で SSR を薄める先は空ではなくボクセルのレイにする。空へ溶かすと洞窟 (スカイライト 0) では
@@ -282,7 +288,7 @@ void main() {
             vec3 origin = voxelRayOrigin(playerPos, Ng);
             float voxelLen;
             bool hitEmissive;
-            vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, emissive, shadeWorld, voxelLen, hitEmissive);
+            vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, emissive, shadeWorld, imageGain, voxelLen, hitEmissive);
             if (v.a > 0.0) {
                 vec3 point = origin + R * voxelLen;
                 voxelLen = distance(point, playerPos);
@@ -293,13 +299,22 @@ void main() {
                     if (hitEmissive && found && voxelLen + REFLECT_LIGHT_SSR_TOLERANCE < screenLen) edge *= 1.0 - v.a;
                     radiance = mix(radiance, v.rgb, v.a);
                     reflLen = hitEmissive ? mix(reflLen, voxelLen, v.a) : 0.5 * voxelDist;
+                    if (hitEmissive) clampGain = imageGain;
                     found = true;
                 }
             }
         }
 #endif
         if (edge > 0.0) {
-            radiance = mix(radiance, hdrFromStore(textureLod(colortex0, hit.xy, 0.0).rgb), edge);
+            vec3 screenRadiance = hdrFromStore(textureLod(colortex0, hit.xy, 0.0).rgb);
+#if REFLECTIONS >= 2
+            if (emissive) {
+                float hitGain = emissiveHitGain(ivec2(hit.xy * viewSize()), imageGain, screenLen);
+                screenRadiance *= hitGain;
+                clampGain = max(clampGain, hitGain);
+            }
+#endif
+            radiance = mix(radiance, screenRadiance, edge);
             reflLen = mix(reflLen, screenLen, edge);
         }
         // 何にも当たらず空へ抜けた鏡面の反射は、同じ方向の空の画素 (雲込み) を映す。空は無限遠なので面の位置によらず
@@ -319,6 +334,9 @@ void main() {
 
     if (s.perceptualRoughness >= MIRROR_ROUGHNESS) {
         float maxLum = REFLECTION_MAX_EXPOSED / getExposure();
+#if REFLECTIONS >= 2
+        maxLum *= clampGain;
+#endif
         float lum = luminance(radiance);
         if (lum > maxLum) radiance *= maxLum / lum;
     }

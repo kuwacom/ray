@@ -15,6 +15,7 @@ const float REFLECT_LIGHT_NEAR = 10.0;
 const float REFLECT_LIGHT_RANGE = 12.0;
 const float REFLECT_LIGHT_RECEIVER_RANGE = 24.0;
 const float REFLECT_LIGHT_SSR_TOLERANCE = 0.08;
+const float REFLECT_LIGHT_MIN_FRESNEL = 0.01;
 
 bool emissiveReflectionReceiver(float dist, float blockLm) {
     return blockLm > 0.0 && dist < REFLECT_LIGHT_RECEIVER_RANGE;
@@ -23,6 +24,14 @@ bool emissiveReflectionReceiver(float dist, float blockLm) {
 float emissiveReflectionOwnership(float lightDist) {
     return 1.0 - smoothstep(REFLECT_LIGHT_NEAR, REFLECT_LIGHT_RANGE, lightDist);
 }
+
+/*
+ * ローブを渡した光源の像に掛ける倍率 (合成でフレネル F を掛けると、見えている発光体と同じ明るさになる)
+ * 見えている発光は露出の -0.45 乗で抑えてあり (getVisibleEmissionLuminance)、それに F (氷 0.018、水 0.02) だけ掛けた像は
+ * 夜に露出後 0.1 前後で、氷や波の背景に埋もれた。照度から求めた放射輝度に F を掛けた物理の像はこの倍率でもまだ数十倍上なので、
+ * 見えている発光体の明るさで頭を抑える
+ */
+float emissiveImageGain(float fresnel) { return 1.0 / max(fresnel, REFLECT_LIGHT_MIN_FRESNEL); }
 
 bool hasEmissiveReflectionShape(int light, uint flags) {
     return (flags & LIGHT_FLAG_OCCLUDES) != 0u || light == LIGHT_END_ROD

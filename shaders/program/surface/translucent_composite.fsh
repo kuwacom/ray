@@ -148,9 +148,7 @@ layout(location = 0) out vec4 outColor;
 // r = 半透明の不透明度。composite19 のビーコンの光線が読む (colortex4 は composite2 の後に光芒が使う)
 layout(location = 1) out vec4 outTranslucentAlpha;
 
-const float GLASS_IOR = 1.5;
 const float GLASS_F0 = 0.04;
-const float ICE_IOR = 1.31;
 const float THICK_TRANSLUCENT_REFRACTION = 0.02; // 氷・スライムの屈折の UV オフセット
 const float GLASS_TINT_STRENGTH = 0.65;        // 透過色の濃さ (1 で tints 表そのまま)
 
@@ -500,7 +498,13 @@ void main() {
         float roughness = translucentRoughness(matT);
         vec3 R = reflect(-V, N);
         vec3 refl = reflectionAt(texel, dist, R, lmT.y, roughness, vec3(0.0));
-        if (roughness < MIRROR_ROUGHNESS) refl = mirrorReflection(refl, surfView, surfPlayer, N, R, dist, false, false, dither);
+        if (roughness < MIRROR_ROUGHNESS) {
+            float emissiveGain = 1.0;
+#if REFLECTIONS >= 2
+            if (lp.emissiveReflection) emissiveGain = emissiveImageGain(F);
+#endif
+            refl = mirrorReflection(refl, surfView, surfPlayer, N, R, dist, false, false, dither, emissiveGain);
+        }
 #ifdef CAMERA_PL
         refl *= polarizerReflection(V, N, ior);
 #endif

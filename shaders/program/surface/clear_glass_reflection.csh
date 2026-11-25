@@ -137,14 +137,18 @@ void main() {
     vec4 hit = traceReflectionHit(viewPos, p, N, R, dist, mirrorTraceDistance(), false, false, noise);
     bool found = hit.w > 0.5;
     float screenLen = found ? distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), p) : fogRenderDistance();
+    bool lit = (data & 1u) != 0u;
+    float F = fresnelDielectric(dot(N, V), GLASS_IOR);
+    float imageGain = emissiveImageGain(F);
     vec3 refl = hit.z > 0.0 ? reflectionHitRadiance(hit.xy) * hit.z : vec3(0.0);
+    if (lit && hit.z > 0.0) refl *= emissiveHitGain(ivec2(hit.xy * viewSize()), imageGain, screenLen);
     float rayLen = screenLen;
-    if ((data & 1u) != 0u) {
+    if (lit) {
         vec3 origin = voxelRayOrigin(p, N);
         float voxelLen;
         bool hitEmissive;
         vec4 v = traceVoxelRadiance(origin, R, min(REFLECT_LIGHT_RANGE, screenLen + REFLECT_LIGHT_SSR_TOLERANCE), sky,
-            true, true, false, voxelLen, hitEmissive);
+            true, true, false, imageGain, voxelLen, hitEmissive);
         if (v.a > 0.0) {
             voxelLen = distance(origin + R * voxelLen, p);
             if (voxelLen <= screenLen + REFLECT_LIGHT_SSR_TOLERANCE) {
@@ -163,12 +167,11 @@ void main() {
         return;
     }
     if (isEyeInWater == 0) refl = applyReflectionFog(refl, p, R, dist, rayLen);
-    const float GLASS_IOR = 1.5;
     const float CLEAR_GLASS_FADE_START = 20.0;
 #ifdef CAMERA_PL
     refl *= polarizerReflection(V, N, GLASS_IOR);
 #endif
-    refl *= fresnelDielectric(dot(N, V), GLASS_IOR) * (1.0 - smoothstep(CLEAR_GLASS_FADE_START, REFLECT_LIGHT_RECEIVER_RANGE, dist));
+    refl *= F * (1.0 - smoothstep(CLEAR_GLASS_FADE_START, REFLECT_LIGHT_RECEIVER_RANGE, dist));
     imageStore(STORE_CLEAR_GLASS_SPECULAR, low, vec4(hdrToStore(refl), -viewPos.z));
 #endif
 }
