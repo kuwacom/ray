@@ -41,6 +41,19 @@ PANEL_CLOSED_FIRST = 392      # 閉じたドア 392-395 (板の側) と閉じた
 LIGHT_FACING_STRIDE = 256     # 向きのある光源ブロックの ID = 1000 + 256 x 向き (1 東 2 南 3 西) + 光源インデックス。北は向きなしと同じ ID
 LIGHT_FACING_LAST = LIGHT_ID_BASE + 3 * LIGHT_FACING_STRIDE + LIGHT_BLOCK_LAST
 FACINGS = ["north", "east", "south", "west"]  # 時計回り (上から見て)。ID の向きの番号と同じ順
+# 映り込み用の形の状態。照明 (位置・色・片面フラグ) には元の光源番号を使う
+LIGHT_MODEL_STATES = (
+    (1900, "END_ROD_DOWN", 18, "end_rod:facing=down"),
+    (1901, "END_ROD_NORTH", 18, "end_rod:facing=north"),
+    (1902, "END_ROD_EAST", 18, "end_rod:facing=east"),
+    (1903, "END_ROD_SOUTH", 18, "end_rod:facing=south"),
+    (1904, "END_ROD_WEST", 18, "end_rod:facing=west"),
+    (1905, "LANTERN_HANGING", 5, "lantern:hanging=true"),
+    (1906, "TORCH_WALL_NORTH", 1, "wall_torch:facing=north"),
+    (1907, "TORCH_WALL_EAST", 1, "wall_torch:facing=east"),
+    (1908, "TORCH_WALL_SOUTH", 1, "wall_torch:facing=south"),
+    (1909, "TORCH_WALL_WEST", 1, "wall_torch:facing=west"),
+)
 
 
 def with_state(blocks: list[str], state: str) -> list[str]:
@@ -114,7 +127,7 @@ _DECOR = "DECOR_LIGHT_BRIGHTNESS, DECOR_LIGHT_LEVEL, 0.5, LT_CENTER, 0.0, LT_OCC
 
 LIGHTS: list[Light] = [
     Light(1, "LIGHT_TORCH", "torch", f"fire, 1.0, 14.0, 0.08, {_V}, 0.6, 0u",
-          blocks=_lit("torch", "wall_torch"), items=_lit("torch"), kind="torch"),
+          blocks=_lit("torch"), items=_lit("torch"), kind="torch"),
     Light(2, "LIGHT_SOUL_TORCH", "soul torch", f"SOUL_SRGB, 0.8, 10.0, 0.08, {_V}, 0.4, 0u",
           blocks=_lit("soul_torch", "soul_wall_torch"), items=_lit("soul_torch"), kind="torch"),
     Light(3, "LIGHT_REDSTONE_TORCH", "redstone torch", f"vec3(1.0, 0.25, 0.15), 0.6, 7.0, 0.06, {_V}, 0.0, 0u",
@@ -122,7 +135,7 @@ LIGHTS: list[Light] = [
     Light(4, "LIGHT_COPPER_TORCH", "copper torch", f"COPPER_FLAME_SRGB, 0.9, 14.0, 0.08, {_V}, 0.5, 0u",
           blocks=_lit("copper_torch", "copper_wall_torch"), items=_lit("copper_torch"), kind="torch"),
     Light(5, "LIGHT_LANTERN", "lantern", f"fire, 1.0, 15.0, 0.15, {_LAMP}, 0.3, 0u",
-          blocks=_lit("lantern"), items=_lit("lantern"), mask="lantern", kind="lantern"),
+          blocks=_lit("lantern:hanging=false"), items=_lit("lantern"), mask="lantern", kind="lantern"),
     Light(6, "LIGHT_SOUL_LANTERN", "soul lantern", f"SOUL_SRGB, 0.8, 10.0, 0.15, {_LAMP}, 0.2, 0u",
           blocks=_lit("soul_lantern"), items=_lit("soul_lantern"), mask="soul_lantern", kind="lantern"),
     Light(7, "LIGHT_COPPER_LANTERN", "copper lantern", f"COPPER_FLAME_SRGB, 0.9, 15.0, 0.15, {_LAMP}, 0.3, 0u",
@@ -148,7 +161,7 @@ LIGHTS: list[Light] = [
     Light(17, "LIGHT_MAGMA_BLOCK", "magma block", "vec3(1.0, 0.40, 0.15), 0.8, 3.0, 0.5, LT_CENTER, 0.1, LT_OCC",
           blocks=_lit("magma_block"), items=_lit("magma_block"), reach="minor"),
     Light(18, "LIGHT_END_ROD", "end rod", "vec3(0.95, 0.90, 1.0), 0.9, 14.0, 0.1, LT_CENTER, 0.0, 0u",
-          blocks=_lit("end_rod"), items=_lit("end_rod")),
+          blocks=_lit("end_rod:facing=up"), items=_lit("end_rod")),
     Light(19, "LIGHT_BEACON", "beacon", "vec3(0.85, 0.95, 1.0), 1.2, 15.0, 0.4, LT_CENTER, 0.0, 0u",
           blocks=_lit("beacon"), items=_lit("beacon"), kind="beacon"),
     Light(20, "LIGHT_CONDUIT", "conduit", "vec3(0.60, 0.90, 1.0), 1.0, 15.0, 0.2, LT_CENTER, 0.0, 0u",

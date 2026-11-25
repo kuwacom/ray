@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from id_tables import (  # noqa: E402
     BLOCK_CONSTS, COLOR_BAND_FIRST, COLOR_BAND_LAST, COLORS, COPPER_PREFIX, ENTITIES, ENTITY_LIGHT_ID_BASE, LIGHT_BLOCK_LAST,
     BARS_FIRST, FACINGS, FENCE_FIRST, WALL_FIRST, LIGHT_ENTITY_FIRST, LIGHT_ENTITY_LAST, LIGHT_FACING_LAST, LIGHT_FACING_STRIDE, LIGHT_ID_BASE, LIGHT_ITEM_FIRST,
-    LIGHT_ITEM_LAST, LIGHTS, Light, PANEL_CLOSED_FIRST, PANEL_OPEN_FIRST, STAIRS_FIRST, STAIRS_INNER_FIRST, with_state,
+    LIGHT_ITEM_LAST, LIGHT_MODEL_STATES, LIGHTS, Light, PANEL_CLOSED_FIRST, PANEL_OPEN_FIRST, STAIRS_FIRST, STAIRS_INNER_FIRST, with_state,
     ENTITY_METAL_BASE, ITEMLESS_METAL_BLOCKS, METAL_ENTITIES, METAL_GATE_STRIDE, METAL_GATES, METAL_ITEMS, METAL_LIGHT_ITEMS,
     metal_blocks,
 )
@@ -368,13 +368,19 @@ def render_albedo_glsl(colors: dict[str, list[int]], tops: dict[str, list[int]],
     top_by_id: dict[int, Rgb] = {}
     for bid, _, names in all_blocks():
         # 向きのある光源の東・南・西は向きなしと同じ色 (blockAlbedoBaseId で引く)
-        if LIGHT_ID_BASE + 255 < bid <= LIGHT_FACING_LAST:
+        if LIGHT_ID_BASE + 255 < bid < COLOR_BAND_FIRST:
             continue
         if bid == NON_OCCLUDING_ID:
             names = names + [n for _, _, ns in DYED_PROPS for n in ns]
         if bid == GLOSSY_ID:
             names = names + [n for _, _, ns in GLAZED_PROPS for n in ns]
         known = [n.split(":")[0] for n in names if n.split(":")[0] in colors]
+        # モデルの状態を分けても、従来の光源と同じブロックの平均色を使う
+        for _, _, index, state in LIGHT_MODEL_STATES:
+            if bid == LIGHT_ID_BASE + index:
+                name = state.split(":")[0]
+                if name in colors and name not in known:
+                    known.append(name)
         if known:
             by_id[bid] = mean_srgb([colors[n] for n in known])
             top = mean_srgb([tops.get(n, colors[n]) for n in known])
@@ -423,7 +429,7 @@ def render_albedo_glsl(colors: dict[str, list[int]], tops: dict[str, list[int]],
         "",
         "// 向きのある光源の ID (東・南・西) は向きなしの ID の色を使う",
         "int blockAlbedoBaseId(int id) {",
-        "    return (id > BLOCK_LIGHT_BASE + 255 && id <= BLOCK_LIGHT_LAST) ? BLOCK_LIGHT_BASE + ((id - BLOCK_LIGHT_BASE) & 255) : id;",
+        "    return (id > BLOCK_LIGHT_BASE + 255 && id <= BLOCK_LIGHT_LAST) ? BLOCK_LIGHT_BASE + ((id - BLOCK_LIGHT_BASE) & 255) : blockLightModelBaseId(id);",
         "}",
         "",
         "uint blockAlbedoPacked(int id) {",
@@ -467,6 +473,7 @@ def light_block_entries() -> list[Entry]:
             out.append((LIGHT_ID_BASE + light.index, light.title, list(light.blocks)))
         for k, (title, names) in enumerate(light.variants):
             out.append((LIGHT_ID_BASE + light.index + k, title, list(names)))
+    out.extend((bid, state.replace(":", " "), [state]) for bid, _, _, state in LIGHT_MODEL_STATES)
     return out
 
 
@@ -665,6 +672,7 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]]) -> str:
         " *   400-432  : 染めたブロックエンティティ (ベッド・シュルカーボックス。blockEntityId でだけ来る)",
         f" *   {LIGHT_ID_BASE + 1}-{LIGHT_ID_BASE + LIGHT_ENTITY_LAST}: 光源 (光源インデックス = id - {LIGHT_ID_BASE}, lib/ids/light_ids.glsl)",
         f" *   {LIGHT_ID_BASE + LIGHT_FACING_STRIDE + 1}-{LIGHT_FACING_LAST}: 向きのある光源の東・南・西 (id - {LIGHT_ID_BASE} = 256 x 向き + 光源インデックス)",
+        f" *   {LIGHT_MODEL_STATES[0][0]}-{LIGHT_MODEL_STATES[-1][0]}: 反射用の光源の形と向き (照明は元の光源番号)",
         f" *   {COLOR_BAND_FIRST}-{COLOR_BAND_LAST}: 色の付いた固体 (完全遮蔽。上の帯に無いブロックを平均の色ごとにまとめたもの。色は lib/ids/block_albedo.glsl)",
         f" * ボクセルには下位 12bit しか入らないので {COLOR_BAND_LAST} を超える ID は作らない",
         " */",
@@ -678,6 +686,14 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]]) -> str:
         else:
             _, width, name, value, comment, _in_table = row
             lines.append(trailing(f"const int {name} = {value};", width, comment))
+    lines += ["", *(f"const int BLOCK_LIGHT_MODEL_{name} = {bid};" for bid, name, _, _ in LIGHT_MODEL_STATES),
+              "", "int blockLightModelBaseId(int id) {"]
+    for index in dict.fromkeys(index for _, _, index, _ in LIGHT_MODEL_STATES):
+        names = [name for _, name, i, _ in LIGHT_MODEL_STATES if i == index]
+        test = f"id == BLOCK_LIGHT_MODEL_{names[0]}" if len(names) == 1 else (
+            f"id >= BLOCK_LIGHT_MODEL_{names[0]} && id <= BLOCK_LIGHT_MODEL_{names[-1]}")
+        lines.append(f"    if ({test}) return {LIGHT_ID_BASE + index};")
+    lines += ["    return id;", "}"]
     lines += render_color_kinds(colored)
     lines += ["", "#endif", ""]
     return "\n".join(lines)

@@ -13,6 +13,7 @@
  *   400-432  : 染めたブロックエンティティ (ベッド・シュルカーボックス。blockEntityId でだけ来る)
  *   1001-1255: 光源 (光源インデックス = id - 1000, lib/ids/light_ids.glsl)
  *   1257-1895: 向きのある光源の東・南・西 (id - 1000 = 256 x 向き + 光源インデックス)
+ *   1900-1909: 反射用の光源の形と向き (照明は元の光源番号)
  *   2000-4095: 色の付いた固体 (完全遮蔽。上の帯に無いブロックを平均の色ごとにまとめたもの。色は lib/ids/block_albedo.glsl)
  * ボクセルには下位 12bit しか入らないので 4095 を超える ID は作らない
  */
@@ -101,6 +102,24 @@ const int METAL_GATE_GOLD = 5;
 const int METAL_GATE_COPPER = 6;
 const int METAL_GATE_NETHERITE = 7;
 const int METAL_GATE_GEM = 8;
+
+const int BLOCK_LIGHT_MODEL_END_ROD_DOWN = 1900;
+const int BLOCK_LIGHT_MODEL_END_ROD_NORTH = 1901;
+const int BLOCK_LIGHT_MODEL_END_ROD_EAST = 1902;
+const int BLOCK_LIGHT_MODEL_END_ROD_SOUTH = 1903;
+const int BLOCK_LIGHT_MODEL_END_ROD_WEST = 1904;
+const int BLOCK_LIGHT_MODEL_LANTERN_HANGING = 1905;
+const int BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH = 1906;
+const int BLOCK_LIGHT_MODEL_TORCH_WALL_EAST = 1907;
+const int BLOCK_LIGHT_MODEL_TORCH_WALL_SOUTH = 1908;
+const int BLOCK_LIGHT_MODEL_TORCH_WALL_WEST = 1909;
+
+int blockLightModelBaseId(int id) {
+    if (id >= BLOCK_LIGHT_MODEL_END_ROD_DOWN && id <= BLOCK_LIGHT_MODEL_END_ROD_WEST) return 1018;
+    if (id == BLOCK_LIGHT_MODEL_LANTERN_HANGING) return 1005;
+    if (id >= BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH && id <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) return 1001;
+    return id;
+}
 
 // 色の付いた固体 (2000 番台) の種類。0 = その他 (種類の混ざった ID も 0)
 const int COLOR_KIND_CONCRETE = 1; // コンクリート・コンクリートパウダー
