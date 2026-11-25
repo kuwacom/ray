@@ -220,8 +220,6 @@ void main() {
     int sprite = glassSpriteIndex(id);
 #if GLASS_CAUSTIC_MODE == 1
     if (lightBins.glassSpriteScale[sprite] == 0u) return;
-#else
-    if (sprite == 0 && lightBins.glassSpriteScale[0] == 0u) return;
 #endif
     float distance = reflectorCausticSourceDistance(cell);
 #if GLASS_CAUSTIC_MODE == 1
@@ -264,7 +262,6 @@ void main() {
     float span = paneEnds.y - paneEnds.x;
     if (pane && U.x + U.z < 0.0) paneEnds = 1.0 - paneEnds.yx;
     uv.x = mix(paneEnds.x, paneEnds.y, uv.x);
-    if (sprite == 0 && glassSpriteOpaque(glassMaskUv(uv, pane, U))) return;
     vec3 p = vec3(cell) + 0.5 + (pane ? GLASS_PANE_HALF_THICKNESS : 0.5) * N + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
     vec3 d = -sun.direction;
     vec3 q, exitN;
@@ -287,8 +284,7 @@ void main() {
 #if GLASS_CAUSTIC_MODE == 1
     if (lightBins.glassSpriteScale[exitSprite] == 0u) return;
 #endif
-    if (exitSprite == 0 && glassSpriteOpaque(glassMaskUv(exitUv, pane, exitU))) return;
-    float vis = causticIncidentVisibility(p, N);
+    float vis = causticIncidentVisibility(q);
     if (vis <= 0.0) return;
 
     ivec3 voxelOrigin = getCameraBlock() - VOXEL_HALF;

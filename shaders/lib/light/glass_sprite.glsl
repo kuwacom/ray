@@ -33,21 +33,10 @@ bool glassCausticTarget(int id) {
     return false;
 }
 
-const uint GLASS_SPRITE_OPAQUE = 1u;
-
-ivec2 glassSpriteCoord(vec2 uv) {
-    return clamp(ivec2(uv * float(GLASS_SPRITE_SIDE)), ivec2(0), ivec2(GLASS_SPRITE_SIDE - 1));
-}
-
-bool glassSpriteOpaque(vec2 uv) {
-    ivec2 t = glassSpriteCoord(uv);
-    return (lightBins.glassSprite[t.y * GLASS_SPRITE_SIDE + t.x] & GLASS_SPRITE_OPAQUE) != 0u;
-}
-
 #if GLASS_CAUSTIC_MODE == 1
 vec2 glassSpriteTiltTexel(int i, ivec2 t) {
     uint word = lightBins.glassSprite[i * GLASS_SPRITE_AREA + t.y * GLASS_SPRITE_SIDE + t.x];
-    return unpackSnorm2x16(word & ~GLASS_SPRITE_OPAQUE);
+    return unpackSnorm2x16(word);
 }
 
 vec2 glassSpriteTilt(int i, vec2 uv) {
@@ -58,7 +47,6 @@ vec2 glassSpriteTilt(int i, vec2 uv) {
                    mix(glassSpriteTiltTexel(i, a + ivec2(0, 1)), glassSpriteTiltTexel(i, a + 1), f.x), f.y);
     return tilt * uintBitsToFloat(lightBins.glassSpriteScale[i]);
 }
-#endif
 
 #ifdef GLASS_SPRITE_WRITE
 vec4 sampleGlassSprite(ivec2 t, vec2 center, vec2 halfUv) {
@@ -66,7 +54,6 @@ vec4 sampleGlassSprite(ivec2 t, vec2 center, vec2 halfUv) {
     return textureLod(gtexture, center + (2.0 * uv - 1.0) * halfUv, 0.0);
 }
 
-#if GLASS_CAUSTIC_MODE == 1
 float glassGauss(int x) {
     int d = abs(x);
     return d == 0 ? 0.446 : (d == 1 ? 0.239 : 0.038);
@@ -85,7 +72,6 @@ vec2 glassTextureGradient(ivec2 t, vec2 center, vec2 halfUv) {
     }
     return grad;
 }
-#endif
 
 void storeGlassSprite(int id, vec2 vertexUv, vec2 midUv, vec3 normal, vec3 midBlock) {
     int i = glassSpriteIndex(id);
@@ -108,27 +94,20 @@ void storeGlassSprite(int id, vec2 vertexUv, vec2 midUv, vec3 normal, vec3 midBl
         halfUv = 0.5 * side / atlas;
     }
     if (atomicCompSwap(lightBins.glassSpriteScale[i], 0u, 1u) != 0u) return;
-#if GLASS_CAUSTIC_MODE == 1
     const float maxSlope = 0.15;
     const float minGradient = 1e-3;
     float maxGrad = minGradient;
-#endif
     for (int y = 0; y < GLASS_SPRITE_SIDE; y++) {
         for (int x = 0; x < GLASS_SPRITE_SIDE; x++) {
             ivec2 t = ivec2(x, y);
-            uint word = sampleGlassSprite(t, midUv, halfUv).a < 0.1 ? 0u : GLASS_SPRITE_OPAQUE;
-#if GLASS_CAUSTIC_MODE == 1
             vec2 grad = glassTextureGradient(t, midUv, halfUv);
             maxGrad = max(maxGrad, maxOf(abs(grad)));
-            word |= packSnorm2x16(grad) & ~GLASS_SPRITE_OPAQUE;
-#endif
-            lightBins.glassSprite[i * GLASS_SPRITE_AREA + y * GLASS_SPRITE_SIDE + x] = word;
+            lightBins.glassSprite[i * GLASS_SPRITE_AREA + y * GLASS_SPRITE_SIDE + x] = packSnorm2x16(grad);
         }
     }
-#if GLASS_CAUSTIC_MODE == 1
     lightBins.glassSpriteScale[i] = floatBitsToUint(maxSlope / maxGrad);
-#endif
 }
+#endif
 #endif
 #endif
 

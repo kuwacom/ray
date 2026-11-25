@@ -32,9 +32,9 @@ vec2 causticPhotonUv(uint groupsPerSide, float stepUv) {
     return (vec2(pi) + 0.5) * stepUv;
 }
 
-float causticIncidentVisibility(vec3 q, vec3 N) {
-    vec3 qPlayer = voxelToPlayer(q);
-    return reflectorSunVisibility(qPlayer, N) * getCloudShadow(qPlayer);
+float causticIncidentVisibility(vec3 exitPoint) {
+    vec3 player = voxelToPlayer(exitPoint);
+    return glassExitSunVisibility(player) * getCloudShadow(player);
 }
 
 // 足跡 (テクセル) がこれより大きい光子は粗い段へ。粗い段の足跡の上限 (粗いテクセル)

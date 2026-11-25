@@ -128,7 +128,7 @@ void main() {
     }
 #endif
     if (isTerrain) {
-#ifdef GLASS_CAUSTIC
+#if defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE == 1
         storeGlassSprite(blockId, texcoord, mc_midTexCoord, normalPlayer, at_midBlock.xyz);
 #endif
         // ボクセルは揺れ適用前のブロック中心で書く
