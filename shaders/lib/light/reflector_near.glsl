@@ -116,6 +116,21 @@ bool reflectorCausticAvailable() {
 }
 #endif
 
+#if defined REFLECTOR_CAUSTIC || defined WATER_REFLECT
+#define CAUSTIC_TILE_BUFFER
+bool causticTilesReadable() {
+#ifdef REFLECTOR_CAUSTIC
+    if (lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] != 0u) return false;
+    if (lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] > 0u) return true;
+#endif
+#ifdef WATER_REFLECT
+    return lightBins.waterReflectList[WATER_REFLECT_CLAIMS] > 0u;
+#else
+    return false;
+#endif
+}
+#endif
+
 int reflectorNearWord(ivec3 b) { return (b.z * REFLECTOR_NEAR_GRID.y + b.y) * REFLECTOR_NEAR_ROW_WORDS + (b.x >> 5); }
 
 // 印の組 set (0 = 近くに反射体、1 = 補間できる光子タイル) のセルのビンの bit。体積の外のセルは端のビン

@@ -466,6 +466,22 @@ void main() {
     int reflector = reflectorKind(voxelId);
     if (reflector != REFLECTOR_KIND_NONE) markReflectorCell(cell, reflector, voxelId);
 #endif
+#ifdef WATER_REFLECT
+    if (voxelId == BLOCK_WATER) {
+        int ring = int(reflectorCausticSourceDistance(cell));
+        if (ring < WATER_REFLECT_RANGE) {
+            int above = cell.y + 1 < VOXEL_SIZE.y ? fetchVoxelBlockId(cell + ivec3(0, 1, 0)) : BLOCK_AIR;
+            if (above != BLOCK_WATER && !reflectorCausticFullBlock(above)) {
+                atomicAdd(lightBins.waterReflectList[WATER_REFLECT_COUNT], 1u);
+                uint slot = atomicAdd(lightBins.waterReflectList[WATER_REFLECT_RING_START + ring], 1u);
+                if (slot < uint(WATER_REFLECT_CELLS)) {
+                    lightBins.waterReflectList[uint(WATER_REFLECT_LIST_START + ring * WATER_REFLECT_CELLS) + slot] =
+                        uint(cell.x) | (uint(cell.y) << 10u) | (uint(cell.z) << 20u);
+                }
+            }
+        }
+    }
+#endif
 #ifdef GLASS_CAUSTIC
     if (glassCausticTarget(voxelId)) {
         int ring = int(reflectorCausticSourceDistance(cell));

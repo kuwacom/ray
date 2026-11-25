@@ -107,6 +107,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 14a | deferred_b.csh | light | 空のレイの先を受ける列の高さ場 (`lib/light/sky_height.glsl`) を窓の外のボクセルと細かい窓から作る | voxelFar, voxelBlock | SSBO3 (窓の外のビンの後ろ) | local 16², (2 x VOXEL_FAR_RANGE / 16)² | GI_SKY_HEIGHT (GI_SKY_HEIGHTFIELD、GI_RAY_SKY、VOXEL_FAR_RANGE > 0)、world0 |
 | 14b | deferred_c.csh | surface | 反射光のコースティクス: floodfill の一覧を近い距離帯から選び、光の当たる面ごとに天体は `REFLECTOR_CAUSTIC_PHOTONS`² 本、セルから見て明るい `REFLECTOR_CAUSTIC_LIGHTS` 個 (ビンの先頭 8 個から) の設置光源と手持ち光源は一辺を区画単位で半分にした光子を面の局所法線で反射させ、受ける面のタイルに照度 x 露出で積む (`program/surface/reflector_caustic.csh`、`lib/surface/reflector_caustic.glsl`) | voxel, shadowtex1, SSBO1 (金属・鉱物の凹凸), SSBO3 (一覧、ガラスの凹凸) | SSBO3 causticTiles, causticList の有効範囲 | local 16², (16 / 64 / 256,3,64) | REFLECTOR_CAUSTIC (金属・鉱物のリアルな模様またはガラスの反射模様、天体または点光源)。ネザー・End は点光源だけ |
 | 14c | deferred_d.csh | surface | ガラスのコースティクス: 出口のすぐ後ろの影マップで枠の遮りを判定し、曲げた光と真っすぐの光の受け面照度の差を積む | voxel, shadowtex1, SSBO3 (一覧、テクスチャモードではスプライトも) | SSBO3 (符号付き受光タイル) | local 16², (4,3,64)、テクスチャは (16,3,64) | GLASS_CAUSTIC_MODE 1 以上、world0 |
+| 14d | deferred_e.csh | surface | 水面のコースティクス: 波の局所法線で太陽・月を反射し、光子を受け面の共有タイルに積む | voxel, shadowtex1, waterWaveTex, SSBO3 (水面の一覧) | SSBO3 causticTiles | local 16², (1 / 4,1,64) | WATER_REFLECT_LIGHT と波・天体の反射光、world0 |
 | 15 | deferred1.csh | light | LIGHT_TRACE_COUNT 光源 (上位 N-1 個 + 残りから確率的に 1 個。動くエンティティは確率的な 1 個の代わりに残りで一番明るい 1 個) の DDA トレース (直接光) | SSBO3, voxel*, G バッファ | blockLightRawImg (影あり S), blockLightAuxImg (影なし U) (左上 1/RES) | local 8², workGroupsRender = 1/LIGHT_TRACE_RES | LIGHT_SHADOWS |
 | 16 | deferred2.vsh/fsh | light | 可視率 S/U の時空間デノイズ + フル解像度の影なし照度に掛ける | blockLightRaw/Aux, colortex7 | colortex6, colortex7 | 画面 | LIGHT_SHADOWS |
 | 17 | deferred10.csh | surface | GI / AO の生値 (RSM / SSGI / ボクセル RT)。多重反射は画面に映るヒット点の前フレームの GI (colortex9) | G バッファ, shadowcolor, voxel, flood, colortex9 | giRawImg | local 8², 1/GI_RES | GI_MODE>0 or AO_MODE>0 |
@@ -266,6 +267,8 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | 8 | ShutterShownBuffer (`shutterShown`) | `shutter.glsl` | 画面比 8 バイト/画素 (`8 true 1.0 1.0`、1080p で 16.6 MB。SHUTTER かつ SHUTTER_MODE=1 の時だけ確保) | `uvec2 shown[]` (撮り終えた露光の絵、packHalf2x16 の rgba)。Iris 1.7 と Oculus の `bufferObject` の添字は 8 まで (最新の Iris は 12 まで) | `SHUTTER_MODE=1`: composite21 |
 
 SSBO 3 の反射光は、表の 824 語/面の基礎タイル (既定 512 面で 1.61 MiB) に加え、解像度 64 以上で 4096 枚の 16×16 RGB ページとキーを確保する (+12,599,296 B、1024 も同じ)。ページは受け面の枠・段・ページの座標で引く。細かい段の使われたページだけ次の begin で消す。枠不足ならその光子を同じ面の 16×16 へ積む。受け面の枠 `REFLECTOR_CAUSTIC_TILES` は独立で、増やしてもページ数は増えない
+
+水面の反射光は同じ受け面の枠を使い、新たに取る枠の上限は半分。水面の一覧 (最大 24,684 B) は別に持つ。凪の度合いはセルと近傍 4 列の屋根の有無で近似し、同じ波テクスチャを使って反射方向を毎フレーム求める
 
 ガラスの反射光 (`REFLECTOR_GLASS_CAUSTIC_MODE`) は既定の 0 なら従来の平面。ほかのモードでは透過と同じ高さの勾配から反射法線を求め、金属・鉱物と同じ一覧・光子パス・受け面に合流する。テクスチャを選ぶと透過と共通の傾きの表 (17,476 B) を影頂点で作る。表がまだない材質、遮光ガラス、板の曲がり・交差・単独、光子の範囲外は平面を保つ。透過の `GLASS_CAUSTIC_MODE` とモードは独立で、凹凸の倍率・レンズの曲率は共通
 
@@ -626,6 +629,12 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | REFLECTOR_GLASS_CAUSTIC_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | REFLECTOR_CAUSTIC_TILES | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 |
 | REFLECTOR_CAUSTIC_SUN_BLUR | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 |
+| WATER_REFLECT_LIGHT | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| WATER_REFLECT_LIGHT_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| WATER_REFLECT_PHOTONS | 16 | 16 | 16 | 16 | 16 | 16 | 16 | **32** | **32** | **32** |
+| WATER_REFLECT_CELLS | 128 | 128 | 128 | **64** | **64** | 128 | **256** | **256** | **256** | **256** |
+| WATER_REFLECT_RANGE | 16 | 16 | 16 | 16 | 16 | 16 | 16 | **24** | **24** | **24** |
+| WATER_REFLECT_DISTANCE | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 |
 | REFLECTOR_DISTANCE | 32 | **16** | **16** | 32 | 32 | 32 | 32 | **48** | **48** | **48** |
 | REFLECTOR_BOUNCE | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 | REFLECTOR_BLOCKLIGHT_COUNT | 2 | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |

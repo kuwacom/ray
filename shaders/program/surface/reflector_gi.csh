@@ -188,7 +188,7 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, bool terrai
         if (!traceVoxelRay(r.xVox, dir, REFLECTOR_BOUNCE_DISTANCE, hv, hn, hb)) break;
         vec3 hp = voxelToPlayer(hv);
         throughput *= giSkyBounceAlbedo(readVoxelAlbedo(readVoxelBlock(ivec3(floor(hv - hn * VOXEL_HIT_INSET))), hb, hn));
-#ifdef REFLECTOR_CAUSTIC
+#ifdef CAUSTIC_TILE_BUFFER
         vec3 causticDir;
         bounce += throughput * reflectorCausticAt(hv, hn, causticDir);
 #endif

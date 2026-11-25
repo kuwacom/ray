@@ -93,7 +93,7 @@ layout(local_size_x = 256) in;
     const ivec3 workGroups = ivec3(160, 1, 1); // LIGHT_BINS_ALLOC / 256
 #endif
 
-#if defined REFLECTOR_CAUSTIC && defined REFLECTOR_CAUSTIC_PAGES
+#if defined CAUSTIC_TILE_BUFFER && defined REFLECTOR_CAUSTIC_PAGES
 // 160 グループのときが 1 グループの担当ページ数の上限
 const uint CAUSTIC_CLEAR_PAGES_MAX = (uint(REFLECTOR_CAUSTIC_PAGE_COUNT) + 159u) / 160u;
 shared uint causticPreviousKeys[CAUSTIC_CLEAR_PAGES_MAX];
@@ -143,8 +143,13 @@ void main() {
     if (i < uint(ENTITY_ACC_UINTS)) lightBins.entityAcc[i] = 0u;
     if (i < uint(REFLECTOR_NEAR_ALLOC)) lightBins.reflectorNearBits[i] = 0u;
 #ifdef REFLECTOR_CAUSTIC
-    // コースティクスのタイル (約 42 万 uint) はスレッドの数より多いので飛ばしながら消す
     if (i < uint(REFLECTOR_CAUSTIC_LIST_START)) lightBins.causticList[i] = 0u;
+#endif
+#ifdef WATER_REFLECT
+    if (i < uint(WATER_REFLECT_LIST_START)) lightBins.waterReflectList[i] = 0u;
+#endif
+#ifdef CAUSTIC_TILE_BUFFER
+    // コースティクスのタイル (約 42 万 uint) はスレッドの数より多いので飛ばしながら消す
     for (uint k = i; k < uint(REFLECTOR_CAUSTIC_DENSE_UINTS); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.causticTiles[k] = 0u;
 #ifdef REFLECTOR_CAUSTIC_PAGES
     clearCausticPages();
