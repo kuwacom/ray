@@ -196,7 +196,7 @@ void main() {
 #if LIGHT_DENOISE == 0
     {
         ivec2 l = lightTraceNearestLow(texel, frameCounter);
-        ratio = safeRatio(texelFetch(TEX_BLOCKLIGHT_RAW, l, 0).rgb, texelFetch(blockLightAuxSampler, l, 0).rgb);
+        ratio = safeRatio(texelFetch(TEX_BLOCKLIGHT_RAW, l, 0).rgb, texelFetch(TEX_BLOCKLIGHT_AUX, l, 0).rgb);
     }
 #else
     ivec2 l0 = ivec2(floor(lp));
@@ -212,7 +212,7 @@ void main() {
         if (any(lessThan(l, ivec2(0))) || any(greaterThanEqual(l, lowSize))) continue;
         vec4 raw = texelFetch(TEX_BLOCKLIGHT_RAW, l, 0);
         if (raw.a < 0.0) continue;
-        vec3 u = texelFetch(blockLightAuxSampler, l, 0).rgb;
+        vec3 u = texelFetch(TEX_BLOCKLIGHT_AUX, l, 0).rgb;
         ivec2 src = lightTraceSourceTexel(l, frameCounter);
         vec3 n = octDecode(unpack2x8(texelFetch(colortex2, src, 0).b));
         vec2 d = vec2(l) - lp;

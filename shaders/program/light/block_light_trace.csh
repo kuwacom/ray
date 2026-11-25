@@ -183,7 +183,7 @@ void main() {
     float depth = texelFetch(depthtex0, src, 0).r;
     if (depth >= 1.0) {
         imageStore(STORE_BLOCKLIGHT_RAW, low, vec4(0.0, 0.0, 0.0, -1.0));
-        imageStore(blockLightAuxImg, low, vec4(0.0, 0.0, 0.0, encodeLightIndex(-1)));
+        imageStore(STORE_BLOCKLIGHT_AUX, low, vec4(0.0, 0.0, 0.0, encodeLightIndex(-1)));
         return;
     }
     vec2 uv = (vec2(src) + 0.5) / viewSize();
@@ -408,7 +408,7 @@ void main() {
     }
 
     imageStore(STORE_BLOCKLIGHT_RAW, low, vec4(shadowed, -viewPos.z));
-    imageStore(blockLightAuxImg, low, vec4(unshadowed, encodeLightIndex(dominant)));
+    imageStore(STORE_BLOCKLIGHT_AUX, low, vec4(unshadowed, encodeLightIndex(dominant)));
 #ifdef VOXEL_RAY_STEP_DEBUG
     // r = 1 画素の光源の影のレイが辿ったセルの数の和 / STEP_DEBUG_SCALE、g = 距離の段 / 2。低解像度の 1 テクセルが受け持つ画素を全部塗る
     #if VOXEL_RAY_LOD_MODE > 0

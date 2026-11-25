@@ -86,10 +86,12 @@ BODIES: dict[str, str] = {
     "deferred10_a.csh": "surface/reflector_gi.csh",
     "deferred11.fsh": "surface/gi_denoise.fsh",
     "deferred30.fsh": "surface/opaque_shading.fsh",
+    "deferred30_a.csh": "surface/clear_glass_reset.csh",
     "composite.csh": "surface/reflection_trace.csh",
     "composite_a.csh": "surface/reflection_filter.csh",
     "composite1.fsh": "surface/water_trace.fsh",
     "composite2_a.csh": "surface/water_barrier.csh",
+    "composite2_b.csh": "surface/clear_glass_reflection.csh",
     "composite2.fsh": "surface/translucent_composite.fsh",
     # post
     "composite20.fsh": "post/taa.fsh",
@@ -176,14 +178,14 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "deferred11": fullscreen("fsh"),
     "deferred20": fullscreen("fsh"),
     "deferred21": fullscreen("fsh"),
-    "deferred30": fullscreen("fsh"),
+    "deferred30": fullscreen("fsh", "csh_a"),
     # composite
     # composite_a は composite の反射を空間でぼかす (Iris が compute の間にバリアを入れる)
     # composite_b は反射光の光芒を composite1_a の書き先の枠に置く (fog_march と 1 本にするとリンクが伸びる)
     "composite": ["csh", "csh_a", "csh_b"],
     "composite1": fullscreen("fsh", "csh_a"),
     # composite2_a は composite1 の imageStore の後のバリアを Iris に出させる空の compute
-    "composite2": fullscreen("fsh", "csh_a"),
+    "composite2": fullscreen("fsh", "csh_a", "csh_b"),
     # 画面空間の光芒の 3 パス。ラッパーは #define 名前 しか書けないので、パスはマクロの有無で分ける
     "composite12": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_0",))},
     "composite13": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_1",))},
@@ -256,6 +258,7 @@ class Disable:
 
 # shaders.properties の program.*.enabled = false。並びはそのまま出力に写す (ディメンション -> プログラムの順)
 DISABLED: list[Disable] = [
+    Disable(("deferred30_a", "composite2_b"), "#if REFLECTIONS < 2"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
     Disable(("deferred10_a",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"),

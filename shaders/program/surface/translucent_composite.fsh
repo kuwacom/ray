@@ -16,6 +16,8 @@
 #define REFLECTION_FOG_SKY_ONLY
 // 媒質の量は main の先頭で 1 回だけ求める (lib/sky/fog.glsl の FOG_MEDIUM_ONCE。呼ぶ所ごとに展開すると最適化が打ち切られる)
 #define FOG_MEDIUM_ONCE
+#define SSBO_CLEAR_GLASS
+//@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/joint_bilateral.glsl"
 //@include "/lib/surface/surface.glsl"
@@ -54,6 +56,7 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
+#include "/lib/buffers/clear_glass.glsl"
 #include "/lib/common/joint_bilateral.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/common/encoding.glsl"
@@ -201,6 +204,14 @@ void main() {
     tintIndex &= ~STAINED_GLASS_DOF_BEHIND;
 #endif
     float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
+    vec3 clearSpec = vec3(0.0);
+    float clearSparkle = 0.0;
+#if REFLECTIONS >= 2
+    if (clearGlass.surfaces[clearGlassIndex(texel)] != 0u) {
+        clearSpec = hdrFromStore(texelFetch(TEX_CLEAR_GLASS_SPECULAR, texel, 0).rgb);
+        clearSparkle = luminance(sparkleExcess(clearSpec, getExposure()));
+    }
+#endif
 
     bool hasSurface = d0 < d1 && !isHandDepth(d0) && (matT == MAT_WATER || isReflectiveTranslucent(matT));
     // 半透明の面が無い画素とガラスの奥で同じ texel / d1 を使う。関数は inline 展開されるので、分岐の前で 1 回だけ呼ぶ (水は使わない)
@@ -228,7 +239,8 @@ void main() {
             result += armorEnv;
             sparkle += luminance(sparkleExcess(armorEnv, getExposure()));
         }
-        outColor = vec4(hdrToStore(result), 1.0 + saturate(sparkle / max(luminance(result), 1e-6)));
+        result += clearSpec;
+        outColor = vec4(hdrToStore(result), 1.0 + saturate((sparkle + clearSparkle) / max(luminance(result), 1e-6)));
         return;
     }
 
@@ -511,14 +523,14 @@ void main() {
 #ifdef FIREWORK_LIGHT
         if (fireworkLit) spec += dielectricSpecular(N, V, GLASS_F0, glassAlpha, firework, 1.0, 1.0, false) * SPECULAR_BLOCK_STRENGTH;
 #endif
-        color = behind * transmit * (1.0 - F) + translucent.rgb * (1.0 - F) + spec;
-        float glassSparkle = luminance(sparkleExcess(spec, getExposure())) + behindExcess * luminance(transmit) * (1.0 - F);
+        color = behind * transmit * (1.0 - F) + translucent.rgb * (1.0 - F) + spec + clearSpec;
+        float glassSparkle = luminance(sparkleExcess(spec, getExposure())) + behindExcess * luminance(transmit) * (1.0 - F) + clearSparkle;
         outColor = vec4(hdrToStore(color), 1.0 + saturate(glassSparkle / max(luminance(color), 1e-6)));
         return;
     }
 
     // 水の上に重なった物 (WATER_TEXTURE の水テクスチャ・パーティクル・雨) を重ねる
-    vec3 result = color * (1.0 - translucent.a) + translucent.rgb;
-    float sparkleShare = saturate(sparkleLum * (1.0 - translucent.a) / max(luminance(result), 1e-6));
+    vec3 result = color * (1.0 - translucent.a) + translucent.rgb + clearSpec;
+    float sparkleShare = saturate((sparkleLum * (1.0 - translucent.a) + clearSparkle) / max(luminance(result), 1e-6));
     outColor = vec4(hdrToStore(result), 1.0 + sparkleShare);
 }

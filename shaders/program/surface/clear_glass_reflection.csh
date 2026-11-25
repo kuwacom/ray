@@ -1,0 +1,166 @@
+#define SSBO_CLEAR_GLASS
+#define SSBO_CLEAR_GLASS_WRITE
+#define IMG_BLOCKLIGHT_AUX
+#define TRACE_EMISSIVE_REFLECTION
+//@include "/lib/buffers/clear_glass.glsl"
+//@include "/lib/buffers/slots.glsl"
+//@include "/lib/common/polarizer.glsl"
+//@include "/lib/surface/brdf.glsl"
+//@include "/lib/surface/reflection.glsl"
+//@include "/lib/sky/fog.glsl"
+// BEGIN GENERATED includes (tools/gen_includes.py)
+#include "/lib/settings/look.glsl"
+#include "/lib/settings/light.glsl"
+#include "/lib/settings/surface.glsl"
+#include "/lib/settings/sky.glsl"
+#include "/lib/settings/post.glsl"
+#include "/lib/settings/internal.glsl"
+#include "/lib/settings/bool_refs.glsl"
+#include "/lib/settings.glsl"
+#include "/lib/common/dimension.glsl"
+#include "/lib/common/constants.glsl"
+#include "/lib/common/uniforms.glsl"
+#include "/lib/common/samplers.glsl"
+#include "/lib/common/math.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/common/common.glsl"
+#include "/lib/buffers/clear_glass.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/buffers/slots.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/common/polarizer.glsl"
+#include "/lib/common/color.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/common/gbuffer.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/surface/material.glsl"
+#include "/lib/surface/brdf.glsl"
+#include "/lib/common/joint_bilateral.glsl"
+#include "/lib/common/frame_offset.glsl"
+#include "/lib/common/look_presets.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/surface/gi.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/exposure.glsl"
+#include "/lib/buffers/block_data.glsl"
+#include "/lib/buffers/global_lights.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
+#include "/lib/light/block_data.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/light/voxel_read.glsl"
+#include "/lib/light/voxel_color.glsl"
+#include "/lib/light/voxel.glsl"
+#include "/lib/light/floodfill.glsl"
+#include "/lib/settings/capabilities.glsl"
+#include "/lib/light/hand_pose.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/light/light_bins.glsl"
+#include "/lib/light/far_lights.glsl"
+#include "/lib/buffers/entity_tris.glsl"
+#include "/lib/light/entity_tri.glsl"
+#include "/lib/light/glass_pane.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
+#include "/lib/light/trace.glsl"
+#include "/lib/light/light_select.glsl"
+#include "/lib/light/hand_light.glsl"
+#include "/lib/common/shadow_space.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/common/water_glitter.glsl"
+#include "/lib/common/water_lod.glsl"
+#include "/lib/common/water_normal.glsl"
+#include "/lib/common/water.glsl"
+#include "/lib/common/shadow_volume.glsl"
+#include "/lib/surface/sun_shadow.glsl"
+#include "/lib/light/light_def.glsl"
+#include "/lib/light/light_table_data.glsl"
+#include "/lib/light/light_table.glsl"
+#include "/lib/light/blocklight.glsl"
+#include "/lib/common/phase.glsl"
+#include "/lib/sky/cloud_styles.glsl"
+#include "/lib/common/pre_exposure.glsl"
+#include "/lib/sky/clouds.glsl"
+#include "/lib/common/celestial_shape.glsl"
+#include "/lib/sky/atmosphere.glsl"
+#include "/lib/sky/celestial.glsl"
+#include "/lib/sky/sh.glsl"
+#include "/lib/sky/sky_color.glsl"
+#include "/lib/surface/surface_lights.glsl"
+#include "/lib/surface/visible_emission.glsl"
+#include "/lib/surface/lighting.glsl"
+#include "/lib/surface/screen_trace.glsl"
+#include "/lib/surface/reflection.glsl"
+#include "/lib/sky/fog_template.glsl"
+#include "/lib/sky/climate.glsl"
+#include "/lib/sky/fog_styles.glsl"
+#include "/lib/sky/fog.glsl"
+// END GENERATED includes
+
+layout(local_size_x = 8, local_size_y = 8) in;
+const vec2 workGroupsRender = vec2(1.0, 1.0);
+
+void main() {
+#if REFLECTIONS >= 2
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
+    int index = clearGlassIndex(texel);
+    uint data = clearGlass.surfaces[index];
+    if (data == 0u) return;
+    float depth = clearGlassDepth(data);
+    // 実際に描いた水や別の半透明面より前にある窓だけを重ねる
+    if (depth >= texelFetch(depthtex0, texel, 0).r) {
+        clearGlass.surfaces[index] = 0u;
+        return;
+    }
+    vec2 uv = (vec2(texel) + 0.5) / viewSize();
+    vec3 viewPos = screenToView(vec3(uv, depth));
+    vec3 p = viewToPlayer(viewPos);
+    float dist = length(p);
+    vec3 V = -p / dist;
+    vec3 N = clearGlassNormal(data);
+    vec3 R = reflect(-V, N);
+    float sky = float((data >> 4u) & 15u) / 15.0;
+    float noise = interleavedGradientNoise(vec2(texel) + 0.5, frameCounter);
+
+    vec4 hit = traceReflectionHit(viewPos, p, N, R, dist, mirrorTraceDistance(), false, false, noise);
+    bool found = hit.w > 0.5;
+    float screenLen = found ? distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), p) : fogRenderDistance();
+    vec3 refl = hit.z > 0.0 ? reflectionHitRadiance(hit.xy) * hit.z : vec3(0.0);
+    float rayLen = screenLen;
+    if ((data & 1u) != 0u) {
+        vec3 origin = voxelRayOrigin(p, N);
+        float voxelLen;
+        bool hitEmissive;
+        vec4 v = traceVoxelRadiance(origin, R, min(REFLECT_LIGHT_RANGE, screenLen + REFLECT_LIGHT_SSR_TOLERANCE), sky,
+            true, true, false, voxelLen, hitEmissive);
+        if (v.a > 0.0) {
+            voxelLen = distance(origin + R * voxelLen, p);
+            if (voxelLen <= screenLen + REFLECT_LIGHT_SSR_TOLERANCE) {
+                if (!found || voxelLen + REFLECT_LIGHT_SSR_TOLERANCE < screenLen) {
+                    refl = mix(refl, v.rgb, v.a);
+                    rayLen = voxelLen;
+                } else {
+                    // 同じ面を画面とボクセルの両方で拾った時は、画面端で欠けた分だけ埋める
+                    refl += v.rgb * (v.a * (1.0 - hit.z));
+                }
+            }
+        }
+    }
+    if (!any(greaterThan(refl, vec3(0.0)))) {
+        clearGlass.surfaces[index] = 0u;
+        return;
+    }
+    if (isEyeInWater == 0) refl = applyReflectionFog(refl, p, R, dist, rayLen);
+    const float GLASS_IOR = 1.5;
+    const float CLEAR_GLASS_FADE_START = 20.0;
+#ifdef CAMERA_PL
+    refl *= polarizerReflection(V, N, GLASS_IOR);
+#endif
+    refl *= fresnelDielectric(dot(N, V), GLASS_IOR) * (1.0 - smoothstep(CLEAR_GLASS_FADE_START, REFLECT_LIGHT_RECEIVER_RANGE, dist));
+    imageStore(STORE_CLEAR_GLASS_SPECULAR, texel, vec4(hdrToStore(refl), 0.0));
+#endif
+}
