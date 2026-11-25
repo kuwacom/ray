@@ -287,15 +287,18 @@ vec3 waterParallax(WaterSea sea, WaterLod lod, vec3 worldPos, vec3 viewDir) {
 const float CAUSTICS_EPS = 0.06;
 const float CAUSTICS_MAX = 5.0;
 
-float waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw) {
+float waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, float waterDepth) {
 #if defined WATER_CAUSTICS && defined WATER_WAVES
-    if (L.y <= 0.05 || depth <= 0.02) return 1.0;
+    if (L.y <= 0.05) return 1.0;
     WaterSea sea = waterSeaState(1.0);
-    float vertical = depth * L.y;
 #ifdef WATER_LIGHT_REFRACTION_SUN
+    float vertical = waterDepth;
+    if (vertical <= 0.02) return 1.0;
     vec2 p0 = receiverWorld.xz + Lw.xz / Lw.y * vertical;
     float path = vertical / Lw.y;
 #else
+    if (depth <= 0.02) return 1.0;
+    float vertical = depth * L.y;
     vec2 p0 = receiverWorld.xz + L.xz / L.y * depth;
     float path = depth;
 #endif

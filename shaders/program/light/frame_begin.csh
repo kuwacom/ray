@@ -171,6 +171,15 @@ void main() {
     if (i < uint(WATER_REFLECT_LIST_START)) lightBins.waterReflectList[i] = 0u;
     if (i < uint(WATER_REFLECT_MASK_WORDS)) lightBins.waterReflectList[uint(WATER_REFLECT_MASK_START) + i] = 0u;
 #endif
+#ifdef WATER_LIGHT_COLUMNS
+    int layer = frameCounter & 1;
+    if (i == 0u) lightBins.waterColumnTop[layer] = 0u;
+    for (uint k = i; k < uint(WATER_COLUMN_COUNT); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) {
+        int index = layer * WATER_COLUMN_COUNT + int(k);
+        lightBins.waterColumnSurface[index] = 0u;
+        lightBins.waterColumnBottom[index] = 0u;
+    }
+#endif
 #ifdef CAUSTIC_TILE_BUFFER
     // コースティクスのタイル (約 42 万 uint) はスレッドの数より多いので飛ばしながら消す
     for (uint k = i; k < uint(REFLECTOR_CAUSTIC_DENSE_UINTS); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.causticTiles[k] = 0u;

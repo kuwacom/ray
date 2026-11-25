@@ -133,6 +133,11 @@ const int GLASS_SPRITE_AREA = GLASS_SPRITE_SIDE * GLASS_SPRITE_SIDE;
 const int GLASS_SPRITE_TYPES = 17;
 #endif
 
+#ifdef WATER_LIGHT_COLUMNS
+const int WATER_COLUMN_SIDE = 2 * WATER_LIGHT_REFRACTION_RANGE;
+const int WATER_COLUMN_COUNT = WATER_COLUMN_SIDE * WATER_COLUMN_SIDE;
+#endif
+
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     uint binCount[LIGHT_BINS_ALLOC]; // 登録しようとした数 (容量超過を含む)
     // エンティティ光源の蓄積表。begin でクリア -> shadow / gbuffers で蓄積 -> deferred で読む
@@ -154,6 +159,11 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
 #endif
 #ifdef WATER_REFLECT
     uint waterReflectList[WATER_REFLECT_LIST_ALLOC];
+#endif
+#ifdef WATER_LIGHT_COLUMNS
+    uint waterColumnTop[2];
+    uint waterColumnSurface[2 * WATER_COLUMN_COUNT];
+    uint waterColumnBottom[2 * WATER_COLUMN_COUNT];
 #endif
     // ビンの中身 (キー, lib/light/light_select.glsl)。下位 13 bit が globalLights.lights のインデックス
     // 細かい窓の外の光源 (VOXEL_FAR_RANGE) の表とビンも後ろに置く (lib/light/light_bins.glsl)

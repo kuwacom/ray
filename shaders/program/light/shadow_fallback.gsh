@@ -12,6 +12,8 @@
 #define IMG_VOXEL_ENTITY
 #define IMG_VOXEL_EMIT
 //@include "/lib/common/common.glsl"
+//@include "/lib/common/shadow_space.glsl"
+//@include "/lib/common/water_refract.glsl"
 //@include "/lib/settings/capabilities.glsl"
 //@include "/lib/light/shadow_entity.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -30,8 +32,16 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
-#include "/lib/settings/capabilities.glsl"
+#include "/lib/common/shadow_space.glsl"
 #include "/lib/common/voxel_space.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/common/water_refract.glsl"
+#include "/lib/settings/capabilities.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
@@ -39,7 +49,6 @@
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/buffers/images.glsl"
-#include "/lib/common/noise.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
@@ -48,8 +57,6 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
-#include "/lib/buffers/frame_data.glsl"
-#include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/entity_light.glsl"
 #include "/lib/light/shadow_entity.glsl"
@@ -98,6 +105,17 @@ void main() {
     if (!castShadow) return;
 #endif
 
+#ifdef WATER_SHADOW_WARP
+    WaterColumn column = WaterColumn(0.0, 0.0, 0.0);
+    vec2 slope = vec2(0.0);
+    if (isEntity) {
+        vec3 center = (vPlayerPos[0] + vPlayerPos[1] + vPlayerPos[2]) / 3.0;
+        center.y = min(vPlayerPos[0].y, min(vPlayerPos[1].y, vPlayerPos[2].y));
+        vec2 front = (vNormal[0].xz + vNormal[1].xz + vNormal[2].xz) / 12.0;
+        column = readWaterColumn(center, center.xz + front);
+        if (column.weight > 0.0) slope = waterWarpSlope(waterShadowLightDir());
+    }
+#endif
     for (int i = 0; i < 3; i++) {
         texcoord = vTexcoord[i];
         // 地形の頂点色の a は影に使わない (shadow_terrain.fsh)
@@ -109,6 +127,9 @@ void main() {
         tintTransmittance = vTint[i];
         // 地形以外は揺れないので、エンティティの位置は shadow_entities.gsh で求めるものと同じ
         gl_Position = gl_in[i].gl_Position;
+    #ifdef WATER_SHADOW_WARP
+        if (column.weight > 0.0) gl_Position = vec4(distortShadowClip(playerToShadowClip(waterShadowEntityVertex(vPlayerPos[i], column, slope))), 1.0);
+    #endif
         EmitVertex();
     }
     EndPrimitive();

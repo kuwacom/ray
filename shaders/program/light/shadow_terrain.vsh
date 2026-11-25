@@ -20,6 +20,7 @@
 //@include "/lib/light/far_lights.glsl"
 //@include "/lib/light/glass_sprite.glsl"
 //@include "/lib/common/shadow_space.glsl"
+//@include "/lib/common/water_refract.glsl"
 //@include "/lib/surface/waving.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -60,6 +61,11 @@
 #include "/lib/light/far_lights.glsl"
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/common/shadow_space.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/common/water_refract.glsl"
 #include "/lib/surface/waving.glsl"
 // END GENERATED includes
 
@@ -128,6 +134,12 @@ void main() {
     }
 #endif
     if (isTerrain) {
+#ifdef WATER_LIGHT_COLUMNS
+        if (blockId == BLOCK_WATER && rawBlockId != BLOCK_WATER_FLOWING && abs(normalPlayer.y) > 0.9
+                && (gl_VertexID & 3) == 0 && any(notEqual(at_midBlock.xyz, vec3(0.0)))) {
+            storeWaterColumn(playerPos, playerPos.xz + at_midBlock.xz / 64.0, normalPlayer.y > 0.0);
+        }
+#endif
 #ifdef GLASS_CAUSTIC_SPRITE
         storeGlassSprite(blockId, texcoord, mc_midTexCoord, normalPlayer, at_midBlock.xyz);
 #endif
@@ -196,6 +208,21 @@ void main() {
 #endif
 
     playerPos = applyWaving(playerPos, blockId, at_midBlock.y < 0.0, skyLight);
+#ifdef WATER_SHADOW_WARP
+    // 水面そのものは動かさず、角を共有する頂点は面の前の列をまとめて選ぶ
+    if (isTerrain && blockId != BLOCK_WATER && !dropProp) {
+        vec2 center = playerPos.xz + at_midBlock.xz / 64.0 + normalPlayer.xz * WATER_WARP_COLUMN_PUSH;
+        WaterColumn c = readWaterColumn(playerPos, center);
+        float h = waterColumnDepth(c, playerPos.y);
+        if (h > 0.0) {
+            vec3 L = waterShadowLightDir();
+            playerPos = waterShadowWarp(playerPos, waterWarpSlope(L), h * c.weight);
+        #if defined SHADOW_BACK_FACE_LOD && (defined PROGRAM_SHADOW_SOLID || defined PROGRAM_SHADOW_FALLBACK)
+            dropBack = renderStage == MC_RENDER_STAGE_TERRAIN_SOLID && dot(normalPlayer, waterRefractLightDir(L)) < 0.0;
+        #endif
+        }
+    }
+#endif
     vec3 clip = (shadowProjection * vec4(playerToShadowView(playerPos), 1.0)).xyz;
     // 影マップの外 (clip の範囲外) へ出して、ラスタライズ前に捨てさせる
     gl_Position = dropProp || dropBack ? vec4(SHADOW_DROPPED_CLIP, 1.0) : vec4(distortShadowClip(clip), 1.0);

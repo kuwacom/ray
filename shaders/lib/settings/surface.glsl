@@ -182,7 +182,8 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define WATER_REFRACTION 1 // [0 1 2] 0=なし 1=スクリーンスペース 2=レイトレース
 #define WATER_REFRACTION_MODE 2 // [0 1 2] 上から見た水の屈折の方式 0=波の分だけ (水底は実際の深さ) 1=端で弱める (屈折のまま画面の端で弱める) 2=ボクセルで辿る (屈折のまま画面外はボクセルで辿る。水底が浅く見える)
 //#define WATER_CAUSTICS // 水中のコースティクス
-#define WATER_LIGHT_REFRACTION_MODE 1 // [0 1 2]
+#define WATER_LIGHT_REFRACTION_MODE 2 // [0 1 2]
+#define WATER_LIGHT_REFRACTION_RANGE 128 // [64 128 256]
 //#define WATER_TEXTURE // バニラの水テクスチャを重ねる
 #define WATER_FOG_DENSITY 1.0 // [0.05 0.1 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0]
 #define WATER_TYPE 0 // [0 1 2] 海の水の色 0=外洋 (青) 1=沿岸 (緑) 2=澄んだ水

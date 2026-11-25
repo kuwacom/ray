@@ -63,13 +63,13 @@ const float VL_MIN_AMBIENT_SCALE = 0.25;
  * VL 用の太陽影 (rgb = 色付き透過率)。inside = 影マップの範囲内か
  * VL_COLORED_SHADOWS が無ければ不透明の 1 フェッチだけ
  */
-vec3 vlShadow(vec3 playerPos, out bool inside) {
+vec3 vlShadowAt(vec3 playerPos, vec3 s, bool attenuateWater, float depth, out bool inside) {
 #ifdef HAS_SUN_SHADOWS
-    vec3 s = playerToShadowScreen(playerPos);
     inside = all(greaterThan(s, vec3(0.0))) && all(lessThan(s, vec3(1.0)));
     if (!inside) return vec3(1.0);
     #ifdef VL_COLORED_SHADOWS
-        return sampleShadowVolume(playerPos);
+        float waterDepth;
+        return sampleShadowVolumeScreen(playerPos, s, true, attenuateWater, depth, waterDepth);
     #else
         return vec3(step(s.z, texture(shadowtex1, s.xy).r));
     #endif
@@ -79,13 +79,16 @@ vec3 vlShadow(vec3 playerPos, out bool inside) {
 #endif
 }
 
+vec3 vlShadow(vec3 playerPos, out bool inside) {
+    return vlShadowAt(playerPos, playerToShadowScreen(waterShadowPoint(playerPos, vec3(0.0))), true, 0.0, inside);
+}
+
 /*
  * 点から光源方向に水面までの水の厚さ (ブロック)。shadowtex0 (半透明込み) は水面の深度を持つので、
  * 点の影空間の深度との差を view 空間の距離へ戻す (水中の光芒の減衰に使う)
  */
-float vlWaterColumn(vec3 playerPos) {
+float vlWaterColumn(vec3 s) {
 #ifdef HAS_SUN_SHADOWS
-    vec3 s = playerToShadowScreen(playerPos);
     if (any(lessThan(s, vec3(0.0))) || any(greaterThan(s, vec3(1.0)))) return VL_WATER_COLUMN_DEFAULT;
     float surface = texture(shadowtex0, s.xy).r;
     float dScreen = max(s.z - surface, 0.0);
@@ -340,7 +343,12 @@ float waterBlockLightPhaseWeight(vec3 voxelPos, vec3 dir) {
  */
 vec3 marchWaterFog(vec3 dir, float endDist, float dither) {
     LightSample celestial = getCelestialLight();
-    float phase = waterPhase(dot(dir, celestial.direction));
+    vec3 phaseDir = celestial.direction;
+#ifdef WATER_SHADOW_WARP
+    phaseDir = waterRefractLightDir(celestial.direction);
+    vec2 warpSlope = waterWarpSlope(waterShadowLightDir());
+#endif
+    float phase = waterPhase(dot(dir, phaseDir));
     vec3 skyUp = shEvalIrradiance(vec3(0.0, 1.0, 0.0));
     vec3 extinction = waterExtinction();
     vec3 scatter = waterScattering();
@@ -361,15 +369,27 @@ vec3 marchWaterFog(vec3 dir, float endDist, float dither) {
         tPrev = tNext;
         vec3 p = dir * t;
         bool inside;
-        vec3 shadow = vlShadow(p, inside);
-        float column = vlWaterColumn(p);
-#ifdef WATER_LIGHT_REFRACTION_SUN
-        vec3 lightT = exp(-extinction * (column * lightY / refractedY));
-#else
-        vec3 lightT = exp(-extinction * column);
+        vec3 warped = p;
+        float h = 0.0;
+#ifdef WATER_SHADOW_WARP
+        WaterColumn c = readWaterColumn(p, p.xz);
+        h = waterColumnDepth(c, p.y);
+        if (h > 0.0) warped = waterShadowWarp(p, warpSlope, h * c.weight);
 #endif
+        vec3 shadowPos = playerToShadowScreen(warped);
+        float column = vlWaterColumn(shadowPos);
+#ifdef WATER_LIGHT_REFRACTION_SUN
+        // 水中のマーチではこの直後に経路の吸収を掛けるので、色付き影には水の吸収を重ねない
+        vec3 shadow = vlShadowAt(p, shadowPos, false, h, inside);
+        float vertical = h > 0.0 ? h : column * lightY;
+        vec3 lightT = exp(-extinction * (vertical / refractedY));
+        vec3 ambientT = exp(-extinction * vertical);
+#else
+        vec3 shadow = vlShadowAt(p, shadowPos, true, h, inside);
+        vec3 lightT = exp(-extinction * column);
         // 空の光は水面からの深さ (光源方向の水の厚さ x 光源の高さ) だけ減衰する
         vec3 ambientT = exp(-extinction * column * lightY);
+#endif
         vec3 light = celestial.irradiance * shadow * lightT * phase * optVlStrength + skyUp * ambientT * (0.5 * RCP_PI);
 #ifdef FOG_BLOCKLIGHT
         vec3 blockE = sampleBlockLightVolume(p);

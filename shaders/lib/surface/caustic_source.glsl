@@ -4,6 +4,7 @@
 //@include "/lib/settings.glsl"
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/shadow_space.glsl"
+//@include "/lib/common/water_refract.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
 
 #ifdef GLASS_CAUSTIC
@@ -34,7 +35,7 @@ void glassCausticFaceBasis(int axis, float outward, out vec3 U, out vec3 V) {
 }
 // 出口のすぐ後ろで深度だけをずらす。入口・出口の枠や斜めの筋を、テクスチャを推測せず実際の cutout の影で判定する
 float glassExitSunVisibility(vec3 player) {
-    vec3 clip = playerToShadowClip(player);
+    vec3 clip = playerToShadowClip(waterShadowPoint(player, vec3(0.0)));
     vec2 uv = shadowClipToUv(clip.xy);
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
     float z = shadowClipToDepth(clip.z) + shadowTexelWorldSize(clip.xy) * shadowDepthPerBlock();

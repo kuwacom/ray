@@ -93,8 +93,8 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 1 | setup.csh | light | 光源・形状・透過色・ブロックの平均の色・光源の面の光り方の表を SSBO に構築、FrameData 初期化 | `lib/light/light_table.glsl`, `light_table_data.glsl`, `light_mask_data.glsl` | SSBO1 BlockData, SSBO0 | local 256, groups (1,1,1) | 常時 |
 | 2 | setup1.csh | sky | 大気の透過率 LUT (Hillaire 2020) | - | skyTransmittanceImg 256x64 | local 8x8, (32,8,1) | ATMOSPHERE_MODE=1, world0 |
 | 3 | setup2.csh | sky | 多重散乱 LUT | skyTransmittance | skyMultiScatterImg 32x32 | local 8x8, (4,4,1) | 同上 |
-| 4 | begin.csh | light | 光源リストとライトビン (前フレームに使った枠) とエンティティ光源の蓄積表とビーコンの光線の表 (FrameData) のクリア | - | SSBO2 カウンタ, SSBO3 binCount/binLights/entityAcc/reflectorNearBits/causticList/causticTiles | local 256, (160,1,1) | 常時 |
-| 5 | shadow_solid / shadow_cutout / shadow_water .vsh/fsh | light | 地形の太陽影マップ + 地形ボクセル化 (頂点シェーダーで imageStore、面の色は imageAtomicMax)。本体は 3 つとも `shadow_terrain` (shadow_solid は PROGRAM_SHADOW_SOLID でアルファテストを外す) | mc_Entity, at_midBlock, mc_midTexCoord | shadowtex0/1, shadowcolor0/1, voxelBlockImg | shadowMapResolution | 常時 |
+| 4 | begin.csh | light | 光源リストとライトビン (前フレームに使った枠) とエンティティ光源の蓄積表とビーコンの光線の表 (FrameData) のクリア。光の屈折 2 では今フレームの水面の高さ表もクリア | - | SSBO2 カウンタ, SSBO3 binCount/binLights/entityAcc/reflectorNearBits/causticList/causticTiles/waterColumn* | local 256, (160,1,1) | 常時 |
+| 5 | shadow_solid / shadow_cutout / shadow_water .vsh/fsh | light | 地形の太陽影マップ + 地形ボクセル化 (頂点シェーダーで imageStore、面の色は imageAtomicMax)。本体は 3 つとも `shadow_terrain` (shadow_solid は PROGRAM_SHADOW_SOLID でアルファテストを外す)。光の屈折 2 では水面の高さを記録し、前フレームの表で水中の地形の影を曲げる | mc_Entity, at_midBlock, mc_midTexCoord | shadowtex0/1, shadowcolor0/1, voxelBlockImg, SSBO3 waterColumn* | shadowMapResolution | 常時 |
 | 6 | shadow.vsh/gsh/fsh | light | 専用のプログラムが無いジオメトリの受け皿 (本体共通, `PROGRAM_SHADOW_FALLBACK`)。地形用の処理は地形だけ。shadow_entities の無い Iris (1.8 未満、Oculus) では全ジオメトリが来るので、GS で renderStage を見て 7・8 と同じ処理をする (`FX_SHADOW_NON_TERRAIN`)。新しい Iris ではリードなどだけが来て、GS は素通し | renderStage | 5・7・8 と同じ | 同上 | 常時 |
 | 7 | shadow_entities.vsh/gsh/fsh | light | エンティティのボクセル化 (GS で表面サンプル)・エンティティ光源登録・影マップ | entityId, currentRenderedItemId | voxelEntityImg, voxelEmitImg, SSBO2, 影マップ | 同上 | shadowEntities |
 | 8 | shadow_block.vsh/gsh/fsh | light | ブロックエンティティ版 (本体共通, `PROGRAM_SHADOW_BLOCK`) | blockEntityId | voxelEntityImg, 影マップ | 同上 | shadowBlockEntities |
@@ -271,6 +271,8 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | 7 | ShutterAccumBuffer (`shutterAccum`) | `shutter.glsl` | 画面比 16 バイト/画素 (`16 true 1.0 1.0`、1080p で 33.2 MB。SHUTTER の時だけ確保) | `vec4 accum[]` (画素ごと、添字 y x int(viewWidth) + x。rgb = 溜めた平均の色 (露出前の線形、fp32)、a = colortex0.a の平均)。宣言は opt-in (`SSBO_SHUTTER_USE`) | `SHUTTER`: composite21 |
 | 8 | ShutterShownBuffer (`shutterShown`) / ClearGlassBuffer (`clearGlass`) | `shutter.glsl` / `clear_glass.glsl` | 画面比 8 バイト/画素 (SHUTTER かつ SHUTTER_MODE=1) + 4 バイト/画素 (REFLECTIONS>=2) | `uvec2 shown[]` (撮り終えた露光の絵、packHalf2x16 の rgba)。同居する時 `uint surfaces[]` の窓の深度・軸法線・ライトマップはその後ろ。Iris 1.7 と Oculus の `bufferObject` の添字は 8 まで (最新の Iris は 12 まで) | composite21 / prepare3, gbuffers_terrain / gbuffers_water, composite2_b |
 
+
+方式 2 の水面の高さは SSBO3 に最大 4 MiB + 8 B を予約し、影パスと受け手が前フレームの同じ表を参照する。影マップの読む位置を足すときは、受け手を waterShadowPoint で影パスと同じ空間に移す
 SSBO 3 の反射光は、表の 824 語/面の基礎タイル (既定 512 面で 1.61 MiB) に加え、解像度 64 以上で 4096 枚の 16×16 RGB ページとキーを確保する (+12,599,296 B、1024 も同じ)。ページは受け面の枠・段・ページの座標で引く。細かい段の使われたページだけ次の begin で消す。枠不足ならその光子を同じ面の 16×16 へ積む。受け面の枠 `REFLECTOR_CAUSTIC_TILES` は独立で、増やしてもページ数は増えない
 
 水面の反射光は同じ受け面の枠を使い、新たに取る枠の上限は半分。`waterReflectList` には水面の一覧と 8³ ブロックごとの印を別に持つ (最大 136,208 B)。`begin` で印を消し、`deferred` で水面のある範囲を記録し、`deferred9` でビンから光源を選んで水面の一覧を書く。光子を出す水面は近景を優先し、遠景は同じセル予算の残りを使う。凪の度合いはセルと近傍 4 列の屋根の有無で近似し、同じ波テクスチャを使って反射方向を毎フレーム求める。反射体と水面の距離 LOD は高精細の範囲、2 倍、4 倍の位置で段を下げ、境目の 4 ブロックは面積で正規化した二つの光子格子を混ぜる。受光枠もページも増やさない
@@ -663,7 +665,8 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | WATER_REFRACTION | 1 | **0** | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** |
 | WATER_REFRACTION_MODE | 2 | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | WATER_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
-| WATER_LIGHT_REFRACTION_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| WATER_LIGHT_REFRACTION_MODE | 2 | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| WATER_LIGHT_REFRACTION_RANGE | 128 | 128 | 128 | **64** | **64** | 128 | 128 | **256** | **256** | **256** |
 | REFLECTIONS | 2 | **0** | **1** | 2 | 2 | 2 | 2 | **3** | **3** | **3** |
 | SSR_STEPS | 24 | **8** | **12** | **16** | 24 | 24 | **32** | **32** | **48** | **48** |
 

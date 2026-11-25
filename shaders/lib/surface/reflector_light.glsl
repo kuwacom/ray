@@ -21,8 +21,10 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/phase.glsl"
 //@include "/lib/common/shading_types.glsl"
+//@include "/lib/common/shadow_space.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/common/water_refract.glsl"
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/block_data.glsl"
@@ -500,9 +502,10 @@ float reflectorLightPathSide(int c) { return (c & 1) == 0 ? 1.0 : -1.0; }
 #if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
 // 面の点の太陽の可視率 (影マップを 1 回引く。面から離して自分の影を避ける)。範囲外は 1
 float reflectorSunVisibility(vec3 qPlayer, vec3 n) {
-    vec3 clip0 = playerToShadowClip(qPlayer);
+    vec3 warped = waterShadowPoint(qPlayer, n);
+    vec3 clip0 = playerToShadowClip(warped);
     float texel = shadowTexelWorldSize(clip0.xy);
-    vec3 clip = playerToShadowClip(qPlayer + n * (REFLECTOR_SHADOW_OFFSET_MIN + REFLECTOR_SHADOW_BIAS_TEXELS * texel));
+    vec3 clip = playerToShadowClip(warped + n * (REFLECTOR_SHADOW_OFFSET_MIN + REFLECTOR_SHADOW_BIAS_TEXELS * texel));
     vec2 uv = shadowClipToUv(clip.xy);
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
     float z = shadowClipToDepth(clip.z) - SHADOW_CONSTANT_BIAS * texel * shadowDepthPerBlock();

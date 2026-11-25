@@ -1,0 +1,70 @@
+#ifndef COMMON_WATER_COLUMNS_GLSL
+#define COMMON_WATER_COLUMNS_GLSL
+
+//@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
+//@include "/lib/common/math.glsl"
+//@include "/lib/common/voxel_space.glsl"
+//@include "/lib/common/uniforms.glsl"
+//@include "/lib/buffers/light_bins.glsl"
+
+#ifdef WATER_LIGHT_COLUMNS
+const float WATER_COLUMN_SCALE = 16.0;
+// 0 を未登録に残し、バニラより低い地形の水面も記録する
+const float WATER_COLUMN_Y_ORIGIN = -2048.0;
+const float WATER_COLUMN_EDGE = 16.0;
+const float WATER_COLUMN_FLOOR_EPS = 1.0 / WATER_COLUMN_SCALE;
+const uint WATER_COLUMN_Y_MAX = 65535u;
+
+struct WaterColumn {
+    float surface;
+    float bottom;
+    float weight;
+};
+
+float decodeWaterColumnY(uint h) { return float(h) / WATER_COLUMN_SCALE + WATER_COLUMN_Y_ORIGIN; }
+int waterColumnIndex(ivec2 c) {
+    ivec2 p = c + WATER_LIGHT_REFRACTION_RANGE;
+    return p.x + p.y * WATER_COLUMN_SIDE;
+}
+
+// 今フレームの影全体と受け手が、どちらも前フレームのカメラを原点とした同じ表を読む
+WaterColumn readWaterColumn(vec3 p, vec2 column) {
+    int layer = (frameCounter + 1) & 1;
+    float y = p.y + cameraPosition.y;
+    uint top = lightBins.waterColumnTop[layer];
+    if (top == 0u || y >= decodeWaterColumnY(top)) return WaterColumn(0.0, 0.0, 0.0);
+    ivec2 c = ivec2(floor(column + getCameraFract().xz)) + getCameraBlock().xz - getPreviousCameraBlock().xz;
+    if (any(lessThan(c, ivec2(-WATER_LIGHT_REFRACTION_RANGE))) || any(greaterThanEqual(c, ivec2(WATER_LIGHT_REFRACTION_RANGE)))) return WaterColumn(0.0, 0.0, 0.0);
+    int i = layer * WATER_COLUMN_COUNT + waterColumnIndex(c);
+    uint surface = lightBins.waterColumnSurface[i];
+    if (surface == 0u) return WaterColumn(0.0, 0.0, 0.0);
+    uint bottom = lightBins.waterColumnBottom[i];
+    ivec2 edge = min(ivec2(WATER_LIGHT_REFRACTION_RANGE) + c, ivec2(WATER_LIGHT_REFRACTION_RANGE - 1) - c);
+    float weight = smoothstep(0.0, WATER_COLUMN_EDGE, float(min(edge.x, edge.y)));
+    return WaterColumn(decodeWaterColumnY(surface) - cameraPosition.y,
+        decodeWaterColumnY(WATER_COLUMN_Y_MAX - bottom) - cameraPosition.y, weight);
+}
+
+float waterColumnDepth(WaterColumn c, float y) {
+    return c.weight > 0.0 && y >= c.bottom - WATER_COLUMN_FLOOR_EPS ? max(c.surface - y, 0.0) : 0.0;
+}
+
+#ifdef SSBO_LIGHT_BINS_WRITE
+void storeWaterColumn(vec3 p, vec2 center, bool upper) {
+    ivec2 c = ivec2(floor(center + getCameraFract().xz));
+    if (any(lessThan(c, ivec2(-WATER_LIGHT_REFRACTION_RANGE))) || any(greaterThanEqual(c, ivec2(WATER_LIGHT_REFRACTION_RANGE)))) return;
+    uint y = uint(clamp(round((p.y + cameraPosition.y - WATER_COLUMN_Y_ORIGIN) * WATER_COLUMN_SCALE), 1.0, float(WATER_COLUMN_Y_MAX - 1u)));
+    int layer = frameCounter & 1;
+    int i = layer * WATER_COLUMN_COUNT + waterColumnIndex(c);
+    if (upper) {
+        atomicMax(lightBins.waterColumnSurface[i], y);
+        atomicMax(lightBins.waterColumnTop[layer], y);
+    } else {
+        atomicMax(lightBins.waterColumnBottom[i], WATER_COLUMN_Y_MAX - y);
+    }
+}
+#endif
+#endif
+
+#endif
