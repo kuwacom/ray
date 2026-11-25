@@ -9,6 +9,7 @@
  *   [1] x = 前フレームの worldTime, y = 履歴が有効な連続フレーム数 (0 = 時刻が飛んだのでリセット), zw = 予備
  *   [3] x = 目の位置の太陽の見え方 (今フレーム), y = 目の周り 3 ブロックの平均 (平滑化済み), z = 太陽が影マップの範囲より遠い地形に隠れている割合
  *       (post の composite25 が書く。ここでは触らない), w = 一人称の手の太陽の見え方 (x を短く平滑化。lib/surface/surface_lights.glsl)
+ *   [2] rgb = 雲を照らす空の照度, a = 遠景フォグ用のカメラ周囲の開け具合
  *   [4] = (カメラの位置の雲の中の太陽の光, 雲の濃さ), [5] = (雲の中の空の光, 霧の消散係数) (prepare2 の cloud_weather.csh が書く。ここでは触らない)
  *   [6] = (雨の日の雲の向こうの空を置き換える灰色の放射輝度, 置き換える割合) (prepare2 の cloud_weather.csh が書く。反射の空が使う)
  * surfaceParams[0..2] は開けた水面の海の状態 (lib/common/water_waves.glsl の waterSeaStoreOpen)、[3] は水面のきらめきの寿命に使うフレームの長さ
@@ -23,7 +24,10 @@
 //@include "/lib/common/shadow_volume.glsl"
 //@include "/lib/common/water_waves.glsl"
 //@include "/lib/common/water_glitter.glsl"
+//@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/frame_data.glsl"
+//@include "/lib/ids/block_ids.glsl"
+//@include "/lib/light/trace.glsl"
 //@include "/lib/sky/sky.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -52,9 +56,27 @@
 #include "/lib/common/water_normal.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_volume.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/buffers/block_data.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
+#include "/lib/light/block_data.glsl"
+#include "/lib/buffers/entity_tris.glsl"
+#include "/lib/light/voxel_read.glsl"
+#include "/lib/light/voxel_color.glsl"
+#include "/lib/light/voxel.glsl"
+#include "/lib/light/floodfill.glsl"
+#include "/lib/light/entity_tri.glsl"
+#include "/lib/light/glass_pane.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
+#include "/lib/light/trace.glsl"
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/phase.glsl"
-#include "/lib/buffers/images.glsl"
 #include "/lib/sky/atmosphere.glsl"
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/sky/celestial.glsl"
@@ -72,7 +94,12 @@
 #include "/lib/sky/sky.glsl"
 // END GENERATED includes
 
-layout(local_size_x = 1) in;
+#ifdef HAS_SKY
+    const int FOG_SKY_RAYS = 16;
+    layout(local_size_x = FOG_SKY_RAYS) in;
+#else
+    layout(local_size_x = 1) in;
+#endif
 const ivec3 workGroups = ivec3(1, 1, 1);
 
 const int SH_SAMPLES = 128;
@@ -116,6 +143,30 @@ const float EYE_SUN_RESET_DISTANCE = 16.0;
 const float HAND_SUN_SPEED = 12.0;
 
 #ifdef HAS_SKY
+const float FOG_SKY_REACH = 64.0;
+const vec2 FOG_SKY_SLOPE = vec2(0.42, 0.95);
+const vec2 FOG_SKY_OPEN_RANGE = vec2(0.25, 0.5625);
+const float FOG_SKY_SPEED = 8.0;
+shared float fogSkyOpen[FOG_SKY_RAYS];
+
+// 真上のスカイライトは縦穴の底でも最大になる。斜めの 2 つの輪で周囲の壁を見て、屋外の木の葉は屋根とみなさない
+float eyeFogRayOpen(int i) {
+    vec3 origin = playerToVoxel(vec3(0.0));
+    float angle = TAU * float(i) / float(FOG_SKY_RAYS);
+    vec3 dir = vec3(cos(angle), FOG_SKY_SLOPE[i & 1], sin(angle));
+    vec3 hit, normal;
+    int id;
+    return float(!traceVoxelRay(origin, dir, FOG_SKY_REACH, hit, normal, id) || id == BLOCK_LEAVES);
+}
+
+float eyeFogOpenness(float historyFrames) {
+    float openRays = 0.0;
+    for (int i = 0; i < FOG_SKY_RAYS; i++) openRays += fogSkyOpen[i];
+    float openness = smoothstep(FOG_SKY_OPEN_RANGE.x, FOG_SKY_OPEN_RANGE.y, openRays / float(FOG_SKY_RAYS));
+    if (historyFrames < 1.5 || distance(cameraPosition, previousCameraPosition) > EYE_SUN_RESET_DISTANCE) return openness;
+    return mix(frameData.skyParams[2].a, openness, 1.0 - exp(-FOG_SKY_SPEED * frameTime));
+}
+
 // 目から光源側へ EYE_SUN_OFFSET の点の周り (光に垂直な、横 radius 縦 height の楕円) が、影マップで光に見えている割合
 float eyeSunVisibility(float radius, float height) {
     vec3 L = getShadowLightDir();
@@ -139,6 +190,12 @@ float eyeSunVisibility(float radius, float height) {
 #endif
 
 void main() {
+#ifdef HAS_SKY
+    // 1 スレッドでレイを順に辿るとテクスチャを直列に待つので、レイごとに担当してから既存の 1 スレッドの計算へ戻る
+    fogSkyOpen[gl_LocalInvocationIndex] = eyeFogRayOpen(int(gl_LocalInvocationIndex));
+    barrier();
+    if (gl_LocalInvocationIndex != 0u) return;
+#endif
     // 時間方向の履歴の有効性 (雲・VL の蓄積が古い時刻の絵を引きずらないように)
     float prevTime = frameData.skyParams[1].x;
     float historyFrames = frameData.skyParams[1].y;
@@ -206,7 +263,7 @@ void main() {
     // 空の青紫にならず、残った橙の太陽光で茶色く濁る
     vec3 cloudSkyUp = sh[0] * (SH_Y0 * SH_COS_A0) + sh[1] * (SH_Y1 * SH_COS_A1)
                     - (sh[6] * SH_Y2_ZZ + sh[8] * SH_Y2_XX_YY) * SH_COS_A2;
-    frameData.skyParams[2] = vec4(max(cloudSkyUp, 0.0), 0.0);
+    frameData.skyParams[2] = vec4(max(cloudSkyUp, 0.0), eyeFogOpenness(historyFrames));
 
     float eyeNow = eyeSunVisibility(EYE_SUN_RADIUS, EYE_SUN_RADIUS);
     float eyeArea = eyeSunVisibility(EYE_SUN_AREA_RADIUS, EYE_SUN_AREA_HEIGHT);
