@@ -9,6 +9,7 @@
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/caustic_photons.glsl"
+//@include "/lib/surface/glass_caustic_geometry.glsl"
 //@include "/lib/surface/glass_tilt.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -75,6 +76,7 @@
 #include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/glass_caustic.glsl"
 #include "/lib/surface/caustic_photons.glsl"
+#include "/lib/surface/glass_caustic_geometry.glsl"
 #include "/lib/surface/glass_tilt.glsl"
 // END GENERATED includes
 
@@ -91,7 +93,6 @@ const float GLASS_CAUSTIC_PATH = 16.0;
 const float GLASS_CAUSTIC_FADE = 4.0;
 const float GLASS_CAUSTIC_RAY_INSET = 0.001;
 const float GLASS_CAUSTIC_FINE_RANGE = 8.0;
-const float GLASS_PANE_HALF_THICKNESS = 1.0 / 16.0;
 shared uint glassSourceCode;
 shared int glassSourceCutoff;
 
@@ -140,24 +141,6 @@ bool glassBlockExit(vec3 p, vec3 d, inout ivec3 cell, out vec3 q, out vec3 N, ou
 }
 
 #ifdef GLASS_CAUSTIC_PANES
-bool glassPaneConnects(int id) {
-    int kind = reflectorKind(id);
-    return reflectorCausticFullBlock(id) || kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_PANE;
-}
-
-// 軸が一つに決まる板だけを使う。十字・曲がり角・単独の柱は元の影を保つ
-int glassPaneAxis(ivec3 cell, out vec2 ends) {
-    bvec2 x = bvec2(glassPaneConnects(causticBlockId(cell - ivec3(1, 0, 0))),
-                    glassPaneConnects(causticBlockId(cell + ivec3(1, 0, 0))));
-    bvec2 z = bvec2(glassPaneConnects(causticBlockId(cell - ivec3(0, 0, 1))),
-                    glassPaneConnects(causticBlockId(cell + ivec3(0, 0, 1))));
-    if (any(x) == any(z)) return -1;
-    bvec2 links = any(x) ? x : z;
-    ends = vec2(links.x ? 0.0 : 0.5 - GLASS_PANE_HALF_THICKNESS,
-                links.y ? 1.0 : 0.5 + GLASS_PANE_HALF_THICKNESS);
-    return any(x) ? 2 : 0;
-}
-
 bool glassPaneExit(vec3 p, vec3 d, int axis, vec2 ends, inout ivec3 cell, out vec3 q) {
     q = p + d * (2.0 * GLASS_PANE_HALF_THICKNESS / abs(d[axis]));
     int tangent = 2 - axis;
@@ -178,29 +161,10 @@ vec2 glassFaceUv(vec3 p, ivec3 cell, vec3 U, vec3 V) {
     return vec2(dot(rel, U), dot(rel, V)) + 0.5;
 }
 
-vec2 glassTextureUv(vec2 uv, bool pane, vec3 U) {
-    // バニラの腕はスプライトの左右を中央の柱の両側に割り振る
-    if (pane) {
-        float u = U.x + U.z > 0.0 ? uv.x : 1.0 - uv.x;
-        uv.x = u < 0.5 ? u + 9.0 / 16.0 : u - 9.0 / 16.0;
-    }
-    return uv;
-}
-
-vec2 glassPhotonTilt(ivec3 cell, int face, vec2 uv, int sprite, bool pane, vec3 U) {
-#if GLASS_CAUSTIC_MODE == 1
-    vec2 tilt = glassSurfaceTilt(cell, face, glassTextureUv(uv, pane, U), sprite);
-    if (pane && U.x + U.z < 0.0) tilt.x = -tilt.x;
-    return tilt;
-#else
-    return glassSurfaceTilt(cell, face, uv, sprite);
-#endif
-}
-
 vec3 glassBentDirection(vec3 d, bool pane, int sprite, ivec3 worldCell, int face, vec2 uv, vec3 U, vec3 V,
-                       int exitSprite, ivec3 exitWorld, int exitFace, vec2 exitUv, vec3 exitU, vec3 exitV) {
-    vec2 a = glassPhotonTilt(worldCell, face, uv, sprite, pane, U);
-    vec2 b = glassPhotonTilt(exitWorld, exitFace, exitUv, exitSprite, pane, exitU);
+                        int exitSprite, ivec3 exitWorld, int exitFace, vec2 exitUv, vec3 exitU, vec3 exitV) {
+    vec2 a = glassPhotonTilt(worldCell, face, uv, sprite, pane, U, GLASS_CAUSTIC_MODE);
+    vec2 b = glassPhotonTilt(exitWorld, exitFace, exitUv, exitSprite, pane, exitU, GLASS_CAUSTIC_MODE);
     vec3 dev = GLASS_CAUSTIC_STRENGTH * GLASS_IOR_DELTA * (a.x * U + a.y * V + b.x * exitU + b.y * exitV);
     // レイのトレースで正規化するので、ここでは平らな場合は d と厳密に同じままにする
     return d + (dev - dot(dev, d) * d);

@@ -30,6 +30,9 @@ const uint TRACE_ENTITIES = 1u; // エンティティ占有で遮る (LIGHT_ENTI
 const uint TRACE_PLAYER = 2u;   // 自分 (current_player) で遮る。一人称の手持ち光源では外す
 const uint TRACE_TINT = 4u;     // 半透明ブロックで色付け
 const uint TRACE_SHAPES = 8u;   // 部分形状の AABB で判定
+#if REFLECTOR_GLASS_CAUSTIC_MODE != 0 && defined TRACE_VOXEL_RAY_VISIBILITY
+const uint TRACE_SKIP_START_TINT = 16u; // 板の表面で既に反射率を掛けた光に、出発セルの透過率を掛けない
+#endif
 
 // 最大ステップ数。到達半径 15 の光源を対角に辿ると 45 セル前後、雷 (半径 30) で 90 セル前後
 // 足りないと遠い光源の影が途中で打ち切られて光が漏れる (打ち切り = 見通せる扱い)
@@ -357,7 +360,11 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         }
 #ifdef TRACE_VOXEL_RAY_VISIBILITY
         if (flags != 0u) {
-            transmittance *= voxelRayCellVisibility(cell, startId, originVoxel, dir, rdInv, stepDir, 0.0, min(minOf(tMax), maxDist), flags);
+            uint startFlags = flags;
+#if REFLECTOR_GLASS_CAUSTIC_MODE != 0
+            if ((flags & TRACE_SKIP_START_TINT) != 0u) startFlags &= ~TRACE_TINT;
+#endif
+            transmittance *= voxelRayCellVisibility(cell, startId, originVoxel, dir, rdInv, stepDir, 0.0, min(minOf(tMax), maxDist), startFlags);
             if (maxOf(transmittance) < TRACE_MIN_TRANSMITTANCE) return false;
         }
 #endif

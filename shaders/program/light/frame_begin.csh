@@ -76,6 +76,7 @@
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
+#include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"
 #ifdef FIREWORK_LIGHT
     #include "/lib/common/phase.glsl"
@@ -90,6 +91,28 @@ layout(local_size_x = 256) in;
     const ivec3 workGroups = ivec3(281, 1, 1); // 窓の外のビン (LIGHT_FAR_BINS_ALLOC = 71874) / 256 の切り上げ
 #else
     const ivec3 workGroups = ivec3(160, 1, 1); // LIGHT_BINS_ALLOC / 256
+#endif
+
+#if defined REFLECTOR_CAUSTIC && defined REFLECTOR_CAUSTIC_PAGES
+// 160 グループのときが 1 グループの担当ページ数の上限
+const uint CAUSTIC_CLEAR_PAGES_MAX = (uint(REFLECTOR_CAUSTIC_PAGE_COUNT) + 159u) / 160u;
+shared uint causticPreviousKeys[CAUSTIC_CLEAR_PAGES_MAX];
+
+void clearCausticPages() {
+    uint perGroup = (uint(REFLECTOR_CAUSTIC_PAGE_COUNT) + gl_NumWorkGroups.x - 1u) / gl_NumWorkGroups.x;
+    uint first = gl_WorkGroupID.x * perGroup;
+    uint count = min(first + perGroup, uint(REFLECTOR_CAUSTIC_PAGE_COUNT)) - min(first, uint(REFLECTOR_CAUSTIC_PAGE_COUNT));
+    uint lane = gl_LocalInvocationIndex;
+    if (lane < count) causticPreviousKeys[lane] = lightBins.causticTiles[uint(REFLECTOR_CAUSTIC_PAGE_KEYS) + first + lane];
+    barrier();
+    // ページが前のフレームで埋まった時だけ、32 スレッドで連続した領域を消す
+    if (lane < count) lightBins.causticTiles[uint(REFLECTOR_CAUSTIC_PAGE_KEYS) + first + lane] = 0u;
+    for (uint j = lane / 32u; j < count; j += gl_WorkGroupSize.x / 32u) {
+        if (causticPreviousKeys[j] == 0u) continue;
+        uint base = uint(REFLECTOR_CAUSTIC_PAGE_DATA) + (first + j) * uint(REFLECTOR_CAUSTIC_PAGE_WORDS);
+        for (uint k = lane % 32u; k < uint(REFLECTOR_CAUSTIC_PAGE_WORDS); k += 32u) lightBins.causticTiles[base + k] = 0u;
+    }
+}
 #endif
 
 void main() {
@@ -122,7 +145,10 @@ void main() {
 #ifdef REFLECTOR_CAUSTIC
     // コースティクスのタイル (約 42 万 uint) はスレッドの数より多いので飛ばしながら消す
     if (i < uint(REFLECTOR_CAUSTIC_LIST_START)) lightBins.causticList[i] = 0u;
-    for (uint k = i; k < uint(REFLECTOR_CAUSTIC_UINTS); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.causticTiles[k] = 0u;
+    for (uint k = i; k < uint(REFLECTOR_CAUSTIC_DENSE_UINTS); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.causticTiles[k] = 0u;
+#ifdef REFLECTOR_CAUSTIC_PAGES
+    clearCausticPages();
+#endif
 #endif
 #ifdef GLASS_CAUSTIC
     if (i < uint(GLASS_CAUSTIC_LIST_START - GLASS_CAUSTIC_LIST_BASE)) lightBins.causticList[uint(GLASS_CAUSTIC_LIST_BASE) + i] = 0u;

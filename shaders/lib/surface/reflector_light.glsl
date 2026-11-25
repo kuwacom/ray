@@ -36,6 +36,7 @@
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/brdf.glsl"
+//@include "/lib/surface/glass_caustic_geometry.glsl"
 //@include "/lib/surface/material.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
 
@@ -225,6 +226,11 @@ float reflectorPattern(int kind, int id, int axis, float outward, vec3 q, float 
 float reflectorPattern(int kind, int id, int axis, float outward, vec3 q, float focus, float path, float lightSpread) { return 1.0; }
 #endif
 
+struct ReflectorFacet {
+    vec2 tilt;    // 法線の傾き (ラジアン、テクスチャの u, v の向き)
+    float bright; // 明るさの模様の倍率
+};
+
 #if REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN) && !defined REFLECTOR_LIGHT_LITE
 #define REFLECTOR_FACET_PATTERN
 // 傾きの単位 (額縁の縁、鉱物の傾きの二乗平均平方根) のラジアン。設定の広がりの角度
@@ -238,11 +244,6 @@ const float REFLECTOR_FACET_BRIGHT_GAIN = 3.0;
 const float REFLECTOR_FACET_BRIGHT_BLUR = 0.2;
 // 金属の芯の縁のぼかしに使うローブの半幅 (ラジアン)。粗さ全体の REFLECTOR_SPREAD_METAL より狭く、近くで縞が残る
 const float REFLECTOR_CORE_SPREAD_METAL = 0.1;
-
-struct ReflectorFacet {
-    vec2 tilt;    // 法線の傾き (ラジアン、テクスチャの u, v の向き)
-    float bright; // 明るさの模様の倍率
-};
 
 // テクセル t の傾き (傾きの単位の段) と明るさ (段)
 ivec3 reflectorFacetTexel(int base, ivec2 t) {
@@ -286,7 +287,9 @@ ReflectorFacet reflectorFacet(int kind, int id, vec2 uv, float blur) {
     f.bright = max(1.0 + q.z * s.y * amp * REFLECTOR_FACET_BRIGHT_GAIN * saturate(1.0 - blur / REFLECTOR_FACET_BRIGHT_BLUR), 0.0);
     return f;
 }
+#endif
 
+#if defined REFLECTOR_FACET_PATTERN || defined REFLECTOR_GLASS_CAUSTIC
 // テクスチャの u, v が増える向き (ボクセル空間)。reflectorFaceUv と同じ向き
 void reflectorFaceBasis(int axis, float outward, out vec3 U, out vec3 V) {
     U = vec3(0.0);
@@ -961,15 +964,26 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                 }
                 forwardOwned = directional && s == segments - 1;
     #endif
+                if (forwardReceiver && reflectorCausticTarget(h.kind, h.id)) {
     #ifdef REFLECTOR_CAUSTIC_LAMPS
-                // 点光源は光子の側が選んだ光源 (鏡のセルのビンの先頭と手持ち) だけ。ほかの光源の鏡像は平面のまま
-                if (!directional && forwardReceiver && reflectorCausticKind(h.kind)) forwardOwned = reflectorCausticLamp(h.cell, bin, lampSlot);
+                    // 点光源は光子の側が選んだ光源 (鏡のセルのビンの先頭と手持ち) だけ。ほかの光源の鏡像は平面のまま
+                    if (!directional) forwardOwned = reflectorCausticLamp(h.cell, bin, lampSlot);
     #endif
-                if (forwardOwned && forwardReceiver && reflectorCausticKind(h.kind)) {
-                    float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
-                    float forward = reflectorCausticSourceWeight(h.cell, cutoff) * reflectorCausticPathWeight(path);
-                    if (forward >= 1.0) { ok = false; break; }
-                    e *= 1.0 - forward;
+    #ifdef REFLECTOR_GLASS_CAUSTIC
+                    // 光子が扱う板は限られるので、向きや幅の異なる平面の経路を消さない
+                    if (forwardOwned && h.kind == REFLECTOR_KIND_PANE) {
+                        vec2 ends;
+                        int paneAxis = glassPaneAxis(h.cell, ends);
+                        float u = fract(h.q[2 - axis]);
+                        forwardOwned = axis == paneAxis && u >= ends.x && u <= ends.y;
+                    }
+    #endif
+                    if (forwardOwned) {
+                        float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
+                        float forward = reflectorCausticSourceWeight(h.cell, cutoff) * reflectorCausticPathWeight(path);
+                        if (forward >= 1.0) { ok = false; break; }
+                        e *= 1.0 - forward;
+                    }
                 }
 #endif
                 vec3 refl = reflectorFootprint(h, axis, n[axis], edge, focus, path, lightSpread, cosI);

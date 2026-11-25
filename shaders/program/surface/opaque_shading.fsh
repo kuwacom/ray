@@ -122,6 +122,7 @@
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/reflector_glint.glsl"
 #include "/lib/surface/reflector_store.glsl"
+#include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/glass_caustic.glsl"
@@ -360,7 +361,8 @@ LightSample reflectorReadCore(ivec2 texel, vec3 playerPos, vec3 geoNormal) {
 vec3 reflectorDebugColor(ivec2 texel, vec3 pos, vec3 n) {
     vec3 vox = playerToVoxel(pos);
     ivec3 cell = reflectorCausticCell(vox, n);
-    int kind = isInVoxelVolume(cell) ? reflectorKind(fetchVoxelBlockId(cell)) : REFLECTOR_KIND_NONE;
+    int id = isInVoxelVolume(cell) ? fetchVoxelBlockId(cell) : BLOCK_AIR;
+    int kind = reflectorKind(id);
     if (kind != REFLECTOR_KIND_NONE) {
         vec3 flatOnly = vec3(1.0, 0.36, 0.02);
         bool anySource = false;
@@ -370,7 +372,7 @@ vec3 reflectorDebugColor(ivec2 texel, vec3 pos, vec3 n) {
     #ifdef REFLECTOR_CAUSTIC_LAMPS
         anySource = anySource || REFLECTOR_BLOCKLIGHT_STRENGTH > 0.0;
     #endif
-        if (!anySource || !reflectorCausticKind(kind)) return vec3(0.15, 0.35, 1.0);
+        if (!anySource || !reflectorCausticTarget(kind, id)) return vec3(0.15, 0.35, 1.0);
         if (lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] != 0u) return vec3(1.0, 0.0, 0.85);
         float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
         float realWeight = cutoff > 0.0 ? reflectorCausticSourceWeight(cell, cutoff) : 0.0;
