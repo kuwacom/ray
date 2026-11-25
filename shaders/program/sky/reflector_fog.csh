@@ -96,6 +96,7 @@
 #include "/lib/sky/volumetrics.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
+#include "/lib/light/water_lamp.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"

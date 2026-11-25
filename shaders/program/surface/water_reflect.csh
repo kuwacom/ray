@@ -89,6 +89,7 @@
 #include "/lib/light/light_bins.glsl"
 #include "/lib/light/far_lights.glsl"
 #include "/lib/light/light_select.glsl"
+#include "/lib/light/water_lamp.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water.glsl"

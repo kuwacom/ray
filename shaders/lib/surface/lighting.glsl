@@ -35,6 +35,7 @@
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
+//@include "/lib/light/water_lamp.glsl"
 //@include "/lib/light/voxel_far.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_read.glsl"
@@ -221,7 +222,16 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
         E = secondaryHitBinLights(fromVoxel, normal, nearField, strongest);
         if (strongest >= 0) {
             uint flags = blockLightTraceFlags() & ~(TRACE_ENTITIES | TRACE_PLAYER);
-            E *= luminance(blockLightShadow(traceVisibility(fromVoxel, globalLights.lights[strongest].posRadius.xyz, flags, 0.5, 0.0, 0.0)));
+            vec4 lamp = globalLights.lights[strongest].posRadius;
+        #ifdef WATER_LAMP_REFRACTION
+            vec3 source = voxelToPlayer(lamp.xyz);
+            WaterLampPath path = waterLampPath(playerPos, source, normal, lamp.w);
+            if (path.absorbed) {
+                flags |= TRACE_WATER_VOLUME;
+                E *= path.transport * waterLampDiffuseRatio(normal, normalize(source - playerPos), path.direction);
+            }
+        #endif
+            E *= luminance(blockLightShadow(traceVisibility(fromVoxel, lamp.xyz, flags, 0.5, 0.0, 0.0)));
         }
         if (nearField) E += sumBinBoxIrradiance(fromVoxel, normal);
     }
@@ -234,8 +244,15 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
         vec3 toLight = h.pos - playerPos;
         float dist = length(toLight);
         if (dist >= h.range) continue;
-        float ndl = sphereLightNdotL(normal, toLight / max(dist, EPS), dist, h.radius);
-        E += h.emission * lightFalloff(dist, h.range) * (ndl * HAND_LIGHT_BRIGHTNESS * handScale);
+        vec3 direction = toLight / max(dist, EPS);
+        vec3 emission = h.emission;
+    #ifdef WATER_LAMP_REFRACTION
+        WaterLampPath path = waterLampPath(playerPos, h.pos, normal, h.range);
+        direction = path.direction;
+        emission *= path.transport;
+    #endif
+        float ndl = sphereLightNdotL(normal, direction, dist, h.radius);
+        E += emission * lightFalloff(dist, h.range) * (ndl * HAND_LIGHT_BRIGHTNESS * handScale);
     }
     #endif
     return E;

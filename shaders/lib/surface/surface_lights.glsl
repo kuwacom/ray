@@ -26,6 +26,7 @@
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel_far.glsl"
+//@include "/lib/light/water_lamp.glsl"
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/gi.glsl"
@@ -225,6 +226,9 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
         // 使わない種類の枝はリテラルの specular / bins で消す (残すと届かない添字の範囲外がリンクの誤りになる)
         bool isSpec = specular && !isExtra && u < specCount;
         vec3 target = isExtra ? p.extraTraceTarget : vec3(0.0);
+#ifdef WATER_LAMP_REFRACTION
+        float range = 0.0;
+#endif
         // トレースの前に影を掛ける前の光を求め、後は可視率を掛けて足すだけにする (光源の構造体をトレースの後まで持つとレジスタが増える)
         // cur: 鏡面は LightSample、ビンの光源は irradiance に影の前の直接光。box と bounceE はビンの光源だけ
         LightSample cur = noLight();
@@ -240,6 +244,9 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
             if (scale <= 0.0) continue;
             cur = blockSpecularSample(B, voxelPos, scale);
             target = B.posRadius.xyz;
+        #ifdef WATER_LAMP_REFRACTION
+            range = B.posRadius.w;
+        #endif
 #endif
         } else if (bins && !isExtra) {
             if (traced >= FORWARD_TRACED_LIGHTS) break;
@@ -247,9 +254,29 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
             if (distance(B.posRadius.xyz, fromVoxel) >= B.posRadius.w) continue;
             cur.irradiance = forwardEntityLightUnshadowed(B, fromVoxel, p.normal, p.geoNormal, box, bounceE);
             target = B.posRadius.xyz;
+        #ifdef WATER_LAMP_REFRACTION
+            range = B.posRadius.w;
+        #endif
         }
+        uint rayFlags = flags;
+#ifdef WATER_LAMP_REFRACTION
+        vec3 transport = vec3(1.0);
+        if (!isExtra) {
+            vec3 source = voxelToPlayer(target);
+            WaterLampPath path = waterLampPath(p.playerPos, source, p.geoNormal, range);
+            if (path.absorbed) {
+                rayFlags |= TRACE_WATER_VOLUME;
+                transport = path.transport;
+                if (isSpec) cur.direction = path.direction;
+                else if (!p.plant) transport *= waterLampDiffuseRatio(p.geoNormal, normalize(source - p.playerPos), path.direction);
+            }
+        }
+#endif
         // 呼ぶ側の終点は半影を p.dither で揺らす (設置光源は揺らさない)
-        vec3 w = blockLightShadow(traceVisibility(fromVoxel, target, flags, isExtra ? p.dither : 0.5, 0.0, 0.0));
+        vec3 w = blockLightShadow(traceVisibility(fromVoxel, target, rayFlags, isExtra ? p.dither : 0.5, 0.0, 0.0));
+#ifdef WATER_LAMP_REFRACTION
+        w *= transport;
+#endif
         if (isExtra) {
             L.extraVis = w;
         } else if (isSpec) {

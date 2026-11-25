@@ -184,6 +184,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 //#define WATER_CAUSTICS // 水中のコースティクス
 #define WATER_LIGHT_REFRACTION_MODE 2 // [0 1 2]
 #define WATER_LIGHT_REFRACTION_RANGE 128 // [64 128 256]
+#define WATER_LIGHT_REFRACTION_LAMPS
 //#define WATER_TEXTURE // バニラの水テクスチャを重ねる
 #define WATER_FOG_DENSITY 1.0 // [0.05 0.1 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0]
 #define WATER_TYPE 0 // [0 1 2] 海の水の色 0=外洋 (青) 1=沿岸 (緑) 2=澄んだ水
