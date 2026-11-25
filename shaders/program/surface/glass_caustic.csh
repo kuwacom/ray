@@ -8,6 +8,7 @@
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/sky/sky_color.glsl"
+//@include "/lib/surface/caustic_footprint.glsl"
 //@include "/lib/surface/caustic_photons.glsl"
 //@include "/lib/surface/glass_caustic_geometry.glsl"
 //@include "/lib/surface/glass_tilt.glsl"
@@ -62,6 +63,7 @@
 #include "/lib/sky/clouds.glsl"
 #include "/lib/sky/sh.glsl"
 #include "/lib/sky/sky_color.glsl"
+#include "/lib/surface/caustic_footprint.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_glitter.glsl"
@@ -271,7 +273,7 @@ void main() {
     if (sprite > 0) energy *= min(applySaturation(floodCellTransmittance(id), SHADOW_COLORED_SATURATION), 1.0);
 #endif
 
-    // トレースも箱への積み込みも呼び出しを 1 か所にして、コンパイラで両経路に展開させない
+    // トレースも足跡の積み込みも呼び出しを 1 か所にして、コンパイラで両経路に展開させない
     for (int k = 0; k < 2; k++) {
         bool straight = k == 0;
         vec3 ray = straight ? d : r;
