@@ -220,6 +220,12 @@ vec3 debugView(ivec2 texel, vec3 color) {
     for (int r = 0; r < 3; r++) {
         if (debugNumberDot(ivec2(q.x - 2, q.y - (top - 7 * (r + 1))), stats[r])) return vec3(1.0);
     }
+#ifdef GLASS_CAUSTIC
+    // 透過側の候補とタイル超過は右列。反射側とは別の枠を使うので、超過した列だけ紫にする
+    uint glassOverflow = lightBins.causticList[GLASS_CAUSTIC_OVERFLOW];
+    if (debugNumberDot(ivec2(q.x - 30, q.y - (top - 7)), lightBins.causticList[GLASS_CAUSTIC_COUNT])) return vec3(1.0);
+    if (debugNumberDot(ivec2(q.x - 30, q.y - (top - 14)), glassOverflow)) return glassOverflow != 0u ? vec3(1.0, 0.0, 0.85) : vec3(1.0);
+#endif
     return color;
 #else
     return color;
