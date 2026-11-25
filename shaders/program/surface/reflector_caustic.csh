@@ -140,7 +140,11 @@ const bool causticPane = false;
  * 遠い反射体の区画をさらに減らした版は、夜の多灯の場面で約 1 ms 重かった。足跡の箱が広がって受ける面のタイルの枠が増え、
  * ハッシュの探索 (積む所と deferred30 の読み) が伸びる見立て (切り分けは未。.work/reflblock533/decisions.md)
  */
+#if REFLECTOR_GLASS_CAUSTIC_MODE != 0
+const uint CAUSTIC_LAMP_GROUPS_PER_SIDE = max(CAUSTIC_GROUPS_PER_SIDE / CAUSTIC_POINT_GRID_DIVISOR, 1u);
+#else
 const uint CAUSTIC_LAMP_GROUPS_PER_SIDE = CAUSTIC_GROUPS_PER_SIDE > 1u ? CAUSTIC_GROUPS_PER_SIDE / 2u : 1u;
+#endif
 /*
  * 面から光源への遮り: 面の中央と 4 隅 (CAUSTIC_LAMP_VIS_INSET) の 5 本を先に辿り、全部が通れば光子ごとのトレースを省き、全部が遮られれば面ごと捨てる。
  * 割れた面 (影の縁が面にかかる) だけ光子ごとに辿る

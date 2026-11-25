@@ -114,11 +114,17 @@ const float GLASS_CAUSTIC_PATH = 16.0;
 const float GLASS_CAUSTIC_FADE = 4.0;
 const float GLASS_CAUSTIC_RAY_INSET = 0.001;
 const float GLASS_CAUSTIC_FINE_RANGE = 8.0;
+const uint GLASS_PHOTON_GROUP_SIDE = 16u;
 shared uint glassSourceCode;
 shared int glassSourceCutoff;
 #ifdef GLASS_CAUSTIC_LAMPS
 const float GLASS_CAUSTIC_LAMP_NEAR = 0.05;
 const int GLASS_CAUSTIC_LAMP_SLOTS = REFLECTOR_CAUSTIC_LIGHTS + REFLECTOR_HANDS;
+#if GLASS_CAUSTIC_MODE == 1
+const uint GLASS_LAMP_MAX_GROUPS = 4u;
+#else
+const uint GLASS_LAMP_MAX_GROUPS = 1u;
+#endif
 shared LightInstance glassLamps[GLASS_CAUSTIC_LAMP_SLOTS];
 shared int glassLampCount;
 shared uint glassLampHands;
@@ -146,7 +152,7 @@ void selectGlassSource(uint index) {
 #ifdef GLASS_CAUSTIC_LAMPS
     int count = 0;
     uint hands = 0u;
-    if (glassSourceCode != 0u && gl_WorkGroupID.x == 0u) {
+    if (glassSourceCode != 0u && gl_WorkGroupID.x < GLASS_LAMP_MAX_GROUPS) {
         int bin;
         int slots[REFLECTOR_CAUSTIC_LIGHTS];
         reflectorCausticLampSlots(glassSourceCell(glassSourceCode - 1u), bin, slots);
@@ -210,7 +216,12 @@ vec3 glassBentDirection(vec3 d, bool pane, int sprite, ivec3 worldCell, int face
 
 void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weight, LightSample sun, int s) {
     bool directional = s == 0;
-    uint groups = directional ? sunGroups : 1u;
+    uint side = GLASS_PHOTON_GROUP_SIDE * sunGroups;
+#ifdef GLASS_CAUSTIC_LAMPS
+    if (!directional) side /= CAUSTIC_POINT_GRID_DIVISOR;
+#endif
+    uint groups = max(side / GLASS_PHOTON_GROUP_SIDE, 1u);
+    if (gl_WorkGroupID.x >= groups * groups || any(greaterThanEqual(gl_LocalInvocationID.xy, uvec2(side)))) return;
     vec3 center = vec3(cell) + 0.5;
     vec3 L = sun.direction;
     uint traceFlags = TRACE_TINT;
@@ -269,7 +280,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     vec3 U, V;
     glassCausticFaceBasis(axis, N[axis], U, V);
     if (N.y < 0.0) V = -V;
-    float du = 1.0 / (16.0 * float(groups));
+    float du = 1.0 / float(side);
     vec2 uv = causticPhotonUv(groups, du);
     float span = glassPaneFaceWidth(paneFace);
     if (pane && U.x + U.z < 0.0) paneFace.bounds = 1.0 - paneFace.bounds.yx;

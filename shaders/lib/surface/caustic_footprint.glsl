@@ -1,9 +1,17 @@
 #ifndef SURFACE_CAUSTIC_FOOTPRINT_GLSL
 #define SURFACE_CAUSTIC_FOOTPRINT_GLSL
 
+//@include "/lib/settings/light.glsl"
+//@include "/lib/settings/surface.glsl"
+
 // 足跡が大きい光子を粗い段に回し、どの段でも最大 7×7 マスに収める
 const float CAUSTIC_FINE_MAX = 3.0;
 const float CAUSTIC_SPLAT_MAX = 6.0;
+
+#if GLASS_CAUSTIC_MODE != 0 || REFLECTOR_GLASS_CAUSTIC_MODE != 0
+// 点光源を増やしても天体と同じ密度を繰り返さないよう、1 辺を半分にする
+const uint CAUSTIC_POINT_GRID_DIVISOR = 2u;
+#endif
 
 // 線 (o, d) と軸 a の面 (座標 plane) の交点。平行か後ろなら遠くの点 (足跡が粗い段の上限になる)
 vec3 causticOnPlane(vec3 o, vec3 d, int a, float plane) {
