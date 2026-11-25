@@ -355,7 +355,8 @@ void main() {
                 // 引き換えに混合は暗い側へ偏り (調和平均寄り)、暗い履歴の上に明るい反射が現れるのは遅れる。重みの下限は 1/(1+上限の明るさ) で遅れは有限
                 if (emissive) {
                     // 発光体を映す面では、まれな当たりも像の被覆。暗い外れを優先すると氷と波で光源の形が消える
-                    radiance = mix(h.rgb, radiance, alpha);
+                    // 像の倍率を掛けた VNDF の裾の当たりが氷で粒に残ったので、水と同じ割合で長く溜める
+                    radiance = mix(h.rgb, radiance, min(alpha, WATER_REFLECTION_ALPHA));
                 } else {
                     float e = getExposure();
                     float wNew = alpha / (1.0 + luminance(radiance) * e);
