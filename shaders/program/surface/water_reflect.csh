@@ -106,40 +106,44 @@ const int WATER_REFLECT_ROOF = 16;
 const float WATER_REFLECT_FADE = 4.0;
 const float WATER_REFLECT_CELESTIAL_BLUR = 0.65;
 shared uint waterSourceCode;
-shared float waterSourceCutoff;
+shared uint waterNearCount;
+shared uint waterSourceCount;
+shared int waterNearEnd;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+shared int waterFarEnd;
+#endif
 shared uint waterReflectSeen;
 shared uint waterReflectShelter;
 shared float waterReflectCloud;
 shared WaterSea waterReflectSea;
 shared vec4 waterReflectRays[256];
 
-void selectWaterSource(uint index, uint nearCount) {
+uint boundWaterSources(int first, int end, uint budget, out int cutoff) {
     uint used = 0u;
-    waterSourceCode = 0u;
-    int first = 0;
-    int end = WATER_REFLECT_RANGE;
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
-    if (index >= nearCount) {
-        index -= nearCount;
-        first = WATER_REFLECT_RANGE;
-        end = WATER_REFLECT_RANGE_END;
-    }
-#endif
-    int cutoff = end;
-    for (int ring = first; ring < end; ring++) {
-        uint count = lightBins.waterReflectList[WATER_REFLECT_RING_START + ring];
+    for (cutoff = first; cutoff < end; cutoff++) {
+        uint count = lightBins.waterReflectList[WATER_REFLECT_RING_START + cutoff];
         // 容量の境目に入った帯を丸ごと外し、実行順で隣の水面と入れ替わらないようにする
-        if (used + count > uint(WATER_REFLECT_CELLS)) {
-            cutoff = ring;
-            break;
-        }
-        if (index >= used && index < used + count) {
-            uint start = uint(WATER_REFLECT_LIST_START + ring * WATER_REFLECT_CELLS);
-            waterSourceCode = 1u + lightBins.waterReflectList[start + index - used];
-        }
+        if (used + count > budget) break;
         used += count;
     }
-    waterSourceCutoff = float(cutoff);
+    return used;
+}
+
+void selectWaterSource(uint index) {
+    int ring = 0;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    if (index >= waterNearCount) {
+        index -= waterNearCount;
+        ring = WATER_REFLECT_RANGE;
+    }
+#endif
+    uint count = lightBins.waterReflectList[WATER_REFLECT_RING_START + ring];
+    while (index >= count) {
+        index -= count;
+        count = lightBins.waterReflectList[WATER_REFLECT_RING_START + ++ring];
+    }
+    uint start = uint(WATER_REFLECT_LIST_START + ring * WATER_REFLECT_CELLS);
+    waterSourceCode = lightBins.waterReflectList[start + index];
     waterReflectSeen = 0u;
     waterReflectShelter = 0u;
 }
@@ -224,12 +228,11 @@ void emitWaterGrid(ivec3 cell, LightSample sun, float openSky, float sourceWeigh
     causticDeposit(hv, hn, axis, xu, xv, e, -r, 2.0 * sun.angularSize * WATER_REFLECT_CELESTIAL_BLUR * path, seed CAUSTIC_LOD_ARG);
 }
 
-void emitWaterSource(uint index, uint nearCount, LightSample sun) {
+void emitWaterSource(uint index, LightSample sun) {
     uint lane = gl_LocalInvocationIndex;
-    if (lane == 0u) selectWaterSource(index, nearCount);
+    if (lane == 0u) selectWaterSource(index);
     barrier();
-    if (waterSourceCode == 0u) return;
-    uint code = waterSourceCode - 1u;
+    uint code = waterSourceCode;
     ivec3 cell = ivec3(code & 1023u, (code >> 10u) & 1023u, code >> 20u);
     vec3 center = vec3(cell) + vec3(0.5, WATER_SELF_SURFACE, 0.5);
     if (lane < uint(WATER_REFLECT_PROBES)) probeWaterSource(cell, center, lane);
@@ -244,6 +247,10 @@ void emitWaterSource(uint index, uint nearCount, LightSample sun) {
     barrier();
     if (waterReflectCloud <= 0.0) return;
     float distance = reflectorCausticSourceDistance(cell);
+    float waterSourceCutoff = float(waterNearEnd);
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    if (index >= waterNearCount) waterSourceCutoff = float(waterFarEnd);
+#endif
     float sourceWeight = 1.0 - smoothstep(max(waterSourceCutoff - WATER_REFLECT_FADE, 0.0), waterSourceCutoff, distance);
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     if (waterSourceCutoff == float(WATER_REFLECT_RANGE)) sourceWeight = 1.0;
@@ -264,13 +271,23 @@ void main() {
 #ifdef WATER_REFLECT
     LightSample sun = getCelestialLight();
     if (sun.direction.y <= REFLECTOR_MIN_COS || maxOf(sun.irradiance) <= 0.0 || WATER_REFLECT_LIGHT_STRENGTH <= 0.0 || REFLECTOR_SUN_STRENGTH <= 0.0) return;
-    uint nearCount = min(lightBins.waterReflectList[WATER_REFLECT_COUNT], uint(WATER_REFLECT_CELLS));
-    uint count = nearCount;
+    uint candidates = lightBins.waterReflectList[WATER_REFLECT_COUNT];
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
-    count += min(lightBins.waterReflectList[WATER_REFLECT_FAR_COUNT], uint(WATER_REFLECT_CELLS));
+    candidates += lightBins.waterReflectList[WATER_REFLECT_FAR_COUNT];
 #endif
-    for (uint index = gl_WorkGroupID.z; index < count; index += gl_NumWorkGroups.z) {
-        emitWaterSource(index, nearCount, sun);
+    if (gl_WorkGroupID.z >= candidates) return;
+    if (gl_LocalInvocationIndex == 0u) {
+        uint budget = uint(WATER_REFLECT_CELLS);
+        waterNearCount = boundWaterSources(0, WATER_REFLECT_RANGE, budget, waterNearEnd);
+        waterSourceCount = waterNearCount;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+        // 遠景は近景で使わなかったセル枠を使い、別枠で光子の上限を倍にしない
+        waterSourceCount += boundWaterSources(WATER_REFLECT_RANGE, WATER_REFLECT_RANGE_END, budget - waterNearCount, waterFarEnd);
+#endif
+    }
+    barrier();
+    for (uint index = gl_WorkGroupID.z; index < waterSourceCount; index += gl_NumWorkGroups.z) {
+        emitWaterSource(index, sun);
         barrier();
     }
 #endif
