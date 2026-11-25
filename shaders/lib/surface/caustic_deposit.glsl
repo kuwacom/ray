@@ -42,6 +42,9 @@ void markCausticTile(ivec3 cell, int axis) {
 }
 
 // 受ける面の枠を探し、無ければ空きを取る。取れなければ -1
+#ifdef CAUSTIC_WATER_WRITER
+const uint CAUSTIC_WATER_REJECTED = 1u << 31u;
+#endif
 int causticClaim(ivec3 cell, int axis, bool positive) {
     if (!isInVoxelVolume(cell)) return -1;
     uint key = reflectorCausticKey(cell, axis, positive);
@@ -51,18 +54,29 @@ int causticClaim(ivec3 cell, int axis, bool positive) {
 #ifdef CAUSTIC_WATER_WRITER
         uint found = atomicAdd(lightBins.causticTiles[base], 0u);
         if (found == key) return base;
+        if (found == (key | CAUSTIC_WATER_REJECTED)) return -1;
         if (found != 0u) continue;
         // 既にある面には重ね、新規の面だけ半分を上限にする
-        uint claims = atomicAdd(lightBins.waterReflectList[WATER_REFLECT_CLAIMS], 1u);
-        if (claims >= uint(REFLECTOR_CAUSTIC_SLOTS / 2)) {
-            atomicAdd(lightBins.waterReflectList[WATER_REFLECT_CLAIMS], -1u);
+        if (atomicAdd(lightBins.waterReflectList[WATER_REFLECT_CLAIMS], 0u) >= uint(REFLECTOR_CAUSTIC_SLOTS / 2)) {
+            found = atomicAdd(lightBins.causticTiles[base], 0u);
+            if (found == key) return base;
+            if (found == (key | CAUSTIC_WATER_REJECTED)) return -1;
+            if (found != 0u) continue;
             atomicOr(lightBins.waterReflectList[WATER_REFLECT_OVERFLOW], 1u);
             return -1;
         }
 #endif
         uint prev = atomicCompSwap(lightBins.causticTiles[base], 0u, key);
 #ifdef CAUSTIC_WATER_WRITER
-        if (prev != 0u) atomicAdd(lightBins.waterReflectList[WATER_REFLECT_CLAIMS], -1u);
+        // 同じ面への光子まで仮予約に数えると、枠が余っていても光子が競合順で欠ける
+        if (prev == (key | CAUSTIC_WATER_REJECTED)) return -1;
+        if (prev == 0u && atomicAdd(lightBins.waterReflectList[WATER_REFLECT_CLAIMS], 1u) >= uint(REFLECTOR_CAUSTIC_SLOTS / 2)) {
+            // 先に積んだ並行スレッドがいても、このキーは読む側に一致せず、探索の連鎖だけを保つ
+            atomicOr(lightBins.causticTiles[base], CAUSTIC_WATER_REJECTED);
+            atomicAdd(lightBins.waterReflectList[WATER_REFLECT_CLAIMS], -1u);
+            atomicOr(lightBins.waterReflectList[WATER_REFLECT_OVERFLOW], 1u);
+            return -1;
+        }
 #endif
         if (prev == 0u) markCausticTile(cell, axis);
         if (prev == 0u || prev == key) return base;
