@@ -76,6 +76,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define REFLECTOR_CAUSTIC_PHOTONS 64 // [32 48 64 128 256] 反射面の 1 辺に並べる光子の数
 #define REFLECTOR_CAUSTIC_RESOLUTION 64 // [16 64 256 1024] 受ける面の 1 ブロックの 1 辺の最大解像度
 #define REFLECTOR_CAUSTIC_TILES 512 // [512 1024 2048] リアルな模様の受け面タイルの容量
+#define REFLECTOR_CAUSTIC_SUN_BLUR 0.65 // [0.0 0.25 0.5 0.65 0.8 1.0 1.5] 太陽・月の円盤で広がる反射光子の足跡の幅の倍率
 #define REFLECTOR_CAUSTIC_LIGHTS 1 // [0 1 2 4] リアルな模様を出す設置光源の数 (反射体ごとに近くの明るい順)。手持ち光源は別に両手まで。0=設置光源・手持ち光源はまっすぐの反射
 #define REFLECTOR_DISTANCE 32 // [16 24 32 48 64] 太陽・月の反射光が届く距離 (ブロック)。窓の高さ = 地面に落ちる距離 (太陽高度 45 度)
 //#define REFLECTOR_BOUNCE // 反射光が当たった先の照り返し: 反射光に照らされた面が、ほかの光と同じく周りを照らす (高で +0.4〜1.5 ms)。余弦分布のレイが小さな帯にまれに当たる点のノイズが出るので既定は OFF

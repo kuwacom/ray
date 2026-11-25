@@ -423,7 +423,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
         LightSample sun = getCelestialLight();
         lightDir = sun.direction;
         sunIrr = sun.irradiance * REFLECTOR_SUN_STRENGTH;
-        sunSize = sun.angularSize;
+        sunSize = sun.angularSize * REFLECTOR_CAUSTIC_SUN_BLUR;
 #endif
         if (maxOf(sunIrr) <= 0.0) return;
     } else {

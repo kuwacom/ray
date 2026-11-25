@@ -620,6 +620,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | REFLECTOR_CAUSTIC_PHOTONS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
 | REFLECTOR_CAUSTIC_RESOLUTION | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
 | REFLECTOR_CAUSTIC_TILES | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 |
+| REFLECTOR_CAUSTIC_SUN_BLUR | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 |
 | REFLECTOR_DISTANCE | 32 | **16** | **16** | 32 | 32 | 32 | 32 | **48** | **48** | **48** |
 | REFLECTOR_BOUNCE | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 | REFLECTOR_BLOCKLIGHT_COUNT | 2 | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
