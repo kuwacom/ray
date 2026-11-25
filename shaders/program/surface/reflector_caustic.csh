@@ -471,9 +471,14 @@ void emitCausticSource(uint index, uint nearCount) {
     barrier();
     if (causticSourceCode == 0u) return;
     ivec3 cell = causticSourceCell(causticSourceCode - 1u);
+    float distance = reflectorCausticSourceDistance(cell);
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    CausticLod lod = causticLod(distance, float(REFLECTOR_CAUSTIC_RANGE));
+    uint finerGroups = (causticLodSide(CAUSTIC_GROUPS_PER_SIDE * 16u, lod.level) + 15u) / 16u;
+    if (gl_WorkGroupID.x >= finerGroups * finerGroups) return;
+#endif
     int id = fetchVoxelBlockId(cell);
     int kind = reflectorKind(id);
-    float distance = reflectorCausticSourceDistance(cell);
     float sourceWeight = reflectorCausticSourceWeight(distance, causticSourceCutoff);
     int sources = 1;
     uint lampGroups = 0u;
@@ -521,11 +526,13 @@ void emitCausticSource(uint index, uint nearCount) {
 #endif
     // 光源の数は共有メモリの値なのでループは展開されず、本文は 1 つ
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
-    CausticLod lod = causticLod(distance, float(REFLECTOR_CAUSTIC_RANGE));
-    int grids = lod.blend > 0.0 ? 2 : 1;
-    for (int k = 0; k < grids; k++) {
-        float w = k == 0 ? 1.0 - lod.blend : lod.blend;
-        for (int s = 0; s < sources; s++) emitCausticPhoton(cell, id, kind, sourceWeight * w, lampGroups, s, lod.level + k);
+    // 段を別ループにすると展開で光子の重い本文が複製されるので、光源と同じループに入れる
+    int entries = lod.blend > 0.0 ? 2 * sources : sources;
+    for (int entry = 0; entry < entries; entry++) {
+        bool coarse = entry >= sources;
+        float weight = coarse ? lod.blend : 1.0 - lod.blend;
+        int s = coarse ? entry - sources : entry;
+        emitCausticPhoton(cell, id, kind, sourceWeight * weight, lampGroups, s, lod.level + int(coarse));
     }
 #else
     for (int s = 0; s < sources; s++) emitCausticPhoton(cell, id, kind, sourceWeight, lampGroups, s);
