@@ -9,7 +9,7 @@
  *
  * - 太陽・月: 向きだけなので鏡像は 1 本。面の向き (±x ±z と上) ごとに、光の向きを面で鏡映した向きを辿る
  * - ブロックライト: ビンの明るい光源 REFLECTOR_BLOCKLIGHT_COUNT 個を、面の向き (±x ±y ±z) ごとに面の位置で鏡映して辿る
- *   (光源の位置を面の位置で鏡映した点が、その面の鏡像の光源)
+ *   (光源の位置を面の位置で鏡映した点が、その面の鏡像の光源)。手持ち光源もビンの候補と並べて同じく辿る
  * - 空の光の跳ね返しは持たない。金属・鉱物は GI (RSM・SSGI・ボクセル RT) が色の付いた拡散の照り返しとして既に出している
  */
 #ifndef SURFACE_REFLECTOR_LIGHT_GLSL
@@ -26,6 +26,7 @@
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/block_data.glsl"
+//@include "/lib/light/hand_light.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/reflector_near.glsl"
 //@include "/lib/light/trace.glsl"
@@ -577,6 +578,39 @@ float reflectorPathWeight(ReflectorReceiver r, int p, int sunPaths, vec3 sunDir,
     return !r.volume && r.N[reflectorLightPathAxis(c)] * reflectorLightPathSide(c) < -0.99 ? 0.0 : lightW;
 }
 
+/*
+ * 反射を求める点光源の候補: ビンの k 番目 (0 から) か、手持ち光源 (REFLECTOR_HAND_SLOT + 0 = 利き手, + 1 = オフハンド)
+ * 手持ちはビンに登録しない光 (lib/light/hand_light.glsl) なので、deferred30 の evalHandLight と同じ位置・届く距離・明るさで光源の形にする
+ */
+const int REFLECTOR_HAND_SLOT = 0x10000;
+const int REFLECTOR_HANDS = 2;
+
+bool reflectorHandsLit() {
+#ifdef HAND_LIGHT
+    return heldBlockLightValue > 0 || heldBlockLightValue2 > 0;
+#else
+    return false;
+#endif
+}
+
+LightInstance reflectorHandLight(bool mainHand) {
+    LightInstance L;
+    L.posRadius = vec4(0.0);
+    L.colorSize = vec4(0.0);
+#ifdef HAND_LIGHT
+    if ((mainHand ? heldBlockLightValue : heldBlockLightValue2) <= 0) return L;
+    HandLight h = handLightAt(mainHand);
+    L.posRadius = vec4(playerToVoxel(h.pos), h.range);
+    L.colorSize = vec4(h.emission * (HAND_LIGHT_BRIGHTNESS * h.flicker), h.radius);
+#endif
+    return L;
+}
+
+LightInstance reflectorCandidate(int bin, int slot) {
+    if (slot >= REFLECTOR_HAND_SLOT) return reflectorHandLight(slot == REFLECTOR_HAND_SLOT);
+    return lightBinLight(bin, uint(slot));
+}
+
 // 平らな鏡の経路 (芯) の照度。r.split の受け手で reflectorLightAt が書く (光源の向きに垂直な面の照度と、明るさで重みを付けた光の来る向きの和)
 vec3 reflectorCoreIrradiance = vec3(0.0);
 vec3 reflectorCoreDirection = vec3(0.0);
@@ -640,11 +674,13 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
     int topIdx[REFLECTOR_BLOCKLIGHT_COUNT];
     float topW[REFLECTOR_BLOCKLIGHT_COUNT];
     for (int j = 0; j < REFLECTOR_BLOCKLIGHT_COUNT; j++) { topIdx[j] = -1; topW[j] = 0.0; }
-    for (uint k = 0u; k < count; k++) {
-        LightInstance L = lightBinLight(bin, k);
+    // 手持ち光源はビンに入らないので、両手をビンの候補の後ろに同じ重みで並べる (1 つのループで本文を 1 つにする)
+    uint hands = REFLECTOR_BLOCKLIGHT_STRENGTH > 0.0 && reflectorHandsLit() ? uint(REFLECTOR_HANDS) : 0u;
+    for (uint k = 0u; k < count + hands; k++) {
+        int ci = k < count ? int(k) : REFLECTOR_HAND_SLOT + int(k - count);
+        LightInstance L = reflectorCandidate(bin, ci);
         // 経路を標本化するときも、太陽・月との比に倍率を反映する
         float w = luminance(L.colorSize.rgb) * REFLECTOR_BLOCKLIGHT_STRENGTH * lightFalloff(distance(L.posRadius.xyz, r.xVox), L.posRadius.w);
-        int ci = int(k);
         for (int j = 0; j < REFLECTOR_BLOCKLIGHT_COUNT; j++) {
             if (w > topW[j]) {
                 int ti = topIdx[j];
@@ -715,6 +751,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         LightInstance L;
         L.posRadius = vec4(0.0);
         L.colorSize = vec4(0.0);
+        bool handPath = false;
         // 鏡 1 の面の外向きの法線
         vec3 n1 = vec3(0.0);
         if (directional) {
@@ -740,7 +777,9 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         } else {
 #ifdef REFLECTOR_BLOCKLIGHT
             int c = p - sunPaths;
-            L = lightBinLight(bin, uint(topIdx[c / REFLECTOR_LIGHT_FACES]));
+            int slot = topIdx[c / REFLECTOR_LIGHT_FACES];
+            L = reflectorCandidate(bin, slot);
+            handPath = slot >= REFLECTOR_HAND_SLOT;
             target = L.posRadius.xyz;
             axis = reflectorLightPathAxis(c);
             side = reflectorLightPathSide(c);
@@ -855,7 +894,20 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
              * 細かい窓の中だけで辿る (受ける点と鏡の点は窓の中。窓の外の光源への区間は、窓を出た先を遮りなしとみなす)。
              * 窓の外の分岐を持つ traceVisibility はリンクが伸びる (GTX 1070、ユーザーの設定で deferred10 の反射光の分の約 2 割)
              */
-            vec3 vis = traceVisibilityNear(from, to, reflectorTraceFlags(), 0.5, s == 0 ? r.skipStart : 0.0, find ? 0.0 : lightEntitySkip(L));
+            uint flags = reflectorTraceFlags();
+            float skipEnd = find ? 0.0 : lightEntitySkip(L);
+#ifdef HAND_LIGHT
+            // 手持ち光源の側の区間は evalHandLight と同じく、一人称では自分を外し、三人称では手と腕の先だけを外す
+            if (!find && handPath) {
+                if (firstPersonCamera) flags &= ~TRACE_PLAYER;
+    #ifdef ENTITY_TRI_OCCLUSION
+                else skipEnd = HAND_TRI_SELF_SKIP;
+    #else
+                else skipEnd = HAND_THIRD_PERSON_SELF_SKIP;
+    #endif
+            }
+#endif
+            vec3 vis = traceVisibilityNear(from, to, flags, 0.5, s == 0 ? r.skipStart : 0.0, skipEnd);
             if (maxOf(vis) <= 0.0) { ok = false; break; }
             e *= vis;
             // 次の区間: 鏡の面から浮かせた点から、太陽は鏡 2 へ (向き L1)、ブロックライトは光源へ
