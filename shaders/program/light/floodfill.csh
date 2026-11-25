@@ -21,6 +21,7 @@
 //@include "/lib/light/voxel_lod.glsl"
 //@include "/lib/light/far_lights.glsl"
 //@include "/lib/light/reflector_near.glsl"
+//@include "/lib/light/glass_sprite.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -75,6 +76,7 @@
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
 #include "/lib/light/reflector_near.glsl"
+#include "/lib/light/glass_sprite.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
@@ -455,6 +457,19 @@ void main() {
 #ifdef REFLECTOR_LIGHT
     int reflector = reflectorKind(voxelId);
     if (reflector != REFLECTOR_KIND_NONE) markReflectorCell(cell, reflector);
+#endif
+#ifdef GLASS_CAUSTIC
+    if (glassCausticTarget(voxelId)) {
+        int ring = int(reflectorCausticSourceDistance(cell));
+        if (ring < GLASS_CAUSTIC_RANGE) {
+            atomicAdd(lightBins.causticList[GLASS_CAUSTIC_COUNT], 1u);
+            uint slot = atomicAdd(lightBins.causticList[GLASS_CAUSTIC_RING_START + ring], 1u);
+            if (slot < uint(GLASS_CAUSTIC_CELLS)) {
+                lightBins.causticList[uint(GLASS_CAUSTIC_LIST_START + ring * GLASS_CAUSTIC_CELLS) + slot] =
+                    uint(cell.x) | (uint(cell.y) << 10u) | (uint(cell.z) << 20u);
+            }
+        }
+    }
 #endif
     int lightIndex = getBlockLightIndex(voxelId);
     vec3 emission = registerVoxelLight(cell, worldCell, voxelData, true);

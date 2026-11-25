@@ -25,6 +25,7 @@
 //@include "/lib/surface/reflector_glint.glsl"
 //@include "/lib/surface/reflector_store.glsl"
 //@include "/lib/surface/reflector_caustic.glsl"
+//@include "/lib/surface/glass_caustic.glsl"
 //@include "/lib/buffers/slots.glsl"
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_light.glsl"
@@ -123,6 +124,7 @@
 #include "/lib/surface/reflector_store.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
+#include "/lib/surface/glass_caustic.glsl"
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
@@ -438,6 +440,15 @@ void main() {
 #endif
     // SSS が無ければ透過を足さないので、裏向きの面の厚みの探索と影のにじみも要らない
     SurfaceLights L = gatherSurfaceLights(sp, SL_SUN_SHADOW_MAP_FALLBACK, SL_BLOCK_NONE, SL_SUN_CONTACT | SL_POM);
+#ifdef GLASS_CAUSTIC
+    if (!sp.hand && L.sunShadow.fade > 0.0) {
+        vec3 delta = glassCausticAt(playerToVoxel(sp.playerPos), sp.geoNormal);
+        float NoL = max(dot(sp.geoNormal, L.celestial.direction), 0.05);
+        // 雲による減衰は入射時に積んでいるので、ここでは重ねない
+        L.sunVis = max(L.sunVis + delta * (L.sunShadow.fade * celestialShadowStrength() / NoL) * sunSkylightGate(sp.lightmap.y), vec3(0.0));
+        L.sun.irradiance = L.celestial.irradiance * L.sunVis;
+    }
+#endif
 
     // 太陽 / 月
     float moonGain = moonDielectricSpecularGain(m.metalness);

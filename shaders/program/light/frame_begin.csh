@@ -124,6 +124,10 @@ void main() {
     if (i < uint(REFLECTOR_CAUSTIC_LIST_START)) lightBins.causticList[i] = 0u;
     for (uint k = i; k < uint(REFLECTOR_CAUSTIC_UINTS); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.causticTiles[k] = 0u;
 #endif
+#ifdef GLASS_CAUSTIC
+    if (i < uint(GLASS_CAUSTIC_LIST_START - GLASS_CAUSTIC_LIST_BASE)) lightBins.causticList[uint(GLASS_CAUSTIC_LIST_BASE) + i] = 0u;
+    for (uint k = i; k < uint(GLASS_CAUSTIC_UINTS); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.causticTiles[uint(REFLECTOR_CAUSTIC_UINTS) + k] = 0u;
+#endif
     clearEntityTriangles(i);
     // ビーコンの光線の区間は gbuffers_beaconbeam が毎フレーム登録し直す
     if (i < uint(BEACON_BEAM_MAX)) {

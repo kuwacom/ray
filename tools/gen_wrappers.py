@@ -53,6 +53,7 @@ BODIES: dict[str, str] = {
     "deferred_a.csh": "light/light_bins.csh",
     "deferred_b.csh": "light/sky_height.csh",
     "deferred_c.csh": "surface/reflector_caustic.csh",
+    "deferred_d.csh": "surface/glass_caustic.csh",
     "deferred1.csh": "light/block_light_trace.csh",
     "deferred2.fsh": "light/block_light_denoise.fsh",
     # sky
@@ -162,7 +163,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "gbuffers_particles_translucent": shared("surface/gbuffers_translucent", "GBUF_PARTICLES_TRANSLUCENT"),
     # deferred
     # deferred_c は金属・鉱物の反射光のコースティクスの光子 (floodfill の反射体の一覧の後、deferred10_a の前)
-    "deferred": ["csh", "csh_a", "csh_b", "csh_c"],
+    "deferred": ["csh", "csh_a", "csh_b", "csh_c", "csh_d"],
     "deferred1": ["csh"],
     "deferred2": fullscreen("fsh"),
     # deferred10_a は反射光を GI の生値に足す (GI と 1 本にするとリンクが超線形に伸びる)
@@ -257,6 +258,8 @@ DISABLED: list[Disable] = [
     Disable(("deferred_c",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0) || !defined REFLECTOR_SUN || REFLECTOR_PATTERN_MODE != 1"
             " || (!defined REFLECTOR_GEM_PATTERN && !defined REFLECTOR_METAL_PATTERN)", ("world0",)),
     Disable(("deferred_c",), None, ("world-1", "world1"), "Reflector caustics only follow the sun"),
+    Disable(("deferred_d",), "#if GLASS_CAUSTIC_MODE == 0 || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)", ("world0",)),
+    Disable(("deferred_d",), None, ("world-1", "world1"), "Glass caustics only follow the sun"),
     # 空のレイの先の列の高さ場 (lib/settings/internal.glsl の GI_SKY_HEIGHT と同じ条件。properties からは #undef が見えないので親の設定も書く)
     Disable(("deferred_b",), "#if !defined GI_SKY_HEIGHTFIELD || defined GI_VANILLA_SKYLIGHT || !defined VOXEL_LOD"
             " || VOXEL_FAR_RANGE == 0 || (GI_MODE == 0 && AO_MODE == 0)", ("world0",)),
