@@ -35,6 +35,7 @@
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/brdf.glsl"
+//@include "/lib/surface/caustic_source.glsl"
 //@include "/lib/surface/material.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
 
@@ -56,8 +57,6 @@ const float REFLECTOR_EDGE_MIN = 0.04;
 const float REFLECTOR_EDGE_MAX = 0.5;
 // 面から光を受ける側へ浮かせる量 (ブロック)。トレースの終点を面の手前のセルに置く
 const float REFLECTOR_FACE_OFFSET = 0.03;
-// 面の向きに対する光の cos の下限 (かすめ角で面を見つけても受信側の寄与がほぼ 0)
-const float REFLECTOR_MIN_COS = 0.02;
 // ブロックライトの鏡像を探す面の枚数の上限 (受信点・光源から面まで)。光の届く距離の半分より先は鏡像が届かない
 const int REFLECTOR_BLOCKLIGHT_PLANES = 12;
 // 反射を求める光源の候補として見るビンの枠の数。ビンは重要度の降順なので先頭だけで明るい光源は揃い、
@@ -77,10 +76,6 @@ uint reflectorTraceFlags() {
 }
 // ボクセル体積の端で反射光を弱める幅 (ブロック)。端の外は面を引けない
 const float REFLECTOR_VOLUME_FADE = 16.0;
-// 影マップの遮蔽の自己交差を避ける面からの浮かせ量 (影マップのテクセルの何倍か)
-const float REFLECTOR_SHADOW_BIAS_TEXELS = 1.5;
-const float REFLECTOR_SHADOW_OFFSET_MIN = 0.1;
-
 float reflectorSpread(int kind) {
     if (kind == REFLECTOR_KIND_METAL) return REFLECTOR_SPREAD_METAL;
     if (kind == REFLECTOR_KIND_ICE) return REFLECTOR_SPREAD_ICE;
@@ -286,19 +281,6 @@ ReflectorFacet reflectorFacet(int kind, int id, vec2 uv, float blur) {
     return f;
 }
 
-// テクスチャの u, v が増える向き (ボクセル空間)。reflectorFaceUv と同じ向き
-void reflectorFaceBasis(int axis, float outward, out vec3 U, out vec3 V) {
-    U = vec3(0.0);
-    V = vec3(0.0);
-    if (axis == 1) {
-        U.x = 1.0;
-        V.z = 1.0;
-        return;
-    }
-    V.y = -1.0;
-    if (axis == 0) U.z = outward > 0.0 ? -1.0 : 1.0;
-    else U.x = outward > 0.0 ? 1.0 : -1.0;
-}
 #endif
 
 struct ReflectorHit {
@@ -468,29 +450,6 @@ ReflectorReceiver reflectorVolume(vec3 xVox, vec3 view, vec2 phase, float pick) 
 float reflectorPhase(ReflectorReceiver r, vec3 dir) {
     return mix(phaseHG(dot(r.view, dir), r.phase.x), PHASE_ISOTROPIC, r.phase.y);
 }
-
-// 面の向き 0-3: ±x ±z、4: 上向きの面 (上から受けた光は上へ返り、下向きの面を照らす)
-vec3 reflectorFaceNormal(int k) {
-    vec3 n = vec3(0.0);
-    if (k == 4) n.y = 1.0;
-    else n[k < 2 ? 0 : 2] = (k & 1) == 0 ? 1.0 : -1.0;
-    return n;
-}
-
-int reflectorFaceAxis(int k) { return k < 2 ? 0 : (k < 4 ? 2 : 1); }
-
-#if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
-// 面の点の太陽の可視率 (影マップを 1 回引く。面から離して自分の影を避ける)。範囲外は 1
-float reflectorSunVisibility(vec3 qPlayer, vec3 n) {
-    vec3 clip0 = playerToShadowClip(qPlayer);
-    float texel = shadowTexelWorldSize(clip0.xy);
-    vec3 clip = playerToShadowClip(qPlayer + n * (REFLECTOR_SHADOW_OFFSET_MIN + REFLECTOR_SHADOW_BIAS_TEXELS * texel));
-    vec2 uv = shadowClipToUv(clip.xy);
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
-    float z = shadowClipToDepth(clip.z) - SHADOW_CONSTANT_BIAS * texel * shadowDepthPerBlock();
-    return shadowCompareBilinear(shadowtex1, uv, z);
-}
-#endif
 
 /*
  * 点 from から鏡像へ向かう線 (target、directional は向き) の軸 a の面 (反射体は side の側) を start から count 枚辿り、最初の反射体の面を h に入れる。

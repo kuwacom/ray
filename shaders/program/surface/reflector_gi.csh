@@ -112,6 +112,7 @@
 #include "/lib/surface/material.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/brdf.glsl"
+#include "/lib/surface/caustic_source.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/reflector_store.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
