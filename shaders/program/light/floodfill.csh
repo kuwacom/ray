@@ -457,7 +457,11 @@ void main() {
     if (reflector != REFLECTOR_KIND_NONE) markReflectorCell(cell, reflector);
 #endif
 #ifdef GLASS_CAUSTIC
-    if (voxelId == BLOCK_GLASS) {
+    if (voxelId == BLOCK_GLASS
+#ifdef GLASS_CAUSTIC_PANES
+        || voxelId == BLOCK_GLASS_PANE
+#endif
+    ) {
         int ring = int(reflectorCausticSourceDistance(cell));
         if (ring < GLASS_CAUSTIC_RANGE) {
             atomicAdd(lightBins.causticList[GLASS_CAUSTIC_COUNT], 1u);

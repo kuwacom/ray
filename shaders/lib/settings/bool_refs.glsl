@@ -14,6 +14,8 @@
 #endif
 #ifdef FLOODFILL
 #endif
+#ifdef GLASS_CAUSTIC_PANES
+#endif
 #ifdef LIGHT_VANILLA_BLOCKLIGHT
 #endif
 #ifdef LIGHT_FLICKER

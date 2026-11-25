@@ -129,7 +129,7 @@ void main() {
 #endif
     if (isTerrain) {
 #ifdef GLASS_CAUSTIC
-        storeGlassSprite(blockId, texcoord, mc_midTexCoord);
+        storeGlassSprite(blockId, texcoord, mc_midTexCoord, normalPlayer, at_midBlock.xyz);
 #endif
         // ボクセルは揺れ適用前のブロック中心で書く
         // 流れる水は水として書き、発光の欄 (水は光らないので空いている) に印を残す

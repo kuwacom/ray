@@ -1873,3 +1873,5 @@ option.GLASS_CAUSTIC_STRENGTH=Surface Strength
 option.GLASS_CAUSTIC_STRENGTH.comment=Multiplies the surface slopes that bend light.
 option.GLASS_LENS_FOCUS=Lens Focal Length
 option.GLASS_LENS_FOCUS.comment=Focal length in blocks for convex and concave lenses at unit strength.
+option.GLASS_CAUSTIC_PANES=Glass Panes
+option.GLASS_CAUSTIC_PANES.comment=Include straight pane sections. Intersections and isolated posts keep their original shadows.

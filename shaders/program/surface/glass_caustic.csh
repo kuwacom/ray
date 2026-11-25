@@ -84,6 +84,7 @@ const float GLASS_CAUSTIC_PATH = 16.0;
 const float GLASS_CAUSTIC_FADE = 4.0;
 const float GLASS_CAUSTIC_RAY_INSET = 0.001;
 const float GLASS_CAUSTIC_FINE_RANGE = 8.0;
+const float GLASS_PANE_HALF_THICKNESS = 1.0 / 16.0;
 shared uint glassSourceCode;
 shared int glassSourceCutoff;
 
@@ -130,9 +131,51 @@ bool glassBlockExit(vec3 p, vec3 d, inout ivec3 cell, out vec3 q, out vec3 N, ou
     return false;
 }
 
+#ifdef GLASS_CAUSTIC_PANES
+bool glassPaneConnects(int id) {
+    int kind = reflectorKind(id);
+    return reflectorCausticFullBlock(id) || kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_PANE;
+}
+
+// 軸が一つに決まる板だけを使う。十字・曲がり角・単独の柱は元の影を保つ
+int glassPaneAxis(ivec3 cell, out vec2 ends) {
+    bvec2 x = bvec2(glassPaneConnects(causticBlockId(cell - ivec3(1, 0, 0))),
+                    glassPaneConnects(causticBlockId(cell + ivec3(1, 0, 0))));
+    bvec2 z = bvec2(glassPaneConnects(causticBlockId(cell - ivec3(0, 0, 1))),
+                    glassPaneConnects(causticBlockId(cell + ivec3(0, 0, 1))));
+    if (any(x) == any(z)) return -1;
+    bvec2 links = any(x) ? x : z;
+    ends = vec2(links.x ? 0.0 : 0.5 - GLASS_PANE_HALF_THICKNESS,
+                links.y ? 1.0 : 0.5 + GLASS_PANE_HALF_THICKNESS);
+    return any(x) ? 2 : 0;
+}
+
+bool glassPaneExit(vec3 p, vec3 d, int axis, vec2 ends, inout ivec3 cell, out vec3 q) {
+    q = p + d * (2.0 * GLASS_PANE_HALF_THICKNESS / abs(d[axis]));
+    int tangent = 2 - axis;
+    float u = q[tangent] - float(cell[tangent]);
+    ivec3 nextCell = ivec3(floor(q));
+    if (nextCell == cell) return u >= ends.x && u <= ends.y;
+    if ((u < 0.0 && ends.x > 0.0) || (u >= 1.0 && ends.y < 1.0) || causticBlockId(nextCell) != BLOCK_GLASS_PANE) return false;
+    if (glassPaneAxis(nextCell, ends) != axis) return false;
+    cell = nextCell;
+    u = q[tangent] - float(cell[tangent]);
+    return u >= ends.x && u <= ends.y;
+}
+#endif
+
 vec2 glassFaceUv(vec3 p, ivec3 cell, vec3 U, vec3 V) {
     vec3 rel = p - vec3(cell) - 0.5;
     return vec2(dot(rel, U), dot(rel, V)) + 0.5;
+}
+
+vec2 glassMaskUv(vec2 uv, bool pane, vec3 U) {
+    // バニラの腕はスプライトの左右を中央の柱の両側に割り振る
+    if (pane) {
+        float u = U.x + U.z > 0.0 ? uv.x : 1.0 - uv.x;
+        uv.x = u < 0.5 ? u + 9.0 / 16.0 : u - 9.0 / 16.0;
+    }
+    return uv;
 }
 
 vec3 glassBentDirection(vec3 d, ivec3 worldCell, int face, vec2 uv, vec3 U, vec3 V,
@@ -151,9 +194,6 @@ void main() {
     if (glassSourceCode == 0u || lightBins.glassSpriteReady == 0u) return;
     LightSample sun = getCelestialLight();
     if (maxOf(sun.irradiance) <= 0.0) return;
-    int face = causticLitFace(sun.direction, int(gl_WorkGroupID.y));
-    if (face < 0) return;
-
     uint code = glassSourceCode - 1u;
     ivec3 cell = ivec3(code & 1023u, (code >> 10u) & 1023u, code >> 20u);
     float distance = reflectorCausticSourceDistance(cell);
@@ -161,27 +201,54 @@ void main() {
     if (gl_WorkGroupID.x >= groups * groups) return;
     float cutoff = float(glassSourceCutoff);
     float weight = 1.0 - smoothstep(max(cutoff - GLASS_CAUSTIC_FADE, 0.0), cutoff, distance);
-    vec3 N = reflectorFaceNormal(face);
-    int front = causticBlockId(cell + ivec3(N));
-    if (front == BLOCK_GLASS || reflectorCausticFullBlock(front)) return;
-
-    int axis = reflectorFaceAxis(face);
+    bool pane = causticBlockId(cell) == BLOCK_GLASS_PANE;
+    vec2 paneEnds = vec2(0.0, 1.0);
+    int axis;
+    vec3 N;
+#ifdef GLASS_CAUSTIC_PANES
+    if (pane) {
+        if (gl_WorkGroupID.y != 0u) return;
+        axis = glassPaneAxis(cell, paneEnds);
+        if (axis < 0 || abs(sun.direction[axis]) <= REFLECTOR_MIN_COS) return;
+        N = vec3(0.0);
+        N[axis] = sign(sun.direction[axis]);
+    } else
+#endif
+    {
+        int face = causticLitFace(sun.direction, int(gl_WorkGroupID.y));
+        if (face < 0) return;
+        axis = reflectorFaceAxis(face);
+        N = reflectorFaceNormal(face);
+        int front = causticBlockId(cell + ivec3(N));
+        if (front == BLOCK_GLASS || reflectorCausticFullBlock(front)) return;
+    }
     vec3 U, V;
     reflectorFaceBasis(axis, N[axis], U, V);
     float du = 1.0 / (16.0 * float(groups));
     vec2 uv = causticPhotonUv(groups, du);
-    if (glassSpriteOpaque(uv)) return;
-    vec3 p = vec3(cell) + 0.5 + 0.5 * N + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
+    float span = paneEnds.y - paneEnds.x;
+    if (pane && U.x + U.z < 0.0) paneEnds = 1.0 - paneEnds.yx;
+    uv.x = mix(paneEnds.x, paneEnds.y, uv.x);
+    if (glassSpriteOpaque(glassMaskUv(uv, pane, U))) return;
+    vec3 p = vec3(cell) + 0.5 + (pane ? GLASS_PANE_HALF_THICKNESS : 0.5) * N + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
     vec3 d = -sun.direction;
     vec3 q, exitN;
     int exitAxis;
     ivec3 exitCell = cell;
+#ifdef GLASS_CAUSTIC_PANES
+    if (pane) {
+        vec2 ends = U.x + U.z < 0.0 ? 1.0 - paneEnds.yx : paneEnds;
+        if (!glassPaneExit(p, d, axis, ends, exitCell, q)) return;
+        exitN = -N;
+        exitAxis = axis;
+    } else
+#endif
     if (!glassBlockExit(p, d, exitCell, q, exitN, exitAxis)) return;
     vec3 exitU, exitV;
     reflectorFaceBasis(exitAxis, exitN[exitAxis], exitU, exitV);
     if (exitAxis == 1 && exitN.y < 0.0) exitV = -exitV;
     vec2 exitUv = glassFaceUv(q, exitCell, exitU, exitV);
-    if (glassSpriteOpaque(exitUv)) return;
+    if (glassSpriteOpaque(glassMaskUv(exitUv, pane, exitU))) return;
     float vis = causticIncidentVisibility(p, N);
     if (vis <= 0.0) return;
 
@@ -190,14 +257,14 @@ void main() {
     ivec3 exitWorld = voxelOrigin + exitCell;
     int exitFace = exitAxis * 2 + (exitN[exitAxis] < 0.0 ? 1 : 0);
     // 隣の光子も同じ出口の面で微分し、面の切り替わりを足跡の幅に混ぜない
-    vec3 qu = causticOnPlane(p + U * du, d, exitAxis, q[exitAxis]);
+    vec3 qu = causticOnPlane(p + U * (du * span), d, exitAxis, q[exitAxis]);
     vec3 qv = causticOnPlane(p + V * du, d, exitAxis, q[exitAxis]);
     int entryFace = axis * 2 + (N[axis] < 0.0 ? 1 : 0);
     vec3 r = glassBentDirection(d, worldCell, entryFace, uv, U, V, exitWorld, exitFace, exitUv, exitU, exitV);
     if (all(equal(r, d))) return;
-    vec3 ru = glassBentDirection(d, worldCell, entryFace, uv + vec2(du, 0.0), U, V, exitWorld, exitFace, glassFaceUv(qu, exitCell, exitU, exitV), exitU, exitV);
+    vec3 ru = glassBentDirection(d, worldCell, entryFace, uv + vec2(du * span, 0.0), U, V, exitWorld, exitFace, glassFaceUv(qu, exitCell, exitU, exitV), exitU, exitV);
     vec3 rv = glassBentDirection(d, worldCell, entryFace, uv + vec2(0.0, du), U, V, exitWorld, exitFace, glassFaceUv(qv, exitCell, exitU, exitV), exitU, exitV);
-    vec3 energy = vec3(dot(N, sun.direction) * du * du * vis * weight);
+    vec3 energy = vec3(dot(N, sun.direction) * du * du * span * vis * weight);
 
     // トレースも箱への積み込みも呼び出しを 1 か所にして、コンパイラで両経路に展開させない
     for (int k = 0; k < 2; k++) {

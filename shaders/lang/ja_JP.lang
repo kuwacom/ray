@@ -1873,3 +1873,5 @@ option.GLASS_CAUSTIC_STRENGTH=凹凸の強さ
 option.GLASS_CAUSTIC_STRENGTH.comment=光を曲げる面の傾きの倍率。
 option.GLASS_LENS_FOCUS=レンズの焦点距離
 option.GLASS_LENS_FOCUS.comment=強さ 1 のときの凸・凹レンズの焦点距離（ブロック）。
+option.GLASS_CAUSTIC_PANES=板ガラス
+option.GLASS_CAUSTIC_PANES.comment=まっすぐにつながった板を対象にします。交差や単独の柱では元の影を保ちます。
