@@ -21,7 +21,7 @@
 //@include "/lib/light/voxel_lod.glsl"
 //@include "/lib/light/far_lights.glsl"
 //@include "/lib/light/reflector_near.glsl"
-//@include "/lib/surface/glass_caustic_geometry.glsl"
+//@include "/lib/surface/reflector_caustic.glsl"
 //@include "/lib/surface/water_self.glsl"
 //@include "/lib/light/glass_sprite.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -64,6 +64,7 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -81,7 +82,6 @@
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
-#include "/lib/surface/glass_caustic_geometry.glsl"
 #include "/lib/surface/water_self.glsl"
 // END GENERATED includes
 
@@ -369,10 +369,6 @@ void markReflectorCell(ivec3 cell, int kind, int id) {
     if ((atomicOr(lightBins.reflectorNearBits[2 * REFLECTOR_NEAR_SET + word], bit) & bit) == 0u) markReflectorRows(bin, REFLECTOR_NEAR_RADIUS, 0);
 #ifdef REFLECTOR_CAUSTIC
     if (reflectorCausticTarget(kind, id)) {
-#ifdef REFLECTOR_GLASS_CAUSTIC
-        vec2 ends;
-        if (kind == REFLECTOR_KIND_PANE && glassPaneAxis(cell, ends) < 0) return;
-#endif
         int ring = int(reflectorCausticSourceDistance(cell));
         if (ring < REFLECTOR_CAUSTIC_RANGE_END) {
             int countSlot = REFLECTOR_CAUSTIC_COUNT;

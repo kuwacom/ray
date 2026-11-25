@@ -12,6 +12,7 @@
 // このプログラムで読み書きする image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_GI_RAW
 #define IMG_BLOCKLIGHT_RAW
+#define TRACE_REFLECTOR_PANES
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/jitter.glsl"
@@ -80,6 +81,7 @@
 #include "/lib/light/far_lights.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -113,10 +115,9 @@
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/brdf.glsl"
-#include "/lib/surface/reflector_caustic.glsl"
-#include "/lib/surface/glass_caustic_geometry.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/reflector_store.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;

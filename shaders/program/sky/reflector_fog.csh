@@ -12,6 +12,7 @@
 #define IMG_FOG_HISTORY
 // 反射光の光芒は面の模様と再反射を持たない軽い版 (lib/surface/reflector_light.glsl の reflectorFootprint)
 #define REFLECTOR_LIGHT_LITE
+#define TRACE_REFLECTOR_PANES
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/samplers.glsl"
@@ -76,6 +77,7 @@
 #include "/lib/light/far_lights.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -99,8 +101,6 @@
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
-#include "/lib/surface/reflector_caustic.glsl"
-#include "/lib/surface/glass_caustic_geometry.glsl"
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/sky/reflector_fog.glsl"

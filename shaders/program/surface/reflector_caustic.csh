@@ -11,6 +11,7 @@
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_LIGHT_BINS_WRITE
 #define TRACE_VOXEL_RAY_VISIBILITY
+#define TRACE_REFLECTOR_PANES
 #define CAUSTIC_REFLECTOR_WRITER
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/color.glsl"
@@ -20,11 +21,11 @@
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/light_bins.glsl"
+//@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/reflector_near.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/sky/clouds.glsl"
-//@include "/lib/surface/glass_caustic_geometry.glsl"
 //@include "/lib/surface/glass_tilt.glsl"
 //@include "/lib/surface/reflector_light.glsl"
 //@include "/lib/surface/caustic_deposit.glsl"
@@ -51,17 +52,18 @@
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/ids/block_ids.glsl"
-#include "/lib/light/glass_sprite.glsl"
-#include "/lib/light/reflector_near.glsl"
-#include "/lib/buffers/block_data.glsl"
-#include "/lib/buffers/images.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/light/voxel_read.glsl"
+#include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_sprite.glsl"
+#include "/lib/light/reflector_near.glsl"
+#include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/buffers/entity_tris.glsl"
-#include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
@@ -75,8 +77,6 @@
 #include "/lib/sky/cloud_styles.glsl"
 #include "/lib/common/pre_exposure.glsl"
 #include "/lib/sky/clouds.glsl"
-#include "/lib/surface/reflector_caustic.glsl"
-#include "/lib/surface/glass_caustic_geometry.glsl"
 #include "/lib/surface/glass_tilt.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
@@ -106,6 +106,7 @@
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/caustic_footprint.glsl"
 #include "/lib/surface/caustic_lod.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/caustic_deposit.glsl"
 // END GENERATED includes
 
@@ -129,10 +130,10 @@ const float CAUSTIC_LAMP_NEAR = 0.05;
 shared uint causticSourceCode;
 shared float causticSourceCutoff;
 #ifdef REFLECTOR_GLASS_CAUSTIC
-shared int causticPaneAxis;
-shared vec2 causticPaneEnds;
+shared bool causticPane;
+shared uint causticPaneConnections;
 #else
-const int causticPaneAxis = -1;
+const bool causticPane = false;
 #endif
 #ifdef REFLECTOR_CAUSTIC_LAMPS
 /*
@@ -164,14 +165,19 @@ shared uint causticLampVis[CAUSTIC_LAMP_SLOTS];
 int causticLitFace(bool directional, vec3 lightDir, vec3 lampPos, vec3 center) {
     float faceOffset = 0.5;
 #ifdef REFLECTOR_GLASS_CAUSTIC
-    if (causticPaneAxis >= 0) faceOffset = GLASS_PANE_HALF_THICKNESS;
+    if (causticPane) faceOffset = GLASS_PANE_HALF_THICKNESS;
 #endif
     int lit = 0;
     for (int f = 0; f < 6; f++) {
-        if (causticPaneAxis >= 0 && reflectorFaceAxis(f) != causticPaneAxis) continue;
         vec3 fn = reflectorFaceNormal(f);
         float facing = directional ? dot(fn, lightDir) : dot(fn, lampPos - center) - faceOffset;
         if (facing <= REFLECTOR_MIN_COS) continue;
+#ifdef REFLECTOR_GLASS_CAUSTIC
+        if (causticPane) {
+            int axis = reflectorFaceAxis(f);
+            if (axis == 1 || glassPaneFaceWidth(glassPaneFace(causticPaneConnections, axis, fn[axis])) <= 0.0) continue;
+        }
+#endif
         if (lit == int(gl_WorkGroupID.y)) return f;
         lit++;
     }
@@ -211,13 +217,12 @@ void selectCausticSource(uint index, uint nearCount) {
     causticSourceCode = code;
     causticSourceCutoff = float(cutoff);
 #ifdef REFLECTOR_GLASS_CAUSTIC
-    causticPaneAxis = -1;
+    causticPane = false;
     if (code != 0u) {
         ivec3 cell = causticSourceCell(code - 1u);
         if (glassCausticPane(fetchVoxelBlockId(cell))) {
-            vec2 ends;
-            causticPaneAxis = glassPaneAxis(cell, ends);
-            causticPaneEnds = ends;
+            causticPane = true;
+            causticPaneConnections = glassPaneLinks(cell);
         }
     }
 #endif
@@ -336,11 +341,13 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     vec3 N = reflectorFaceNormal(face);
     int axis = reflectorFaceAxis(face);
     // 面の前が固体・反射体なら面は隠れている (reflectorProbe の手前のセルと同じ判定)
-    int fid = reflectorBlockId(cell + ivec3(N));
-    if (reflectorCausticFullBlock(fid)) return;
+    if (!causticPane) {
+        int fid = reflectorBlockId(cell + ivec3(N));
+        if (reflectorCausticFullBlock(fid)) return;
 #ifdef REFLECTOR_GLASS_CAUSTIC
-    if (reflectorGlassInternalFace(kind, fid)) return;
+        if (reflectorGlassInternalFace(kind, fid)) return;
 #endif
+    }
 
     vec3 U, V;
     reflectorFaceBasis(axis, N[axis], U, V);
@@ -358,11 +365,12 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     vec2 stepUv = vec2(du);
     float faceOffset = 0.5;
 #ifdef REFLECTOR_GLASS_CAUSTIC
-    if (causticPaneAxis >= 0) {
-        vec2 ends = causticPaneEnds;
-        if (U.x + U.z < 0.0) ends = 1.0 - ends.yx;
-        uv.x = mix(ends.x, ends.y, uv.x);
-        stepUv.x *= ends.y - ends.x;
+    if (causticPane) {
+        GlassPaneFace pane = glassPaneFace(causticPaneConnections, axis, N[axis]);
+        if (U.x + U.z < 0.0) pane.bounds = 1.0 - pane.bounds.yx;
+        float width = glassPaneFaceWidth(pane);
+        uv.x = glassPaneFaceSample(pane, uv.x, width);
+        stepUv.x *= width;
         faceOffset = GLASS_PANE_HALF_THICKNESS;
     }
 #endif
@@ -424,9 +432,6 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
         vec3 hv, hn, transmit;
         int hb;
         uint traceFlags = reflectorTraceFlags();
-#ifdef REFLECTOR_GLASS_CAUSTIC
-        if (hop == 0 && causticPaneAxis >= 0) traceFlags |= TRACE_SKIP_START_TINT;
-#endif
         if (!traceVoxelRayWithVisibility(o, r, maxPath - path, traceFlags, transmit, hv, hn, hb)) return;
         int a = reflectorCausticAxis(hn);
         if (a < 0 || !reflectorCausticFullBlock(hb)) return;
@@ -506,10 +511,11 @@ void emitCausticSource(uint index, uint nearCount) {
                 vec2 corner = k == 0 ? vec2(0.0) : vec2((k & 1) == 0 ? -1.0 : 1.0, k < 3 ? -1.0 : 1.0) * CAUSTIC_LAMP_VIS_INSET;
                 float faceOffset = 0.5;
 #ifdef REFLECTOR_GLASS_CAUSTIC
-                if (causticPaneAxis >= 0) {
-                    vec2 ends = causticPaneEnds;
-                    if (U.x + U.z < 0.0) ends = 1.0 - ends.yx;
-                    corner.x = mix(ends.x, ends.y, corner.x + 0.5) - 0.5;
+                if (causticPane) {
+                    int axis = reflectorFaceAxis(face);
+                    GlassPaneFace pane = glassPaneFace(causticPaneConnections, axis, N[axis]);
+                    if (U.x + U.z < 0.0) pane.bounds = 1.0 - pane.bounds.yx;
+                    corner.x = glassPaneFaceSample(pane, corner.x + 0.5, glassPaneFaceWidth(pane)) - 0.5;
                     faceOffset = GLASS_PANE_HALF_THICKNESS;
                 }
 #endif

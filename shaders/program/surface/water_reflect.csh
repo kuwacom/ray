@@ -1,6 +1,7 @@
 /* deferred_e (compute): 水面で反射した天体光を、金属などと共有する受け面のタイルへ積む */
 #define SSBO_LIGHT_BINS_WRITE
 #define TRACE_VOXEL_RAY_VISIBILITY
+#define TRACE_REFLECTOR_PANES
 #define CAUSTIC_WATER_WRITER
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
@@ -48,6 +49,7 @@
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -81,7 +83,6 @@
 #include "/lib/light/far_lights.glsl"
 #include "/lib/light/light_select.glsl"
 #include "/lib/light/hand_light.glsl"
-#include "/lib/surface/glass_caustic_geometry.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water.glsl"

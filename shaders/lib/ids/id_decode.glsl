@@ -217,6 +217,14 @@ const int BLOCK_ENTITY_ID_BLOCK_ITEM = 1;
 bool isBlockEntityDraw(int beId) { return beId != BLOCK_ENTITY_ID_NONE && beId != BLOCK_ENTITY_ID_BLOCK_ITEM; }
 
 bool isTintBlock(int blockId) { return blockId >= 200 && blockId < 300; }
+
+bool isGlassBlock(int id) {
+    return id == BLOCK_GLASS || id == BLOCK_TINTED_GLASS || uint(id - BLOCK_STAINED_GLASS) < 16u;
+}
+
+bool isGlassPaneBlock(int id) {
+    return id == BLOCK_GLASS_PANE || uint(id - BLOCK_STAINED_GLASS_PANE) < 16u;
+}
 int getTintIndex(int blockId) { return blockId - 200; }
 int getShapeIndex(int blockId) { return blockId - 300; }
 
