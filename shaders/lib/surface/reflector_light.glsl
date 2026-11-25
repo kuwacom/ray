@@ -470,10 +470,10 @@ float reflectorPhase(ReflectorReceiver r, vec3 dir) {
     return mix(phaseHG(dot(r.view, dir), r.phase.x), PHASE_ISOTROPIC, r.phase.y);
 }
 
-// 面の向き 0-3: ±x ±z、4: 上向きの面 (上から受けた光は上へ返り、下向きの面を照らす)
+// 面の向き 0-3: ±x ±z、4: 上向きの面 (上から受けた光は上へ返り、下向きの面を照らす)、5: 下向きの面 (鏡 2 枚の経路の鏡 1 だけ)
 vec3 reflectorFaceNormal(int k) {
     vec3 n = vec3(0.0);
-    if (k == 4) n.y = 1.0;
+    if (k >= 4) n.y = k == 4 ? 1.0 : -1.0;
     else n[k < 2 ? 0 : 2] = (k & 1) == 0 ? 1.0 : -1.0;
     return n;
 }
@@ -524,16 +524,22 @@ bool reflectorWalk(vec3 from, vec3 target, bool directional, int a, float side, 
 
 #if defined REFLECTOR_REREFLECT && !defined REFLECTOR_LIGHT_LITE
 #define REFLECTOR_SUN_CHAIN_PATHS
-float reflectorBestChain(ReflectorReceiver r, vec3 L, out int f1, out int f2) {
+/*
+ * 鏡 2 枚の経路で最も重い面の組 (f1 = 受ける点の側の鏡 1、f2 = 天体の側の鏡 2)。swapped: 直交する組なら順を入れ替えた組も届く
+ * (重みは同じでも鏡の位置が違う別の経路。ガラスの床 -> 金属の壁 と 金属の壁 -> ガラスの床 は別の所を照らす)
+ * 平行な組は天体を向く面 -> 向かいの面 (縦の 2 軸と、上面 -> 天井の下面)
+ */
+float reflectorBestChain(ReflectorReceiver r, vec3 L, out int f1, out int f2, out bool swapped) {
     f1 = -1;
     f2 = -1;
+    swapped = false;
     float best = 0.0;
-    // 各軸で天体を向く面は 1 枚だけ。直交する面は入れ替えても重みが同じなので、従来の同点順 (鏡 2 の面番号が小さいほう) だけを調べる
+    // 各軸で天体を向く面は 1 枚だけ (上面の向かいの 4 ^ 1 = 5 は下面)
     ivec3 faces = ivec3(L.x >= 0.0 ? 0 : 1, L.z >= 0.0 ? 2 : 3, 4);
     vec3 incidence = vec3(abs(L.x), abs(L.z), L.y);
     vec3 dir = L.xzy;
     float cosR = r.volume ? 1.0 : dot(r.N, L);
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         float cos2 = incidence[i];
         if (cos2 <= REFLECTOR_MIN_COS) continue;
         float w = cos2 * cos2 * cosR;
@@ -541,6 +547,7 @@ float reflectorBestChain(ReflectorReceiver r, vec3 L, out int f1, out int f2) {
             best = w;
             f1 = faces[i] ^ 1;
             f2 = faces[i];
+            swapped = false;
         }
         for (int j = i + 1; j < 3; j++) {
             float cos1 = incidence[j];
@@ -554,6 +561,7 @@ float reflectorBestChain(ReflectorReceiver r, vec3 L, out int f1, out int f2) {
                 best = w;
                 f1 = faces[j];
                 f2 = faces[i];
+                swapped = true;
             }
         }
     }
@@ -567,7 +575,7 @@ float reflectorBestChain(ReflectorReceiver r, vec3 L, out int f1, out int f2) {
  */
 float reflectorPathWeight(ReflectorReceiver r, int p, int sunPaths, vec3 sunDir, float sunLum, float chainW, float lightW) {
     if (p < sunPaths) {
-        if (p == 5) return sunLum * chainW;
+        if (p >= 5) return sunLum * chainW;
         vec3 n1 = reflectorFaceNormal(p);
         float cosIn = dot(n1, sunDir);
         if (cosIn <= REFLECTOR_MIN_COS) return 0.0;
@@ -624,7 +632,7 @@ vec3 reflectorCoreDirection = vec3(0.0);
  * - 0-4 太陽・月の鏡 1 枚。面の外向きの法線 n ごとに、光の向き L を面で鏡映した向き dir (受ける点から面へ向かう向き) へ軸方向の面を辿る
  * - 5 (chain が 2 の時、REFLECTOR_REREFLECT) 鏡 2 枚。光は鏡 2 で L1 = L を鏡 2 で鏡映した向きになり、鏡 1 で dir になる。
  *   太陽は向きだけの光なので、鏡 2 の位置を知らなくても向きが決まり、受ける点 -> 鏡 1 (向き dir)、鏡 1 -> 鏡 2 (向き L1) と同じ面探しを区間ごとに回す。
- *   縦の面と上面のうち、向きの上で届く重みの最も大きい組だけを求める
+ *   縦の面・上面・下面のうち、向きの上で届く重みの最も大きい組だけを求める。直交する組は 6 で順を入れ替えた組も求める
  *   (乱数で選んで組の数を掛けると、2 枚目の鏡がある組を選んだ画素だけが明るい点になる。弱い組は捨てる)
  * - その後 ブロックライト。ビンの明るい REFLECTOR_BLOCKLIGHT_COUNT 個の光源 j と面の向き ±x ±z ±y の組 (j x 6 + k)。面の位置で光源を鏡映した点が鏡像。
  *   上面・下面も鏡になる (設置光源の上下の面を外していたので、反射体の上や下に置いた光源の反射が出なかった)。
@@ -656,8 +664,9 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         sunPaths = 5;
     #ifdef REFLECTOR_SUN_CHAIN_PATHS
         if (chain > 1) {
-            chainW = reflectorBestChain(r, sunDir, chainFace1, chainFace2);
-            if (chainW > 0.0) sunPaths = 6;
+            bool swapped;
+            chainW = reflectorBestChain(r, sunDir, chainFace1, chainFace2, swapped);
+            if (chainW > 0.0) sunPaths = swapped ? 7 : 6;
         }
     #endif
     }
@@ -757,10 +766,11 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         if (directional) {
             int f1 = p;
             int f2 = -1;
-            if (p == 5) {
+            if (p >= 5) {
 #ifdef REFLECTOR_SUN_CHAIN_PATHS
-                f1 = chainFace1;
-                f2 = chainFace2;
+                // 6 は 5 の組の順を入れ替えた経路
+                f1 = p == 5 ? chainFace1 : chainFace2;
+                f2 = p == 5 ? chainFace2 : chainFace1;
 #endif
             }
             if (f2 >= 0) {
