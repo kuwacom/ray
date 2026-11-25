@@ -1,5 +1,5 @@
 /*
- * deferred10_a (compute): 反射体の反射光 (lib/surface/reflector_light.glsl、REFLECTOR_LIGHT)。平らな鏡の経路 (芯) は光の向きと照度で
+ * deferred10_a (compute): 反射体の反射光 (lib/surface/reflector_light.glsl、REFLECTOR_LIGHT)。平らな鏡の経路 (芯) は光の向きと受ける面の照度で
  * TEX_REFLECTOR_LIGHT (lib/surface/reflector_store.glsl) に書いて deferred30 が光源と同じく受ける。
  * 金属・鉱物のコースティクスの一次は deferred30 がタイルから読み、ここでは照り返しだけ GI の生値 giRawImg に足す
  * (乱数の標本なので GI のデノイズと時間の蓄積で平均する)
@@ -141,14 +141,14 @@ const int REFLECTOR_BOUNCE_NOISE_OFFSET = 64;
 
 /*
  * 反射光の経路 (ほかの光の照り返しと同じ扱い)
- * 回 0: 着色点が受ける反射光。平らな鏡の経路 (芯) は全部求めて core に光の向きと照度で返す (deferred30 が光源と同じく受ける)
+ * 回 0: 着色点が受ける反射光。平らな鏡の経路 (芯) は全部求めて core に光の向きと受ける面の照度で返す (deferred30 が光源と同じく受ける)
  * 回 1 以降 (REFLECTOR_BOUNCE): 前の点から余弦分布のボクセルのレイを 1 本飛ばし、当たった面が受ける反射光 x その面のアルベドを照り返しとして足す。
  *   当たった面の経路は向きの上で届くものから重みで 1 つ選ぶ (時間の蓄積で平均)。照り返しは GI と同じ強さと色の調整 (GI_EFFECTIVE_STRENGTH、giBounceGrade、giSkyBounceAlbedo) を受ける
  *   芯は GI の多重反射の履歴に入らないので、SSGI / ボクセル RT で画面に映る当たりもここで数える。
  *   コースティクスは当たった面のタイルを引く (反射光が実際に積もった所だけが光る)
  * 鏡 2 枚の経路 (REFLECTOR_REREFLECT) も 1 回と数え、回数 (REFLECTOR_BOUNCES) の残りがある所だけ求める
  * 経路の評価は 1 つのループの 1 か所で呼び、重い関数の展開を 1 つにする
- * coreIrr / coreDir: 芯の光源の向きに垂直な照度と、明るさで重みを付けた光の来る向きの和
+ * coreIrr / coreDir: 芯が受ける面を照らす照度と、明るさで重みを付けた光の来る向きの和
  */
 vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, bool terrain, vec4 noise, out vec3 coreIrr, out vec3 coreDir) {
     coreIrr = vec3(0.0);
