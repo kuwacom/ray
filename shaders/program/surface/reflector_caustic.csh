@@ -174,16 +174,18 @@ void selectCausticSource(uint index) {
     if (index == 0u && all(equal(gl_WorkGroupID.xy, uvec2(0u)))) lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] = uint(cutoff);
 #ifdef REFLECTOR_CAUSTIC_LAMPS
     /*
-     * 点光源: セルのビンの先頭 (重要度の降順) をそのまま使う。並べ直さないので、平面の経路 (reflectorCausticLamp) が
-     * 同じ組を見分けて二重に足さない。手持ち光源はビンに入らないので後ろに足す
+     * 点光源: セルの近くの明るい設置光源 (reflectorCausticLampSlots。平面の経路 reflectorCausticLamp と同じ選び方なので二重に足さない)。
+     * 手持ち光源はビンに入らないので後ろに足す
      */
     int lamps = 0;
     uint hands = 0u;
     if (code != 0u && REFLECTOR_BLOCKLIGHT_STRENGTH > 0.0) {
-        int bin = lightBinIndex(causticSourceCell(code - 1u));
-        uint n = min(lightBinCount(bin), uint(REFLECTOR_CAUSTIC_LIGHTS));
-        for (uint k = 0u; k < n; k++) {
-            LightInstance L = lightBinLight(bin, k);
+        int bin;
+        int slots[REFLECTOR_CAUSTIC_LIGHTS];
+        reflectorCausticLampSlots(causticSourceCell(code - 1u), bin, slots);
+        for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
+            if (slots[j] < 0) continue;
+            LightInstance L = lightBinLight(bin, uint(slots[j]));
             causticLampPos[lamps] = L.posRadius;
             causticLampColor[lamps] = L.colorSize;
             lamps++;

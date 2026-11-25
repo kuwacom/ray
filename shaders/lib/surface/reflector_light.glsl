@@ -640,17 +640,50 @@ LightInstance reflectorCandidate(int bin, int slot) {
 }
 
 #if defined REFLECTOR_CAUSTIC_LAMPS && !defined REFLECTOR_LIGHT_LITE
+// 光子を出す設置光源を選ぶ時に見るビンの先頭の枠の数
+const int REFLECTOR_CAUSTIC_LAMP_CANDIDATES = 8;
+
 /*
- * 受ける点のビンの slot 番目の光源 (か手持ち) の、鏡のセル mirrorCell の反射を光子 (deferred_c) が積んでいるか。
- * 光子の側は鏡のセルのビンの先頭 REFLECTOR_CAUSTIC_LIGHTS 個と両手を並べ直さずに使うので、同じ番号がそこにあるかを見るだけ
+ * 反射体のセル cell の光子を出す設置光源: セルのビン (bin) の先頭 REFLECTOR_CAUSTIC_LAMP_CANDIDATES 個のうち、
+ * セルの中心での明るさ x 減衰の上位 REFLECTOR_CAUSTIC_LIGHTS 個の枠の番号 (無ければ -1)。
+ * ビンの順はビン全体 (8 ブロック) から見た重要度なので、先頭をそのまま使うと、数が 1 の時に隣の反射体のそばの光源を取りうる。
+ * 光子の側 (deferred_c) と平面の側 (reflectorCausticLamp) が同じ関数で選ぶので、二重にも抜けにもならない
  */
+void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_CAUSTIC_LIGHTS]) {
+    bin = lightBinIndex(cell);
+    float weights[REFLECTOR_CAUSTIC_LIGHTS];
+    for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
+        slots[j] = -1;
+        weights[j] = 0.0;
+    }
+    vec3 center = vec3(cell) + 0.5;
+    uint n = min(lightBinCount(bin), uint(REFLECTOR_CAUSTIC_LAMP_CANDIDATES));
+    for (uint k = 0u; k < n; k++) {
+        LightInstance L = lightBinLight(bin, k);
+        float w = luminance(L.colorSize.rgb) * lightFalloff(distance(L.posRadius.xyz, center), L.posRadius.w);
+        int ci = int(k);
+        for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
+            if (w > weights[j]) {
+                int ts = slots[j];
+                float tw = weights[j];
+                slots[j] = ci;
+                weights[j] = w;
+                ci = ts;
+                w = tw;
+            }
+        }
+    }
+}
+
+// 受ける点のビンの slot 番目の光源 (か手持ち) の、鏡のセル mirrorCell の反射を光子 (deferred_c) が積んでいるか
 bool reflectorCausticLamp(ivec3 mirrorCell, int bin, int slot) {
     if (slot >= REFLECTOR_HAND_SLOT) return true;
     int index = lightBinEntry(bin, uint(slot));
-    int mirrorBin = lightBinIndex(mirrorCell);
-    uint n = min(lightBinCount(mirrorBin), uint(REFLECTOR_CAUSTIC_LIGHTS));
-    for (uint k = 0u; k < n; k++) {
-        if (lightBinEntry(mirrorBin, k) == index) return true;
+    int mirrorBin;
+    int slots[REFLECTOR_CAUSTIC_LIGHTS];
+    reflectorCausticLampSlots(mirrorCell, mirrorBin, slots);
+    for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
+        if (slots[j] >= 0 && lightBinEntry(mirrorBin, uint(slots[j])) == index) return true;
     }
     return false;
 }
