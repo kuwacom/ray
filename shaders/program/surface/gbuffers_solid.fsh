@@ -4,7 +4,12 @@
  * 法線: labPBR 法線マップ / 輝度勾配からの自動生成、POM (+ 自己影)、雨の濡れと水たまり
  * surface モジュール (lib/surface)
  */
+#ifdef GBUF_TERRAIN
+    #define SSBO_CLEAR_GLASS
+    #define SSBO_CLEAR_GLASS_WRITE
+#endif
 //@include "/lib/common/common.glsl"
+//@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/ids/entity_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/ids/light_ids.glsl"
@@ -42,12 +47,15 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
-#include "/lib/ids/entity_ids.glsl"
+#include "/lib/common/transforms.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/buffers/clear_glass.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/surface/material.glsl"
@@ -59,7 +67,6 @@
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/slots.glsl"
 #include "/lib/surface/gi.glsl"
-#include "/lib/common/transforms.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_glitter.glsl"
@@ -446,7 +453,13 @@ void main() {
 #else
     vec4 albedo = SAMPLE_ATLAS(gtexture) * glcolor;
 #endif
-    if (albedo.a < alphaTestRef) discard;
+    if (albedo.a < alphaTestRef) {
+#if defined GBUF_TERRAIN && REFLECTIONS >= 2
+        // 透明ガラスが cutout の経路で描かれる場合も、枠の描画と深度は変えずに反射面だけを記録する
+        recordClearGlass(ivec2(gl_FragCoord.xy), gl_FragCoord.z, blockId, viewPos, normalPlayer, lmcoord);
+#endif
+        discard;
+    }
 
     // 金属の判定はテクスチャの元の色で行う (エンティティのダメージの赤や点滅で変わらないように)
     vec3 texRgb = albedo.rgb;

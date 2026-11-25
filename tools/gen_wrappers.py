@@ -64,6 +64,7 @@ BODIES: dict[str, str] = {
     "prepare.csh": "sky/skyview_lut.csh",
     "prepare1.csh": "sky/sun_sky_light.csh",
     "prepare2.csh": "sky/cloud_weather.csh",
+    "prepare3.csh": "surface/clear_glass_reset.csh",
     "deferred20.fsh": "sky/cloud_march.fsh",
     "deferred21.fsh": "sky/cloud_upscale.fsh",
     "composite_b.csh": "sky/reflector_fog.csh",
@@ -86,7 +87,6 @@ BODIES: dict[str, str] = {
     "deferred10_a.csh": "surface/reflector_gi.csh",
     "deferred11.fsh": "surface/gi_denoise.fsh",
     "deferred30.fsh": "surface/opaque_shading.fsh",
-    "deferred30_a.csh": "surface/clear_glass_reset.csh",
     "composite.csh": "surface/reflection_trace.csh",
     "composite_a.csh": "surface/reflection_filter.csh",
     "composite1.fsh": "surface/water_trace.fsh",
@@ -141,6 +141,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "prepare": ["csh"],
     "prepare1": ["csh"],
     "prepare2": ["csh"],
+    "prepare3": ["csh"],
     # gbuffers
     "gbuffers_basic": shared("surface/gbuffers_solid", "GBUF_BASIC"),
     "gbuffers_line": shared("surface/gbuffers_solid", "GBUF_LINE"),
@@ -178,7 +179,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "deferred11": fullscreen("fsh"),
     "deferred20": fullscreen("fsh"),
     "deferred21": fullscreen("fsh"),
-    "deferred30": fullscreen("fsh", "csh_a"),
+    "deferred30": fullscreen("fsh"),
     # composite
     # composite_a は composite の反射を空間でぼかす (Iris が compute の間にバリアを入れる)
     # composite_b は反射光の光芒を composite1_a の書き先の枠に置く (fog_march と 1 本にするとリンクが伸びる)
@@ -258,7 +259,7 @@ class Disable:
 
 # shaders.properties の program.*.enabled = false。並びはそのまま出力に写す (ディメンション -> プログラムの順)
 DISABLED: list[Disable] = [
-    Disable(("deferred30_a", "composite2_b"), "#if REFLECTIONS < 2"),
+    Disable(("prepare3", "composite2_b"), "#if REFLECTIONS < 2"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
     Disable(("deferred10_a",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"),

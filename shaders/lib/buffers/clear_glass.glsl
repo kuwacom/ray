@@ -2,6 +2,9 @@
 #define BUFFERS_CLEAR_GLASS_GLSL
 
 //@include "/lib/common/common.glsl"
+//@include "/lib/common/transforms.glsl"
+//@include "/lib/ids/id_decode.glsl"
+//@include "/lib/light/emissive_reflection_shape.glsl"
 
 #if defined SSBO_CLEAR_GLASS && REFLECTIONS >= 2
 // シャッターの完成画像がある時は、その永続領域の後ろに毎フレームの窓の深度を置く
@@ -32,6 +35,15 @@ uint encodeClearGlass(float depth, vec3 normal, vec2 lightmap) {
     uint lit = uint(lightmap.x > 0.0);
     return (uint((1.0 - depth) * CLEAR_GLASS_DEPTH_MAX) << 8u) | (sky << 4u) | (face << 1u) | lit;
 }
+
+#ifdef SSBO_CLEAR_GLASS_WRITE
+void recordClearGlass(ivec2 texel, float depth, int id, vec3 viewPos, vec3 normal, vec2 lightmap) {
+    if ((isGlassBlock(id) || isGlassPaneBlock(id)) && length(viewPos) < REFLECT_LIGHT_RECEIVER_RANGE
+            && dot(normal, viewToPlayerDir(viewPos)) < 0.0) {
+        atomicMax(clearGlass.surfaces[clearGlassIndex(texel)], encodeClearGlass(depth, normal, lightmap));
+    }
+}
+#endif
 
 float clearGlassDepth(uint data) { return 1.0 - float(data >> 8u) / CLEAR_GLASS_DEPTH_MAX; }
 

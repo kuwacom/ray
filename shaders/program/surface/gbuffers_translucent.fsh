@@ -16,7 +16,6 @@
     #define SSBO_CLEAR_GLASS_WRITE
 #endif
 //@include "/lib/buffers/clear_glass.glsl"
-//@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/surface/surface.glsl"
@@ -45,14 +44,15 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
-#include "/lib/buffers/clear_glass.glsl"
-#include "/lib/ids/block_ids.glsl"
+#include "/lib/common/transforms.glsl"
 #include "/lib/common/color.glsl"
+#include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/buffers/clear_glass.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/common/encoding.glsl"
@@ -66,7 +66,6 @@
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/slots.glsl"
 #include "/lib/surface/gi.glsl"
-#include "/lib/common/transforms.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
@@ -315,10 +314,7 @@ void main() {
     if (albedo.a < 0.01) {
 #if defined GBUF_WATER && REFLECTIONS >= 2
         // 深度にも半透明の層にも書かない。反射を受けるためだけに面を残し、水の屈折や DoF は元の深度を使う
-        if ((isGlassBlock(blockId) || isGlassPaneBlock(blockId)) && length(viewPos) < REFLECT_LIGHT_RECEIVER_RANGE
-                && dot(normalPlayer, viewToPlayerDir(viewPos)) < 0.0) {
-            atomicMax(clearGlass.surfaces[clearGlassIndex(ivec2(gl_FragCoord.xy))], encodeClearGlass(gl_FragCoord.z, normalPlayer, lmcoord));
-        }
+        recordClearGlass(ivec2(gl_FragCoord.xy), gl_FragCoord.z, blockId, viewPos, normalPlayer, lmcoord);
 #endif
         discard;
     }

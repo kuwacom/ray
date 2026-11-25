@@ -18,8 +18,15 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
-#include "/lib/buffers/clear_glass.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/common/color.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/buffers/clear_glass.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
