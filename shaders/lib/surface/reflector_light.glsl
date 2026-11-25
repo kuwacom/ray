@@ -600,6 +600,9 @@ float reflectorPathWeight(ReflectorReceiver r, int p, int sunPaths, vec3 sunDir,
     return !r.volume && r.N[reflectorLightPathAxis(c)] * reflectorLightPathSide(c) < -0.99 ? 0.0 : lightW;
 }
 
+#endif
+
+#if defined REFLECTOR_LIGHT || (defined GLASS_CAUSTIC_LAMPS && defined GLASS_CAUSTIC_LAMP_WRITER)
 /*
  * 反射を求める点光源の候補: ビンの k 番目 (0 から) か、手持ち光源 (REFLECTOR_HAND_SLOT + 0 = 利き手, + 1 = オフハンド)
  * 手持ちはビンに登録しない光 (lib/light/hand_light.glsl) なので、deferred30 の evalHandLight と同じ位置・届く距離・明るさで光源の形にする
@@ -627,7 +630,9 @@ LightInstance reflectorHandLight(bool mainHand) {
 #endif
     return L;
 }
+#endif
 
+#ifdef REFLECTOR_LIGHT
 /*
  * 鏡の点から点光源への区間の遮りのフラグと、光源の側でエンティティを見ない長さ skipEnd
  * 手持ち光源は evalHandLight と同じく、一人称では自分を外し、三人称では手と腕の先だけを外す
@@ -652,8 +657,9 @@ LightInstance reflectorCandidate(int bin, int slot) {
     if (slot >= REFLECTOR_HAND_SLOT) return reflectorHandLight(slot == REFLECTOR_HAND_SLOT);
     return lightBinLight(bin, uint(slot));
 }
+#endif
 
-#if defined REFLECTOR_CAUSTIC_LAMPS && !defined REFLECTOR_LIGHT_LITE
+#if (defined REFLECTOR_CAUSTIC_LAMPS && !defined REFLECTOR_LIGHT_LITE) || (defined GLASS_CAUSTIC_LAMPS && defined GLASS_CAUSTIC_LAMP_WRITER)
 // 光子を出す設置光源を選ぶ時に見るビンの先頭の枠の数
 const int REFLECTOR_CAUSTIC_LAMP_CANDIDATES = 8;
 
@@ -661,7 +667,7 @@ const int REFLECTOR_CAUSTIC_LAMP_CANDIDATES = 8;
  * 反射体のセル cell の光子を出す設置光源: セルのビン (bin) の先頭 REFLECTOR_CAUSTIC_LAMP_CANDIDATES 個のうち、
  * セルの中心での明るさ x 減衰の上位 REFLECTOR_CAUSTIC_LIGHTS 個の枠の番号 (無ければ -1)。
  * ビンの順はビン全体 (8 ブロック) から見た重要度なので、先頭をそのまま使うと、数が 1 の時に隣の反射体のそばの光源を取りうる。
- * 光子の側 (deferred_c) と平面の側 (reflectorCausticLamp) が同じ関数で選ぶので、二重にも抜けにもならない
+ * 反射は光子 (deferred_c) と平面 (reflectorCausticLamp) が同じ関数で選ぶので、二重にも抜けにもならない。透過の光子 (deferred8) にも使う
  */
 void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_CAUSTIC_LIGHTS]) {
     bin = lightBinIndex(cell);
@@ -688,7 +694,9 @@ void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_
         }
     }
 }
+#endif
 
+#if defined REFLECTOR_LIGHT && defined REFLECTOR_CAUSTIC_LAMPS && !defined REFLECTOR_LIGHT_LITE
 // 受ける点のビンの slot 番目の光源 (か手持ち) の、鏡のセル mirrorCell の反射を光子 (deferred_c) が積んでいるか
 bool reflectorCausticLamp(ivec3 mirrorCell, int bin, int slot) {
     if (slot >= REFLECTOR_HAND_SLOT) return true;
@@ -703,6 +711,7 @@ bool reflectorCausticLamp(ivec3 mirrorCell, int bin, int slot) {
 }
 #endif
 
+#ifdef REFLECTOR_LIGHT
 // 平らな鏡の経路 (芯) の照度。r.split の受け手で reflectorLightAt が書く (受ける面の照度と、明るさで重みを付けた光の来る向きの和)
 vec3 reflectorCoreIrradiance = vec3(0.0);
 vec3 reflectorCoreDirection = vec3(0.0);

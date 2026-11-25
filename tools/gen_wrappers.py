@@ -267,13 +267,19 @@ DISABLED: list[Disable] = [
             " || (REFLECTOR_GLASS_CAUSTIC_MODE == 0 && (REFLECTOR_PATTERN_MODE != 1 || (!defined REFLECTOR_GEM_PATTERN && !defined REFLECTOR_METAL_PATTERN)))"
             " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0", ("world-1", "world1")),
     Disable(("deferred8",), "#if GLASS_CAUSTIC_MODE == 0 || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)", ("world0",)),
-    Disable(("deferred8",), None, ("world-1", "world1"), "Glass caustics only follow the sun"),
+    Disable(("deferred8",), "#if GLASS_CAUSTIC_MODE == 0 || REFLECTOR_CAUSTIC_LIGHTS == 0 || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)",
+            ("world-1", "world1"), "Only local lights contribute outside the Overworld"),
     Disable(("deferred9",), "#if !defined WATER_REFLECT_LIGHT || !defined WATER_WAVES || !defined REFLECTOR_LIGHT || !defined REFLECTOR_SUN || (GI_MODE == 0 && AO_MODE == 0)", ("world0",)),
     Disable(("deferred9",), None, ("world-1", "world1"), "Water caustics only follow the sun and moon"),
     # 空のレイの先の列の高さ場 (lib/settings/internal.glsl の GI_SKY_HEIGHT と同じ条件。properties からは #undef が見えないので親の設定も書く)
-    Disable(("deferred_b",), "#if !defined GI_SKY_HEIGHTFIELD || defined GI_VANILLA_SKYLIGHT || !defined VOXEL_LOD"
-            " || VOXEL_FAR_RANGE == 0 || (GI_MODE == 0 && AO_MODE == 0)", ("world0",)),
-    Disable(("deferred_b",), None, ("world-1", "world1"), "The sky height field is only used where the sky is traced"),
+    # Iris は欠けた接尾辞で読み込みを止めるので、ガラスの反射光子 (deferred_c) を使う時は空の高さ場がなくても空のパスを置く
+    Disable(("deferred_b",), "#if (!defined GI_SKY_HEIGHTFIELD || defined GI_VANILLA_SKYLIGHT || !defined VOXEL_LOD"
+            " || VOXEL_FAR_RANGE == 0 || (GI_MODE == 0 && AO_MODE == 0))"
+            " && (REFLECTOR_GLASS_CAUSTIC_MODE == 0 || !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
+            " || (!defined REFLECTOR_SUN && (!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0)))", ("world0",)),
+    Disable(("deferred_b",), "#if REFLECTOR_GLASS_CAUSTIC_MODE == 0 || !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
+            " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0", ("world-1", "world1"),
+            "Keep the compute sequence contiguous when glass reflection caustics are active"),
     Disable(("deferred20", "deferred21", "prepare2"), "#if CLOUDS < 2", ("world0",)),
     Disable(("setup1", "setup2", "prepare", "prepare2", "deferred20", "deferred21"), None, ("world-1", "world1"),
             "Dimensions without a sky skip the atmosphere LUTs and clouds"),

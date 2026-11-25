@@ -2,6 +2,7 @@
 #define SURFACE_GLASS_CAUSTIC_GLSL
 
 //@include "/lib/buffers/light_bins.glsl"
+//@include "/lib/common/exposure.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/light/reflector_near.glsl"
 //@include "/lib/surface/reflector_caustic.glsl"
@@ -12,7 +13,7 @@ const float GLASS_CAUSTIC_FIXED = 8192.0;
 
 int glassCausticProbe(uint key, int stepIndex) {
     uint h = ((key ^ (key >> 16u)) * 2654435761u) >> 24u;
-    return REFLECTOR_CAUSTIC_UINTS + int((h + uint(stepIndex)) & uint(GLASS_CAUSTIC_SLOTS - 1)) * REFLECTOR_CAUSTIC_STRIDE;
+    return REFLECTOR_CAUSTIC_UINTS + int((h + uint(stepIndex)) & uint(GLASS_CAUSTIC_SLOTS - 1)) * GLASS_CAUSTIC_STRIDE;
 }
 
 int glassCausticFind(ivec3 cell, int axis, bool positive) {
@@ -27,7 +28,7 @@ int glassCausticFind(ivec3 cell, int axis, bool positive) {
     return -1;
 }
 
-vec3 glassCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size) {
+vec3 glassCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size, inout vec3 lampDelta) {
     vec2 p = uv * float(size) - 0.5;
     ivec2 t0 = ivec2(floor(p));
     vec2 f = fract(p);
@@ -43,11 +44,17 @@ vec3 glassCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size) {
         ivec3 words = ivec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
         vec2 w = mix(1.0 - f, f, bvec2(corner));
         e += vec3(words) * (w.x * w.y);
+#ifdef GLASS_CAUSTIC_LAMPS
+        i += GLASS_CAUSTIC_LAMP_OFFSET;
+        ivec3 lampWords = ivec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
+        lampDelta += vec3(lampWords) * (w.x * w.y);
+#endif
     }
     return e;
 }
 
-vec3 glassCausticAt(vec3 xs, vec3 n) {
+vec3 glassCausticAt(vec3 xs, vec3 n, out vec3 lampDelta) {
+    lampDelta = vec3(0.0);
     // 枠が溢れたら差全体を読まない。曲げた光だけ失って黒い穴が開くのを避ける
     if (lightBins.causticList[GLASS_CAUSTIC_OVERFLOW] != 0u) return vec3(0.0);
     ivec3 cell = reflectorCausticCell(xs, n);
@@ -71,8 +78,12 @@ vec3 glassCausticAt(vec3 xs, vec3 n) {
         c[va] += o.y;
         bases[k] = o == ivec2(0) ? base : glassCausticFind(c, axis, positive);
     }
-    return (glassCausticLevel(bases, o0, REFLECTOR_CAUSTIC_HEAD, uv, 16)
-          + glassCausticLevel(bases, o0, REFLECTOR_CAUSTIC_COARSE, uv, 4)) * (1.0 / GLASS_CAUSTIC_FIXED);
+    vec3 sunDelta = glassCausticLevel(bases, o0, REFLECTOR_CAUSTIC_HEAD, uv, 16, lampDelta);
+    sunDelta += glassCausticLevel(bases, o0, REFLECTOR_CAUSTIC_COARSE, uv, 4, lampDelta);
+#ifdef GLASS_CAUSTIC_LAMPS
+    lampDelta *= 1.0 / (GLASS_CAUSTIC_FIXED * getExposure());
+#endif
+    return sunDelta * (1.0 / GLASS_CAUSTIC_FIXED);
 }
 #endif
 

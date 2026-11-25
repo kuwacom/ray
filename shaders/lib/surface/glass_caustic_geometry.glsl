@@ -3,10 +3,11 @@
 
 //@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/reflector_near.glsl"
+//@include "/lib/light/voxel.glsl"
 
 #if defined GLASS_CAUSTIC && defined GLASS_CAUSTIC_PANES
 // 直交する二つの腕が重なる区間では、途中の面は屈折させず板から完全に出る境界を使う
-bool glassPaneExit(vec3 p, vec3 d, float maxPath, inout ivec3 cell, out vec3 q, out vec3 N, out int axis) {
+bool glassPaneExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segmentTint, inout ivec3 cell, out vec3 q, out vec3 N, out int axis) {
     const float EPS = 1e-4;
     ivec3 stepDir = ivec3(greaterThanEqual(d, vec3(0.0))) * 2 - 1;
     vec3 rdInv = vec3(stepDir) / max(abs(d), vec3(1e-7));
@@ -25,6 +26,9 @@ bool glassPaneExit(vec3 p, vec3 d, float maxPath, inout ivec3 cell, out vec3 q, 
         bool inA = a.nearT <= t + EPS && a.farT > t + EPS;
         bool inB = b.nearT <= t + EPS && b.farT > t + EPS;
         if (!inA && !inB) return i > 0;
+#ifdef GLASS_CAUSTIC_LAMPS
+        if (tint && i > 0) segmentTint *= floodCellTransmittance(fetchVoxelBlockId(nextCell));
+#endif
         // 境界を越えた先で腕がつながっていなければ、前のセルの出口をそのまま使う
         GlassPaneRaySpan exitSpan = a;
         if (!inA || (b.nearT <= a.farT + EPS && b.farT > a.farT)) exitSpan = b;

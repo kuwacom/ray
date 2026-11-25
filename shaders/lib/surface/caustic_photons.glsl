@@ -13,12 +13,14 @@
 
 #ifdef GLASS_CAUSTIC
 // 積み込みの符号と書き先は金属と別にし、足跡だけを共有する (積み込みまで共通にすると NVIDIA の生成コードが変わる)
-int causticLitFace(vec3 L, int litIndex) {
-    // 日の当たる面のうち指定した番号 (面の並びは reflectorFaceNormal)
+int causticLitFace(vec3 L, int litIndex, bool directional) {
+    // 光の当たる面のうち指定した番号。点光源は面より手前にあれば当たる
     int face = -1;
     int lit = 0;
-    for (int f = 0; f < 5; f++) {
-        if (dot(reflectorFaceNormal(f), L) <= REFLECTOR_MIN_COS) continue;
+    int faces = directional ? 5 : 6;
+    float threshold = directional ? GLASS_CAUSTIC_MIN_COS : 0.5;
+    for (int f = 0; f < faces; f++) {
+        if (dot(glassCausticFaceNormal(f), L) <= threshold) continue;
         if (lit == litIndex) {
             face = f;
             break;
@@ -70,20 +72,23 @@ int causticClaim(ivec3 cell, int axis, bool positive) {
 int causticBlockId(ivec3 cell) { return isInVoxelVolume(cell) ? fetchVoxelBlockId(cell) : BLOCK_AIR; }
 
 /*
- * 受ける面の点 hv (法線 hn) に光子 e (天体光に対する面照度 x 面積の比) を積む。xu / xv: 隣の光子の同じ面の上の位置
+ * 受ける面の点 hv (法線 hn) に光子 e (天体光の比、または点光源の面照度 x 露出、それぞれ光子の面積込み) を積む。xu / xv: 隣の光子の同じ面の上の位置
  * 足跡がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。金属と違い、影の直射を補正するので鏡面の方向は持たない
  */
-void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth, bool subtract) {
+void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth, bool subtract, bool directional) {
     bool positive = hn[axis] > 0.0;
     ivec3 cell = ivec3(floor(hv - hn * REFLECTOR_CAUSTIC_INSET));
     int ua = (axis + 1) % 3;
     int va = (axis + 2) % 3;
     vec2 hit = vec2(hv[ua], hv[va]);
-    vec2 slope = vec2(toLight[ua], toLight[va]) / max(abs(toLight[axis]), REFLECTOR_MIN_COS);
+    vec2 slope = vec2(toLight[ua], toLight[va]) / max(abs(toLight[axis]), GLASS_CAUSTIC_MIN_COS);
     CausticFootprint footprint = causticFootprint(vec2(xu[ua], xu[va]) - hit, vec2(xv[ua], xv[va]) - hit, slope, discWidth);
     bool coarse = max(footprint.width.x, footprint.width.y) * 16.0 > CAUSTIC_FINE_MAX;
     int size = coarse ? 4 : 16;
     int offset = coarse ? REFLECTOR_CAUSTIC_COARSE : REFLECTOR_CAUSTIC_HEAD;
+#ifdef GLASS_CAUSTIC_LAMPS
+    if (!directional) offset += GLASS_CAUSTIC_LAMP_OFFSET;
+#endif
     CausticRaster raster = causticRaster(footprint, hit - vec2(cell[ua], cell[va]), float(size));
     // テクセルの面積 (細かい段 1/256、粗い段 1/16 ブロック^2) で割って照度に
     vec3 add = e * (float(size * size) * GLASS_CAUSTIC_FIXED);
