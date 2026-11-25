@@ -48,8 +48,11 @@ int reflectorCausticAxis(vec3 n) {
 
 bool reflectorCausticFullBlock(int id) { return isPlainSolidBlock(id) || (id >= 10 && id < 100); }
 
-int reflectorCausticSurface(vec3 xs, vec3 n, out ivec3 cell) {
-    cell = ivec3(floor(xs - n * REFLECTOR_CAUSTIC_INSET));
+ivec3 reflectorCausticCell(vec3 xs, vec3 n) {
+    return ivec3(floor(xs - n * REFLECTOR_CAUSTIC_INSET));
+}
+
+int reflectorCausticSurface(vec3 xs, vec3 n, ivec3 cell) {
     int axis = reflectorCausticAxis(n);
     if (axis < 0 || abs(xs[axis] - round(xs[axis])) > REFLECTOR_CAUSTIC_INSET || !isInVoxelVolume(cell)) return -1;
     return reflectorCausticFullBlock(fetchVoxelBlockId(cell)) ? axis : -1;
@@ -104,8 +107,9 @@ vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size
  */
 vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     dir = vec3(0.0);
-    if (!reflectorCausticAvailable() || !reflectorSpreadNear(ivec3(floor(xs)))) return vec3(0.0);
-    ivec3 cell;
+    if (!reflectorCausticAvailable()) return vec3(0.0);
+    ivec3 cell = reflectorCausticCell(xs, n);
+    if (!reflectorCausticTileNear(cell)) return vec3(0.0);
     int axis = reflectorCausticSurface(xs, n, cell);
     if (axis < 0) return vec3(0.0);
     bool positive = n[axis] > 0.0;

@@ -349,8 +349,8 @@ void markReflectorRows(ivec3 bin, int radius, int set) {
 }
 
 /*
- * 反射体のセルのスレッドが、自分のビンの印 (3 組目、金属・鉱物は 4 組目) を立てる。立てる前が 0 だった 1 スレッドだけが、
- * 周り REFLECTOR_NEAR_RADIUS ビンに「近くに反射体がある」(1 組目)、金属・鉱物なら周り REFLECTOR_SCATTER_RADIUS ビンに 2 組目の印を付ける (lib/light/reflector_near.glsl)
+ * 反射体のセルのスレッドが、自分のビンの印 (3 組目) を立てる。立てる前が 0 だった 1 スレッドだけが、
+ * 周り REFLECTOR_NEAR_RADIUS ビンに「近くに反射体がある」(1 組目) の印を付ける (lib/light/reflector_near.glsl)
  * 作業グループで反射体の有無をまとめる共有メモリと barrier を使わない (反射体の無いセルは比べるだけ)。ビンは作業グループと同じ窓の格子なので、
  * ワールドにそろえた格子のための各軸 1 グループ多い dispatch も要らない
  */
@@ -359,7 +359,6 @@ void markReflectorCell(ivec3 cell, int kind) {
     int word = reflectorNearWord(bin);
     uint bit = 1u << uint(bin.x & 31);
     if ((atomicOr(lightBins.reflectorNearBits[2 * REFLECTOR_NEAR_SET + word], bit) & bit) == 0u) markReflectorRows(bin, REFLECTOR_NEAR_RADIUS, 0);
-    if (kind != REFLECTOR_KIND_METAL && kind != REFLECTOR_KIND_GEM) return;
 #ifdef REFLECTOR_CAUSTIC
     if (reflectorCausticKind(kind)) {
         int ring = int(reflectorCausticSourceDistance(cell));
@@ -373,7 +372,6 @@ void markReflectorCell(ivec3 cell, int kind) {
         }
     }
 #endif
-    if ((atomicOr(lightBins.reflectorNearBits[3 * REFLECTOR_NEAR_SET + word], bit) & bit) == 0u) markReflectorRows(bin, REFLECTOR_SCATTER_RADIUS, 1);
 }
 #endif
 

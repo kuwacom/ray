@@ -308,7 +308,7 @@ LightSample reflectorReadCore(ivec2 texel, vec3 playerPos, vec3 geoNormal) {
     #if GI_RES == 1
     vec4 tap = texelFetch(TEX_REFLECTOR_LIGHT, texel, 0);
     light.irradiance = hdrFromStore(tap.rgb);
-    light.direction = reflectorDirDecode(tap.a);
+    if (tap.a > 0.0) light.direction = reflectorDirDecode(tap.a);
     #else
     // 半解像度の最近傍では斜めの反射帯の縁が 2x2 で段になる。実際の標本位置に合わせ、別の面を混ぜない
     const float receiverPlaneTolerance = 0.02;
@@ -316,33 +316,36 @@ LightSample reflectorReadCore(ivec2 texel, vec3 playerPos, vec3 geoNormal) {
     ivec2 jitter = lowResOffset(frameCounter);
     vec2 p = 0.5 * vec2(texel - jitter);
     ivec2 p0 = ivec2(floor(p));
+    // このテクスチャは全解像度の左下に半解像度の結果を持つ。明かりのない画素では方向の 4 タップだけを一度に読む
+    vec2 gatherUv = vec2(p0 + 1) / vec2(textureSize(TEX_REFLECTOR_LIGHT, 0));
+    if (!any(greaterThan(textureGather(TEX_REFLECTOR_LIGHT, gatherUv, 3), vec4(0.0)))) return light;
     vec2 f = fract(p);
-    vec4 taps[4];
-    ivec2 cells[4];
-    vec3 anyLight = vec3(0.0);
-    for (int k = 0; k < 4; k++) {
-        cells[k] = clamp(p0 + ivec2(k & 1, k >> 1), ivec2(0), (screen - 1) / 2);
-        taps[k] = texelFetch(TEX_REFLECTOR_LIGHT, cells[k], 0);
-        anyLight = max(anyLight, taps[k].rgb);
-    }
-    if (maxOf(anyLight) <= 0.0) return light;
+    // 受け面の平面を NDC へ移し、タップごとに位置を再構成せず同じ面かを調べる
+    mat4 invProj = gbufferProjectionInverse;
+    vec4 planeView = vec4(transpose(mat3(gbufferModelViewInverse)) * geoNormal,
+                          dot(gbufferModelViewInverse[3].xyz - playerPos, geoNormal));
+    vec4 planeNdc = planeView * invProj;
     float weight = 0.0;
     vec3 sumDir = vec3(0.0);
     for (int k = 0; k < 4; k++) {
         float w = ((k & 1) == 0 ? 1.0 - f.x : f.x) * (k < 2 ? 1.0 - f.y : f.y);
         if (w <= 0.0) continue;
-        ivec2 src = min(cells[k] * 2 + jitter, screen - 1);
+        ivec2 cell = clamp(p0 + ivec2(k & 1, k >> 1), ivec2(0), (screen - 1) / 2);
+        ivec2 src = min(cell * 2 + jitter, screen - 1);
         if (src != texel) {
             float depth = texelFetch(depthtex1, src, 0).r;
             if (depth >= 1.0 || isHandDepth(depth)) continue;
             vec2 uv = (vec2(src) + 0.5) / vec2(screen);
-            vec3 pos = viewToPlayer(screenToView(vec3(removeTaaJitter(uv), depth)));
-            if (abs(dot(pos - playerPos, geoNormal)) > receiverPlaneTolerance) continue;
+            vec4 ndc = vec4(removeTaaJitter(uv) * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+            float invW = dot(vec2(invProj[2].w, invProj[3].w), ndc.zw);
+            if (abs(dot(planeNdc, ndc)) > receiverPlaneTolerance * abs(invW)) continue;
         }
         weight += w;
-        vec3 rgb = taps[k].rgb * w;
+        vec4 tap = texelFetch(TEX_REFLECTOR_LIGHT, cell, 0);
+        if (tap.a <= 0.0) continue;
+        vec3 rgb = tap.rgb * w;
         light.irradiance += rgb;
-        sumDir += luminance(rgb) * reflectorDirDecode(taps[k].a);
+        sumDir += luminance(rgb) * reflectorDirDecode(tap.a);
     }
     if (weight > 0.0) light.irradiance = hdrFromStore(light.irradiance / weight);
     if (dot(sumDir, sumDir) > 0.0) light.direction = normalize(sumDir);
@@ -354,7 +357,7 @@ LightSample reflectorReadCore(ivec2 texel, vec3 playerPos, vec3 geoNormal) {
 #if defined REFLECTOR_CAUSTIC && DEBUG_VIEW == 15
 vec3 reflectorDebugColor(ivec2 texel, vec3 pos, vec3 n) {
     vec3 vox = playerToVoxel(pos);
-    ivec3 cell = ivec3(floor(vox - n * REFLECTOR_CAUSTIC_INSET));
+    ivec3 cell = reflectorCausticCell(vox, n);
     int kind = isInVoxelVolume(cell) ? reflectorKind(fetchVoxelBlockId(cell)) : REFLECTOR_KIND_NONE;
     if (kind != REFLECTOR_KIND_NONE) {
         vec3 flatOnly = vec3(1.0, 0.36, 0.02);

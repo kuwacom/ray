@@ -147,6 +147,21 @@ vec3 causticOnPlane(vec3 o, vec3 d, int a, float plane) {
     return o + d * (t > 0.0 ? t : 1e3);
 }
 
+// 隣のセルで補間するときにだけビンをまたぐので、面に沿った端のセルでは隣のビンにも印を付ける
+void markCausticTile(ivec3 cell, int axis) {
+    ivec3 pad = ivec3(notEqual(ivec3(0, 1, 2), ivec3(axis)));
+    ivec3 first = max(cell - pad, ivec3(0)) / REFLECTOR_NEAR_BIN;
+    ivec3 last = min((cell + pad) / REFLECTOR_NEAR_BIN, REFLECTOR_NEAR_GRID - 1);
+    for (int z = first.z; z <= last.z; z++) {
+        for (int y = first.y; y <= last.y; y++) {
+            for (int x = first.x; x <= last.x; x++) {
+                int word = REFLECTOR_NEAR_SET + reflectorNearWord(ivec3(x, y, z));
+                atomicOr(lightBins.reflectorNearBits[word], 1u << uint(x & 31));
+            }
+        }
+    }
+}
+
 // 受ける面の枠を探し、無ければ空きを取る。取れなければ -1
 int causticClaim(ivec3 cell, int axis, bool positive) {
     if (!isInVoxelVolume(cell)) return -1;
@@ -155,6 +170,7 @@ int causticClaim(ivec3 cell, int axis, bool positive) {
     for (int i = 0; i < REFLECTOR_CAUSTIC_SLOTS; i++) {
         int base = int((h + uint(i)) & uint(REFLECTOR_CAUSTIC_SLOTS - 1)) * REFLECTOR_CAUSTIC_STRIDE;
         uint prev = atomicCompSwap(lightBins.causticTiles[base], 0u, key);
+        if (prev == 0u) markCausticTile(cell, axis);
         if (prev == 0u || prev == key) return base;
     }
     atomicOr(lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW], 1u);

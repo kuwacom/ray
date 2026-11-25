@@ -514,29 +514,40 @@ bool reflectorWalk(vec3 from, vec3 target, bool directional, int a, float side, 
 
 #if defined REFLECTOR_REREFLECT && !defined REFLECTOR_LIGHT_LITE
 #define REFLECTOR_SUN_CHAIN_PATHS
-// 鏡 2 枚の経路 (鏡 2 -> 鏡 1 -> 受ける点) の組の数。同じ向きの面は続けて当たらない
-const int REFLECTOR_SUN_CHAINS = 5 * 4;
-
-// 組 c の鏡 1 の面 f1 と鏡 2 の面 f2
-void reflectorChainFaces(int c, out int f1, out int f2) {
-    f2 = c / 4;
-    int o = c - f2 * 4;
-    f1 = o >= f2 ? o + 1 : o;
-}
-
-// 組 c の光が向きの上で受ける点に届く重み (2 枚の面の cos と受ける点の cos の積。面探しはしない)。届かなければ 0
-float reflectorChainWeight(ReflectorReceiver r, vec3 L, int c) {
-    int f1, f2;
-    reflectorChainFaces(c, f1, f2);
-    vec3 n2 = reflectorFaceNormal(f2);
-    float cos2 = dot(n2, L);
-    if (cos2 <= REFLECTOR_MIN_COS) return 0.0;
-    vec3 L1 = L - 2.0 * cos2 * n2;
-    vec3 n1 = reflectorFaceNormal(f1);
-    float cosI = dot(n1, L1);
-    if (cosI <= REFLECTOR_MIN_COS) return 0.0;
-    float cosR = r.volume ? 1.0 : dot(r.N, L1 - 2.0 * cosI * n1);
-    return cosR > REFLECTOR_MIN_COS ? cos2 * cosI * cosR : 0.0;
+float reflectorBestChain(ReflectorReceiver r, vec3 L, out int f1, out int f2) {
+    f1 = -1;
+    f2 = -1;
+    float best = 0.0;
+    // 各軸で天体を向く面は 1 枚だけ。直交する面は入れ替えても重みが同じなので、従来の同点順 (鏡 2 の面番号が小さいほう) だけを調べる
+    ivec3 faces = ivec3(L.x >= 0.0 ? 0 : 1, L.z >= 0.0 ? 2 : 3, 4);
+    vec3 incidence = vec3(abs(L.x), abs(L.z), L.y);
+    vec3 dir = L.xzy;
+    float cosR = r.volume ? 1.0 : dot(r.N, L);
+    for (int i = 0; i < 2; i++) {
+        float cos2 = incidence[i];
+        if (cos2 <= REFLECTOR_MIN_COS) continue;
+        float w = cos2 * cos2 * cosR;
+        if (cosR > REFLECTOR_MIN_COS && w > best) {
+            best = w;
+            f1 = faces[i] ^ 1;
+            f2 = faces[i];
+        }
+        for (int j = i + 1; j < 3; j++) {
+            float cos1 = incidence[j];
+            if (cos1 <= REFLECTOR_MIN_COS) continue;
+            vec3 reflected = dir;
+            reflected[i] = -reflected[i];
+            reflected[j] = -reflected[j];
+            float cosRecv = r.volume ? 1.0 : dot(r.N, reflected.xzy);
+            w = cos2 * cos1 * cosRecv;
+            if (cosRecv > REFLECTOR_MIN_COS && w > best) {
+                best = w;
+                f1 = faces[j];
+                f2 = faces[i];
+            }
+        }
+    }
+    return best;
 }
 #endif
 
@@ -572,14 +583,14 @@ vec3 reflectorCoreDirection = vec3(0.0);
  * - 0-4 太陽・月の鏡 1 枚。面の外向きの法線 n ごとに、光の向き L を面で鏡映した向き dir (受ける点から面へ向かう向き) へ軸方向の面を辿る
  * - 5 (chain が 2 の時、REFLECTOR_REREFLECT) 鏡 2 枚。光は鏡 2 で L1 = L を鏡 2 で鏡映した向きになり、鏡 1 で dir になる。
  *   太陽は向きだけの光なので、鏡 2 の位置を知らなくても向きが決まり、受ける点 -> 鏡 1 (向き dir)、鏡 1 -> 鏡 2 (向き L1) と同じ面探しを区間ごとに回す。
- *   鏡 2 は縦の面だけ (角の 2 面と、向かい合う 2 面)。12 組のうち向きの上で届く重みの最も大きい組だけを求める
+ *   縦の面と上面のうち、向きの上で届く重みの最も大きい組だけを求める
  *   (乱数で選んで組の数を掛けると、2 枚目の鏡がある組を選んだ画素だけが明るい点になる。弱い組は捨てる)
  * - その後 ブロックライト。ビンの明るい REFLECTOR_BLOCKLIGHT_COUNT 個の光源 j と面の向き ±x ±z の組 (j x 4 + k)。面の位置で光源を鏡映した点が鏡像。
  *   光源が受信点と同じ側にある面だけが鏡になるので、面は受信点と光源の両方より先 (反射体の側) に置く。
  *   片面の光源 (点灯したかまど) は、光が当たる鏡の面の点 (反射点) が口の前にある時だけ光る (lightOneSidedGate)。
  *   鏡 2 枚の経路は持たない (鏡像の点が 2 枚の面の位置で決まり、面の組ごとに探すと光源 x 面 x 面の探しになる)
  * - REFLECTOR_CAUSTIC (リアルな模様) の金属・鉱物の太陽の光は、光の側から積むコースティクス (lib/surface/reflector_caustic.glsl) が受け持つので、
- *   受ける面・反射体・距離を共有する 1 回の反射は、コースティクスの重みに応じて平面の割合を下げる。受ける点の側から傾いた面を選ぶと到達する経路を偶然でしか引けず、
+ *   受ける面・反射体・距離を共有する反射は、コースティクスの重みに応じて平面の割合を下げる。受ける点の側から傾いた面を選ぶと到達する経路を偶然でしか引けず、
  *   網目にならないか点のノイズになった (.work/reflcaustic526/offline.png)
  */
 vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
@@ -592,7 +603,8 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
     int sunPaths = 0;
     vec3 sunDir = vec3(0.0, 1.0, 0.0);
     vec3 sunIrr = vec3(0.0);
-    int chainIndex = -1;
+    int chainFace1 = -1;
+    int chainFace2 = -1;
     float chainW = 0.0;
 #if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
     LightSample sun = getCelestialLight();
@@ -602,14 +614,8 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         sunPaths = 5;
     #ifdef REFLECTOR_SUN_CHAIN_PATHS
         if (chain > 1) {
-            for (int c = 0; c < REFLECTOR_SUN_CHAINS; c++) {
-                float w = reflectorChainWeight(r, sunDir, c);
-                if (w > chainW) {
-                    chainW = w;
-                    chainIndex = c;
-                }
-            }
-            if (chainIndex >= 0) sunPaths = 6;
+            chainW = reflectorBestChain(r, sunDir, chainFace1, chainFace2);
+            if (chainW > 0.0) sunPaths = 6;
         }
     #endif
     }
@@ -708,7 +714,8 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
             int f2 = -1;
             if (p == 5) {
 #ifdef REFLECTOR_SUN_CHAIN_PATHS
-                reflectorChainFaces(chainIndex, f1, f2);
+                f1 = chainFace1;
+                f2 = chainFace2;
 #endif
             }
             if (f2 >= 0) {
