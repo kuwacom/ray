@@ -23,7 +23,7 @@
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/voxel_read.glsl"
 
-#ifdef REFLECTOR_CAUSTIC
+#ifdef CAUSTIC_TILE_BUFFER
 /*
  * 積む値の単位: 照度 x 露出 (frameData.exposure。composite25 が書く前のフレームの値で、このフレームの中は変わらない)
  * 天体と点光源 (色と減衰が光源ごとに違う) を同じタイルに足すので、天体の照度に対する比では持てない。露出を掛けると画面の明るさにそろい、
@@ -86,7 +86,7 @@ int reflectorCausticPageFind(uint key) {
 #endif
 #endif
 
-#if defined REFLECTOR_CAUSTIC || defined GLASS_CAUSTIC
+#if defined CAUSTIC_TILE_BUFFER || defined GLASS_CAUSTIC
 // 受ける面の点からセルの中へ入れる量 (ブロック)。深度から戻した位置の誤差でとなりのセルを引かないように
 const float REFLECTOR_CAUSTIC_INSET = 0.03;
 // 見出しの語数と、細かい段 (16x16) の後ろの粗い段 (4x4) の位置
@@ -122,7 +122,7 @@ uint reflectorCausticKey(ivec3 cell, int axis, bool positive) {
 
 #endif
 
-#ifdef REFLECTOR_CAUSTIC
+#ifdef CAUSTIC_TILE_BUFFER
 uint reflectorCausticHash(uint key) { return ((key ^ (key >> 16u)) * 2654435761u) >> REFLECTOR_CAUSTIC_HASH_SHIFT; }
 
 // 受ける面の枠の先頭の語。無ければ -1
@@ -185,7 +185,7 @@ vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size
  */
 vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     dir = vec3(0.0);
-    if (!reflectorCausticAvailable()) return vec3(0.0);
+    if (!causticTilesReadable()) return vec3(0.0);
     ivec3 cell = reflectorCausticCell(xs, n);
     if (!reflectorCausticTileNear(cell)) return vec3(0.0);
     int axis = reflectorCausticSurface(xs, n, cell);

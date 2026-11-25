@@ -1,5 +1,6 @@
-// deferred_d: 曲げた光と真っすぐの光の差だけを受け面へ積む。元の色付き影や枠の影は影マップに残す
+// deferred8: 曲げた光と真っすぐの光の差だけを受け面へ積む。元の色付き影や枠の影は影マップに残す
 #define SSBO_LIGHT_BINS_WRITE
+#define TRACE_VOXEL_RAY_VISIBILITY
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/math.glsl"
@@ -46,6 +47,7 @@
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -142,22 +144,6 @@ bool glassBlockExit(vec3 p, vec3 d, inout ivec3 cell, out vec3 q, out vec3 N, ou
     return false;
 }
 
-#ifdef GLASS_CAUSTIC_PANES
-bool glassPaneExit(vec3 p, vec3 d, int axis, vec2 ends, inout ivec3 cell, out vec3 q) {
-    q = p + d * (2.0 * GLASS_PANE_HALF_THICKNESS / abs(d[axis]));
-    int tangent = 2 - axis;
-    float u = q[tangent] - float(cell[tangent]);
-    ivec3 nextCell = ivec3(floor(q));
-    if (nextCell == cell) return u >= ends.x && u <= ends.y;
-    if (any(greaterThan(abs(nextCell - cell), ivec3(1)))) return false;
-    if ((u < 0.0 && ends.x > 0.0) || (u >= 1.0 && ends.y < 1.0) || !glassCausticPane(causticBlockId(nextCell))) return false;
-    if (glassPaneAxis(nextCell, ends) != axis) return false;
-    cell = nextCell;
-    u = q[tangent] - float(cell[tangent]);
-    return u >= ends.x && u <= ends.y;
-}
-#endif
-
 vec2 glassFaceUv(vec3 p, ivec3 cell, vec3 U, vec3 V) {
     vec3 rel = p - vec3(cell) - 0.5;
     return vec2(dot(rel, U), dot(rel, V)) + 0.5;
@@ -201,16 +187,18 @@ void main() {
 #else
     const bool pane = false;
 #endif
-    vec2 paneEnds = vec2(0.0, 1.0);
+    GlassPaneFace paneFace = GlassPaneFace(vec2(0.0, 1.0), false);
     int axis;
     vec3 N;
 #ifdef GLASS_CAUSTIC_PANES
     if (pane) {
-        if (gl_WorkGroupID.y != 0u) return;
-        axis = glassPaneAxis(cell, paneEnds);
-        if (axis < 0 || abs(sun.direction[axis]) <= REFLECTOR_MIN_COS) return;
+        if (gl_WorkGroupID.y >= 2u) return;
+        axis = int(gl_WorkGroupID.y) * 2;
+        if (abs(sun.direction[axis]) <= REFLECTOR_MIN_COS) return;
         N = vec3(0.0);
         N[axis] = sign(sun.direction[axis]);
+        paneFace = glassPaneFace(glassPaneLinks(cell), axis, N[axis]);
+        if (glassPaneFaceWidth(paneFace) <= 0.0) return;
     } else
 #endif
     {
@@ -225,9 +213,9 @@ void main() {
     reflectorFaceBasis(axis, N[axis], U, V);
     float du = 1.0 / (16.0 * float(groups));
     vec2 uv = causticPhotonUv(groups, du);
-    float span = paneEnds.y - paneEnds.x;
-    if (pane && U.x + U.z < 0.0) paneEnds = 1.0 - paneEnds.yx;
-    uv.x = mix(paneEnds.x, paneEnds.y, uv.x);
+    float span = glassPaneFaceWidth(paneFace);
+    if (pane && U.x + U.z < 0.0) paneFace.bounds = 1.0 - paneFace.bounds.yx;
+    uv.x = glassPaneFaceSample(paneFace, uv.x, span);
     vec3 p = vec3(cell) + 0.5 + (pane ? GLASS_PANE_HALF_THICKNESS : 0.5) * N + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
     vec3 d = -sun.direction;
     vec3 q, exitN;
@@ -235,10 +223,8 @@ void main() {
     ivec3 exitCell = cell;
 #ifdef GLASS_CAUSTIC_PANES
     if (pane) {
-        vec2 ends = U.x + U.z < 0.0 ? 1.0 - paneEnds.yx : paneEnds;
-        if (!glassPaneExit(p, d, axis, ends, exitCell, q)) return;
-        exitN = -N;
-        exitAxis = axis;
+        // 上下の細い縁から出る経路はラスタライズした影のままにし、模様の補正は縦面同士だけにする
+        if (!glassPaneExit(p, d, GLASS_CAUSTIC_PATH, exitCell, q, exitN, exitAxis) || exitAxis == 1) return;
     } else
 #endif
     if (!glassBlockExit(p, d, exitCell, q, exitN, exitAxis)) return;
@@ -278,16 +264,17 @@ void main() {
         bool straight = k == 0;
         vec3 ray = straight ? d : r;
         if (dot(ray, exitN) <= 0.0) continue;
-        vec3 hv, hn;
+        vec3 hv, hn, transmit;
         int hb;
-        if (!traceVoxelRay(q - exitN * GLASS_CAUSTIC_RAY_INSET, ray, GLASS_CAUSTIC_PATH, hv, hn, hb)) continue;
+        if (!traceVoxelRayWithVisibility(q + exitN * GLASS_CAUSTIC_RAY_INSET, ray, GLASS_CAUSTIC_PATH, TRACE_TINT,
+                                        transmit, hv, hn, hb)) continue;
         int a = reflectorCausticAxis(hn);
         if (a < 0 || !reflectorCausticFullBlock(hb)) continue;
         vec3 xu = causticOnPlane(qu, straight ? d : ru, a, hv[a]);
         vec3 xv = causticOnPlane(qv, straight ? d : rv, a, hv[a]);
         float path = length(hv - p);
         float fade = 1.0 - smoothstep(GLASS_CAUSTIC_PATH - GLASS_CAUSTIC_FADE, GLASS_CAUSTIC_PATH, path);
-        causticDeposit(hv, hn, a, xu, xv, energy * fade, -ray, 2.0 * sun.angularSize * path, straight);
+        causticDeposit(hv, hn, a, xu, xv, energy * transmit * fade, -ray, 2.0 * sun.angularSize * path, straight);
     }
 }
 #else

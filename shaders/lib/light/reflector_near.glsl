@@ -18,6 +18,7 @@
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/light/glass_sprite.glsl"
 //@include "/lib/ids/block_ids.glsl"
+//@include "/lib/ids/id_decode.glsl"
 
 // 反射体の種類。パネルは面が中央にあるので別にする
 const int REFLECTOR_KIND_NONE = 0;
@@ -36,9 +37,14 @@ int reflectorKind(int id) {
     }
     if (id < 200 || id >= 300) return REFLECTOR_KIND_NONE;
     if (id == BLOCK_ICE) return REFLECTOR_KIND_ICE;
-    if (id == BLOCK_GLASS || id == BLOCK_TINTED_GLASS || (id >= BLOCK_STAINED_GLASS && id < BLOCK_STAINED_GLASS + 16)) return REFLECTOR_KIND_GLASS;
-    if (id == BLOCK_GLASS_PANE || (id >= BLOCK_STAINED_GLASS_PANE && id < BLOCK_STAINED_GLASS_PANE + 16)) return REFLECTOR_KIND_PANE;
+    if (isGlassBlock(id)) return REFLECTOR_KIND_GLASS;
+    if (isGlassPaneBlock(id)) return REFLECTOR_KIND_PANE;
     return REFLECTOR_KIND_NONE;
+}
+
+// 透明・色付きの種類をまたいでも、ガラス同士の接面に空気との境目はない
+bool reflectorGlassInternalFace(int kind, int frontId) {
+    return kind == REFLECTOR_KIND_GLASS && reflectorKind(frontId) == REFLECTOR_KIND_GLASS;
 }
 
 #if defined REFLECTOR_LIGHT || defined GLASS_CAUSTIC
@@ -102,8 +108,21 @@ float reflectorCausticSourceDistance(ivec3 cell) {
 }
 
 #ifdef REFLECTOR_CAUSTIC
-float reflectorCausticSourceWeight(ivec3 cell, float cutoff) {
-    return 1.0 - smoothstep(max(cutoff - REFLECTOR_CAUSTIC_FADE, 0.0), cutoff, reflectorCausticSourceDistance(cell));
+float reflectorCausticSourceWeight(float distance, float cutoff) {
+    if (cutoff <= 0.0) return 0.0;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    if (cutoff == float(REFLECTOR_CAUSTIC_RANGE)) return float(distance < cutoff);
+#endif
+    return 1.0 - smoothstep(max(cutoff - REFLECTOR_CAUSTIC_FADE, 0.0), cutoff, distance);
+}
+
+float reflectorCausticActiveWeight(ivec3 cell) {
+    float distance = reflectorCausticSourceDistance(cell);
+    int slot = REFLECTOR_CAUSTIC_CUTOFF;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    if (distance >= float(REFLECTOR_CAUSTIC_RANGE)) slot = REFLECTOR_CAUSTIC_FAR_CUTOFF;
+#endif
+    return reflectorCausticSourceWeight(distance, float(lightBins.causticList[slot]));
 }
 
 float reflectorCausticPathWeight(float distance) {
@@ -112,7 +131,23 @@ float reflectorCausticPathWeight(float distance) {
 
 bool reflectorCausticAvailable() {
     // タイルが足りない場合は同じ面の中で欠けた箇所だけ平面を足さない (REFLECTOR_CAUSTIC_TILES)
-    return lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] > 0u && lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] == 0u;
+    return (lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] > 0u
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+        || lightBins.causticList[REFLECTOR_CAUSTIC_FAR_CUTOFF] > uint(REFLECTOR_CAUSTIC_RANGE)
+#endif
+    ) && lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] == 0u;
+}
+#endif
+
+#if defined REFLECTOR_CAUSTIC || defined WATER_REFLECT
+#define CAUSTIC_TILE_BUFFER
+bool causticTilesReadable() {
+    // 枠を取らなかったフレームは補間範囲の印が空なので、ここでは平面へ戻す条件だけを見る
+#ifdef REFLECTOR_CAUSTIC
+    return lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] == 0u;
+#else
+    return true;
+#endif
 }
 #endif
 

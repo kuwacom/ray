@@ -113,6 +113,9 @@ const int noiseTextureResolution = 256;
 #ifndef REFLECTOR_SUN
     #undef REFLECTOR_REREFLECT
 #endif
+#if !defined REFLECTOR_SUN || !defined WATER_WAVES
+    #undef WATER_REFLECT_LIGHT
+#endif
 
 // 手持ち光源が OFF ならレイ・影も無効
 #ifndef HAND_LIGHT

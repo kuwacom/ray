@@ -108,6 +108,7 @@
 #include "/lib/light/floodfill.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -357,12 +358,13 @@ LightSample reflectorReadCore(ivec2 texel, vec3 playerPos, vec3 geoNormal) {
 }
 #endif
 
-#if defined REFLECTOR_CAUSTIC && DEBUG_VIEW == 15
+#if defined CAUSTIC_TILE_BUFFER && DEBUG_VIEW == 15
 vec3 reflectorDebugColor(ivec2 texel, vec3 pos, vec3 n) {
     vec3 vox = playerToVoxel(pos);
     ivec3 cell = reflectorCausticCell(vox, n);
     int id = isInVoxelVolume(cell) ? fetchVoxelBlockId(cell) : BLOCK_AIR;
     int kind = reflectorKind(id);
+    #ifdef REFLECTOR_CAUSTIC
     if (kind != REFLECTOR_KIND_NONE) {
         vec3 flatOnly = vec3(1.0, 0.36, 0.02);
         bool anySource = false;
@@ -374,15 +376,19 @@ vec3 reflectorDebugColor(ivec2 texel, vec3 pos, vec3 n) {
     #endif
         if (!anySource || !reflectorCausticTarget(kind, id)) return vec3(0.15, 0.35, 1.0);
         if (lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] != 0u) return vec3(1.0, 0.0, 0.85);
-        float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
-        float realWeight = cutoff > 0.0 ? reflectorCausticSourceWeight(cell, cutoff) : 0.0;
+        float realWeight = reflectorCausticActiveWeight(cell);
         return mix(flatOnly, vec3(0.02, 0.8, 0.13), realWeight);
     }
+    #endif
     vec3 dir;
     float realLight = luminance(reflectorCausticAt(vox, n, dir));
     LightSample planar = reflectorReadCore(texel, pos, n);
     float flatLight = luminance(planar.irradiance);
-    return vec3(0.018) + 0.8 * vec3(saturate(flatLight), saturate(realLight), 0.0);
+    float waterOverflow = 0.0;
+    #ifdef WATER_REFLECT
+    if (lightBins.waterReflectList[WATER_REFLECT_OVERFLOW] != 0u) waterOverflow = 0.35;
+    #endif
+    return vec3(0.018) + 0.8 * vec3(saturate(flatLight), saturate(realLight), waterOverflow);
 }
 #endif
 
@@ -410,7 +416,7 @@ void main() {
      * 自分の影になっていた (動いて TAA の履歴が効かない時にだけ 1 フレーム見える)
      */
     vec3 playerPos = viewToPlayer(screenToView(vec3(removeTaaJitter(texcoord), fixHandDepth(depth))));
-#if defined REFLECTOR_CAUSTIC && DEBUG_VIEW == 15
+#if defined CAUSTIC_TILE_BUFFER && DEBUG_VIEW == 15
     outColor = vec4(hdrToStore(hand ? vec3(0.018) : reflectorDebugColor(texel, playerPos, g.geoNormal)), 1.0);
     return;
 #endif
@@ -522,7 +528,7 @@ void main() {
                 directSpecular(m, g.normal, V, mirrored, puddleVar, 1.0, specSum);
             }
         }
-#ifdef REFLECTOR_CAUSTIC
+#ifdef CAUSTIC_TILE_BUFFER
         if (!isEntityMaterial(g.materialId) && g.materialId != MAT_BLOCK_ENTITY) {
             // 半解像度の芯に混ぜると、細い筋がフレームごとの読み取り位置の違いで点滅する
             LightSample caustic;

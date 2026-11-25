@@ -21,6 +21,7 @@
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/entity_tri.glsl"
+//@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_lod.glsl"
 //@include "/lib/light/voxel_far.glsl"
@@ -30,9 +31,6 @@ const uint TRACE_ENTITIES = 1u; // エンティティ占有で遮る (LIGHT_ENTI
 const uint TRACE_PLAYER = 2u;   // 自分 (current_player) で遮る。一人称の手持ち光源では外す
 const uint TRACE_TINT = 4u;     // 半透明ブロックで色付け
 const uint TRACE_SHAPES = 8u;   // 部分形状の AABB で判定
-#if REFLECTOR_GLASS_CAUSTIC_MODE != 0 && defined TRACE_VOXEL_RAY_VISIBILITY
-const uint TRACE_SKIP_START_TINT = 16u; // 板の表面で既に反射率を掛けた光に、出発セルの透過率を掛けない
-#endif
 
 // 最大ステップ数。到達半径 15 の光源を対角に辿ると 45 セル前後、雷 (半径 30) で 90 セル前後
 // 足りないと遠い光源の影が途中で打ち切られて光が漏れる (打ち切り = 見通せる扱い)
@@ -143,6 +141,8 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
     if (id < 200) return id == BLOCK_LEAVES ? vec3(TRACE_LEAVES_TRANSMITTANCE) : vec3(1.0);
     if (id < 300) {
         if ((flags & TRACE_TINT) != 0u) {
+            // 薄い板はセル全体を覆わないので、実体を通ったレイだけ色付けする
+            if (isGlassPaneBlock(id) && !glassPaneRayHit(cell, origin, rdInv, tEnter, tLeave)) return vec3(1.0);
             vec4 t = getTint(getTintIndex(id));
             vec3 cellT = voxelTintTransmittance(id, t.rgb * (1.0 - t.a));
             /*
@@ -209,8 +209,8 @@ bool traceSubcells(uint mask, vec3 ro, vec3 dir, vec3 rdInv, ivec3 stepDir, floa
 }
 
 /*
- * fromVoxel -> toVoxel の透過率 (rgb, 0 = 完全に遮られた)。両端のセルは判定しない
- * (光源ブロック自身・着色点のブロック自身で遮らないため)
+ * fromVoxel -> toVoxel の透過率 (rgb, 0 = 完全に遮られた)。光源ブロック自身・着色点のブロック自身では遮らない
+ * ただし、水と部分形状は始点側、板の実体は両端で判定する
  * エンティティ占有は区間 [entSkipStart, 長さ - entSkipEnd] だけで判定する (着色点・光源自身の体を除くため)
  * 体積の外に出たら以降は遮蔽なしとみなす
  * traceVisibilityNear は細かい窓のボクセルだけで辿る (窓の外の分岐を持たない。展開ごとに分岐の両側が付き、リンクが伸びるため。反射光が使う)
@@ -228,7 +228,7 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
      * 足元のタイルだけ自分の三角形の判定が飛ばされ、影がタイルの境目で直線に切れていた
      */
 #ifndef ENTITY_TRI_OCCLUSION
-    if (cell == endCell) return vec3(1.0);
+    if (cell == endCell && (flags & TRACE_TINT) == 0u) return vec3(1.0);
 #endif
 
     ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
@@ -238,6 +238,7 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
     vec3 tMax = mix(fr, 1.0 - fr, vec3(greaterThan(stepDir, ivec3(0)))) * tDelta;
 
     bool testEntities = (flags & (TRACE_ENTITIES | TRACE_PLAYER)) != 0u;
+    bool testTint = (flags & TRACE_TINT) != 0u;
     float entT0 = entSkipStart;
     float entT1 = len - entSkipEnd;
 
@@ -248,35 +249,45 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
      * 着色点のセルが形のあるブロックなら、そのセルの中の形でも遮る。判定しないと、柱や横木の足元の床 (同じセル)
      * には自分の影が落ちず、影がセルの境目から始まる。ハーフブロックの上面や階段の段の上 (同じセル) には、床の下の光が抜けていた
      */
-    if ((flags & (TRACE_TINT | TRACE_SHAPES)) != 0u && isInVoxelVolume(cell)) {
-        int startId = fetchVoxelBlockId(cell);
-        float tStartLeave = min(minOf(tMax), len);
-        if ((flags & TRACE_TINT) != 0u && startId == BLOCK_WATER) transmit = voxelCellTransmittance(startId, cell, fromVoxel, rdInv, 0.0, tStartLeave, flags);
-        if ((flags & TRACE_SHAPES) != 0u && isShapeBlock(startId)) {
-            float tHit;
-            vec3 n;
-            if (shapeIntersect(startId, fromVoxel - vec3(cell), rdInv, 0.0, tStartLeave, true, tHit, n)) return vec3(0.0);
-        }
-    }
-    for (int i = 0; i < TRACE_MAX_STEPS && cell != endCell; i++) {
-        float tEnter = minOf(tMax);
-        if (tEnter >= len) break;
-        if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; }
-        else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; }
-        else { cell.z += stepDir.z; tMax.z += tDelta.z; }
-        if (cell == endCell || !isInVoxelVolume(cell)) break;
+    // 始点・途中・終点の板を 1 か所で判定し、通常のセルでは板の箱を計算しない
+    for (int i = -1; i < TRACE_MAX_STEPS; i++) {
+        bool firstCell = i < 0;
+        float tEnter = 0.0;
+        if (firstCell) {
+            if ((flags & (TRACE_TINT | TRACE_SHAPES)) == 0u || !isInVoxelVolume(cell)) {
+                if (cell == endCell) break;
+                continue;
+            }
+        } else {
+            tEnter = minOf(tMax);
+            if (tEnter >= len) break;
+            if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; }
+            else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; }
+            else { cell.z += stepDir.z; tMax.z += tDelta.z; }
+            if ((!testTint && cell == endCell) || !isInVoxelVolume(cell)) break;
 #ifdef VOXEL_RAY_STEP_DEBUG
-        voxelRayStepCount++;
+            voxelRayStepCount++;
 #endif
+        }
         float tLeave = min(minOf(tMax), len);
-
         int id = fetchVoxelBlockId(cell);
+        bool lastCell = cell == endCell;
         if (id != BLOCK_AIR) {
-            transmit *= voxelCellTransmittance(id, cell, fromVoxel, rdInv, tEnter, tLeave, flags);
-            if (maxOf(transmit) < TRACE_MIN_TRANSMITTANCE) return vec3(0.0);
+            if (firstCell && (flags & TRACE_SHAPES) != 0u && isShapeBlock(id)) {
+                float tHit;
+                vec3 n;
+                if (shapeIntersect(id, fr, rdInv, 0.0, tLeave, true, tHit, n)) return vec3(0.0);
+            }
+            // 界面はセルの中にあるので、光線が板を横切れば端点のセルでも透過率を見る
+            bool interior = !firstCell && !lastCell;
+            if (interior || (testTint && ((firstCell && id == BLOCK_WATER) || isGlassPaneBlock(id)))) {
+                transmit *= voxelCellTransmittance(id, cell, fromVoxel, rdInv, tEnter, tLeave, flags);
+                if (!firstCell && maxOf(transmit) < TRACE_MIN_TRANSMITTANCE) return vec3(0.0);
+            }
         }
 
-        if (testEntities) {
+        if (lastCell) break;
+        if (testEntities && !firstCell) {
             float t0 = max(tEnter, entT0);
             float t1 = min(tLeave, entT1);
             if (t0 < t1) {
@@ -360,11 +371,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         }
 #ifdef TRACE_VOXEL_RAY_VISIBILITY
         if (flags != 0u) {
-            uint startFlags = flags;
-#if REFLECTOR_GLASS_CAUSTIC_MODE != 0
-            if ((flags & TRACE_SKIP_START_TINT) != 0u) startFlags &= ~TRACE_TINT;
-#endif
-            transmittance *= voxelRayCellVisibility(cell, startId, originVoxel, dir, rdInv, stepDir, 0.0, min(minOf(tMax), maxDist), startFlags);
+            transmittance *= voxelRayCellVisibility(cell, startId, originVoxel, dir, rdInv, stepDir, 0.0, min(minOf(tMax), maxDist), flags);
             if (maxOf(transmittance) < TRACE_MIN_TRANSMITTANCE) return false;
         }
 #endif

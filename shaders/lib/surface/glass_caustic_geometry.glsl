@@ -1,29 +1,46 @@
 #ifndef SURFACE_GLASS_CAUSTIC_GEOMETRY_GLSL
 #define SURFACE_GLASS_CAUSTIC_GEOMETRY_GLSL
 
-//@include "/lib/common/voxel_space.glsl"
+//@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/reflector_near.glsl"
-//@include "/lib/light/voxel_read.glsl"
-//@include "/lib/surface/reflector_caustic.glsl"
 
-#if defined GLASS_CAUSTIC || defined REFLECTOR_GLASS_CAUSTIC
-const float GLASS_PANE_HALF_THICKNESS = 1.0 / 16.0;
-
-bool glassPaneConnects(ivec3 cell) {
-    if (!isInVoxelVolume(cell)) return false;
-    int id = fetchVoxelBlockId(cell);
-    int kind = reflectorKind(id);
-    return reflectorCausticFullBlock(id) || kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_PANE;
-}
-
-// 軸が一つに決まる板だけを使う。十字・曲がり角・単独の柱は元の影・反射を保つ
-int glassPaneAxis(ivec3 cell, out vec2 ends) {
-    bvec2 x = bvec2(glassPaneConnects(cell - ivec3(1, 0, 0)), glassPaneConnects(cell + ivec3(1, 0, 0)));
-    bvec2 z = bvec2(glassPaneConnects(cell - ivec3(0, 0, 1)), glassPaneConnects(cell + ivec3(0, 0, 1)));
-    if (any(x) == any(z)) return -1;
-    bvec2 links = any(x) ? x : z;
-    ends = vec2(links.x ? 0.0 : 0.5 - GLASS_PANE_HALF_THICKNESS, links.y ? 1.0 : 0.5 + GLASS_PANE_HALF_THICKNESS);
-    return any(x) ? 2 : 0;
+#if defined GLASS_CAUSTIC && defined GLASS_CAUSTIC_PANES
+// 直交する二つの腕が重なる区間では、途中の面は屈折させず板から完全に出る境界を使う
+bool glassPaneExit(vec3 p, vec3 d, float maxPath, inout ivec3 cell, out vec3 q, out vec3 N, out int axis) {
+    const float EPS = 1e-4;
+    ivec3 stepDir = ivec3(greaterThanEqual(d, vec3(0.0))) * 2 - 1;
+    vec3 rdInv = vec3(stepDir) / max(abs(d), vec3(1e-7));
+    ivec3 nextCell = cell;
+    float t = 0.0;
+    for (int i = 0; i < 3 * GLASS_CAUSTIC_RANGE; i++) {
+        uint links = glassPaneLinks(nextCell);
+        vec3 ro = p - vec3(nextCell);
+        GlassPaneRaySpan a = glassPaneRaySpan(ro, rdInv, glassPaneBounds(links, 0), GLASS_PANE_CENTER);
+        GlassPaneRaySpan b = glassPaneRaySpan(ro, rdInv, GLASS_PANE_CENTER, glassPaneBounds(links, 2));
+        if (a.nearT > b.nearT) {
+            GlassPaneRaySpan swapSpan = a;
+            a = b;
+            b = swapSpan;
+        }
+        bool inA = a.nearT <= t + EPS && a.farT > t + EPS;
+        bool inB = b.nearT <= t + EPS && b.farT > t + EPS;
+        if (!inA && !inB) return i > 0;
+        // 境界を越えた先で腕がつながっていなければ、前のセルの出口をそのまま使う
+        GlassPaneRaySpan exitSpan = a;
+        if (!inA || (b.nearT <= a.farT + EPS && b.farT > a.farT)) exitSpan = b;
+        t = exitSpan.farT;
+        if (t > maxPath) return false;
+        cell = nextCell;
+        axis = exitSpan.exitAxis;
+        N = vec3(0.0);
+        N[axis] = float(stepDir[axis]);
+        q = p + d * t;
+        float border = float(cell[axis] + max(stepDir[axis], 0));
+        if (abs(q[axis] - border) > EPS) return true;
+        nextCell[axis] += stepDir[axis];
+        if (!isInVoxelVolume(nextCell) || !isGlassPaneBlock(fetchVoxelBlockId(nextCell))) return true;
+    }
+    return false;
 }
 #endif
 #endif

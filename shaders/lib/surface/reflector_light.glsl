@@ -26,6 +26,7 @@
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/block_data.glsl"
+//@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/reflector_near.glsl"
@@ -36,7 +37,6 @@
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/brdf.glsl"
-//@include "/lib/surface/glass_caustic_geometry.glsl"
 //@include "/lib/surface/material.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
 
@@ -386,6 +386,7 @@ int reflectorProbe(vec3 x, vec3 lightPos, bool directional, int a, float s, floa
     front[a] -= int(s);
     int fid = reflectorBlockId(front);
     if (isPlainSolidBlock(fid) || (fid >= 10 && fid < 100)) return 2;
+    if (reflectorGlassInternalFace(kind, fid)) return 0;
     h.q = q;
     h.cell = cell;
     h.id = id;
@@ -394,25 +395,29 @@ int reflectorProbe(vec3 x, vec3 lightPos, bool directional, int a, float s, floa
 }
 
 /*
- * ガラス板: 面がセルの中央 (セルの a 軸の座標 + 0.5) にあるので、中央の面と線の交点のセルを引く。
- * 整数の面で引いたセルと中央の面で引いたセルは、線が傾いているとセルの 1 つ隣になるので別に引く
+ * ガラス板: 中央から厚さの半分だけ外へ出た縦面と線の交点を引く。整数の面で引いたセルと板の面で引くセルは、
+ * 線が傾いているとセルの 1 つ隣になるので別に引く
  * 見つかれば 1 (h に入れる)、なければ 0。光を遮る固体の判定は reflectorProbe がする
  */
-int reflectorProbePane(vec3 x, vec3 lightPos, bool directional, int a, float mid, vec3 hn, inout ReflectorHit h) {
+int reflectorProbePane(vec3 x, vec3 lightPos, bool directional, int a, float side, float plane, vec3 hn, inout ReflectorHit h) {
     h.q = x;
     h.cell = ivec3(0);
     h.id = 0;
     h.kind = REFLECTOR_KIND_NONE;
-    vec3 end = reflectorLineEnd(x, lightPos, directional, a, mid, hn);
+    if ((plane - x[a]) * side <= 0.0 || (!directional && (plane - lightPos[a]) * side <= 0.0)) return 0;
+    vec3 end = reflectorLineEnd(x, lightPos, directional, a, plane, hn);
     float den = end[a] - x[a];
     if (abs(den) < 1e-4) return 0;
-    vec3 q = x + (end - x) * ((mid - x[a]) / den);
+    vec3 q = x + (end - x) * ((plane - x[a]) / den);
+    q[a] = plane;
     ivec3 cell = ivec3(floor(q));
-    cell[a] = int(floor(mid));
+    cell[a] = int(floor(plane));
     if (!isInVoxelVolume(cell)) return 0;
-    // 線が傾いていなければ中央の面のセルは整数の面で引いたセルと同じ (読みは 3D テクスチャの帯域が重い)
+    // 線が傾いていなければ板の面のセルは整数の面で引いたセルと同じ (読みは 3D テクスチャの帯域が重い)
     int id = cell == h.entryCell ? h.entryId : fetchVoxelBlockId(cell);
     if (reflectorKind(id) != REFLECTOR_KIND_PANE) return 0;
+    GlassPaneFace pane = glassPaneFace(glassPaneLinks(cell), a, -side);
+    if (!glassPaneFaceContains(pane, q[2 - a] - float(cell[2 - a]))) return 0;
     h.q = q;
     h.cell = cell;
     h.id = id;
@@ -514,12 +519,18 @@ bool reflectorWalk(vec3 from, vec3 target, bool directional, int a, float side, 
     h.cell = ivec3(0);
     h.id = 0;
     h.kind = REFLECTOR_KIND_NONE;
-    for (int i = 0; i < count; i++) {
+    h.entryCell = ivec3(0x7FFFFFFF);
+    h.entryId = BLOCK_AIR;
+    // 板が受け手や光源と同じセルの奥にあれば、最初の整数面より手前で反射できる
+    for (int i = a != 1 ? -1 : 0; i < count; i++) {
         float plane = start + side * float(i);
-        int st = reflectorProbe(from, target, directional, a, side, plane, hn, h);
+        int st = i >= 0 ? reflectorProbe(from, target, directional, a, side, plane, hn, h) : 0;
         if (st == 2) return false;
-        // 板は縦の面しか無い (上面・下面の経路で中央の y の面を引くと、板が水平な鏡になる)
-        if (st == 0 && a != 1) st = reflectorProbePane(from, target, directional, a, plane + 0.5 * side, hn, h);
+        // 上下の細い縁を鏡にすると、板が水平な鏡になる
+        if (st == 0 && a != 1) {
+            float panePlane = plane + (0.5 - GLASS_PANE_HALF_THICKNESS) * side;
+            st = reflectorProbePane(from, target, directional, a, side, panePlane, hn, h);
+        }
         if (st != 0) return true;
     }
     return false;
@@ -938,7 +949,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                 } else {
                     vec3 lp = L.posRadius.xyz;
                     float plane = side > 0.0 ? float(h.cell[axis]) : float(h.cell[axis] + 1);
-                    if (h.kind == REFLECTOR_KIND_PANE) plane = float(h.cell[axis]) + 0.5;
+                    if (h.kind == REFLECTOR_KIND_PANE) plane = h.q[axis];
                     vec3 toImage = reflectorLineEnd(from, lp, false, axis, plane, hn) - from;
                     float dist = length(toImage);
                     if (dist >= L.posRadius.w) { ok = false; break; }
@@ -969,18 +980,8 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     // 点光源は光子の側が選んだ光源 (鏡のセルのビンの先頭と手持ち) だけ。ほかの光源の鏡像は平面のまま
                     if (!directional) forwardOwned = reflectorCausticLamp(h.cell, bin, lampSlot);
     #endif
-    #ifdef REFLECTOR_GLASS_CAUSTIC
-                    // 光子が扱う板は限られるので、向きや幅の異なる平面の経路を消さない
-                    if (forwardOwned && h.kind == REFLECTOR_KIND_PANE) {
-                        vec2 ends;
-                        int paneAxis = glassPaneAxis(h.cell, ends);
-                        float u = fract(h.q[2 - axis]);
-                        forwardOwned = axis == paneAxis && u >= ends.x && u <= ends.y;
-                    }
-    #endif
                     if (forwardOwned) {
-                        float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
-                        float forward = reflectorCausticSourceWeight(h.cell, cutoff) * reflectorCausticPathWeight(path);
+                        float forward = reflectorCausticActiveWeight(h.cell) * reflectorCausticPathWeight(path);
                         if (forward >= 1.0) { ok = false; break; }
                         e *= 1.0 - forward;
                     }
@@ -997,7 +998,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     if (maxOf(e) <= 0.0) { ok = false; break; }
                 }
 #endif
-                to = h.q - toFace * REFLECTOR_FACE_OFFSET;
+                to = h.q + (h.kind == REFLECTOR_KIND_PANE ? n : -toFace) * REFLECTOR_FACE_OFFSET;
                 if (s == 0) recvDir = toFace;
             }
             /*

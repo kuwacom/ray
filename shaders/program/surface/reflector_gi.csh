@@ -80,6 +80,7 @@
 #include "/lib/light/far_lights.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -113,10 +114,9 @@
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/brdf.glsl"
-#include "/lib/surface/reflector_caustic.glsl"
-#include "/lib/surface/glass_caustic_geometry.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/reflector_store.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -188,7 +188,7 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, bool terrai
         if (!traceVoxelRay(r.xVox, dir, REFLECTOR_BOUNCE_DISTANCE, hv, hn, hb)) break;
         vec3 hp = voxelToPlayer(hv);
         throughput *= giSkyBounceAlbedo(readVoxelAlbedo(readVoxelBlock(ivec3(floor(hv - hn * VOXEL_HIT_INSET))), hb, hn));
-#ifdef REFLECTOR_CAUSTIC
+#ifdef CAUSTIC_TILE_BUFFER
         vec3 causticDir;
         bounce += throughput * reflectorCausticAt(hv, hn, causticDir);
 #endif

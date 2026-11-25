@@ -21,7 +21,8 @@
 //@include "/lib/light/voxel_lod.glsl"
 //@include "/lib/light/far_lights.glsl"
 //@include "/lib/light/reflector_near.glsl"
-//@include "/lib/surface/glass_caustic_geometry.glsl"
+//@include "/lib/surface/reflector_caustic.glsl"
+//@include "/lib/surface/water_self.glsl"
 //@include "/lib/light/glass_sprite.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -63,6 +64,7 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -80,7 +82,7 @@
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
-#include "/lib/surface/glass_caustic_geometry.glsl"
+#include "/lib/surface/water_self.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
@@ -367,13 +369,13 @@ void markReflectorCell(ivec3 cell, int kind, int id) {
     if ((atomicOr(lightBins.reflectorNearBits[2 * REFLECTOR_NEAR_SET + word], bit) & bit) == 0u) markReflectorRows(bin, REFLECTOR_NEAR_RADIUS, 0);
 #ifdef REFLECTOR_CAUSTIC
     if (reflectorCausticTarget(kind, id)) {
-#ifdef REFLECTOR_GLASS_CAUSTIC
-        vec2 ends;
-        if (kind == REFLECTOR_KIND_PANE && glassPaneAxis(cell, ends) < 0) return;
-#endif
         int ring = int(reflectorCausticSourceDistance(cell));
-        if (ring < REFLECTOR_CAUSTIC_RANGE) {
-            atomicAdd(lightBins.causticList[REFLECTOR_CAUSTIC_COUNT], 1u);
+        if (ring < REFLECTOR_CAUSTIC_RANGE_END) {
+            int countSlot = REFLECTOR_CAUSTIC_COUNT;
+    #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+            if (ring >= REFLECTOR_CAUSTIC_RANGE) countSlot = REFLECTOR_CAUSTIC_FAR_COUNT;
+    #endif
+            atomicAdd(lightBins.causticList[countSlot], 1u);
             uint slot = atomicAdd(lightBins.causticList[REFLECTOR_CAUSTIC_RING_START + ring], 1u);
             if (slot < uint(REFLECTOR_CAUSTIC_CELLS)) {
                 uint start = uint(REFLECTOR_CAUSTIC_LIST_START + ring * REFLECTOR_CAUSTIC_CELLS);
@@ -382,6 +384,25 @@ void markReflectorCell(ivec3 cell, int kind, int id) {
         }
     }
 #endif
+}
+#endif
+
+#ifdef WATER_REFLECT
+// 平らな鏡の近くを広げて調べ、光を受ける地形の無い沖の水面でセル予算を埋めない
+bool waterReflectHasReceiver(ivec3 cell) {
+    const float PROBE_SPREAD = 0.3;
+    vec3 lightDir = getShadowLightDir();
+    if (lightDir.y <= 0.02 || maxOf(frameData.shadowLightIrradiance.rgb) <= 0.0) return false;
+    for (int i = 0; i < 5; i++) {
+        vec2 corner = i == 0 ? vec2(0.0) : vec2((i & 1) == 0 ? -1.0 : 1.0, i < 3 ? -1.0 : 1.0);
+        vec3 q = vec3(cell) + vec3(0.5 + 0.45 * corner.x, WATER_SELF_SURFACE, 0.5 + 0.45 * corner.y);
+        vec2 azimuth = -lightDir.xz + corner * PROBE_SPREAD;
+        vec3 hit, normal;
+        int id;
+        if (traceVoxelRay(q, normalize(vec3(azimuth.x, lightDir.y, azimuth.y)), float(WATER_REFLECT_DISTANCE), hit, normal, id)
+            && reflectorCausticFullBlock(id)) return true;
+    }
+    return false;
 }
 #endif
 
@@ -465,6 +486,26 @@ void main() {
 #ifdef REFLECTOR_LIGHT
     int reflector = reflectorKind(voxelId);
     if (reflector != REFLECTOR_KIND_NONE) markReflectorCell(cell, reflector, voxelId);
+#endif
+#ifdef WATER_REFLECT
+    if (voxelId == BLOCK_WATER && WATER_REFLECT_LIGHT_STRENGTH > 0.0 && REFLECTOR_SUN_STRENGTH > 0.0) {
+        int ring = int(reflectorCausticSourceDistance(cell));
+        if (ring < WATER_REFLECT_RANGE_END) {
+            int above = cell.y + 1 < VOXEL_SIZE.y ? fetchVoxelBlockId(cell + ivec3(0, 1, 0)) : BLOCK_AIR;
+            if (above != BLOCK_WATER && !reflectorCausticFullBlock(above) && waterReflectHasReceiver(cell)) {
+                int countSlot = WATER_REFLECT_COUNT;
+    #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+                if (ring >= WATER_REFLECT_RANGE) countSlot = WATER_REFLECT_FAR_COUNT;
+    #endif
+                atomicAdd(lightBins.waterReflectList[countSlot], 1u);
+                uint slot = atomicAdd(lightBins.waterReflectList[WATER_REFLECT_RING_START + ring], 1u);
+                if (slot < uint(WATER_REFLECT_CELLS)) {
+                    lightBins.waterReflectList[uint(WATER_REFLECT_LIST_START + ring * WATER_REFLECT_CELLS) + slot] =
+                        uint(cell.x) | (uint(cell.y) << 10u) | (uint(cell.z) << 20u);
+                }
+            }
+        }
+    }
 #endif
 #ifdef GLASS_CAUSTIC
     if (glassCausticTarget(voxelId)) {

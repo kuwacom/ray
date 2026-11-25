@@ -67,18 +67,29 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define REFLECTOR_GEM_STRENGTH 2.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0 8.0] 鉱物ブロック (ラピスラズリ・エメラルド・ダイヤモンド) の反射光の倍率
 #define REFLECTOR_GEM_PATTERN // 鉱物ブロックの反射光の模様: 面の凹凸で反射の向きがずれ、受ける面に光の集まる所と散る所ができる
 #define REFLECTOR_GEM_PATTERN_STRENGTH 1.5 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 鉱物の模様の濃さ
+#define REFLECTOR_GEM_PATTERN_BLUR 100 // [25 50 75 100 150 200 300] 鉱物のリアルな反射模様のぼかし (光源の幅を除いた光子の広がり、%)
 #define REFLECTOR_METAL_PATTERN // 金属ブロックの反射光の模様。鉱物より凹凸が小さく、穏やか
 #define REFLECTOR_METAL_PATTERN_STRENGTH 1.5 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 金属の模様の濃さ
+#define REFLECTOR_METAL_PATTERN_BLUR 100 // [25 50 75 100 150 200 300] 金属のリアルな反射模様のぼかし (光源の幅を除いた光子の広がり、%)
 #define REFLECTOR_PATTERN_MODE 1 // [0 1] 金属・鉱物の模様の作り方 0=まっすぐ (平面の鏡の帯の濃淡) 1=リアル (テクセルごとの面の傾き。平らな所は模様の明暗のまま鏡に近く返り、鉄の縁・鉱石の面は向きを変えて四方へ散る)
 #define REFLECTOR_PATTERN_SPREAD 6 // [2 4 6 8 12 16 24] リアルな模様の傾きの角度 (度)。鉄の額縁の縁と鉱石の面 (傾きの二乗平均平方根) の法線の傾き
 #define REFLECTOR_CAUSTIC_RANGE 24 // [16 24 32 40] リアルな模様の範囲 (ブロック)
 #define REFLECTOR_CAUSTIC_CELLS 64 // [32 64 128 256] リアルな模様の反射体の上限
 #define REFLECTOR_CAUSTIC_PHOTONS 64 // [32 48 64 128 256] 反射面の 1 辺に並べる光子の数
 #define REFLECTOR_CAUSTIC_RESOLUTION 64 // [32 64 128 192 256 384 512 768 1024] 受ける面の 1 ブロックの 1 辺の最大解像度
+#define REFLECTOR_CAUSTIC_LOD_LEVELS 3 // [0 1 2 3] 反射光子を距離で粗くする回数。0 は近景の模様だけ
+#define REFLECTOR_CAUSTIC_LOD_DISTANCE 80 // [48 64 80 96 128] 反射光子の遠景の上限 (ブロック)
+#define REFLECTOR_CAUSTIC_LOD_REDUCTION 2 // [2 4] 遠景の段ごとに光子格子の 1 辺を何分の 1 にするか
 #define REFLECTOR_GLASS_CAUSTIC_MODE 0 // [0 1 2 3 4 5 6] ガラス・板ガラスの表面で反射する光の模様
 #define REFLECTOR_CAUSTIC_TILES 512 // [512 1024 2048] リアルな模様の受け面タイルの容量
 #define REFLECTOR_CAUSTIC_SUN_BLUR 0.65 // [0.0 0.25 0.5 0.65 0.8 1.0 1.5] 太陽・月の円盤で広がる反射光子の足跡の幅の倍率
 #define REFLECTOR_CAUSTIC_LIGHTS 1 // [0 1 2 4] リアルな模様を出す設置光源の数 (反射体ごとに近くの明るい順)。手持ち光源は別に両手まで。0=設置光源・手持ち光源はまっすぐの反射
+#define WATER_REFLECT_LIGHT // 水面で反射した太陽・月の光を天井や壁に映す
+#define WATER_REFLECT_LIGHT_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0] 水面の反射光の倍率
+#define WATER_REFLECT_PHOTONS 16 // [16 32] 水面 1 ブロックの 1 辺の光子の数
+#define WATER_REFLECT_CELLS 128 // [64 128 256] 光子を出す水面のセルの上限 (近い順)
+#define WATER_REFLECT_RANGE 16 // [8 12 16 24] カメラから水面までの範囲 (ブロック)
+#define WATER_REFLECT_DISTANCE 8 // [4 6 8 12] 水面から受け面までの光路長 (ブロック)
 #define REFLECTOR_DISTANCE 32 // [16 24 32 48 64] 太陽・月の反射光が届く距離 (ブロック)。窓の高さ = 地面に落ちる距離 (太陽高度 45 度)
 //#define REFLECTOR_BOUNCE // 反射光が当たった先の照り返し: 反射光に照らされた面が、ほかの光と同じく周りを照らす (高で +0.4〜1.5 ms)。余弦分布のレイが小さな帯にまれに当たる点のノイズが出るので既定は OFF
 #define REFLECTOR_REREFLECT // 反射光の再反射: 太陽・月の反射光がもう 1 枚の反射体の面で反射する (縦の面と上面)

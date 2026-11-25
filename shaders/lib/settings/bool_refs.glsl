@@ -114,6 +114,8 @@
 #endif
 #ifdef REFLECTOR_METAL_PATTERN
 #endif
+#ifdef WATER_REFLECT_LIGHT
+#endif
 #ifdef REFLECTOR_BOUNCE
 #endif
 #ifdef REFLECTOR_REREFLECT

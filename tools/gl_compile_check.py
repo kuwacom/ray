@@ -992,7 +992,7 @@ def cold_build_time(stages: list[StageSource], nonce: str) -> tuple[float, float
     return t1 - t0, t2 - t1, ok
 
 
-def asm_stats(stages: list[StageSource], all_stages: bool = False) -> str | None:
+def asm_stats(stages: list[StageSource], all_stages: bool = False, show_errors: bool = False) -> str | None:
     """
     ### asm_stats
     リンク後のドライバのバイナリに入っている NV のアセンブリの行・一時変数・ループの数を数える
@@ -1000,11 +1000,16 @@ def asm_stats(stages: list[StageSource], all_stages: bool = False) -> str | None
 
     @param stages - プログラムのステージ
     @param all_stages - 頂点・ジオメトリも数える (既定はフラグメントとコンピュート)
+    @param show_errors - 最初のリンクに失敗したときはドライバの診断を出す (余裕の再リンクには出さない)
     @returns 「ステージ lines=.. temps=.. ...」を `; ` でつないだ文字列。リンクに失敗したら None
     """
     p = start_link(stages, "error", start_compiles(stages), retrievable=True)
     data = program_binary(p.prog) if p.prog and GL.glGetProgramiv(p.prog, GL.GL_LINK_STATUS) else b""
-    if not finish_link(p, "error").ok:
+    result = finish_link(p, "error")
+    if not result.ok:
+        if show_errors:
+            for message in result.messages:
+                print(f"    {message}")
         return None
     text = data.decode("latin-1")
     out = []
@@ -1102,6 +1107,12 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
     cliffs: list[str] = []
     tmpdir = Path(tempfile.mkdtemp(prefix="ray_glcheck_"))
     t_all = time.perf_counter()
+    if printer:
+        # リンクの途中で未読の本体だけ新しい版になると、先に読んだ共有コードと食い違う
+        suffixes = {".glsl", *vs.STAGE_OF_EXT}
+        for path in vs.SHADERS.rglob("*"):
+            if path.suffix in suffixes:
+                vs.read_lines(path)
     for cfg_name, ov, worlds in configs:
         for world in worlds:
             config_total = weighted = 0.0
@@ -1127,7 +1138,7 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
                         comps.append(c)
                         links.append(l)
                         ok &= o
-                    st = asm_stats(stages, all_stages) if asm and ok else None
+                    st = asm_stats(stages, all_stages, show_errors=True) if asm and ok else None
                     ok &= not asm or st is not None
                     comp, link = (statistics.median(comps), statistics.median(links)) if reps else (0.0, 0.0)
                     note, warn = cliff_check(stages, st, margin) if printer and st else ("", None)
