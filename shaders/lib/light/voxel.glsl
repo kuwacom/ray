@@ -20,6 +20,7 @@
 
 const uint VOXEL_ENTITY_MASK = 0x00FFu; // 全エンティティ (自分を含む) の 2x2x2 サブセル占有
 const uint VOXEL_PLAYER_MASK = 0xFF00u; // 自分 (current_player) だけのサブセル占有
+const uint VOXEL_GI_ENTITY_SHIFT = 24u;  // GI だけを遮る額縁の占有 (標準の影には混ぜない)
 
 uint packVoxelBlock(int voxelId, int emission) {
     return uint(voxelId & 0xFFF) | (uint(clamp(emission, 0, 15)) << 12u);
@@ -152,7 +153,7 @@ const float ENTITY_VOXEL_SAMPLES_PER_BLOCK = 4.0;
 const int ENTITY_VOXEL_MAX_SPLIT = 16;
 
 #ifdef IMG_VOXEL_ENTITY
-void voxelizeEntityTriangle(vec3 p0, vec3 p1, vec3 p2, bool isCurrentPlayer) {
+void voxelizeEntityTriangle(vec3 p0, vec3 p1, vec3 p2, bool isCurrentPlayer, bool giOnly) {
     vec3 v0 = playerToVoxel(p0);
     vec3 v1 = playerToVoxel(p1);
     vec3 v2 = playerToVoxel(p2);
@@ -176,7 +177,7 @@ void voxelizeEntityTriangle(vec3 p0, vec3 p1, vec3 p2, bool isCurrentPlayer) {
             if (cell == lastCell && bit == lastBit) continue;
             lastCell = cell;
             lastBit = bit;
-            imageAtomicOr(voxelEntityImg, cell, bit | (bit << playerShift));
+            imageAtomicOr(voxelEntityImg, cell, giOnly ? bit << VOXEL_GI_ENTITY_SHIFT : bit | (bit << playerShift));
         }
     }
 }

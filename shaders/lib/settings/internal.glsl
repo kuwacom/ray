@@ -167,6 +167,10 @@ const int noiseTextureResolution = 256;
     #define GI_RAY_SKY 1
 #endif
 
+#if defined GI_ENTITY_OCCLUSION && (defined LIGHT_ENTITY_OCCLUSION || defined LIGHT_PLAYER_OCCLUSION) && (GI_MODE > 0 || defined GI_RAY_SKY || (AO_MODE > 0 && defined REFLECTOR_LIGHT && defined REFLECTOR_BOUNCE && REFLECTOR_BOUNCES > 0))
+    #define GI_ENTITY_OCCLUSION_ACTIVE 1
+#endif
+
 /*
  * GI_MODE 3 の空のレイの、照り返しが届く距離 (gi_raw.csh の VOXEL_GI_DISTANCE) より先を粗いセルで辿る (GI_SKY_COARSE、lib/light/trace.glsl traceVoxelSkyCoarse)
  * 細かい窓の中は LOD の段 2 の印 (lib/light/voxel_lod.glsl) を使うので、VOXEL_RAY_LOD_MODE が 2 でなくても floodfill.csh が段 2 の印を作る

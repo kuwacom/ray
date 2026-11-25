@@ -94,6 +94,8 @@
 #endif
 #ifdef SCREEN_SPACE_SHADOWS
 #endif
+#ifdef GI_ENTITY_OCCLUSION
+#endif
 #ifdef GI_BOUNCE_TEXTURE
 #endif
 #ifdef GI_VANILLA_SKYLIGHT

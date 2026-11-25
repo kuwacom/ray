@@ -11,7 +11,7 @@
  *             Minecraft は柵・草などの細い遮蔽物が多いので、半径の外側では水平線を戻す減衰 (XeGTAO の falloff) を入れる
  *   AO_MODE=1 法線方向の半球サンプルの SSAO (範囲チェック付き)
  * GI
- *   RSM (Dachsbacher & Stamminger 2005): 影マップの各テクセルを太陽に照らされた微小面光源 (VPL) とみなす。可視性は見ない
+ *   RSM (Dachsbacher & Stamminger 2005): 影マップの各テクセルを太陽に照らされた微小面光源 (VPL) とみなす。地形の可視性は見ない
  *        ので、壁越しの漏れはスカイライトで抑える
  *   SSGI: 余弦重みの半球レイを深度バッファで辿り、当たった面を G バッファから照らし直す (前フレームの画像に頼らない)
  *   ボクセル RT: 同じレイをボクセルで辿る (画面外・厚みの問題が無い)。当たった面が画面に映っていればそのアルベドを使う
@@ -19,6 +19,7 @@
  */
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_GI_RAW
+#define GI_RAW_ENTITY_RAYS
 //@include "/lib/common/common.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -246,6 +247,9 @@ vec3 rsmIndirect(vec3 playerPos, vec3 normal, float rotation) {
         vec3 nV = octDecode(kind.rg);
         float cosV = saturate(dot(nV, dir));
         float cosR = saturate(-dot(normal, dir));
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+        if (cosV <= 0.0 || cosR <= 0.0 || giEntityBlocksTo(vpl)) continue;
+#endif
         // RSM の VPL は太陽に照らされた面なので、照り返しは太陽・空の光の分だけ
         vec3 albedo = giSkyBounceAlbedo(srgbToLinear(textureLod(shadowcolor0, uv, 0.0).rgb));
         vec3 w = albedo * (cosV * cosR / max(dist2, RSM_MIN_DIST2));
@@ -302,7 +306,11 @@ vec3 giMissRadiance(vec3 dir, vec3 groundRadiance, float gate) {
  */
 const int GI_SKY_RAY_SAMPLES = max(GI_SAMPLES / 2, 1);
 vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise) {
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+    vec3 originPlayer = voxelToPlayer(giEntityOrigin);
+#else
     vec3 originPlayer = voxelRayOrigin(playerPos, geoNormal);
+#endif
     float edge = giSkyVoxelWeight(originPlayer);
     float lmOpen = skylightCurve(skyLm);
     if (edge <= 0.0) return vec4(0.0, 0.0, 0.0, lmOpen);
@@ -324,8 +332,12 @@ vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise)
         // 空のレイの長さより先の遠い山・谷の壁は列の高さ場で受ける
         if (traceSkyHeight(origin, dir, float(GI_SKY_RAY_DISTANCE))) continue;
     #endif
-        sum += giSkyMissRadiance(dir);
         open += 1.0;
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+        // RSM / SSGI の地形用の絞りはそのままにして、エンティティで止まった空の光だけを除く
+        if (traceGiEntityOcclusion(dir, float(GI_SKY_RAY_DISTANCE), 0.0)) continue;
+#endif
+        sum += giSkyMissRadiance(dir);
     }
     float n = float(samples);
     return vec4(sum * (PI * edge / n), mix(lmOpen, open / n, edge));
@@ -343,6 +355,9 @@ vec3 ssgiIndirect(vec3 viewPos, vec3 normal, float gate, vec4 noise) {
         vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
         vec4 hit = traceScreenRay(start, playerToViewDir(dir), SSGI_DISTANCE, SSGI_STEPS, fract(noise.z + r1Sequence(i)));
         if (hit.w < 0.5) {
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+            if (traceGiEntityOcclusion(dir, SSGI_DISTANCE, 0.0)) continue;
+#endif
             sum += giMissRadiance(dir, ground, gate);
             continue;
         }
@@ -350,6 +365,9 @@ vec3 ssgiIndirect(vec3 viewPos, vec3 normal, float gate, vec4 noise) {
         GBufferData h = readGBuffer(ht);
         if (dot(h.normal, dir) >= 0.0) continue;
         vec3 hitPlayer = screenToPlayer(hit.xyz);
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+        if (giEntityBlocksTo(hitPlayer)) continue;
+#endif
         vec3 prev = GI_MULTI_BOUNCE > 0.0 ? giHistoryAtPlayer(hitPlayer) : vec3(-1.0);
         vec3 blockE = secondaryHitBlockLight(hitPlayer, h.normal, ht, handLightIndirectScale(), false) * SECONDARY_BLOCKLIGHT_GAIN;
 #ifdef GI_RAY_SKY
@@ -369,7 +387,11 @@ vec3 ssgiIndirect(vec3 viewPos, vec3 normal, float gate, vec4 noise) {
 // skyIrr: GI_RAY_SKY の時の空の光の照度 (GI_STRENGTH を掛けない別の合計)。そうでなければ 0
 vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec4 noise, out vec3 skyIrr) {
     mat3 basis = tbnFromNormal(normal);
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+    vec3 origin = voxelToPlayer(giEntityOrigin);
+#else
     vec3 origin = voxelRayOrigin(playerPos, geoNormal);
+#endif
     skyIrr = vec3(0.0);
     // ボクセル体積の外はレイを追えないので 0 (deferred30 が空の SH の環境光を使う)。端は GI_VOXEL_FADE の幅で 0 へ落とす
     float edge = giVoxelWeight(origin);
@@ -443,6 +465,9 @@ void main() {
     vec3 viewPos = screenToView(vec3(uv, depth));
     vec3 playerPos = viewToPlayer(viewPos);
     GBufferData g = readGBuffer(texel);
+#ifdef GI_ENTITY_OCCLUSION_ACTIVE
+    setupGiEntityRays(playerToVoxel(voxelRayOrigin(playerPos, g.geoNormal)), isEntityMaterial(g.materialId));
+#endif
     vec4 noise = blueNoise(texel);
 
     /*
@@ -472,7 +497,7 @@ void main() {
     skyOpen = skyRays.a;
 #endif
 #if GI_MODE == 1 && defined HAS_SUN_SHADOWS
-    // RSM は可視性を見ないので、空の見えない屋内・洞窟へ壁越しに漏れないようスカイライトで絞る
+    // RSM は地形の可視性を見ないので、空の見えない屋内・洞窟へ壁越しに漏れないようスカイライトで絞る
     #ifdef GI_RAY_SKY
     gi = rsmIndirect(playerPos, g.geoNormal, giNoise.z * TAU) * smoothstep(RSM_SKYLIGHT_MIN, RSM_SKYLIGHT_MAX, skyOpen);
     #else
