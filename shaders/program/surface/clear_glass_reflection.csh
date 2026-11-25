@@ -1,5 +1,4 @@
 #define SSBO_CLEAR_GLASS
-#define SSBO_CLEAR_GLASS_WRITE
 #define IMG_BLOCKLIGHT_AUX
 #define TRACE_EMISSIVE_REFLECTION
 //@include "/lib/buffers/clear_glass.glsl"
@@ -101,19 +100,28 @@
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
-const vec2 workGroupsRender = vec2(1.0, 1.0);
+const vec2 workGroupsRender = vec2(0.5, 0.5);
 
 void main() {
 #if REFLECTIONS >= 2
-    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
-    int index = clearGlassIndex(texel);
-    uint data = clearGlass.surfaces[index];
-    if (data == 0u) return;
-    float depth = clearGlassDepth(data);
-    // 実際に描いた水や別の半透明面より前にある窓だけを重ねる
-    if (depth >= texelFetch(depthtex0, texel, 0).r) {
-        clearGlass.surfaces[index] = 0u;
+    ivec2 low = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 screen = ivec2(viewSize());
+    if (any(greaterThanEqual(low * 2, screen))) return;
+    ivec2 texel;
+    uint data = 0u;
+    float depth;
+    // 枠に落ちた代表点を避ける。水や別の半透明面の後ろ側は合成しない
+    for (int i = 0; i < 4; i++) {
+        texel = min(low * 2 + ivec2(i & 1, i >> 1), screen - 1);
+        uint candidate = clearGlass.surfaces[clearGlassIndex(texel)];
+        if (candidate == 0u) continue;
+        depth = clearGlassDepth(candidate);
+        if (depth >= texelFetch(depthtex0, texel, 0).r) continue;
+        data = candidate;
+        break;
+    }
+    if (data == 0u) {
+        imageStore(STORE_CLEAR_GLASS_SPECULAR, low, vec4(0.0));
         return;
     }
     vec2 uv = (vec2(texel) + 0.5) / viewSize();
@@ -151,7 +159,7 @@ void main() {
         }
     }
     if (!any(greaterThan(refl, vec3(0.0)))) {
-        clearGlass.surfaces[index] = 0u;
+        imageStore(STORE_CLEAR_GLASS_SPECULAR, low, vec4(0.0));
         return;
     }
     if (isEyeInWater == 0) refl = applyReflectionFog(refl, p, R, dist, rayLen);
@@ -161,6 +169,6 @@ void main() {
     refl *= polarizerReflection(V, N, GLASS_IOR);
 #endif
     refl *= fresnelDielectric(dot(N, V), GLASS_IOR) * (1.0 - smoothstep(CLEAR_GLASS_FADE_START, REFLECT_LIGHT_RECEIVER_RANGE, dist));
-    imageStore(STORE_CLEAR_GLASS_SPECULAR, texel, vec4(hdrToStore(refl), 0.0));
+    imageStore(STORE_CLEAR_GLASS_SPECULAR, low, vec4(hdrToStore(refl), -viewPos.z));
 #endif
 }

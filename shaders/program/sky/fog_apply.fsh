@@ -224,15 +224,20 @@ void main() {
      */
     bool lavaGlow = sparkle <= 0.0 && readMaterialId(texel) == MAT_LAVA;
     if (lavaGlow) sparkle = luminance(color);
+    float depth = texelFetch(depthtex0, texel, 0).r;
 #if REFLECTIONS >= 2
     // 水・ガラスの重い合成 (composite2) に重ねる分を入れると Iris の本文でリンクが長くなる
-    if (clearGlass.surfaces[clearGlassIndex(texel)] != 0u) {
-        vec3 clearSpec = hdrFromStore(texelFetch(TEX_CLEAR_GLASS_SPECULAR, texel, 0).rgb);
-        color += clearSpec;
-        if (!lavaGlow) sparkle += luminance(sparkleExcess(clearSpec, getExposure()));
+    uint glassData = clearGlass.surfaces[clearGlassIndex(texel)];
+    if (glassData != 0u && clearGlassDepth(glassData) < depth) {
+        vec4 clearSpec = hdrFromStore(texelFetch(TEX_CLEAR_GLASS_SPECULAR, texel / 2, 0));
+        float z = linearizeDepth(clearGlassDepth(glassData));
+        // 同じ面の反射だけを重ね、2x2 の中で奥行きが違う窓に像を持ち移らないようにする
+        if (abs(clearSpec.a - z) < (0.05 + z * 0.02)) {
+            color += clearSpec.rgb;
+            if (!lavaGlow) sparkle += luminance(sparkleExcess(clearSpec.rgb, getExposure()));
+        }
     }
 #endif
-    float depth = texelFetch(depthtex0, texel, 0).r;
     bool isSky = depth >= 1.0;
     float fixedDepth = isSky ? 1.0 : fixHandDepth(depth);
     vec3 playerPos = screenToPlayer(vec3(texcoord, fixedDepth));
