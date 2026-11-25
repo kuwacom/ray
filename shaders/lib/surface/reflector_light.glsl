@@ -386,6 +386,7 @@ int reflectorProbe(vec3 x, vec3 lightPos, bool directional, int a, float s, floa
     front[a] -= int(s);
     int fid = reflectorBlockId(front);
     if (isPlainSolidBlock(fid) || (fid >= 10 && fid < 100)) return 2;
+    if (reflectorGlassInternalFace(kind, fid)) return 0;
     h.q = q;
     h.cell = cell;
     h.id = id;
@@ -398,7 +399,7 @@ int reflectorProbe(vec3 x, vec3 lightPos, bool directional, int a, float s, floa
  * 整数の面で引いたセルと中央の面で引いたセルは、線が傾いているとセルの 1 つ隣になるので別に引く
  * 見つかれば 1 (h に入れる)、なければ 0。光を遮る固体の判定は reflectorProbe がする
  */
-int reflectorProbePane(vec3 x, vec3 lightPos, bool directional, int a, float mid, vec3 hn, inout ReflectorHit h) {
+int reflectorProbePane(vec3 x, vec3 lightPos, bool directional, int a, float side, float mid, vec3 hn, inout ReflectorHit h) {
     h.q = x;
     h.cell = ivec3(0);
     h.id = 0;
@@ -413,6 +414,12 @@ int reflectorProbePane(vec3 x, vec3 lightPos, bool directional, int a, float mid
     // 線が傾いていなければ中央の面のセルは整数の面で引いたセルと同じ (読みは 3D テクスチャの帯域が重い)
     int id = cell == h.entryCell ? h.entryId : fetchVoxelBlockId(cell);
     if (reflectorKind(id) != REFLECTOR_KIND_PANE) return 0;
+    // 板が面の外向きに続く中央の帯では、同じ板の中を切るだけなので鏡にしない
+    if (abs(fract(q[2 - a]) - 0.5) < GLASS_PANE_HALF_THICKNESS) {
+        ivec3 front = cell;
+        front[a] -= int(side);
+        if (reflectorKind(reflectorBlockId(front)) == REFLECTOR_KIND_PANE) return 0;
+    }
     h.q = q;
     h.cell = cell;
     h.id = id;
@@ -519,7 +526,7 @@ bool reflectorWalk(vec3 from, vec3 target, bool directional, int a, float side, 
         int st = reflectorProbe(from, target, directional, a, side, plane, hn, h);
         if (st == 2) return false;
         // 板は縦の面しか無い (上面・下面の経路で中央の y の面を引くと、板が水平な鏡になる)
-        if (st == 0 && a != 1) st = reflectorProbePane(from, target, directional, a, plane + 0.5 * side, hn, h);
+        if (st == 0 && a != 1) st = reflectorProbePane(from, target, directional, a, side, plane + 0.5 * side, hn, h);
         if (st != 0) return true;
     }
     return false;

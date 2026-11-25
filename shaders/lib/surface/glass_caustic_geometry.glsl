@@ -6,9 +6,9 @@
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/surface/reflector_caustic.glsl"
 
-#if defined GLASS_CAUSTIC || defined REFLECTOR_GLASS_CAUSTIC
 const float GLASS_PANE_HALF_THICKNESS = 1.0 / 16.0;
 
+#if defined GLASS_CAUSTIC || defined REFLECTOR_GLASS_CAUSTIC
 bool glassPaneConnects(ivec3 cell) {
     if (!isInVoxelVolume(cell)) return false;
     int id = fetchVoxelBlockId(cell);

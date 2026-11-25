@@ -339,7 +339,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     int fid = reflectorBlockId(cell + ivec3(N));
     if (reflectorCausticFullBlock(fid)) return;
 #ifdef REFLECTOR_GLASS_CAUSTIC
-    if (kind == REFLECTOR_KIND_GLASS && reflectorKind(fid) == REFLECTOR_KIND_GLASS) return;
+    if (reflectorGlassInternalFace(kind, fid)) return;
 #endif
 
     vec3 U, V;
