@@ -127,6 +127,10 @@ void main() {
      */
     for (int j = i; j < LIGHT_BINS_ALLOC; j += 256) lightBins.binCount[j] = 0u;
     for (int j = i; j < LIGHT_BIN_KEYS_ALLOC; j += 256) lightBins.binLights[j] = 0u;
+#if defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE == 1
+    // 未登録の印は確保直後の内容に頼らない。0 でなければ影パスが書けず、未初期化の傾きが残る
+    if (i < GLASS_SPRITE_TYPES) lightBins.glassSpriteScale[i] = 0u;
+#endif
     if (i < LIGHT_CULL_BUCKETS) globalLights.cullHist[i] = 0u;
 
     if (i == 0) {

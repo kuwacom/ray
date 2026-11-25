@@ -75,7 +75,7 @@ vec2 glassTextureGradient(ivec2 t, vec2 center, vec2 halfUv) {
 
 void storeGlassSprite(int id, vec2 vertexUv, vec2 midUv, vec3 normal, vec3 midBlock) {
     int i = glassSpriteIndex(id);
-    if (i < 0 || i >= GLASS_SPRITE_TYPES || lightBins.glassSpriteScale[i] != 0u) return;
+    if (i < 0 || lightBins.glassSpriteScale[i] != 0u) return;
     bool pane = glassCausticPane(id);
     if (pane) {
         // 腕の広い面だけが本体と同じスプライト。板の上面と腕の先端は別の縁の絵

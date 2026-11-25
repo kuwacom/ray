@@ -178,7 +178,7 @@ vec2 glassFaceUv(vec3 p, ivec3 cell, vec3 U, vec3 V) {
     return vec2(dot(rel, U), dot(rel, V)) + 0.5;
 }
 
-vec2 glassMaskUv(vec2 uv, bool pane, vec3 U) {
+vec2 glassTextureUv(vec2 uv, bool pane, vec3 U) {
     // バニラの腕はスプライトの左右を中央の柱の両側に割り振る
     if (pane) {
         float u = U.x + U.z > 0.0 ? uv.x : 1.0 - uv.x;
@@ -189,7 +189,7 @@ vec2 glassMaskUv(vec2 uv, bool pane, vec3 U) {
 
 vec2 glassPhotonTilt(ivec3 cell, int face, vec2 uv, int sprite, bool pane, vec3 U) {
 #if GLASS_CAUSTIC_MODE == 1
-    vec2 tilt = glassSurfaceTilt(cell, face, glassMaskUv(uv, pane, U), sprite);
+    vec2 tilt = glassSurfaceTilt(cell, face, glassTextureUv(uv, pane, U), sprite);
     if (pane && U.x + U.z < 0.0) tilt.x = -tilt.x;
     return tilt;
 #else
