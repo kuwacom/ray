@@ -107,6 +107,8 @@ const ivec3 workGroups = ivec3(16, 3, 64);
 #define CAUSTIC_EMIT_SUN
 #endif
 const uint CAUSTIC_GROUPS_PER_SIDE = uint(REFLECTOR_CAUSTIC_PHOTONS / 16);
+// 点光源から面の点までの距離の下限 (ブロック)。減衰を合わせる比 (D + d) / D を光源のすぐ前で発散させない
+const float CAUSTIC_LAMP_NEAR = 0.05;
 shared uint causticSourceCode;
 shared float causticSourceCutoff;
 #ifdef REFLECTOR_CAUSTIC_LAMPS
@@ -126,8 +128,6 @@ const float CAUSTIC_LAMP_VIS_INSET = 0.4;
 const uint CAUSTIC_LAMP_BLOCKED_SHIFT = 8u;
 // 反射体ごとの点光源の枠: セルのビンの先頭 REFLECTOR_CAUSTIC_LIGHTS 個と両手
 const int CAUSTIC_LAMP_SLOTS = REFLECTOR_CAUSTIC_LIGHTS + REFLECTOR_HANDS;
-// 点光源から面の点までの距離の下限 (ブロック)。減衰を合わせる比 (D + d) / D を光源のすぐ前で発散させない
-const float CAUSTIC_LAMP_NEAR = 0.05;
 shared vec4 causticLampPos[CAUSTIC_LAMP_SLOTS];
 shared vec4 causticLampColor[CAUSTIC_LAMP_SLOTS];
 shared int causticLampCount;
