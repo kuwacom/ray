@@ -6,12 +6,13 @@
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/sky/clouds.glsl"
+//@include "/lib/surface/caustic_footprint.glsl"
 //@include "/lib/surface/caustic_source.glsl"
 //@include "/lib/surface/glass_caustic.glsl"
 //@include "/lib/surface/reflector_caustic.glsl"
 
 #ifdef GLASS_CAUSTIC
-// 金属の光子は既存の符号なし実装のままにする。積み込みを共通の関数にすると NVIDIA の生成コードが変わる
+// 積み込みの符号と書き先は金属と別にし、足跡だけを共有する (積み込みまで共通にすると NVIDIA の生成コードが変わる)
 int causticLitFace(vec3 L, int litIndex) {
     // 日の当たる面のうち指定した番号 (面の並びは reflectorFaceNormal)
     int face = -1;
@@ -35,16 +36,6 @@ vec2 causticPhotonUv(uint groupsPerSide, float stepUv) {
 float causticIncidentVisibility(vec3 exitPoint) {
     vec3 player = voxelToPlayer(exitPoint);
     return glassExitSunVisibility(player) * getCloudShadow(player);
-}
-
-// 足跡 (テクセル) がこれより大きい光子は粗い段へ。粗い段の足跡の上限 (粗いテクセル)
-const float REFLECTOR_CAUSTIC_FINE_MAX = 3.0;
-const float REFLECTOR_CAUSTIC_COARSE_MAX = 6.0;
-
-// 線 (o, d) と軸 a の面 (座標 plane) の交点。平行か後ろなら遠くの点 (足跡が粗い段の上限になる)
-vec3 causticOnPlane(vec3 o, vec3 d, int a, float plane) {
-    float t = abs(d[a]) > 1e-4 ? (plane - o[a]) / d[a] : -1.0;
-    return o + d * (t > 0.0 ? t : 1e3);
 }
 
 // 隣のセルで補間するときにだけビンをまたぐので、面に沿った端のセルでは隣のビンにも印を付ける
@@ -80,30 +71,26 @@ int causticBlockId(ivec3 cell) { return isInVoxelVolume(cell) ? fetchVoxelBlockI
 
 /*
  * 受ける面の点 hv (法線 hn) に光子 e (天体光に対する面照度 x 面積の比) を積む。xu / xv: 隣の光子の同じ面の上の位置
- * 足跡の箱がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。金属と違い、影の直射を補正するので鏡面の方向は持たない
+ * 足跡がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。金属と違い、影の直射を補正するので鏡面の方向は持たない
  */
 void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth, bool subtract) {
     bool positive = hn[axis] > 0.0;
     ivec3 cell = ivec3(floor(hv - hn * REFLECTOR_CAUSTIC_INSET));
     int ua = (axis + 1) % 3;
     int va = (axis + 2) % 3;
-    vec2 c = vec2(hv[ua] - float(cell[ua]), hv[va] - float(cell[va])) * 16.0;
-    vec2 w = vec2(abs(xu[ua] - hv[ua]) + abs(xv[ua] - hv[ua]), abs(xu[va] - hv[va]) + abs(xv[va] - hv[va]));
+    vec2 hit = vec2(hv[ua], hv[va]);
     vec2 slope = vec2(toLight[ua], toLight[va]) / max(abs(toLight[axis]), REFLECTOR_MIN_COS);
-    w = max(w, discWidth * sqrt(1.0 + slope * slope)) * 16.0;
-    bool coarse = max(w.x, w.y) > REFLECTOR_CAUSTIC_FINE_MAX;
+    CausticFootprint footprint = causticFootprint(vec2(xu[ua], xu[va]) - hit, vec2(xv[ua], xv[va]) - hit, slope, discWidth);
+    bool coarse = max(footprint.width.x, footprint.width.y) * 16.0 > CAUSTIC_FINE_MAX;
     int size = coarse ? 4 : 16;
     int offset = coarse ? REFLECTOR_CAUSTIC_COARSE : REFLECTOR_CAUSTIC_HEAD;
-    if (coarse) {
-        c *= 0.25;
-        w = clamp(w * 0.25, vec2(1.0), vec2(REFLECTOR_CAUSTIC_COARSE_MAX));
-    } else {
-        w = max(w, vec2(1.0));
-    }
+    CausticRaster raster = causticRaster(footprint, hit - vec2(cell[ua], cell[va]), float(size));
     // テクセルの面積 (細かい段 1/256、粗い段 1/16 ブロック^2) で割って照度に
     vec3 add = e * (float(size * size) * GLASS_CAUSTIC_FIXED);
-    vec2 lo = c - 0.5 * w;
-    vec2 hi = c + 0.5 * w;
+    // どのテクセルも固定小数点で 0 に丸まる足跡に、タイルの枠を使わない
+    if (maxOf(add) < 0.5) return;
+    vec2 lo = raster.center - 0.5 * raster.width;
+    vec2 hi = raster.center + 0.5 * raster.width;
     ivec2 i0 = ivec2(floor(lo));
     ivec2 i1 = ivec2(ceil(hi)) - 1;
     ivec2 t0 = ivec2(floor(vec2(i0) / float(size)));
@@ -118,20 +105,19 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
                                                   !reflectorCausticFullBlock(causticBlockId(tc + ivec3(hn))));
             if (!samePlane) continue;
             ivec2 start = tile * size;
-            vec2 a = max(lo, vec2(start));
-            vec2 b = min(hi, vec2(start + size));
-            // どのテクセルも固定小数点で 0 に丸まる足跡に、タイルの枠を使わない
-            vec2 maxShare = min(b - a, vec2(1.0)) / w;
-            if (maxOf(add) * maxShare.x * maxShare.y < 0.5) continue;
             int base = causticClaim(tc, axis, positive);
             if (base < 0) continue;
             ivec2 first = max(i0, start);
             ivec2 last = min(i1, start + size - 1);
             for (int j = first.y; j <= last.y; j++) {
-                float ob = (min(hi.y, float(j + 1)) - max(lo.y, float(j))) / w.y;
-                for (int i = first.x; i <= last.x; i++) {
-                    float oa = (min(hi.x, float(i + 1)) - max(lo.x, float(i))) / w.x;
-                    uvec3 v = uvec3(add * (oa * ob) + 0.5);
+                CausticRow row = causticRow(raster, vec2(j, j + 1));
+                int left = max(first.x, int(floor(row.center - row.halfWidth)));
+                int right = min(last.x, int(ceil(row.center + row.halfWidth)) - 1);
+                uvec3 prev = causticPrefix(row, float(left), add, 0.5);
+                for (int i = left; i <= right; i++) {
+                    uvec3 next = causticPrefix(row, float(i + 1), add, 0.5);
+                    uvec3 v = next - prev;
+                    prev = next;
                     ivec2 t = ivec2(i, j) - start;
                     int idx = base + offset + (t.y * size + t.x) * 3;
                     uvec3 delta = subtract ? uvec3(0u) - v : v;

@@ -4,7 +4,7 @@
  * テクセルの傾き (reflectorFacet) の局所の法線で反射させ、ボクセルのレイで当たった受ける面のタイルに積む
  * 光源は天体 (オーバーワールドの太陽・月、REFLECTOR_CAUSTIC_SUN) と、セルの近くの点光源 (設置光源と手持ち光源、REFLECTOR_CAUSTIC_LAMPS)
  * ガラスも模様モードを選ぶと同じ光子の経路で反射する
- * 光子ごとに隣の光子が同じ受ける面に落ちる位置との差を足跡にして箱で積む。足跡が大きい (傾きが急に変わる所で光子の間が空く) 光子は粗い段へ。
+ * 隣の光子が同じ受ける面に落ちる位置との差から、傾きのある足跡を積む。足跡が大きい (傾きが急に変わる所で光子の間が空く) 光子は粗い段へ。
  * 光子の間が空くと破線や点になった (.work/reflcaustic526/offline.png)
  * surface モジュール (lib/surface)
  */
@@ -23,6 +23,7 @@
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/sky/clouds.glsl"
+//@include "/lib/surface/caustic_footprint.glsl"
 //@include "/lib/surface/glass_caustic_geometry.glsl"
 //@include "/lib/surface/glass_tilt.glsl"
 //@include "/lib/surface/reflector_light.glsl"
@@ -74,6 +75,7 @@
 #include "/lib/sky/cloud_styles.glsl"
 #include "/lib/common/pre_exposure.glsl"
 #include "/lib/sky/clouds.glsl"
+#include "/lib/surface/caustic_footprint.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/glass_caustic_geometry.glsl"
 #include "/lib/surface/glass_tilt.glsl"
@@ -132,7 +134,7 @@ const int causticPaneAxis = -1;
 #endif
 #ifdef REFLECTOR_CAUSTIC_LAMPS
 /*
- * 点光源の光子は 1 辺の区画を半分 (面あたり 1/4) にする。光源の数だけ重さが増えるので天体より粗くし、光子の間は足跡の箱が埋める
+ * 点光源の光子は 1 辺の区画を半分 (面あたり 1/4) にする。光源の数だけ重さが増えるので天体より粗くし、光子の間は足跡が埋める
  * 遠い反射体の区画をさらに減らした版は、夜の多灯の場面で約 1 ms 重かった。足跡の箱が広がって受ける面のタイルの枠が増え、
  * ハッシュの探索 (積む所と deferred30 の読み) が伸びる見立て (切り分けは未。.work/reflblock533/decisions.md)
  */
@@ -239,12 +241,6 @@ void selectCausticSource(uint index) {
 #endif
 }
 
-// 足跡 (テクセル) がこれより大きい光子は粗い段へ。粗い段の足跡の上限 (粗いテクセル)
-const float REFLECTOR_CAUSTIC_FINE_MAX = 3.0;
-const float REFLECTOR_CAUSTIC_COARSE_MAX = 6.0;
-#ifdef REFLECTOR_CAUSTIC_PAGES
-const float REFLECTOR_CAUSTIC_PAGE_SPLAT_MAX = 6.0;
-#endif
 // 着地が金属・鉱物なら 2 枚目で平面として返す。ガラスなどは既存の平面の経路 (reflectorLightAt) が受け持つ
 #if defined REFLECTOR_REREFLECT && REFLECTOR_BOUNCES > 0
 const int REFLECTOR_CAUSTIC_HOPS = 2;
@@ -271,12 +267,6 @@ ReflectorFacet causticFacet(int kind, int id, ivec3 cell, int face, vec2 uv, vec
 // テクセルの傾きで決まる局所の法線
 vec3 causticNormal(vec2 t, vec3 n, vec3 u, vec3 v) {
     return normalize(n + u * t.x + v * t.y);
-}
-
-// 線 (o, d) と軸 a の面 (座標 plane) の交点。平行か後ろなら遠くの点 (足跡が粗い段の上限になる)
-vec3 causticOnPlane(vec3 o, vec3 d, int a, float plane) {
-    float t = abs(d[a]) > 1e-4 ? (plane - o[a]) / d[a] : -1.0;
-    return o + d * (t > 0.0 ? t : 1e3);
 }
 
 // 隣のセルで補間するときにだけビンをまたぐので、面に沿った端のセルでは隣のビンにも印を付ける
@@ -322,37 +312,44 @@ int causticClaimPage(uint key) {
 
 /*
  * 受ける面の点 hv (法線 hn) に光子 e (面照度 x 面積 x 露出) を積む。xu / xv: 隣の光子の同じ面の上の位置
- * 足跡の箱がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。鏡面用の方向は光が届く各タイルに残す
+ * 足跡がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。鏡面用の方向は光が届く各タイルに残す
  */
 void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth, uint photonSeed) {
     bool positive = hn[axis] > 0.0;
     ivec3 cell = ivec3(floor(hv - hn * REFLECTOR_CAUSTIC_INSET));
     int ua = (axis + 1) % 3;
     int va = (axis + 2) % 3;
-    vec2 w = vec2(abs(xu[ua] - hv[ua]) + abs(xv[ua] - hv[ua]), abs(xu[va] - hv[va]) + abs(xv[va] - hv[va]));
+    vec2 hit = vec2(hv[ua], hv[va]);
     vec2 slope = vec2(toLight[ua], toLight[va]) / max(abs(toLight[axis]), REFLECTOR_MIN_COS);
-    w = max(w, discWidth * sqrt(1.0 + slope * slope));
-    bool coarse = maxOf(w) * 16.0 > REFLECTOR_CAUSTIC_FINE_MAX;
+    CausticFootprint footprint = causticFootprint(vec2(xu[ua], xu[va]) - hit, vec2(xv[ua], xv[va]) - hit, slope, discWidth);
+    float width = maxOf(footprint.width);
+    bool coarse = width * 16.0 > CAUSTIC_FINE_MAX;
     int size = coarse ? 4 : 16;
     int offset = coarse ? REFLECTOR_CAUSTIC_COARSE : REFLECTOR_CAUSTIC_HEAD;
 #ifdef REFLECTOR_CAUSTIC_PAGES
-    for (int level = REFLECTOR_CAUSTIC_RESOLUTION; level > 16; level /= 4) {
-        if (maxOf(w) * float(level) > REFLECTOR_CAUSTIC_PAGE_SPLAT_MAX) continue;
+    for (int pages = REFLECTOR_CAUSTIC_TOP_PAGES; pages > 1; pages /= 4) {
+        int level = pages * REFLECTOR_CAUSTIC_PAGE_SIDE;
+        if (width * float(level) > CAUSTIC_SPLAT_MAX) continue;
         size = level;
         break;
     }
 #endif
-    vec2 c = vec2(hv[ua] - float(cell[ua]), hv[va] - float(cell[va])) * float(size);
-    w = clamp(w * float(size), vec2(1.0), vec2(REFLECTOR_CAUSTIC_COARSE_MAX));
+    CausticRaster raster = causticRaster(footprint, hit - vec2(cell[ua], cell[va]), float(size));
     // マスの面積 (1/size^2 ブロック^2) で割って照度に
     float fixedScale = REFLECTOR_CAUSTIC_FIXED;
 #ifdef REFLECTOR_CAUSTIC_PAGES
     fixedScale /= reflectorCausticFineScale(size);
 #endif
     vec3 add = min(e * (float(size * size) * fixedScale), vec3(REFLECTOR_CAUSTIC_ADD_MAX));
+    float rounding = 0.5;
+    #if REFLECTOR_CAUSTIC_PHOTONS > 64
+    // 光子を増やすと 1 本の光束が刻み未満になる。時間で変わらない丸めで暗い光も保つ
+    rounding = float(photonSeed >> 8u) * (1.0 / 16777216.0);
+    #endif
+    if (maxOf(add) + rounding < 1.0) return;
     float directionWeight = luminance(e) * (256.0 * REFLECTOR_CAUSTIC_FIXED);
-    vec2 lo = c - 0.5 * w;
-    vec2 hi = c + 0.5 * w;
+    vec2 lo = raster.center - 0.5 * raster.width;
+    vec2 hi = raster.center + 0.5 * raster.width;
     ivec2 i0 = ivec2(floor(lo));
     ivec2 i1 = ivec2(ceil(hi)) - 1;
     ivec2 t0 = ivec2(floor(vec2(i0) / float(size)));
@@ -370,20 +367,21 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
             ivec2 start = tile * size;
             vec2 a = max(lo, vec2(start));
             vec2 b = min(hi, vec2(start + size));
-            // どのテクセルも固定小数点で 0 に丸まる足跡に、タイルの枠を使わない
-            vec2 maxShare = min(b - a, vec2(1.0)) / w;
-#if REFLECTOR_CAUSTIC_PHOTONS <= 64
-            if (maxOf(add) * maxShare.x * maxShare.y < 0.5) continue;
-#endif
+            float share = 1.0;
+            if (t0 != t1) {
+                CausticRow tileRow = causticRow(raster, vec2(a.y, b.y));
+                share = (tileRow.y.y - tileRow.y.x) * (causticRowCdf(tileRow, b.x) - causticRowCdf(tileRow, a.x));
+                if (share <= 0.0) continue;
+            }
             int base = causticClaim(tc, axis, positive);
             if (base < 0) continue;
-            vec2 share = (b - a) / w;
-            uint lum = uint(clamp(directionWeight * share.x * share.y, 1.0, 65535.0));
+            uint lum = uint(clamp(directionWeight * share, 1.0, 65535.0));
             atomicMax(lightBins.causticTiles[base + 1], (lum << 16u) | (oct.y << 8u) | oct.x);
             int tileSize = size;
             vec2 al = a - vec2(start);
             vec2 bl = b - vec2(start);
-            vec2 wl = w;
+            CausticRaster localRaster = raster;
+            localRaster.center -= vec2(start);
             vec3 amount = add;
 #ifdef REFLECTOR_CAUSTIC_PAGES
             ivec4 pages = ivec4(-1);
@@ -405,26 +403,25 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
                     float scale = float(tileSize) / float(size);
                     al *= scale;
                     bl *= scale;
-                    wl *= scale;
+                    localRaster.center *= scale;
+                    localRaster.width *= scale;
+                    localRaster.shear *= scale;
+                    localRaster.span *= scale;
                     amount = min(e * (float(tileSize * tileSize) * REFLECTOR_CAUSTIC_FIXED), vec3(REFLECTOR_CAUSTIC_ADD_MAX));
                 }
             }
 #endif
             ivec2 first = ivec2(floor(al));
             ivec2 last = ivec2(ceil(bl)) - 1;
-#if REFLECTOR_CAUSTIC_PHOTONS > 64
-            uint tileSeed = photonSeed ^ pcgHash(uint(tx) + uint(ty) * 31u + uint(axis) * 961u);
-#endif
             for (int j = first.y; j <= last.y; j++) {
-                float ob = (min(bl.y, float(j + 1)) - max(al.y, float(j))) / wl.y;
-                for (int i = first.x; i <= last.x; i++) {
-                    float oa = (min(bl.x, float(i + 1)) - max(al.x, float(i))) / wl.x;
-                    float rounding = 0.5;
-#if REFLECTOR_CAUSTIC_PHOTONS > 64
-                    // 光子を増やすと 1 本の光束が刻み未満になる。時間で変わらない丸めで暗い光も保つ
-                    rounding = float(pcgHash(tileSeed ^ uint(j * tileSize + i)) >> 8u) * (1.0 / 16777216.0);
-#endif
-                    uvec3 v = uvec3(amount * (oa * ob) + rounding);
+                CausticRow row = causticRow(localRaster, vec2(j, j + 1));
+                int left = max(first.x, int(floor(row.center - row.halfWidth)));
+                int right = min(last.x, int(ceil(row.center + row.halfWidth)) - 1);
+                uvec3 prev = causticPrefix(row, float(left), amount, rounding);
+                for (int i = left; i <= right; i++) {
+                    uvec3 next = causticPrefix(row, float(i + 1), amount, rounding);
+                    uvec3 v = next - prev;
+                    prev = next;
                     int idx = base + offset + (j * tileSize + i) * 3;
 #ifdef REFLECTOR_CAUSTIC_PAGES
                     if (tileSize > REFLECTOR_CAUSTIC_PAGE_SIDE) {
