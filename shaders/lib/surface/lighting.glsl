@@ -387,6 +387,18 @@ bool voxelHitOnScreen(vec3 hitPlayer, vec3 hitNormal, out ivec2 texel, out vec3 
     return abs(dot(scenePlayer - hitPlayer, hitNormal)) < VOXEL_SCREEN_PLANE_ABS + VOXEL_SCREEN_PLANE_REL * length(hitPlayer);
 }
 
+bool voxelScreenThroughWater(ivec2 texel, float depth, int block) {
+    if (texelFetch(depthtex0, texel, 0).r >= depth) return false;
+    vec3 n;
+    vec2 lm;
+    int frontMat;
+    decodeTranslucentData(texelFetch(colortex5, texel, 0), n, lm, frontMat);
+    if (frontMat != MAT_WATER) return false;
+    // ブロック ID は画面にはないので、不透明な地形か、葉の当たりと葉の材質が一致するかまで確かめる
+    int mat = readMaterialId(texel);
+    return mat > MAT_NONE && mat != MAT_PLANT && mat < MAT_UNDERWATER_PLANT && (mat == MAT_LEAVES) == (block == BLOCK_LEAVES);
+}
+
 /*
  * 当たりから面に沿って整数ブロックずらした点 (同じブロック・同じ面・同じテクスチャの位置) が画面に映っていればその色を、
  * 照明の近似の比 (当たり / 借りた点) で明るさだけ直して返す。ブロックのテクスチャはブロックごとに繰り返すので、
@@ -423,7 +435,7 @@ bool findVoxelBorrowPoint(vec3 hitPlayer, vec3 hitNormal, int hitBlock, bool thr
         ivec2 pt;
         vec3 pScene;
         if (!voxelHitOnScreen(p, hitNormal, pt, pScene)) continue;
-        if (throughWater && texelFetch(depthtex0, pt, 0).r >= texelFetch(depthtex1, pt, 0).r) continue;
+        if (throughWater && !voxelScreenThroughWater(pt, texelFetch(depthtex1, pt, 0).r, hitBlock)) continue;
         q = p;
         qt = pt;
     }

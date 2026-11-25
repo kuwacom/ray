@@ -8,6 +8,7 @@
 //@include "/lib/settings.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/constants.glsl"
+//@include "/lib/common/encoding.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/joint_bilateral.glsl"
@@ -71,10 +72,10 @@ const int WATER_REFRACT_RETRY = 3;             // 水の外を指した屈折を
 const float WATER_REFRACT_EDGE = 0.002;
 /*
  * 屈折の方式 D (WATER_REFRACTION_MODE 2): 上から見た水面は屈折した向きそのもので水底を探す (水底が浅く見える)
- * 画面の像は画面の端からこの幅 (UV) でボクセルの色へ溶かす。端の数行で急に切り替えると、テクスチャのある像と
- * ボクセルの近似の色の境が横の線になる
+ * 画面の像は画面の端のこの幅 (画素) で同じ交点を着色したボクセルの色へ溶かす。端の数行で急に切り替えると、
+ * テクスチャのある像とボクセルの近似の色の境が横の線になる
  */
-const float WATER_REFRACT_D_BLEND = 0.08;
+const float WATER_REFRACT_D_BLEND_PIXELS = 24.0;
 const float WATER_REFRACT_D_DISTANCE = 32.0;    // 屈折先を探す最大距離 (ブロック)。澄んだ水でも 32 で青の透過は 4 割台まで落ちる
 const float WATER_REFRACT_D_MATCH = 0.6;        // 画面の点が屈折した光線からこれ以内なら同じ屈折先 (ブロック, 距離 1 あたり 1% を足す)
 const float WATER_REFRACT_D_REF_RADIUS = 6.0;   // ボクセルの色の基準にする水底の平均を取る半径 (画素)
@@ -106,14 +107,37 @@ const int WATER_VOXEL_MISS = 0;
 const int WATER_VOXEL_HIT = 1;
 
 /*
- * 方式 D で画面の像を使う重み。屈折先 tuv がずれの向きの画面の端へ近いほど 0 (ボクセルの色) へ寄せる
- * ずれの小さい軸の端は関係しない (屈折のずれは大抵画面の下向きで、左右の端の像までぼかさないため)
+ * 方式 D で画面の像を使う重み。始点ではなく、交点が見えなくなる端までの余白で決める
+ * 画面の端の半画素では完全な標本を持たないのでボクセルの色になる
  */
-float waterRefractScreenWeight(vec2 uv, vec2 tuv) {
-    vec2 d = tuv - uv;
-    vec2 room = mix(tuv, 1.0 - tuv, step(0.0, d));
-    vec2 w = mix(vec2(1.0), saturate(room / WATER_REFRACT_D_BLEND), saturate(abs(d) / WATER_REFRACT_D_BLEND));
-    return w.x * w.y;
+float waterRefractScreenWeight(vec2 uv) {
+    return smoothstep(0.5, WATER_REFRACT_D_BLEND_PIXELS, minOf(min(uv, 1.0 - uv) * viewSize()));
+}
+
+bool waterRefractScreenHit(vec3 hitPlayer, vec3 hitNormal, ivec3 hitCell, int hitBlock, vec3 surfPlayer, vec3 dir,
+                           out vec2 uv, out ivec2 texel) {
+    vec3 hitView = playerToView(hitPlayer);
+    if (hitView.z >= -near || !voxelFaceTowardsCamera(hitPlayer, hitNormal)) return false;
+    uv = viewToScreen(hitView).xy;
+    if (any(lessThanEqual(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return false;
+    texel = ivec2(uv * viewSize());
+    float d = texelFetch(depthtex1, texel, 0).r;
+    // 深度と材質は同じテクセルで確かめ、岸やエンティティの色を補間で混ぜない
+    if (d >= 1.0 || isHandDepth(d) || !voxelScreenThroughWater(texel, d, hitBlock)) return false;
+    vec3 sceneGeo = octDecode(unpack2x8(texelFetch(colortex2, texel, 0).b));
+    if (dot(sceneGeo, hitNormal) < VOXEL_SCREEN_NORMAL_COS) return false;
+    vec2 center = (vec2(texel) + 0.5) / viewSize();
+    vec3 scenePlayer = screenToPlayer(vec3(center, d));
+    float planeErr = dot(scenePlayer - hitPlayer, hitNormal);
+    float matchDist = VOXEL_SCREEN_PLANE_ABS + VOXEL_SCREEN_PLANE_REL * length(hitPlayer);
+    if (abs(planeErr) >= matchDist) return false;
+    vec3 rel = scenePlayer - surfPlayer;
+    float along = dot(rel, dir);
+    float pixelRadius = length(texelSize() / vec2(gbufferProjection[0][0], gbufferProjection[1][1])) * -hitView.z;
+    vec3 offRay = rel - dir * along;
+    if (along <= 0.0 || dot(offRay, offRay) >= sqr(matchDist + pixelRadius)) return false;
+    // 平らな近似の面から 1/16 低い地形なども、面内の位置が同じセルなら拾う
+    return all(equal(ivec3(floor(playerToVoxel(scenePlayer - hitNormal * (planeErr + VOXEL_HIT_INSET)))), hitCell));
 }
 
 /*
@@ -124,9 +148,11 @@ float waterRefractScreenWeight(vec2 uv, vec2 tuv) {
  * (まっすぐ見た水底の像そのものを使うと、屈折先が画面に無い所が屈折していない像になる)
  * 窓内の無ヒットでも水の深さは分からないので、有限深度の画面ヒットと混ぜない
  */
-int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, float skyLm, out vec3 color, out float pathLen) {
+int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, float skyLm,
+                      out vec3 color, out float pathLen, out float excess) {
     color = vec3(0.0);
     pathLen = WATER_SKY_PATH;
+    excess = 0.0;
     // 水面のすぐ下 (水のセル) から辿る。traceVoxelRay は始点セルの部分形状だけを判定する
     vec3 o = playerToVoxel(surfPlayer + dir * (0.02 + length(surfPlayer) * 0.002));
     if (!isInVoxelVolume(o)) return WATER_VOXEL_OUTSIDE;
@@ -136,15 +162,18 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
         return isInVoxelVolume(o + dir * WATER_REFRACT_D_DISTANCE) ? WATER_VOXEL_MISS : WATER_VOXEL_OUTSIDE;
     }
     vec3 hitPlayer = voxelToPlayer(hitVoxel);
-    pathLen = distance(hitPlayer, surfPlayer);
+    ivec3 hitCell = ivec3(floor(hitVoxel - hitNormal * VOXEL_HIT_INSET));
+    pathLen = dot(hitPlayer - surfPlayer, dir);
 
     vec3 screenColor = vec3(0.0);
     float wS = 0.0;
+    vec2 hitUv;
     ivec2 hitTexel;
-    vec3 hitScene;
-    if (voxelHitOnScreen(hitPlayer, hitNormal, hitTexel, hitScene)) {
-        screenColor = hdrFromStore(texelFetch(colortex0, hitTexel, 0).rgb);
-        wS = waterRefractScreenWeight(texcoord, (vec2(hitTexel) + 0.5) / viewSize());
+    if (waterRefractScreenHit(hitPlayer, hitNormal, hitCell, hitBlock, surfPlayer, dir, hitUv, hitTexel)) {
+        vec4 s = hdrFromStore(texelFetch(colortex0, hitTexel, 0));
+        screenColor = s.rgb;
+        wS = waterRefractScreenWeight(hitUv);
+        excess = behindSparkle(s) * wS;
     }
     if (wS >= 1.0) {
         color = screenColor;
@@ -195,7 +224,8 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
         } else {
             // まっすぐ見た水底の像をそのまま使うと、屈折先が画面に無い所が屈折していない像になった
             // 像は明るさの基準にだけ使い、色はブロックの表の色を照らして作る (模様は写さない)
-            vec3 albedo = readVoxelAlbedo(readVoxelBlock(ivec3(floor(playerToVoxel(P - N * VOXEL_HIT_INSET)))), block, N);
+            ivec3 cell = i == 2 ? hitCell : ivec3(floor(playerToVoxel(P - N * VOXEL_HIT_INSET)));
+            vec3 albedo = readVoxelAlbedo(readVoxelBlock(cell), block, N);
             vec3 lit = shadeSecondaryHitReflectedFrom(E, P, N, albedo, ivec2(-1));
             if (i == 2) voxelColor = lit;
             else Efloor = lit;
