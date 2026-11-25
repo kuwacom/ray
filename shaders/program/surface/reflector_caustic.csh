@@ -102,6 +102,7 @@
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/surface/sun_shadow.glsl"
+#include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/caustic_footprint.glsl"
 #include "/lib/surface/caustic_lod.glsl"

@@ -8,10 +8,10 @@
 const float CAUSTIC_FINE_MAX = 3.0;
 const float CAUSTIC_SPLAT_MAX = 6.0;
 
-#if GLASS_CAUSTIC_MODE != 0 || REFLECTOR_GLASS_CAUSTIC_MODE != 0
 // 点光源を増やしても天体と同じ密度を繰り返さないよう、1 辺を半分にする
 const uint CAUSTIC_POINT_GRID_DIVISOR = 2u;
 
+#if GLASS_CAUSTIC_MODE != 0 || REFLECTOR_GLASS_CAUSTIC_MODE != 0
 uint glassCausticPhotonSide(float distance, const int mode) {
     const float fineRange = 8.0;
     // 反射と透過のガラスは同じ面模様を使う。テクスチャの細い枠がある場合だけ格子を増やす

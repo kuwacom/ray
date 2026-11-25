@@ -39,6 +39,7 @@
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/material.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
+//@include "/lib/surface/water_self.glsl"
 
 #ifdef REFLECTOR_LIGHT
 
@@ -659,7 +660,7 @@ LightInstance reflectorCandidate(int bin, int slot) {
 }
 #endif
 
-#if (defined REFLECTOR_CAUSTIC_LAMPS && !defined REFLECTOR_LIGHT_LITE) || (defined GLASS_CAUSTIC_LAMPS && defined GLASS_CAUSTIC_LAMP_WRITER)
+#if (defined REFLECTOR_CAUSTIC_LAMPS && !defined REFLECTOR_LIGHT_LITE) || (defined GLASS_CAUSTIC_LAMPS && defined GLASS_CAUSTIC_LAMP_WRITER) || (defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS)
 // 光子を出す設置光源を選ぶ時に見るビンの先頭の枠の数
 const int REFLECTOR_CAUSTIC_LAMP_CANDIDATES = 8;
 
@@ -667,7 +668,7 @@ const int REFLECTOR_CAUSTIC_LAMP_CANDIDATES = 8;
  * 反射体のセル cell の光子を出す設置光源: セルのビン (bin) の先頭 REFLECTOR_CAUSTIC_LAMP_CANDIDATES 個のうち、
  * セルの中心での明るさ x 減衰の上位 REFLECTOR_CAUSTIC_LIGHTS 個の枠の番号 (無ければ -1)。
  * ビンの順はビン全体 (8 ブロック) から見た重要度なので、先頭をそのまま使うと、数が 1 の時に隣の反射体のそばの光源を取りうる。
- * 反射は光子 (deferred_c) と平面 (reflectorCausticLamp) が同じ関数で選ぶので、二重にも抜けにもならない。透過の光子 (deferred8) にも使う
+ * 反射は光子 (deferred_c) と平面 (reflectorCausticLamp) が同じ関数で選ぶので、二重にも抜けにもならない。透過・水面の光子にも使う
  */
 void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_CAUSTIC_LIGHTS]) {
     bin = lightBinIndex(cell);
@@ -677,9 +678,16 @@ void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_
         weights[j] = 0.0;
     }
     vec3 center = vec3(cell) + 0.5;
+#if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
+    // 水平方向の受光面より下にある光源に上位枠を使わない
+    center.y = float(cell.y) + WATER_SELF_SURFACE;
+#endif
     uint n = min(lightBinCount(bin), uint(REFLECTOR_CAUSTIC_LAMP_CANDIDATES));
     for (uint k = 0u; k < n; k++) {
         LightInstance L = lightBinLight(bin, k);
+#if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
+        if (L.posRadius.y <= center.y) continue;
+#endif
         float w = luminance(L.colorSize.rgb) * lightFalloff(distance(L.posRadius.xyz, center), L.posRadius.w);
         int ci = int(k);
         for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
@@ -693,6 +701,30 @@ void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_
             }
         }
     }
+}
+#endif
+
+#if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
+const int WATER_REFLECT_LAMP_SLOTS = REFLECTOR_CAUSTIC_LIGHTS + REFLECTOR_HANDS;
+
+int waterReflectLamps(ivec3 cell, out LightInstance lamps[WATER_REFLECT_LAMP_SLOTS], out uint hands) {
+    hands = 0u;
+    if (REFLECTOR_BLOCKLIGHT_STRENGTH <= 0.0) return 0;
+    int bin;
+    int slots[REFLECTOR_CAUSTIC_LIGHTS];
+    reflectorCausticLampSlots(cell, bin, slots);
+    int count = 0;
+    for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
+        if (slots[j] >= 0) lamps[count++] = lightBinLight(bin, uint(slots[j]));
+    }
+    vec3 center = vec3(cell) + vec3(0.5, WATER_SELF_SURFACE, 0.5);
+    for (int j = 0; j < REFLECTOR_HANDS; j++) {
+        LightInstance lamp = reflectorHandLight(j == 0);
+        if (maxOf(lamp.colorSize.rgb) <= 0.0 || lamp.posRadius.y <= center.y || distance(lamp.posRadius.xyz, center) >= lamp.posRadius.w) continue;
+        hands |= 1u << uint(count);
+        lamps[count++] = lamp;
+    }
+    return count;
 }
 #endif
 

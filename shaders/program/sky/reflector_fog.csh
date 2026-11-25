@@ -101,6 +101,7 @@
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
 #include "/lib/surface/sun_shadow.glsl"
+#include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/sky/reflector_fog.glsl"
 // END GENERATED includes

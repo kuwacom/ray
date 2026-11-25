@@ -123,7 +123,7 @@ in vec2 texcoord;
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 outColor;
 
-#if DEBUG_VIEW == 14 || (DEBUG_VIEW == 15 && defined REFLECTOR_CAUSTIC)
+#if DEBUG_VIEW == 14 || (DEBUG_VIEW == 15 && defined CAUSTIC_TILE_BUFFER)
 // 字の 1 画素単位の位置 p (左下が原点) に、v を右詰め 6 桁で書いた時の点 (上の桁の 0 は書かない)
 const int DEBUG_NUMBER_DIGITS = 6;
 bool debugNumberDot(ivec2 p, uint v) {
@@ -210,21 +210,34 @@ vec3 debugView(ivec2 texel, vec3 color) {
         if (debugNumberDot(ivec2(q.x - 2, q.y - (top - 7 * (r + 1))), stats[r])) return vec3(1.0);
     }
     return heat;
-#elif DEBUG_VIEW == 15 && defined REFLECTOR_CAUSTIC
-    // 候補数・実効範囲・タイル超過を分けて、少数でも距離で平面になる場合を見分ける
-    uint stats[3] = uint[3](lightBins.causticList[REFLECTOR_CAUSTIC_COUNT], lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF],
-                           lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW]);
+#elif DEBUG_VIEW == 15 && defined CAUSTIC_TILE_BUFFER
     float scale = 2.0 * max(floor(viewHeight / CAMERA_INFO_SCALE_HEIGHT), 1.0);
     ivec2 q = ivec2(floor(gl_FragCoord.xy / scale));
     int top = int(floor(viewHeight / scale));
+#ifdef REFLECTOR_CAUSTIC
+    // 候補数・実効範囲・タイル超過を分けて、少数でも距離で平面になる場合を見分ける
+    uint stats[3] = uint[3](lightBins.causticList[REFLECTOR_CAUSTIC_COUNT], lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF],
+                           lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW]);
     for (int r = 0; r < 3; r++) {
         if (debugNumberDot(ivec2(q.x - 2, q.y - (top - 7 * (r + 1))), stats[r])) return vec3(1.0);
     }
+#endif
 #ifdef GLASS_CAUSTIC
     // 透過側の候補とタイル超過は右列。反射側とは別の枠を使うので、超過した列だけ紫にする
     uint glassOverflow = lightBins.causticList[GLASS_CAUSTIC_OVERFLOW];
     if (debugNumberDot(ivec2(q.x - 30, q.y - (top - 7)), lightBins.causticList[GLASS_CAUSTIC_COUNT])) return vec3(1.0);
     if (debugNumberDot(ivec2(q.x - 30, q.y - (top - 14)), glassOverflow)) return glassOverflow != 0u ? vec3(1.0, 0.0, 0.85) : vec3(1.0);
+#endif
+#ifdef WATER_REFLECT
+    // 水の候補数、取れた枠と超過を分けて、セル上限と受光枠の不足を見分ける
+    uint waterCandidates = lightBins.waterReflectList[WATER_REFLECT_COUNT];
+    #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    waterCandidates += lightBins.waterReflectList[WATER_REFLECT_FAR_COUNT];
+    #endif
+    uint waterOverflow = lightBins.waterReflectList[WATER_REFLECT_OVERFLOW];
+    if (debugNumberDot(ivec2(q.x - 58, q.y - (top - 7)), waterCandidates)) return vec3(1.0);
+    if (debugNumberDot(ivec2(q.x - 58, q.y - (top - 14)), lightBins.waterReflectList[WATER_REFLECT_CLAIMS])) return vec3(1.0);
+    if (debugNumberDot(ivec2(q.x - 58, q.y - (top - 21)), waterOverflow)) return waterOverflow != 0u ? vec3(1.0, 0.0, 0.85) : vec3(1.0);
 #endif
     return color;
 #else
