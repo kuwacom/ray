@@ -113,7 +113,6 @@ const ivec3 workGroups = ivec3(4, 3, 64);
 const float GLASS_CAUSTIC_PATH = 16.0;
 const float GLASS_CAUSTIC_FADE = 4.0;
 const float GLASS_CAUSTIC_RAY_INSET = 0.001;
-const float GLASS_CAUSTIC_FINE_RANGE = 8.0;
 const uint GLASS_PHOTON_GROUP_SIDE = 16u;
 shared uint glassSourceCode;
 shared int glassSourceCutoff;
@@ -403,11 +402,7 @@ void main() {
     if (lightBins.glassSpriteScale[sprite] == 0u) return;
 #endif
     float distance = reflectorCausticSourceDistance(cell);
-#if GLASS_CAUSTIC_MODE == 1
-    uint groups = distance < GLASS_CAUSTIC_FINE_RANGE ? 4u : 2u;
-#else
-    uint groups = distance < GLASS_CAUSTIC_FINE_RANGE ? 2u : 1u;
-#endif
+    uint groups = glassCausticPhotonSide(distance, GLASS_CAUSTIC_MODE) / GLASS_PHOTON_GROUP_SIDE;
     if (gl_WorkGroupID.x >= groups * groups) return;
     float cutoff = float(glassSourceCutoff);
     float weight = 1.0 - smoothstep(max(cutoff - GLASS_CAUSTIC_FADE, 0.0), cutoff, distance);

@@ -11,6 +11,13 @@ const float CAUSTIC_SPLAT_MAX = 6.0;
 #if GLASS_CAUSTIC_MODE != 0 || REFLECTOR_GLASS_CAUSTIC_MODE != 0
 // 点光源を増やしても天体と同じ密度を繰り返さないよう、1 辺を半分にする
 const uint CAUSTIC_POINT_GRID_DIVISOR = 2u;
+
+uint glassCausticPhotonSide(float distance, const int mode) {
+    const float fineRange = 8.0;
+    // 反射と透過のガラスは同じ面模様を使う。テクスチャの細い枠がある場合だけ格子を増やす
+    uint nearSide = mode == 1 ? 64u : 32u;
+    return distance < fineRange ? nearSide : nearSide / 2u;
+}
 #endif
 
 // 線 (o, d) と軸 a の面 (座標 plane) の交点。平行か後ろなら遠くの点 (足跡が粗い段の上限になる)
