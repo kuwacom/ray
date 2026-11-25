@@ -23,6 +23,9 @@
 //@include "/lib/surface/surface_lights.glsl"
 //@include "/lib/common/polarizer.glsl"
 //@include "/lib/surface/reflector_glint.glsl"
+//@include "/lib/surface/reflector_store.glsl"
+//@include "/lib/surface/reflector_caustic.glsl"
+//@include "/lib/buffers/slots.glsl"
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_light.glsl"
     //@include "/lib/light/firework_shadow.glsl"
@@ -117,6 +120,9 @@
 #include "/lib/light/light.glsl"
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/reflector_glint.glsl"
+#include "/lib/surface/reflector_store.glsl"
+#include "/lib/light/reflector_near.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
@@ -288,6 +294,86 @@ const float SPARKLE_TEXEL_SIZE = 1.0 / 16.0;
  * 磨いた面 (MAT_GLOSSY の滑らかさ 0.72-0.87) と宝石 (0.93) は照り返しの芯がはっきり出るので対象
  */
 const vec2 BLOCK_SPECULAR_TRACE_ROUGHNESS = vec2(0.4, 0.55);
+#ifdef REFLECTOR_CAUSTIC
+// 代表方向で照度を戻すのは鏡面だけ。かすめ角で割りすぎると鏡面のピークが跳ねる
+const float REFLECTOR_CAUSTIC_SPECULAR_MIN_COS = 0.2;
+#endif
+
+#ifdef REFLECTOR_LIGHT
+LightSample reflectorReadCore(ivec2 texel, vec3 playerPos, vec3 geoNormal) {
+    LightSample light;
+    light.irradiance = vec3(0.0);
+    light.direction = geoNormal;
+    light.angularSize = REFLECTOR_IMAGE_ANGULAR_SIZE;
+    #if GI_RES == 1
+    vec4 tap = texelFetch(TEX_REFLECTOR_LIGHT, texel, 0);
+    light.irradiance = hdrFromStore(tap.rgb);
+    if (tap.a > 0.0) light.direction = reflectorDirDecode(tap.a);
+    #else
+    // 半解像度の最近傍では斜めの反射帯の縁が 2x2 で段になる。実際の標本位置に合わせ、別の面を混ぜない
+    const float receiverPlaneTolerance = 0.02;
+    ivec2 screen = ivec2(viewSize());
+    ivec2 jitter = lowResOffset(frameCounter);
+    vec2 p = 0.5 * vec2(texel - jitter);
+    ivec2 p0 = ivec2(floor(p));
+    // このテクスチャは全解像度の左下に半解像度の結果を持つ。明かりのない画素では方向の 4 タップだけを一度に読む
+    vec2 gatherUv = vec2(p0 + 1) / vec2(textureSize(TEX_REFLECTOR_LIGHT, 0));
+    if (!any(greaterThan(textureGather(TEX_REFLECTOR_LIGHT, gatherUv, 3), vec4(0.0)))) return light;
+    vec2 f = fract(p);
+    // 受け面の平面を NDC へ移し、タップごとに位置を再構成せず同じ面かを調べる
+    mat4 invProj = gbufferProjectionInverse;
+    vec4 planeView = vec4(transpose(mat3(gbufferModelViewInverse)) * geoNormal,
+                          dot(gbufferModelViewInverse[3].xyz - playerPos, geoNormal));
+    vec4 planeNdc = planeView * invProj;
+    float weight = 0.0;
+    vec3 sumDir = vec3(0.0);
+    for (int k = 0; k < 4; k++) {
+        float w = ((k & 1) == 0 ? 1.0 - f.x : f.x) * (k < 2 ? 1.0 - f.y : f.y);
+        if (w <= 0.0) continue;
+        ivec2 cell = clamp(p0 + ivec2(k & 1, k >> 1), ivec2(0), (screen - 1) / 2);
+        ivec2 src = min(cell * 2 + jitter, screen - 1);
+        if (src != texel) {
+            float depth = texelFetch(depthtex1, src, 0).r;
+            if (depth >= 1.0 || isHandDepth(depth)) continue;
+            vec2 uv = (vec2(src) + 0.5) / vec2(screen);
+            vec4 ndc = vec4(removeTaaJitter(uv) * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+            float invW = dot(vec2(invProj[2].w, invProj[3].w), ndc.zw);
+            if (abs(dot(planeNdc, ndc)) > receiverPlaneTolerance * abs(invW)) continue;
+        }
+        weight += w;
+        vec4 tap = texelFetch(TEX_REFLECTOR_LIGHT, cell, 0);
+        if (tap.a <= 0.0) continue;
+        vec3 rgb = tap.rgb * w;
+        light.irradiance += rgb;
+        sumDir += luminance(rgb) * reflectorDirDecode(tap.a);
+    }
+    if (weight > 0.0) light.irradiance = hdrFromStore(light.irradiance / weight);
+    if (dot(sumDir, sumDir) > 0.0) light.direction = normalize(sumDir);
+    #endif
+    return light;
+}
+#endif
+
+#if defined REFLECTOR_CAUSTIC && DEBUG_VIEW == 15
+vec3 reflectorDebugColor(ivec2 texel, vec3 pos, vec3 n) {
+    vec3 vox = playerToVoxel(pos);
+    ivec3 cell = reflectorCausticCell(vox, n);
+    int kind = isInVoxelVolume(cell) ? reflectorKind(fetchVoxelBlockId(cell)) : REFLECTOR_KIND_NONE;
+    if (kind != REFLECTOR_KIND_NONE) {
+        vec3 flatOnly = vec3(1.0, 0.36, 0.02);
+        if (REFLECTOR_SUN_STRENGTH <= 0.0 || !reflectorCausticKind(kind)) return vec3(0.15, 0.35, 1.0);
+        if (lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] != 0u) return vec3(1.0, 0.0, 0.85);
+        float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
+        float realWeight = cutoff > 0.0 ? reflectorCausticSourceWeight(cell, cutoff) : 0.0;
+        return mix(flatOnly, vec3(0.02, 0.8, 0.13), realWeight);
+    }
+    vec3 dir;
+    float realLight = luminance(reflectorCausticAt(vox, n, dir));
+    LightSample planar = reflectorReadCore(texel, pos, n);
+    float flatLight = luminance(planar.irradiance) * max(0.0, dot(planar.direction, n));
+    return vec3(0.018) + 0.8 * vec3(saturate(flatLight), saturate(realLight * (REFLECTOR_STRENGTH * REFLECTOR_SUN_STRENGTH)), 0.0);
+}
+#endif
 
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
@@ -313,6 +399,10 @@ void main() {
      * 自分の影になっていた (動いて TAA の履歴が効かない時にだけ 1 フレーム見える)
      */
     vec3 playerPos = viewToPlayer(screenToView(vec3(removeTaaJitter(texcoord), fixHandDepth(depth))));
+#if defined REFLECTOR_CAUSTIC && DEBUG_VIEW == 15
+    outColor = vec4(hdrToStore(hand ? vec3(0.018) : reflectorDebugColor(texel, playerPos, g.geoNormal)), 1.0);
+    return;
+#endif
     vec3 V = -normalize(playerPos);
     float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
     SurfacePoint sp = surfacePoint(playerPos, g.normal);
@@ -397,6 +487,36 @@ void main() {
     SurfaceLights S = gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_BLOCK_SPECULAR);
     int blockSpecCount = plant ? 0 : S.blockSpecCount;
     for (int j = 0; j < blockSpecCount; j++) directSpecular(m, g.normal, V, S.blockSpec[j], puddleVar, SPECULAR_BLOCK_STRENGTH, specSum);
+#ifdef REFLECTOR_LIGHT
+    /*
+     * 反射体の反射光の芯 (deferred10_a、lib/surface/reflector_store.glsl)。ほかの光源と同じく向きを持つ光として拡散と鏡面で受ける。
+     * 金属・鉱物 (拡散がほぼ 0) も鏡面で明るくなり、キラキラ (REFLECTOR_GLINT) と白飛びの受け渡し (ブルーム) にも乗る。植物は向きによらない拡散だけ
+     */
+    if (!hand) {
+        LightSample mirrored = reflectorReadCore(texel, playerPos, g.geoNormal);
+        if (maxOf(mirrored.irradiance) > 0.0) {
+            if (plant) color += evalDiffuseIrradiance(m, mirrored.irradiance * PLANT_LIGHT_NDOTL);
+            else color += directLight(m, g.normal, V, mirrored, puddleVar, 1.0, 1.0, 1.0, specSum);
+        }
+#ifdef REFLECTOR_CAUSTIC
+        if (!isEntityMaterial(g.materialId) && g.materialId != MAT_BLOCK_ENTITY) {
+            // 半解像度の芯に混ぜると、細い筋がフレームごとの読み取り位置の違いで点滅する
+            LightSample caustic;
+            vec3 e = reflectorCausticAt(playerToVoxel(playerPos), g.geoNormal, caustic.direction);
+            if (maxOf(e) > 0.0) {
+                e *= L.celestial.irradiance * (REFLECTOR_STRENGTH * REFLECTOR_SUN_STRENGTH);
+                color += evalDiffuseIrradiance(m, e);
+                float ndl = dot(g.geoNormal, caustic.direction);
+                if (!plant && ndl > 0.0) {
+                    caustic.irradiance = e / max(ndl, REFLECTOR_CAUSTIC_SPECULAR_MIN_COS);
+                    caustic.angularSize = REFLECTOR_IMAGE_ANGULAR_SIZE;
+                    directSpecular(m, g.normal, V, caustic, puddleVar, 1.0, specSum);
+                }
+            }
+        }
+#endif
+    }
+#endif
 
     // 環境光 (空・ブロックライト・GI)
     float ao = g.ao * indirect.a;

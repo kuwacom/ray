@@ -1,5 +1,8 @@
 /*
- * deferred10_a (compute): 反射体の反射光 (lib/surface/reflector_light.glsl、REFLECTOR_LIGHT) を GI の生値 giRawImg に足す
+ * deferred10_a (compute): 反射体の反射光 (lib/surface/reflector_light.glsl、REFLECTOR_LIGHT)。平らな鏡の経路 (芯) は光の向きと照度で
+ * TEX_REFLECTOR_LIGHT (lib/surface/reflector_store.glsl) に書いて deferred30 が光源と同じく受ける。
+ * 金属・鉱物のコースティクスの一次は deferred30 がタイルから読み、ここでは照り返しだけ GI の生値 giRawImg に足す
+ * (乱数の標本なので GI のデノイズと時間の蓄積で平均する)
  * surface モジュール (lib/surface)
  *
  * deferred10 (gi_raw.csh) と同じ画素・同じ乱数 (giRayNoise)・同じ作業グループ (照り返しのチェッカー) で求めるので、1 本で求めた時と同じ値になる
@@ -8,8 +11,10 @@
  */
 // このプログラムで読み書きする image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_GI_RAW
+#define IMG_BLOCKLIGHT_RAW
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/gbuffer.glsl"
+//@include "/lib/common/jitter.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/transforms.glsl"
@@ -18,6 +23,8 @@
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/material.glsl"
 //@include "/lib/surface/reflector_light.glsl"
+//@include "/lib/surface/reflector_store.glsl"
+//@include "/lib/surface/reflector_caustic.glsl"
 //@include "/lib/light/reflector_near.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel_read.glsl"
@@ -44,6 +51,7 @@
 #include "/lib/common/color.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
+#include "/lib/common/jitter.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/common/voxel_space.glsl"
@@ -105,6 +113,8 @@
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/brdf.glsl"
 #include "/lib/surface/reflector_light.glsl"
+#include "/lib/surface/reflector_store.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -131,18 +141,28 @@ const int REFLECTOR_BOUNCE_NOISE_OFFSET = 64;
 
 /*
  * 反射光の経路 (ほかの光の照り返しと同じ扱い)
- * 回 0: 着色点が受ける反射光 (全部の経路)
+ * 回 0: 着色点が受ける反射光。平らな鏡の経路 (芯) は全部求めて core に光の向きと照度で返す (deferred30 が光源と同じく受ける)
  * 回 1 以降 (REFLECTOR_BOUNCE): 前の点から余弦分布のボクセルのレイを 1 本飛ばし、当たった面が受ける反射光 x その面のアルベドを照り返しとして足す。
- *   当たった面の経路は 1 つだけ乱数で選ぶ (時間の蓄積で平均)。照り返しは GI と同じ強さと色の調整 (GI_EFFECTIVE_STRENGTH、giBounceGrade、giSkyBounceAlbedo) を受ける
- *   SSGI / ボクセル RT で画面に映る当たりは、GI の多重反射の履歴 (反射光込み) が照り返すので数えない
+ *   当たった面の経路は向きの上で届くものから重みで 1 つ選ぶ (時間の蓄積で平均)。照り返しは GI と同じ強さと色の調整 (GI_EFFECTIVE_STRENGTH、giBounceGrade、giSkyBounceAlbedo) を受ける
+ *   芯は GI の多重反射の履歴に入らないので、SSGI / ボクセル RT で画面に映る当たりもここで数える。
+ *   コースティクスは当たった面のタイルを引く (反射光が実際に積もった所だけが光る)
  * 鏡 2 枚の経路 (REFLECTOR_REREFLECT) も 1 回と数え、回数 (REFLECTOR_BOUNCES) の残りがある所だけ求める
  * 経路の評価は 1 つのループの 1 か所で呼び、重い関数の展開を 1 つにする
+ * coreIrr / coreDir: 芯の光源の向きに垂直な照度と、明るさで重みを付けた光の来る向きの和
  */
-vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise) {
-    ReflectorReceiver r = reflectorSurface(playerToVoxel(originPlayer), N, skipStart, -1.0);
+vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, bool terrain, vec4 noise, out vec3 coreIrr, out vec3 coreDir) {
+    coreIrr = vec3(0.0);
+    coreDir = vec3(0.0);
+    ReflectorReceiver r = reflectorSurface(playerToVoxel(voxelRayOrigin(originPlayer, N)), N, skipStart, -1.0);
     // 近くに反射体が無ければ照り返しの先も受けない (印の範囲は届く距離より 1 ビン広い)。照り返しのレイを飛ばさない
     if (!reflectorNear(r.xVox)) return vec3(0.0);
-    r.chainPick = noise.w;
+    r.split = true;
+#ifdef REFLECTOR_CAUSTIC
+    vec3 causticSun = getCelestialLight().irradiance * (REFLECTOR_STRENGTH * REFLECTOR_SUN_STRENGTH);
+    bool causticAvailable = reflectorCausticAvailable();
+    vec3 xs = playerToVoxel(originPlayer);
+    r.causticReceiver = terrain && causticAvailable && reflectorCausticSurface(xs, N, reflectorCausticCell(xs, N)) >= 0;
+#endif
     vec3 direct = vec3(0.0);
     vec3 bounce = vec3(0.0);
     vec3 throughput = vec3(1.0);
@@ -153,22 +173,28 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, vec4 noise)
     int hops = ((gl_WorkGroupID.x + gl_WorkGroupID.y + uint(frameCounter)) & 1u) == 0u ? REFLECTOR_HOPS : 0;
     for (int hop = 0; hop <= REFLECTOR_HOPS; hop++) {
         vec3 e = throughput * reflectorLightAt(r, hop < REFLECTOR_BOUNCES ? 2 : 1);
-        if (hop == 0) direct = e;
-        else bounce += e;
+        if (hop == 0) {
+            direct = e;
+            coreIrr = reflectorCoreIrradiance;
+            coreDir = reflectorCoreDirection;
+        } else {
+            bounce += e;
+        }
         if (hop >= hops) break;
         vec3 dir = tbnFromNormal(r.N) * cosineHemisphere(fract(noise.xy + r2Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + hop)));
         vec3 hv, hn;
         int hb;
         if (!traceVoxelRay(r.xVox, dir, REFLECTOR_BOUNCE_DISTANCE, hv, hn, hb)) break;
         vec3 hp = voxelToPlayer(hv);
-#if GI_MODE == 2 || GI_MODE == 3
-        ivec2 t;
-        vec3 sp;
-        if (hop == 0 && GI_MULTI_BOUNCE > 0.0 && voxelHitOnScreen(hp, hn, t, sp)) break;
-#endif
         throughput *= giSkyBounceAlbedo(readVoxelAlbedo(readVoxelBlock(ivec3(floor(hv - hn * VOXEL_HIT_INSET))), hb, hn));
+#ifdef REFLECTOR_CAUSTIC
+        vec3 causticDir;
+        bounce += throughput * reflectorCausticAt(hv, hn, causticDir) * causticSun;
+#endif
         r = reflectorSurface(playerToVoxel(voxelRayOrigin(hp, hn)), hn, TRACE_ENTITY_SKIP_START, fract(noise.z + r1Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + hop)));
-        r.chainPick = fract(noise.w + r1Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + REFLECTOR_HOPS + hop));
+#ifdef REFLECTOR_CAUSTIC
+        r.causticReceiver = causticAvailable && reflectorCausticFullBlock(hb);
+#endif
     }
     return direct + giBounceGrade(bounce) * (GI_EFFECTIVE_STRENGTH * REFLECTOR_BOUNCE_SPLIT);
 }
@@ -186,18 +212,30 @@ void main() {
     ivec2 texel = min(low * 2 + lowResOffset(frameCounter), screen - 1);
 #endif
     if (any(greaterThanEqual(low, lowSize))) return;
+    // 芯は deferred30 が全部の画素で読むので、空・手・反射光の無い画素にも毎フレーム 0 を書く (枠は deferred1 のブロックライトの生値と共用)
+    vec4 core = vec4(0.0);
     // 空と手は deferred10 が 0 を書いている
     float depth = texelFetch(depthtex1, texel, 0).r;
-    if (depth >= 1.0 || isHandDepth(depth)) return;
-    vec2 uv = (vec2(texel) + 0.5) / viewSize();
-    vec3 playerPos = viewToPlayer(screenToView(vec3(uv, depth)));
-    GBufferData g = readGBuffer(texel);
-    // 鏡像の光はレイの方式の補正を受けない (反射率と設定の強さだけで決まる)
-    // エンティティの表面は自分の体で遮らないよう、光源の影 (deferred1) と同じく無視する区間を長くする
-    float skip = isEntityMaterial(g.materialId) || g.materialId == MAT_BLOCK_ENTITY ? TRACE_ENTITY_SKIP_START_ENTITY : TRACE_ENTITY_SKIP_START;
-    vec3 refl = reflectorLightPaths(voxelRayOrigin(playerPos, g.geoNormal), g.geoNormal, skip, giRayNoise(low));
-    if (maxOf(refl) <= 0.0) return;
-    vec4 raw = hdrFromStore(imageLoad(STORE_GI_RAW, low));
-    imageStore(STORE_GI_RAW, low, vec4(hdrToStore(max(raw.rgb + refl, 0.0)), raw.a));
+    if (depth < 1.0 && !isHandDepth(depth)) {
+        vec2 uv = (vec2(texel) + 0.5) / viewSize();
+        // タイルを読む deferred30 と同じ面の点に戻さないと、軸面の判定がずれて平面光が重なる
+        vec3 playerPos = viewToPlayer(screenToView(vec3(removeTaaJitter(uv), depth)));
+        GBufferData g = readGBuffer(texel);
+        // 鏡像の光はレイの方式の補正を受けない (反射率と設定の強さだけで決まる)
+        // エンティティの表面は自分の体で遮らないよう、光源の影 (deferred1) と同じく無視する区間を長くする
+        bool terrain = !isEntityMaterial(g.materialId) && g.materialId != MAT_BLOCK_ENTITY;
+        float skip = terrain ? TRACE_ENTITY_SKIP_START : TRACE_ENTITY_SKIP_START_ENTITY;
+        vec3 coreIrr, coreDir;
+        vec3 refl = reflectorLightPaths(playerPos, g.geoNormal, skip, terrain, giRayNoise(low), coreIrr, coreDir);
+        if (maxOf(coreIrr) > 0.0) {
+            float len = length(coreDir);
+            core = vec4(hdrToStore(coreIrr), reflectorDirEncode(len > 0.0 ? coreDir / len : g.geoNormal));
+        }
+        if (maxOf(refl) > 0.0) {
+            vec4 raw = hdrFromStore(imageLoad(STORE_GI_RAW, low));
+            imageStore(STORE_GI_RAW, low, vec4(hdrToStore(max(raw.rgb + refl, 0.0)), raw.a));
+        }
+    }
+    imageStore(STORE_REFLECTOR_LIGHT, low, core);
 #endif
 }

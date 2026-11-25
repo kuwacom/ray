@@ -3,15 +3,17 @@
  * 印はボクセルの窓の 8 ブロック格子 (floodfill の作業グループ) のビンごとの 1 bit (lightBins.reflectorNearBits)。毎フレーム作り直すのでワールドにそろえない。floodfill (program/light/floodfill.csh) が、反射体のあるビンから
  * REFLECTOR_NEAR_RADIUS ビンの範囲に付け、反射光を受ける点 (lib/surface/reflector_light.glsl) は自分のビンの bit だけを見て、0 なら面を探さない
  * 反射体の無い所 (平地・洞窟) で、受ける点ごとに太陽の 5 面・ブロックライトの鏡像の面を最大 REFLECTOR_DISTANCE 枚引いていた分を外す
- * 2 組目 (REFLECTOR_NEAR_SET 語の後ろ) は金属・鉱物のブロックのあるビンの周り 1 ビンの印。リアルな模様で反射体の無い壁の面に当たった時、
- * 隣の金属・鉱物から広がる光 (周り 3x3 のブロック) が無いと分かる所は、面探しを壁で止める (広がりの 3x3 を読まない)
- * 3 組目 (2 x REFLECTOR_NEAR_SET 語の後ろ) は反射体の、4 組目は金属・鉱物のあるビンそのもの。floodfill が 1 組目・2 組目を付けるのをビンごとに 1 回にするだけ
+ * 2 組目 (REFLECTOR_NEAR_SET 語の後ろ) は光子のタイルを補間できるビンの印。タイルを書いた所だけ印を付け、光路が長くても空の面を探さない
+ * 3 組目 (2 x REFLECTOR_NEAR_SET 語の後ろ) は反射体のあるビンそのもの。floodfill が 1 組目を付けるのをビンごとに 1 回にするだけ
+ * 4 組目は SSBO 内の配置を変えないための予約枠
  * frame_begin.csh が毎フレーム 0 に戻す
  */
 #ifndef LIGHT_REFLECTOR_NEAR_GLSL
 #define LIGHT_REFLECTOR_NEAR_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
+//@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/ids/block_ids.glsl"
@@ -52,10 +54,47 @@ const int REFLECTOR_NEAR_LIGHT_REACH = 32;
  */
 const int REFLECTOR_NEAR_REACH = REFLECTOR_DISTANCE > REFLECTOR_NEAR_LIGHT_REACH ? REFLECTOR_DISTANCE : REFLECTOR_NEAR_LIGHT_REACH;
 const int REFLECTOR_NEAR_RADIUS = (REFLECTOR_NEAR_REACH + REFLECTOR_NEAR_BIN - 1) / REFLECTOR_NEAR_BIN + 1;
+#if defined WORLD_OVERWORLD && REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN) && defined REFLECTOR_SUN
+/*
+ * リアルな模様: 金属・鉱物の太陽の反射光を、面のテクセルごとの傾きで光の側から積むコースティクス (lib/surface/reflector_caustic.glsl)。
+ * floodfill がカメラから REFLECTOR_CAUSTIC_RANGE ブロック以内の金属・鉱物のセルを一覧 (lightBins.causticList) に足す
+ */
+#define REFLECTOR_CAUSTIC
+// カメラと反射体の距離は登録の予算。光路長までこの範囲に縛ると、少数の反射体でも離れた受け面だけ平面になる
+const float REFLECTOR_CAUSTIC_DISTANCE = float(REFLECTOR_DISTANCE);
+const float REFLECTOR_CAUSTIC_FADE = 4.0;
+
+bool reflectorCausticKind(int kind) {
+#ifdef REFLECTOR_METAL_PATTERN
+    if (kind == REFLECTOR_KIND_METAL) return true;
+#endif
+#ifdef REFLECTOR_GEM_PATTERN
+    if (kind == REFLECTOR_KIND_GEM) return true;
+#endif
+    return false;
+}
+
+float reflectorCausticSourceDistance(ivec3 cell) {
+    return maxOf(abs(vec3(cell - VOXEL_HALF) + 0.5 - getCameraFract()));
+}
+
+float reflectorCausticSourceWeight(ivec3 cell, float cutoff) {
+    return 1.0 - smoothstep(max(cutoff - REFLECTOR_CAUSTIC_FADE, 0.0), cutoff, reflectorCausticSourceDistance(cell));
+}
+
+float reflectorCausticPathWeight(float distance) {
+    return 1.0 - smoothstep(REFLECTOR_CAUSTIC_DISTANCE - REFLECTOR_CAUSTIC_FADE, REFLECTOR_CAUSTIC_DISTANCE, distance);
+}
+
+bool reflectorCausticAvailable() {
+    // タイルが足りない場合は同じ面の中で欠けた箇所だけ平面を足さない (REFLECTOR_CAUSTIC_TILES)
+    return lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] > 0u && lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] == 0u;
+}
+#endif
 
 int reflectorNearWord(ivec3 b) { return (b.z * REFLECTOR_NEAR_GRID.y + b.y) * REFLECTOR_NEAR_ROW_WORDS + (b.x >> 5); }
 
-// 印の組 set (0 = 近くに反射体、1 = 近くに金属・鉱物) のセルのビンの bit。体積の外のセルは端のビン
+// 印の組 set (0 = 近くに反射体、1 = 補間できる光子タイル) のセルのビンの bit。体積の外のセルは端のビン
 bool reflectorNearBit(ivec3 cell, int set) {
     ivec3 b = clamp(cell / REFLECTOR_NEAR_BIN, ivec3(0), REFLECTOR_NEAR_GRID - 1);
     return ((lightBins.reflectorNearBits[set * REFLECTOR_NEAR_SET + reflectorNearWord(b)] >> uint(b.x & 31)) & 1u) != 0u;
@@ -64,8 +103,8 @@ bool reflectorNearBit(ivec3 cell, int set) {
 // 受ける点 (ボクセル空間) のビンの近くに反射体があるか
 bool reflectorNear(vec3 xVox) { return reflectorNearBit(ivec3(floor(xVox)), 0); }
 
-// セルの周り 1 ブロックに金属・鉱物のブロックがありうるか
-bool reflectorSpreadNear(ivec3 cell) { return reflectorNearBit(cell, 1); }
+// セルのビンに光子タイルの補間範囲がかかるか
+bool reflectorCausticTileNear(ivec3 cell) { return reflectorNearBit(cell, 1); }
 #endif
 
 #endif

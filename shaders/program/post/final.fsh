@@ -16,6 +16,7 @@
 #define FINAL_TONEMAP
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/frame_data.glsl"
+//@include "/lib/light/reflector_near.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/gbuffer.glsl"
@@ -50,6 +51,10 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/light/reflector_near.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/common/color.glsl"
@@ -81,12 +86,10 @@
 #include "/lib/post/post_internal.glsl"
 #include "/lib/post/color_grade.glsl"
 #include "/lib/post/local_tonemap.glsl"
-#include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
-#include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
@@ -119,7 +122,7 @@ in vec2 texcoord;
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 outColor;
 
-#if DEBUG_VIEW == 14
+#if DEBUG_VIEW == 14 || (DEBUG_VIEW == 15 && defined REFLECTOR_CAUSTIC)
 // 字の 1 画素単位の位置 p (左下が原点) に、v を右詰め 6 桁で書いた時の点 (上の桁の 0 は書かない)
 const int DEBUG_NUMBER_DIGITS = 6;
 bool debugNumberDot(ivec2 p, uint v) {
@@ -206,6 +209,17 @@ vec3 debugView(ivec2 texel, vec3 color) {
         if (debugNumberDot(ivec2(q.x - 2, q.y - (top - 7 * (r + 1))), stats[r])) return vec3(1.0);
     }
     return heat;
+#elif DEBUG_VIEW == 15 && defined REFLECTOR_CAUSTIC
+    // 候補数・実効範囲・タイル超過を分けて、少数でも距離で平面になる場合を見分ける
+    uint stats[3] = uint[3](lightBins.causticList[REFLECTOR_CAUSTIC_COUNT], lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF],
+                           lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW]);
+    float scale = 2.0 * max(floor(viewHeight / CAMERA_INFO_SCALE_HEIGHT), 1.0);
+    ivec2 q = ivec2(floor(gl_FragCoord.xy / scale));
+    int top = int(floor(viewHeight / scale));
+    for (int r = 0; r < 3; r++) {
+        if (debugNumberDot(ivec2(q.x - 2, q.y - (top - 7 * (r + 1))), stats[r])) return vec3(1.0);
+    }
+    return color;
 #else
     return color;
 #endif

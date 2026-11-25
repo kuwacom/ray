@@ -1,13 +1,15 @@
 /*
  * SSBO binding 3: ワールド空間のライトビン (light, deferred_a.csh が書く) とエンティティ光源の蓄積表
  * ビン = LIGHT_BIN_SIZE^3 ブロック。index = x + y*GRID.x + z*GRID.x*GRID.y
- * 確保: LIGHT_BIN_LIGHTS <= 64 で 10944512 バイト, それより上で 21430272 バイト (shaders.properties の bufferObject.3)
+ * 確保: 最大設定のコースティクスを含めた大きさは shaders.properties の bufferObject.3
  * 既定は readonly。書くプログラム (setup・begin・deferred (反射体の印)・deferred_a、蓄積表に足す shadow_entities / shadow_block) は
  * include の前に SSBO_LIGHT_BINS_WRITE を定義する。gbuffers_entities / gbuffers_entities_translucent はここで定義する
  * 設定で変わる大きさ (LIGHT_BIN_CAPACITY, LIGHT_BIN_GRID, LIGHT_BIN_KEYS_ALLOC) は lib/light/light_bins.glsl
  */
 #ifndef BUFFERS_LIGHT_BINS_GLSL
 #define BUFFERS_LIGHT_BINS_GLSL
+
+//@include "/lib/settings.glsl"
 
 // 同じプログラムの頂点とフラグメントで readonly が食い違うと AMD はリンクで落とす (NVIDIA は通す) ので、
 // 頂点側が書くプログラムはフラグメント側も同じ宣言にする。段ごとに定義せずここで 1 か所にそろえる
@@ -31,6 +33,19 @@ const int ENTITY_ACC_UINTS = ENTITY_ACC_SIZE * ENTITY_ACC_STRIDE;
 // 近くに反射体があるビンの印の語数 (lib/light/reflector_near.glsl。最大の格子 32x32 の行 x 2 語 = 2048 語の 4 組)
 const int REFLECTOR_NEAR_SET = 2048;
 const int REFLECTOR_NEAR_ALLOC = 4 * REFLECTOR_NEAR_SET;
+/*
+ * 金属・鉱物の反射光のコースティクス (lib/surface/reflector_caustic.glsl)。近い順に範囲を選べるよう、距離帯ごとに反射体の一覧を持つ
+ * タイルは受ける面 (セルと面) ごとのハッシュの枠で、見出し 8 語 + 細かい段 16x16 x RGB + 粗い段 4x4 x RGB
+ */
+const int REFLECTOR_CAUSTIC_COUNT = 0;
+const int REFLECTOR_CAUSTIC_OVERFLOW = 1;
+const int REFLECTOR_CAUSTIC_CUTOFF = 2;
+const int REFLECTOR_CAUSTIC_RING_START = 3;
+const int REFLECTOR_CAUSTIC_LIST_START = REFLECTOR_CAUSTIC_RING_START + REFLECTOR_CAUSTIC_RANGE;
+const int REFLECTOR_CAUSTIC_LIST_ALLOC = REFLECTOR_CAUSTIC_LIST_START + REFLECTOR_CAUSTIC_RANGE * REFLECTOR_CAUSTIC_CELLS;
+const int REFLECTOR_CAUSTIC_SLOTS = REFLECTOR_CAUSTIC_TILES;
+const int REFLECTOR_CAUSTIC_STRIDE = 8 + 256 * 3 + 16 * 3;
+const int REFLECTOR_CAUSTIC_UINTS = REFLECTOR_CAUSTIC_SLOTS * REFLECTOR_CAUSTIC_STRIDE;
 
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     uint binCount[LIGHT_BINS_ALLOC]; // 登録しようとした数 (容量超過を含む)
@@ -38,6 +53,9 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     uint entityAcc[ENTITY_ACC_UINTS];
     // 近くに反射体があるビンの印 (REFLECTOR_LIGHT)。begin で 0 -> deferred (floodfill) が付ける -> 反射光を受ける点が読む
     uint reflectorNearBits[REFLECTOR_NEAR_ALLOC];
+    // 反射体のコースティクスの一覧とタイル (REFLECTOR_LIGHT)。begin で見出しとタイルをクリア -> deferred が一覧 -> deferred_c が積む -> deferred30 などが読む
+    uint causticList[REFLECTOR_CAUSTIC_LIST_ALLOC];
+    uint causticTiles[REFLECTOR_CAUSTIC_UINTS];
     // ビンの中身 (キー, lib/light/light_select.glsl)。下位 13 bit が globalLights.lights のインデックス
     // 細かい窓の外の光源 (VOXEL_FAR_RANGE) の表とビンも後ろに置く (lib/light/light_bins.glsl)
     uint binLights[]; // 要素数: LIGHT_BIN_ARRAY_ALLOC
