@@ -6,6 +6,8 @@
 #ifndef COMMON_DIMENSION_GLSL
 #define COMMON_DIMENSION_GLSL
 
+//@include "/lib/settings.glsl"
+
 #if !defined WORLD_OVERWORLD && !defined WORLD_NETHER && !defined WORLD_END
     #define WORLD_OVERWORLD
 #endif
@@ -18,6 +20,10 @@
 
 #ifdef WORLD_END
     #define HAS_SUN_SHADOWS  // End フラッシュ (1.21.9+) / 固定方向の影
+#endif
+
+#if WATER_LIGHT_REFRACTION_MODE > 0 && defined WORLD_OVERWORLD
+    #define WATER_LIGHT_REFRACTION_SUN
 #endif
 
 #endif

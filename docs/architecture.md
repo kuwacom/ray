@@ -663,6 +663,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | WATER_REFRACTION | 1 | **0** | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** |
 | WATER_REFRACTION_MODE | 2 | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | WATER_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
+| WATER_LIGHT_REFRACTION_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
 | REFLECTIONS | 2 | **0** | **1** | 2 | 2 | 2 | 2 | **3** | **3** | **3** |
 | SSR_STEPS | 24 | **8** | **12** | **16** | 24 | 24 | **32** | **32** | **48** | **48** |
 

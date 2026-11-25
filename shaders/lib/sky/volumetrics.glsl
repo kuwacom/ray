@@ -29,6 +29,7 @@
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/common/shadow_volume.glsl"
 //@include "/lib/common/water.glsl"
+//@include "/lib/common/water_refract.glsl"
 //@include "/lib/sky/atmosphere.glsl"
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/fog.glsl"
@@ -344,6 +345,10 @@ vec3 marchWaterFog(vec3 dir, float endDist, float dither) {
     vec3 extinction = waterExtinction();
     vec3 scatter = waterScattering();
     float lightY = max(celestial.direction.y, 0.1);
+#ifdef WATER_LIGHT_REFRACTION_SUN
+    float refractedY = waterRefractLightDir(celestial.direction).y;
+    lightY = max(celestial.direction.y, 0.0);
+#endif
 
     float marchEnd = min(endDist, VL_WATER_MAX_DIST);
     vec3 result = vec3(0.0);
@@ -358,7 +363,11 @@ vec3 marchWaterFog(vec3 dir, float endDist, float dither) {
         bool inside;
         vec3 shadow = vlShadow(p, inside);
         float column = vlWaterColumn(p);
+#ifdef WATER_LIGHT_REFRACTION_SUN
+        vec3 lightT = exp(-extinction * (column * lightY / refractedY));
+#else
         vec3 lightT = exp(-extinction * column);
+#endif
         // 空の光は水面からの深さ (光源方向の水の厚さ x 光源の高さ) だけ減衰する
         vec3 ambientT = exp(-extinction * column * lightY);
         vec3 light = celestial.irradiance * shadow * lightT * phase * optVlStrength + skyUp * ambientT * (0.5 * RCP_PI);

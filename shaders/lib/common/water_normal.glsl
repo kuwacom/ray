@@ -287,18 +287,24 @@ vec3 waterParallax(WaterSea sea, WaterLod lod, vec3 worldPos, vec3 viewDir) {
 const float CAUSTICS_EPS = 0.06;
 const float CAUSTICS_MAX = 5.0;
 
-float waterCaustics(vec3 receiverWorld, float depth, vec3 L) {
+float waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw) {
 #if defined WATER_CAUSTICS && defined WATER_WAVES
     if (L.y <= 0.05 || depth <= 0.02) return 1.0;
     WaterSea sea = waterSeaState(1.0);
+    float vertical = depth * L.y;
+#ifdef WATER_LIGHT_REFRACTION_SUN
+    vec2 p0 = receiverWorld.xz + Lw.xz / Lw.y * vertical;
+    float path = vertical / Lw.y;
+#else
     vec2 p0 = receiverWorld.xz + L.xz / L.y * depth;
+    float path = depth;
+#endif
     vec2 hit[3];
     for (int i = 0; i < 3; i++) {
         vec2 p = p0 + (i == 1 ? vec2(CAUSTICS_EPS, 0.0) : (i == 2 ? vec2(0.0, CAUSTICS_EPS) : vec2(0.0)));
         vec2 g = waterChoppy(waterWaveSum(sea, p, 1, WATER_LAYERS - 1, 0.0)).yz;
         vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
         vec3 r = refract(-L, n, 1.0 / WATER_IOR);
-        float vertical = depth * L.y;
         hit[i] = p + r.xz * (vertical / max(-r.y, 0.05));
     }
     vec2 a = hit[1] - hit[0];
@@ -307,7 +313,7 @@ float waterCaustics(vec3 receiverWorld, float depth, vec3 L) {
     // 平らな水面なら 3 点とも同じだけずれるので面積は eps^2 のまま (比は厳密に 1)
     float ratio = (CAUSTICS_EPS * CAUSTICS_EPS) / max(area, 1e-6);
     // 深いほど焦点がずれてぼやけるので浅い所だけ強く出す
-    float fade = exp(-depth * 0.08);
+    float fade = exp(-path * 0.08);
     return mix(1.0, min(ratio, CAUSTICS_MAX), fade);
 #else
     return 1.0;

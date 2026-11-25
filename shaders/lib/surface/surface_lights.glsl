@@ -9,6 +9,7 @@
 #define SURFACE_SURFACE_LIGHTS_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/look_presets.glsl"
 //@include "/lib/common/math.glsl"
@@ -17,6 +18,7 @@
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/common/water_refract.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/light/blocklight.glsl"
 //@include "/lib/light/floodfill.glsl"
@@ -315,6 +317,9 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
     L.sunShadow.visibility = vec3(1.0);
     L.sunShadow.thickness = 0.0;
     L.sunShadow.fade = 0.0;
+#ifdef WATER_LIGHT_REFRACTION_SUN
+    L.sunShadow.waterDepth = 0.0;
+#endif
     L.sunFallback = 0.0;
     L.cloudShadow = 1.0;
     L.sky = vec3(0.0);
@@ -331,8 +336,15 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
     float shadowStrength = celestialShadowStrength();
     if (sunMode == SL_SUN_SHADOW_MAP) {
         L.celestial = getCelestialLight();
-        L.sunVis = mix(vec3(1.0), getSunShadow(p.playerPos, p.geoNormal, p.dither), shadowStrength) * getCloudShadow(p.playerPos) * sunSkylightGate(p.lightmap.y);
         L.sun = L.celestial;
+#ifdef WATER_LIGHT_REFRACTION_SUN
+        SunShadow ss = evalSunShadow(p.playerPos, p.geoNormal, 0.0, p.dither);
+        waterRefractSun(L.sun.direction, L.sun.irradiance, ss.waterDepth);
+        vec3 sunVisibility = mix(vec3(1.0), ss.visibility, ss.fade);
+#else
+        vec3 sunVisibility = getSunShadow(p.playerPos, p.geoNormal, p.dither);
+#endif
+        L.sunVis = mix(vec3(1.0), sunVisibility, shadowStrength) * getCloudShadow(p.playerPos) * sunSkylightGate(p.lightmap.y);
         L.sun.irradiance *= L.sunVis;
     } else if (sunMode == SL_SUN_SHADOW_MAP_FALLBACK) {
         L.celestial = getCelestialLight();
@@ -351,23 +363,35 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
         if ((terms & SL_POM) != 0u) vis *= p.pomShadow;
         // 一人称の手は影マップ上で自分の体の影の中にあるので、スカイライトから日向を推定する
         if (p.hand) vis = vec3(fallback);
+        L.sun = L.celestial;
+#ifdef WATER_LIGHT_REFRACTION_SUN
+        waterRefractSun(L.sun.direction, L.sun.irradiance, ss.waterDepth);
+#endif
 #ifdef SCREEN_SPACE_SHADOWS
         if ((terms & SL_SUN_CONTACT) != 0u && !p.hand && maxOf(vis) > 0.0) {
-            vis *= sunContactShadow(p.viewPos, playerToViewDir(p.geoNormal), playerToViewDir(L.celestial.direction), p.dither);
+            vis *= sunContactShadow(p.viewPos, playerToViewDir(p.geoNormal), playerToViewDir(L.sun.direction), p.dither);
         }
 #endif
         L.cloudShadow = getCloudShadow(p.playerPos);
         L.sunVis = mix(vec3(1.0), vis, shadowStrength) * L.cloudShadow * sunSkylightGate(p.lightmap.y);
-        L.sun = L.celestial;
         L.sun.irradiance *= L.sunVis;
     } else if (sunMode == SL_SUN_VOLUME) {
         L.celestial = getCelestialLight();
+#ifdef WATER_LIGHT_REFRACTION_SUN
+        L.sun = L.celestial;
+        float waterDepth;
+        vec3 visibility = sampleShadowVolume(p.playerPos + p.normal * 0.08, p.caustics, waterDepth);
+        waterRefractSun(L.sun.direction, L.sun.irradiance, waterDepth);
+        float NoL = saturate(dot(p.normal, L.sun.direction));
+        L.sun.irradiance *= NoL * mix(vec3(1.0), visibility, shadowStrength) * getCloudShadow(p.playerPos) * sunSkylightGate(p.lightmap.y);
+#else
         float NoL = saturate(dot(p.normal, L.celestial.direction));
         L.sun = L.celestial;
         L.sun.irradiance = vec3(0.0);
         if (NoL > 0.0) {
             L.sun.irradiance += L.celestial.irradiance * NoL * mix(vec3(1.0), sampleShadowVolume(p.playerPos + p.normal * 0.08, p.caustics), shadowStrength) * getCloudShadow(p.playerPos) * sunSkylightGate(p.lightmap.y);
         }
+#endif
     }
 
     if ((terms & SL_HAND) != 0u) {

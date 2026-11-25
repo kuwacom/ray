@@ -90,6 +90,7 @@
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water.glsl"
+#include "/lib/common/water_refract.glsl"
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/water_self.glsl"

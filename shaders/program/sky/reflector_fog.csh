@@ -90,6 +90,7 @@
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"
 #include "/lib/common/water.glsl"
+#include "/lib/common/water_refract.glsl"
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/sky/volumetrics.glsl"
 #include "/lib/settings/capabilities.glsl"
