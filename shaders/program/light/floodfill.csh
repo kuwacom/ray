@@ -24,6 +24,7 @@
 //@include "/lib/surface/reflector_caustic.glsl"
 //@include "/lib/surface/water_reflect_source.glsl"
 //@include "/lib/light/glass_sprite.glsl"
+//@include "/lib/light/emissive_reflection_shape.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -64,6 +65,7 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
@@ -422,7 +424,11 @@ vec3 registerVoxelLight(ivec3 cell, ivec3 worldCell, uint voxelData, bool inWind
                 pos += facingDirection(blockLightFacing(voxelId)) * LIGHT_ONE_SIDED_INSET;
                 size = -size;
             }
-            registerLight(pos, range, flickered, luminance(emission), size, true);
+            float power = luminance(emission);
+#if REFLECTIONS >= 2
+            if (inWindow && hasEmissiveReflectionShape(lightIndex, d.info.x)) power = -power;
+#endif
+            registerLight(pos, range, flickered, power, size, true);
         }
     }
 #ifdef GENERIC_LIGHT

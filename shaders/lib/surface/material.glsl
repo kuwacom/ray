@@ -30,6 +30,8 @@ struct Material {
 
 // GGX の alpha の下限。0 だと D 項が発散して TAA でも消えないホタルになる
 const float MIN_ROUGHNESS = 0.002;
+// これより滑らかな面は鏡面反射として扱う (VNDF のノイズと時間蓄積のにじみを避ける)
+const float MIRROR_ROUGHNESS = 0.08;
 // 誘電体の F0 の下限 (水 0.02 より小さい実物質はほぼ無いので、0 指定のテクスチャもここに寄せる)
 const float MIN_DIELECTRIC_F0 = 0.02;
 

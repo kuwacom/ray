@@ -15,9 +15,12 @@
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/pre_exposure.glsl"
+//@include "/lib/surface/visible_emission.glsl"
+//@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/common/jitter.glsl"
 //@include "/lib/common/specular_sparkle.glsl"
 //@include "/lib/surface/surface.glsl"
+//@include "/lib/surface/material.glsl"
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
 //@include "/lib/surface/surface_lights.glsl"
@@ -50,13 +53,18 @@
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/common/pre_exposure.glsl"
-#include "/lib/common/jitter.glsl"
+#include "/lib/ids/light_ids.glsl"
+#include "/lib/surface/visible_emission.glsl"
+#include "/lib/ids/block_ids.glsl"
 #include "/lib/common/color.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/common/jitter.glsl"
 #include "/lib/common/specular_sparkle.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
-#include "/lib/ids/block_ids.glsl"
-#include "/lib/ids/material_ids.glsl"
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
 #include "/lib/common/frame_offset.glsl"
@@ -75,7 +83,6 @@
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/surface/sun_shadow.glsl"
-#include "/lib/ids/light_ids.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
 #include "/lib/sky/sh.glsl"
@@ -100,8 +107,6 @@
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
 #include "/lib/light/block_data.glsl"
-#include "/lib/ids/entity_ids.glsl"
-#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
@@ -166,34 +171,6 @@ const float LAVA_LUMINANCE = 0.8;
 const float LAVA_BODY_ALBEDO = 0.175;
 const float LAVA_PATTERN_CONTRAST = 2.6;
 const float LAVA_EXPOSED_MAX = 0.8;
-
-#ifdef EMISSION_GLARE
-/*
- * EMISSION_GLARE: 光源ブロックの発光部分の輝度の倍率 (露出に応じて下げる getVisibleEmissionLuminance の前の値に掛ける)
- * 1 では昼の炎の芯が露出後 1 前後で AgX の白に届かず、光って見えない。4 で昼は芯が白く飛び、露出の上がる夜・洞窟では芯が大きく飛ぶ。
- * 8 以上は夜のグロウストーンが模様の消えた白い板になる。露出の測光は上位 8% を除くので、小さな光源は露出を下げない
- * ブロック全体が光る光源 (グロウストーンなど) は発光の斑が画面の広い面積を占め、同じ倍率では全体が白い塊になって模様が消えるので抑える
- */
-const float EMISSION_POINT_GAIN = 4.0;
-const float EMISSION_AREA_GAIN = 1.5;
-#else
-const float EMISSION_POINT_GAIN = 1.0;
-const float EMISSION_AREA_GAIN = 1.0;
-#endif
-
-// 開いたアイブロッサムの発光は暗い夜でも白く飛びやすいので、他の光源より抑える (設定 1.0 で淡く光る程度)
-const float EYEBLOSSOM_GLOW_GAIN = 0.3;
-
-// 光源の種類ごとの見た目の明るさ (設定 EMISSION_*_BRIGHTNESS) x 倍率。種類は光源の表のフラグ。表に種類のない光源は倍率だけ
-float emissionKindGain(uint flags) {
-    if ((flags & LIGHT_FLAG_KIND_TORCH) != 0u) return EMISSION_TORCH_BRIGHTNESS * EMISSION_POINT_GAIN;
-    if ((flags & LIGHT_FLAG_KIND_FIRE) != 0u) return EMISSION_FIRE_BRIGHTNESS * EMISSION_POINT_GAIN;
-    if ((flags & LIGHT_FLAG_KIND_LANTERN) != 0u) return EMISSION_LANTERN_BRIGHTNESS * EMISSION_POINT_GAIN;
-    if ((flags & LIGHT_FLAG_KIND_BEACON) != 0u) return EMISSION_BEACON_BRIGHTNESS * EMISSION_POINT_GAIN;
-    if ((flags & LIGHT_FLAG_KIND_EYEBLOSSOM) != 0u) return EYEBLOSSOM_BRIGHTNESS * EYEBLOSSOM_GLOW_GAIN * EMISSION_POINT_GAIN;
-    if ((flags & LIGHT_FLAG_OCCLUDES) != 0u) return EMISSION_BLOCK_BRIGHTNESS * EMISSION_AREA_GAIN;
-    return EMISSION_POINT_GAIN;
-}
 
 // 面の位置から法線の逆向き (と順向き) へ入れて光源のセルを読む距離。深度の誤差で隣のセルを読まず、セルの縁にある炎も拾う
 const float EMISSION_KIND_INSET = 0.25;
@@ -515,6 +492,10 @@ void main() {
      */
     float roughWeight = 1.0 - smoothstep(BLOCK_SPECULAR_TRACE_ROUGHNESS.x, BLOCK_SPECULAR_TRACE_ROUGHNESS.y, m.perceptualRoughness);
     sp.specOcclusion = plant ? 0.0 : max(max(m.metalness, roughWeight), puddleWeight);
+#if REFLECTIONS >= 2
+    sp.emissiveReflection = !hand && puddle >= 0.5 && m.perceptualRoughness < MIRROR_ROUGHNESS
+        && emissiveReflectionReceiver(length(playerPos), g.lightmap.x);
+#endif
     SurfaceLights S = gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_BLOCK_SPECULAR);
     int blockSpecCount = plant ? 0 : S.blockSpecCount;
     for (int j = 0; j < blockSpecCount; j++) directSpecular(m, g.normal, V, S.blockSpec[j], puddleVar, SPECULAR_BLOCK_STRENGTH, specSum);

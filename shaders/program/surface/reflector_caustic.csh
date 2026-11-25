@@ -67,6 +67,7 @@
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
