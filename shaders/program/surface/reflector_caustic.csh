@@ -131,6 +131,7 @@ shared float causticSourceCutoff;
 #ifdef REFLECTOR_GLASS_CAUSTIC
 shared bool causticPane;
 shared uint causticPaneConnections;
+shared uint causticGlassSide;
 #else
 const bool causticPane = false;
 #endif
@@ -140,7 +141,11 @@ const bool causticPane = false;
  * 遠い反射体の区画をさらに減らした版は、夜の多灯の場面で約 1 ms 重かった。足跡の箱が広がって受ける面のタイルの枠が増え、
  * ハッシュの探索 (積む所と deferred30 の読み) が伸びる見立て (切り分けは未。.work/reflblock533/decisions.md)
  */
+#if REFLECTOR_GLASS_CAUSTIC_MODE != 0
+const uint CAUSTIC_LAMP_GROUPS_PER_SIDE = max(CAUSTIC_GROUPS_PER_SIDE / CAUSTIC_POINT_GRID_DIVISOR, 1u);
+#else
 const uint CAUSTIC_LAMP_GROUPS_PER_SIDE = CAUSTIC_GROUPS_PER_SIDE > 1u ? CAUSTIC_GROUPS_PER_SIDE / 2u : 1u;
+#endif
 /*
  * 面から光源への遮り: 面の中央と 4 隅 (CAUSTIC_LAMP_VIS_INSET) の 5 本を先に辿り、全部が通れば光子ごとのトレースを省き、全部が遮られれば面ごと捨てる。
  * 割れた面 (影の縁が面にかかる) だけ光子ごとに辿る
@@ -217,12 +222,15 @@ void selectCausticSource(uint index, uint nearCount) {
     causticSourceCutoff = float(cutoff);
 #ifdef REFLECTOR_GLASS_CAUSTIC
     causticPane = false;
+    causticGlassSide = 0u;
     if (code != 0u) {
         ivec3 cell = causticSourceCell(code - 1u);
-        if (glassCausticPane(fetchVoxelBlockId(cell))) {
+        int id = fetchVoxelBlockId(cell);
+        if (glassCausticPane(id)) {
             causticPane = true;
             causticPaneConnections = glassPaneLinks(cell);
         }
+        if (glassSpriteIndex(id) >= 0) causticGlassSide = glassCausticPhotonSide(reflectorCausticSourceDistance(cell), REFLECTOR_GLASS_CAUSTIC_MODE);
     }
 #endif
     if (index == 0u && all(equal(gl_WorkGroupID.xy, uvec2(0u)))) lightBins.causticList[cutoffSlot] = uint(cutoff);
@@ -333,6 +341,17 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     side = causticLodSide(side, lodLevel);
     groups = (side + 15u) / 16u;
 #endif
+#ifdef REFLECTOR_GLASS_CAUSTIC
+    if (causticGlassSide != 0u) {
+        uint sunSide = CAUSTIC_GROUPS_PER_SIDE * 16u;
+    #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+        sunSide = causticLodSide(sunSide, lodLevel);
+    #endif
+        sunSide = min(sunSide, causticGlassSide);
+        side = directional ? sunSide : sunSide / CAUSTIC_POINT_GRID_DIVISOR;
+        groups = (side + 15u) / 16u;
+    }
+#endif
     if (gl_WorkGroupID.x >= groups * groups) return;
     vec3 center = vec3(cell) + 0.5;
     if (directional) face = causticLitFace(true, lightDir, vec3(0.0), center);
@@ -356,7 +375,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     if (kind == REFLECTOR_KIND_GLASS && N.y < 0.0) V = -V;
 #endif
     ivec2 pi = ivec2(gl_WorkGroupID.x % groups, gl_WorkGroupID.x / groups) * 16 + ivec2(gl_LocalInvocationID.xy);
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0 || defined REFLECTOR_GLASS_CAUSTIC
     if (any(greaterThanEqual(uvec2(pi), uvec2(side)))) return;
 #endif
     float du = 1.0 / float(side);
@@ -488,6 +507,12 @@ void emitCausticSource(uint index, uint nearCount) {
     uint lampGroups = 0u;
 #ifdef REFLECTOR_CAUSTIC_LAMPS
     lampGroups = CAUSTIC_LAMP_GROUPS_PER_SIDE;
+#ifdef REFLECTOR_GLASS_CAUSTIC
+    if (causticGlassSide != 0u) {
+        uint lampSide = min(causticGlassSide, CAUSTIC_GROUPS_PER_SIDE * 16u) / CAUSTIC_POINT_GRID_DIVISOR;
+        lampGroups = (lampSide + 15u) / 16u;
+    }
+#endif
     // 点光源の区画のグループだけが、面と遮りの 5 本を先に求める (グループの番号で決まるので barrier はグループの全員が通る)
     if (gl_WorkGroupID.x < lampGroups * lampGroups) {
         sources += causticLampCount;

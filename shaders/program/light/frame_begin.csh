@@ -116,6 +116,26 @@ void clearCausticPages() {
 }
 #endif
 
+#ifdef GLASS_CAUSTIC
+// 1 タイルを 32 レーンで受け持つ。前フレームのキーを共有して、空きタイルには触らない
+const uint GLASS_CLEAR_LANES = 32u;
+const uint GLASS_CLEAR_TILES = 256u / GLASS_CLEAR_LANES;
+shared uint glassPreviousKeys[GLASS_CLEAR_TILES];
+
+void clearGlassTiles() {
+    uint first = gl_WorkGroupID.x * GLASS_CLEAR_TILES;
+    if (first >= uint(GLASS_CAUSTIC_SLOTS)) return;
+    uint lane = gl_LocalInvocationIndex;
+    if (lane < GLASS_CLEAR_TILES) glassPreviousKeys[lane] = lightBins.causticTiles[uint(GLASS_CAUSTIC_KEYS) + first + lane];
+    barrier();
+    if (lane < GLASS_CLEAR_TILES) lightBins.causticTiles[uint(GLASS_CAUSTIC_KEYS) + first + lane] = 0u;
+    uint tile = lane / GLASS_CLEAR_LANES;
+    if (glassPreviousKeys[tile] == 0u) return;
+    uint base = uint(GLASS_CAUSTIC_DATA) + (first + tile) * uint(GLASS_CAUSTIC_STRIDE);
+    for (uint k = lane % GLASS_CLEAR_LANES; k < uint(GLASS_CAUSTIC_STRIDE); k += GLASS_CLEAR_LANES) lightBins.causticTiles[base + k] = 0u;
+}
+#endif
+
 void main() {
     uint i = gl_GlobalInvocationID.x;
     if (i < uint(LIGHT_BINS_ALLOC)) {
@@ -158,7 +178,7 @@ void main() {
 #endif
 #ifdef GLASS_CAUSTIC
     if (i < uint(GLASS_CAUSTIC_LIST_START - GLASS_CAUSTIC_LIST_BASE)) lightBins.causticList[uint(GLASS_CAUSTIC_LIST_BASE) + i] = 0u;
-    for (uint k = i; k < uint(GLASS_CAUSTIC_UINTS); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.causticTiles[uint(REFLECTOR_CAUSTIC_UINTS) + k] = 0u;
+    clearGlassTiles();
 #endif
     clearEntityTriangles(i);
     // ビーコンの光線の区間は gbuffers_beaconbeam が毎フレーム登録し直す

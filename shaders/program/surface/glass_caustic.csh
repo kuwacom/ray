@@ -1,11 +1,15 @@
-// deferred8: 曲げた光と真っすぐの光の差だけを受け面へ積む。元の色付き影や枠の影は影マップに残す
+// deferred8: 曲げた光と真っすぐの光の差だけを受け面へ積む。元の色付き影や枠の影は影マップ・直接光のレイに残す
 #define SSBO_LIGHT_BINS_WRITE
 #define TRACE_VOXEL_RAY_VISIBILITY
+#define GLASS_CAUSTIC_LAMP_WRITER
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/color.glsl"
+//@include "/lib/common/exposure.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/light/glass_sprite.glsl"
+//@include "/lib/light/hand_light.glsl"
+//@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/sky/sky_color.glsl"
@@ -13,6 +17,7 @@
 //@include "/lib/surface/caustic_photons.glsl"
 //@include "/lib/surface/glass_caustic_geometry.glsl"
 //@include "/lib/surface/glass_tilt.glsl"
+//@include "/lib/surface/reflector_light.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -27,20 +32,29 @@
 #include "/lib/common/constants.glsl"
 #include "/lib/common/math.glsl"
 #include "/lib/common/color.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/exposure.glsl"
 #include "/lib/common/uniforms.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/common/samplers.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/light/glass_sprite.glsl"
+#include "/lib/common/shading_types.glsl"
 #include "/lib/common/transforms.glsl"
-#include "/lib/buffers/block_data.glsl"
 #include "/lib/buffers/images.glsl"
+#include "/lib/buffers/block_data.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/light/block_data.glsl"
+#include "/lib/settings/capabilities.glsl"
+#include "/lib/light/hand_pose.glsl"
+#include "/lib/common/frame_offset.glsl"
+#include "/lib/buffers/global_lights.glsl"
+#include "/lib/light/light_bins.glsl"
+#include "/lib/light/far_lights.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
@@ -51,15 +65,14 @@
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
+#include "/lib/light/light_select.glsl"
+#include "/lib/light/hand_light.glsl"
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/common/look_presets.glsl"
 #include "/lib/common/polarizer.glsl"
-#include "/lib/common/shading_types.glsl"
-#include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
 #include "/lib/sky/celestial.glsl"
-#include "/lib/common/frame_offset.glsl"
 #include "/lib/sky/cloud_styles.glsl"
 #include "/lib/common/pre_exposure.glsl"
 #include "/lib/sky/clouds.glsl"
@@ -82,10 +95,14 @@
 #include "/lib/surface/caustic_photons.glsl"
 #include "/lib/surface/glass_caustic_geometry.glsl"
 #include "/lib/surface/glass_tilt.glsl"
+#include "/lib/common/gbuffer.glsl"
+#include "/lib/surface/material.glsl"
+#include "/lib/surface/brdf.glsl"
+#include "/lib/surface/reflector_light.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 16, local_size_y = 16) in;
-// x: 面の 16x16 の区画、y: 日の当たる面、z: 対象セル
+// x: 面の 16x16 の区画、y: 光の当たる面、z: 対象セル
 #if GLASS_CAUSTIC_MODE == 1
 const ivec3 workGroups = ivec3(16, 3, 64);
 #else
@@ -96,9 +113,23 @@ const ivec3 workGroups = ivec3(4, 3, 64);
 const float GLASS_CAUSTIC_PATH = 16.0;
 const float GLASS_CAUSTIC_FADE = 4.0;
 const float GLASS_CAUSTIC_RAY_INSET = 0.001;
-const float GLASS_CAUSTIC_FINE_RANGE = 8.0;
+const uint GLASS_PHOTON_GROUP_SIDE = 16u;
 shared uint glassSourceCode;
 shared int glassSourceCutoff;
+#ifdef GLASS_CAUSTIC_LAMPS
+const float GLASS_CAUSTIC_LAMP_NEAR = 0.05;
+const int GLASS_CAUSTIC_LAMP_SLOTS = REFLECTOR_CAUSTIC_LIGHTS + REFLECTOR_HANDS;
+#if GLASS_CAUSTIC_MODE == 1
+const uint GLASS_LAMP_MAX_GROUPS = 4u;
+#else
+const uint GLASS_LAMP_MAX_GROUPS = 1u;
+#endif
+shared LightInstance glassLamps[GLASS_CAUSTIC_LAMP_SLOTS];
+shared int glassLampCount;
+shared uint glassLampHands;
+#endif
+
+ivec3 glassSourceCell(uint code) { return ivec3(code & 1023u, (code >> 10u) & 1023u, code >> 20u); }
 
 void selectGlassSource(uint index) {
     uint used = 0u;
@@ -117,17 +148,38 @@ void selectGlassSource(uint index) {
         }
         used += count;
     }
+#ifdef GLASS_CAUSTIC_LAMPS
+    int count = 0;
+    uint hands = 0u;
+    if (glassSourceCode != 0u && gl_WorkGroupID.x < GLASS_LAMP_MAX_GROUPS) {
+        int bin;
+        int slots[REFLECTOR_CAUSTIC_LIGHTS];
+        reflectorCausticLampSlots(glassSourceCell(glassSourceCode - 1u), bin, slots);
+        for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
+            if (slots[j] >= 0) glassLamps[count++] = lightBinLight(bin, uint(slots[j]));
+        }
+        // 手持ち光源はビンに入らないので別枠にする
+        for (int j = 0; j < REFLECTOR_HANDS; j++) {
+            LightInstance lamp = reflectorHandLight(j == 0);
+            if (maxOf(lamp.colorSize.rgb) <= 0.0) continue;
+            hands |= 1u << uint(count);
+            glassLamps[count++] = lamp;
+        }
+    }
+    glassLampCount = count;
+    glassLampHands = hands;
+#endif
 }
 
 // 真っすぐな線で続くガラスの外側まで進む。隣と接する内側には傾きを付けない
-bool glassBlockExit(vec3 p, vec3 d, inout ivec3 cell, out vec3 q, out vec3 N, out int axis) {
+bool glassBlockExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segmentTint, inout ivec3 cell, out vec3 q, out vec3 N, out int axis) {
     ivec3 stepDir = ivec3(greaterThanEqual(d, vec3(0.0))) * 2 - 1;
     vec3 tDelta = 1.0 / max(abs(d), vec3(1e-7));
     vec3 edge = vec3(cell + max(stepDir, ivec3(0)));
     vec3 tMax = (edge - p) * vec3(stepDir) * tDelta;
     for (int i = 0; i < 3 * GLASS_CAUSTIC_RANGE; i++) {
         float t = minOf(tMax);
-        if (t > GLASS_CAUSTIC_PATH) return false;
+        if (t > maxPath) return false;
         axis = t == tMax.x ? 0 : (t == tMax.y ? 1 : 2);
         ivec3 nextCell = cell;
         nextCell[axis] += stepDir[axis];
@@ -140,6 +192,9 @@ bool glassBlockExit(vec3 p, vec3 d, inout ivec3 cell, out vec3 q, out vec3 N, ou
         }
         tMax[axis] += tDelta[axis];
         cell = nextCell;
+#ifdef GLASS_CAUSTIC_LAMPS
+        if (tint) segmentTint *= floodCellTransmittance(id);
+#endif
     }
     return false;
 }
@@ -158,30 +213,42 @@ vec3 glassBentDirection(vec3 d, bool pane, int sprite, ivec3 worldCell, int face
     return d + (dev - dot(dev, d) * d);
 }
 
-void main() {
-    uint index = gl_WorkGroupID.z;
-    if (index >= lightBins.causticList[GLASS_CAUSTIC_COUNT]) return;
-    if (gl_LocalInvocationIndex == 0u) selectGlassSource(index);
-    barrier();
-    if (glassSourceCode == 0u) return;
-    LightSample sun = getCelestialLight();
-    if (maxOf(sun.irradiance) <= 0.0) return;
-    uint code = glassSourceCode - 1u;
-    ivec3 cell = ivec3(code & 1023u, (code >> 10u) & 1023u, code >> 20u);
-    int id = fetchVoxelBlockId(cell);
-    int sprite = glassSpriteIndex(id);
-#if GLASS_CAUSTIC_MODE == 1
-    if (lightBins.glassSpriteScale[sprite] == 0u) return;
+void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weight, LightSample sun, int s) {
+    bool directional = s == 0;
+    uint side = GLASS_PHOTON_GROUP_SIDE * sunGroups;
+#ifdef GLASS_CAUSTIC_LAMPS
+    if (!directional) side /= CAUSTIC_POINT_GRID_DIVISOR;
 #endif
-    float distance = reflectorCausticSourceDistance(cell);
-#if GLASS_CAUSTIC_MODE == 1
-    uint groups = distance < GLASS_CAUSTIC_FINE_RANGE ? 4u : 2u;
+    uint groups = max(side / GLASS_PHOTON_GROUP_SIDE, 1u);
+    if (gl_WorkGroupID.x >= groups * groups || any(greaterThanEqual(gl_LocalInvocationID.xy, uvec2(side)))) return;
+    vec3 center = vec3(cell) + 0.5;
+    vec3 L = sun.direction;
+    uint traceFlags = TRACE_TINT;
+    bool tint = false;
+    LightInstance lamp = LightInstance(vec4(0.0), vec4(0.0));
+    float skipEnd = 0.0;
+    if (directional) {
+        if (maxOf(sun.irradiance) <= 0.0) return;
+    }
+#ifdef GLASS_CAUSTIC_LAMPS
+    else {
+        lamp = glassLamps[s - 1];
+        L = lamp.posRadius.xyz - center;
+        traceFlags = blockLightTraceFlags();
+        tint = (traceFlags & TRACE_TINT) != 0u;
+        skipEnd = lightEntitySkip(lamp);
+#ifdef HAND_LIGHT
+        if (((glassLampHands >> uint(s - 1)) & 1u) != 0u) {
+            if (firstPersonCamera) traceFlags &= ~TRACE_PLAYER;
+#ifdef ENTITY_TRI_OCCLUSION
+            skipEnd = HAND_TRI_SELF_SKIP;
 #else
-    uint groups = distance < GLASS_CAUSTIC_FINE_RANGE ? 2u : 1u;
+            if (!firstPersonCamera) skipEnd = HAND_THIRD_PERSON_SELF_SKIP;
 #endif
-    if (gl_WorkGroupID.x >= groups * groups) return;
-    float cutoff = float(glassSourceCutoff);
-    float weight = 1.0 - smoothstep(max(cutoff - GLASS_CAUSTIC_FADE, 0.0), cutoff, distance);
+        }
+#endif
+    }
+#endif
 #ifdef GLASS_CAUSTIC_PANES
     bool pane = glassCausticPane(id);
 #else
@@ -194,70 +261,109 @@ void main() {
     if (pane) {
         if (gl_WorkGroupID.y >= 2u) return;
         axis = int(gl_WorkGroupID.y) * 2;
-        if (abs(sun.direction[axis]) <= REFLECTOR_MIN_COS) return;
+        if (abs(L[axis]) <= (directional ? GLASS_CAUSTIC_MIN_COS : GLASS_PANE_HALF_THICKNESS)) return;
         N = vec3(0.0);
-        N[axis] = sign(sun.direction[axis]);
+        N[axis] = sign(L[axis]);
         paneFace = glassPaneFace(glassPaneLinks(cell), axis, N[axis]);
         if (glassPaneFaceWidth(paneFace) <= 0.0) return;
     } else
 #endif
     {
-        int face = causticLitFace(sun.direction, int(gl_WorkGroupID.y));
+        int face = causticLitFace(L, int(gl_WorkGroupID.y), directional);
         if (face < 0) return;
-        axis = reflectorFaceAxis(face);
-        N = reflectorFaceNormal(face);
+        axis = glassCausticFaceAxis(face);
+        N = glassCausticFaceNormal(face);
         int front = causticBlockId(cell + ivec3(N));
         if ((glassSpriteIndex(front) >= 0 && !glassCausticPane(front)) || reflectorCausticFullBlock(front)) return;
     }
     vec3 U, V;
-    reflectorFaceBasis(axis, N[axis], U, V);
-    float du = 1.0 / (16.0 * float(groups));
+    glassCausticFaceBasis(axis, N[axis], U, V);
+    if (N.y < 0.0) V = -V;
+    float du = 1.0 / float(side);
     vec2 uv = causticPhotonUv(groups, du);
     float span = glassPaneFaceWidth(paneFace);
     if (pane && U.x + U.z < 0.0) paneFace.bounds = 1.0 - paneFace.bounds.yx;
     uv.x = glassPaneFaceSample(paneFace, uv.x, span);
-    vec3 p = vec3(cell) + 0.5 + (pane ? GLASS_PANE_HALF_THICKNESS : 0.5) * N + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
+    vec3 p = center + (pane ? GLASS_PANE_HALF_THICKNESS : 0.5) * N + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
+    vec3 pu = p + U * (du * span);
+    vec3 pv = p + V * du;
     vec3 d = -sun.direction;
+    vec3 dU = d;
+    vec3 dV = d;
+    float lampDist = 0.0;
+    float lampNear = 0.0;
+    float maxPath = GLASS_CAUSTIC_PATH;
+    float discRadius = sun.angularSize;
+    vec3 incident = vec3(1.0);
+    vec3 segmentTint = vec3(1.0);
+#ifdef GLASS_CAUSTIC_LAMPS
+    if (!directional) {
+        lampDist = length(p - lamp.posRadius.xyz);
+        if (lampDist >= lamp.posRadius.w) return;
+        d = (p - lamp.posRadius.xyz) / lampDist;
+        dU = normalize(pu - lamp.posRadius.xyz);
+        dV = normalize(pv - lamp.posRadius.xyz);
+        lampNear = max(lampDist, GLASS_CAUSTIC_LAMP_NEAR);
+        maxPath = min(maxPath, lamp.posRadius.w - lampDist);
+        discRadius = lightSourceSize(lamp) / lampNear;
+        incident = lamp.colorSize.rgb * (lightOneSidedGate(lamp, p) * getExposure());
+        if (maxOf(incident) <= 0.0) return;
+        if (tint) segmentTint = floodCellTransmittance(id);
+    }
+#endif
     vec3 q, exitN;
     int exitAxis;
     ivec3 exitCell = cell;
 #ifdef GLASS_CAUSTIC_PANES
     if (pane) {
         // 上下の細い縁から出る経路はラスタライズした影のままにし、模様の補正は縦面同士だけにする
-        if (!glassPaneExit(p, d, GLASS_CAUSTIC_PATH, exitCell, q, exitN, exitAxis) || exitAxis == 1) return;
+        if (!glassPaneExit(p, d, maxPath, tint, segmentTint, exitCell, q, exitN, exitAxis) || exitAxis == 1) return;
     } else
 #endif
-    if (!glassBlockExit(p, d, exitCell, q, exitN, exitAxis)) return;
+    if (!glassBlockExit(p, d, maxPath, tint, segmentTint, exitCell, q, exitN, exitAxis)) return;
     vec3 exitU, exitV;
-    reflectorFaceBasis(exitAxis, exitN[exitAxis], exitU, exitV);
+    glassCausticFaceBasis(exitAxis, exitN[exitAxis], exitU, exitV);
     if (exitAxis == 1 && exitN.y < 0.0) exitV = -exitV;
     vec2 exitUv = glassFaceUv(q, exitCell, exitU, exitV);
     int exitSprite = exitCell == cell ? sprite : glassSpriteIndex(fetchVoxelBlockId(exitCell));
 #if GLASS_CAUSTIC_MODE == 1
     if (lightBins.glassSpriteScale[exitSprite] == 0u) return;
 #endif
-    float vis = causticIncidentVisibility(q);
-    if (vis <= 0.0) return;
+    if (directional) {
+        float vis = causticIncidentVisibility(q);
+        if (vis <= 0.0) return;
+        incident *= vis;
+#ifdef SHADOW_COLORED
+        // 影マップと同じ透過率を引けば、色の付いた光を曲げた先へ移せる
+        if (sprite > 0) incident *= min(applySaturation(floodCellTransmittance(id), SHADOW_COLORED_SATURATION), 1.0);
+#endif
+    }
+#ifdef GLASS_CAUSTIC_LAMPS
+    else {
+        vec3 vis = traceVisibilityNear(p + N * GLASS_CAUSTIC_RAY_INSET, lamp.posRadius.xyz, traceFlags, 0.5, 0.0, skipEnd);
+        incident *= vis * segmentTint;
+        if (maxOf(incident) <= 0.0) return;
+    }
+#endif
 
     ivec3 voxelOrigin = getCameraBlock() - VOXEL_HALF;
     ivec3 worldCell = voxelOrigin + cell;
     ivec3 exitWorld = voxelOrigin + exitCell;
     int exitFace = exitAxis * 2 + (exitN[exitAxis] < 0.0 ? 1 : 0);
     // 隣の光子も同じ出口の面で微分し、面の切り替わりを足跡の幅に混ぜない
-    vec3 qu = causticOnPlane(p + U * (du * span), d, exitAxis, q[exitAxis]);
-    vec3 qv = causticOnPlane(p + V * du, d, exitAxis, q[exitAxis]);
+    vec3 qu = causticOnPlane(pu, dU, exitAxis, q[exitAxis]);
+    vec3 qv = causticOnPlane(pv, dV, exitAxis, q[exitAxis]);
     int entryFace = axis * 2 + (N[axis] < 0.0 ? 1 : 0);
     vec3 r = glassBentDirection(d, pane, sprite, worldCell, entryFace, uv, U, V, exitSprite, exitWorld, exitFace, exitUv, exitU, exitV);
-    vec3 ru = glassBentDirection(d, pane, sprite, worldCell, entryFace, uv + vec2(du * span, 0.0), U, V, exitSprite, exitWorld, exitFace, glassFaceUv(qu, exitCell, exitU, exitV), exitU, exitV);
-    vec3 rv = glassBentDirection(d, pane, sprite, worldCell, entryFace, uv + vec2(0.0, du), U, V, exitSprite, exitWorld, exitFace, glassFaceUv(qv, exitCell, exitU, exitV), exitU, exitV);
+    vec3 ru = glassBentDirection(dU, pane, sprite, worldCell, entryFace, uv + vec2(du * span, 0.0), U, V, exitSprite, exitWorld, exitFace, glassFaceUv(qu, exitCell, exitU, exitV), exitU, exitV);
+    vec3 rv = glassBentDirection(dV, pane, sprite, worldCell, entryFace, uv + vec2(0.0, du), U, V, exitSprite, exitWorld, exitFace, glassFaceUv(qv, exitCell, exitU, exitV), exitU, exitV);
 #if GLASS_CAUSTIC_MODE == 1
-    if (r == d && ru == d && rv == d) return;
+    if (r == d && ru == dU && rv == dV) return;
 #endif
-    vec3 energy = vec3(dot(N, sun.direction) * du * du * span * vis * weight);
-#ifdef SHADOW_COLORED
-    // 影マップと同じ透過率を引けば、色の付いた光を曲げた先へ移せる
-    if (sprite > 0) energy *= min(applySaturation(floodCellTransmittance(id), SHADOW_COLORED_SATURATION), 1.0);
-#endif
+    vec3 energy = incident * (dot(N, -d) * du * du * span * weight);
+    float throughGlass = length(q - p);
+    float remaining = directional ? maxPath : maxPath - throughGlass;
+    if (remaining <= 0.0) return;
 
     // トレースも足跡の積み込みも呼び出しを 1 か所にして、コンパイラで両経路に展開させない
     for (int k = 0; k < 2; k++) {
@@ -266,16 +372,61 @@ void main() {
         if (dot(ray, exitN) <= 0.0) continue;
         vec3 hv, hn, transmit;
         int hb;
-        if (!traceVoxelRayWithVisibility(q + exitN * GLASS_CAUSTIC_RAY_INSET, ray, GLASS_CAUSTIC_PATH, TRACE_TINT,
+        if (!traceVoxelRayWithVisibility(q + exitN * GLASS_CAUSTIC_RAY_INSET, ray, remaining, traceFlags,
                                         transmit, hv, hn, hb)) continue;
         int a = reflectorCausticAxis(hn);
         if (a < 0 || !reflectorCausticFullBlock(hb)) continue;
-        vec3 xu = causticOnPlane(qu, straight ? d : ru, a, hv[a]);
-        vec3 xv = causticOnPlane(qv, straight ? d : rv, a, hv[a]);
+        vec3 xu = causticOnPlane(qu, straight ? dU : ru, a, hv[a]);
+        vec3 xv = causticOnPlane(qv, straight ? dV : rv, a, hv[a]);
         float path = length(hv - p);
         float fade = 1.0 - smoothstep(GLASS_CAUSTIC_PATH - GLASS_CAUSTIC_FADE, GLASS_CAUSTIC_PATH, path);
-        causticDeposit(hv, hn, a, xu, xv, energy * transmit * fade, -ray, 2.0 * sun.angularSize * path, straight);
+#ifdef GLASS_CAUSTIC_LAMPS
+        if (!directional) {
+            path = throughGlass + length(hv - q);
+            // 格子の投影に入る逆二乗の広がりを戻し、元の直接光と同じ距離減衰にする
+            fade *= lightFalloff(lampDist + path, lamp.posRadius.w) * sqr((lampNear + path) / lampNear);
+        }
+#endif
+        causticDeposit(hv, hn, a, xu, xv, energy * transmit * fade, -ray, 2.0 * discRadius * path, straight, directional);
     }
+}
+
+void main() {
+    uint index = gl_WorkGroupID.z;
+    if (index >= lightBins.causticList[GLASS_CAUSTIC_COUNT]) return;
+#ifdef GLASS_CAUSTIC_LAMPS
+    const uint lanes = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
+    if (gl_WorkGroupID.x < GLASS_LAMP_MAX_GROUPS) glassCausticClearSplats(lanes);
+#endif
+    if (gl_LocalInvocationIndex == 0u) selectGlassSource(index);
+    barrier();
+    if (glassSourceCode == 0u) return;
+    ivec3 cell = glassSourceCell(glassSourceCode - 1u);
+    int id = fetchVoxelBlockId(cell);
+    int sprite = glassSpriteIndex(id);
+#if GLASS_CAUSTIC_MODE == 1
+    if (lightBins.glassSpriteScale[sprite] == 0u) return;
+#endif
+    float distance = reflectorCausticSourceDistance(cell);
+    uint groups = glassCausticPhotonSide(distance, GLASS_CAUSTIC_MODE) / GLASS_PHOTON_GROUP_SIDE;
+    if (gl_WorkGroupID.x >= groups * groups) return;
+    float cutoff = float(glassSourceCutoff);
+    float weight = 1.0 - smoothstep(max(cutoff - GLASS_CAUSTIC_FADE, 0.0), cutoff, distance);
+#ifdef WORLD_OVERWORLD
+    LightSample sun = getCelestialLight();
+    const int first = 0;
+#else
+    LightSample sun = noLight();
+    const int first = 1;
+#endif
+#ifdef GLASS_CAUSTIC_LAMPS
+    for (int s = first; s <= glassLampCount; s++) {
+        emitGlassPhoton(cell, id, sprite, groups, weight, sun, s);
+    }
+    if (glassLampCount > 0) glassCausticFlushSplats(lanes);
+#else
+    emitGlassPhoton(cell, id, sprite, groups, weight, sun, 0);
+#endif
 }
 #else
 void main() {}

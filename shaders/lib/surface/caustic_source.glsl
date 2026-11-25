@@ -8,19 +8,19 @@
 
 #ifdef GLASS_CAUSTIC
 // 面の向きに対する光の cos の下限 (かすめ角で面を見つけても受信側の寄与がほぼ 0)
-const float REFLECTOR_MIN_COS = 0.02;
-// 面の向き 0-3: ±x ±z、4: 上向きの面 (上から受けた光は上へ返り、下向きの面を照らす)
-vec3 reflectorFaceNormal(int k) {
+const float GLASS_CAUSTIC_MIN_COS = 0.02;
+// 面の向き 0-3: ±x ±z、4: 上向きの面 (上から受けた光は上へ返り、下向きの面を照らす)、5: 下向きの面
+vec3 glassCausticFaceNormal(int k) {
     vec3 n = vec3(0.0);
-    if (k == 4) n.y = 1.0;
+    if (k >= 4) n.y = k == 4 ? 1.0 : -1.0;
     else n[k < 2 ? 0 : 2] = (k & 1) == 0 ? 1.0 : -1.0;
     return n;
 }
 
-int reflectorFaceAxis(int k) { return k < 2 ? 0 : (k < 4 ? 2 : 1); }
+int glassCausticFaceAxis(int k) { return k < 2 ? 0 : (k < 4 ? 2 : 1); }
 
 // テクスチャの u, v が増える向き (ボクセル空間)。reflectorFaceUv と同じ向き
-void reflectorFaceBasis(int axis, float outward, out vec3 U, out vec3 V) {
+void glassCausticFaceBasis(int axis, float outward, out vec3 U, out vec3 V) {
     U = vec3(0.0);
     V = vec3(0.0);
     if (axis == 1) {

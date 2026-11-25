@@ -456,12 +456,17 @@ void main() {
     // SSS が無ければ透過を足さないので、裏向きの面の厚みの探索と影のにじみも要らない
     SurfaceLights L = gatherSurfaceLights(sp, SL_SUN_SHADOW_MAP_FALLBACK, SL_BLOCK_NONE, SL_SUN_CONTACT | SL_POM);
 #ifdef GLASS_CAUSTIC
-    if (!sp.hand && L.sunShadow.fade > 0.0) {
-        vec3 delta = glassCausticAt(playerToVoxel(sp.playerPos), sp.geoNormal);
-        float NoL = max(dot(sp.geoNormal, L.celestial.direction), 0.05);
-        // 雲による減衰は入射時に積んでいるので、ここでは重ねない
-        L.sunVis = max(L.sunVis + delta * (L.sunShadow.fade * celestialShadowStrength() / NoL) * sunSkylightGate(sp.lightmap.y), vec3(0.0));
-        L.sun.irradiance = L.celestial.irradiance * L.sunVis;
+    vec3 glassLampDelta = vec3(0.0);
+    if (!sp.hand) {
+        vec3 delta = glassCausticAt(playerToVoxel(sp.playerPos), sp.geoNormal, glassLampDelta);
+#ifdef WORLD_OVERWORLD
+        if (L.sunShadow.fade > 0.0) {
+            float NoL = max(dot(sp.geoNormal, L.celestial.direction), 0.05);
+            // 雲による減衰は入射時に積んでいるので、ここでは重ねない
+            L.sunVis = max(L.sunVis + delta * (L.sunShadow.fade * celestialShadowStrength() / NoL) * sunSkylightGate(sp.lightmap.y), vec3(0.0));
+            L.sun.irradiance = L.celestial.irradiance * L.sunVis;
+        }
+#endif
     }
 #endif
 
@@ -556,6 +561,12 @@ void main() {
     // 画面に貼り付いた小物なので、立ち位置のバニラのライトマップ相当を下限にする
     if (hand) blockLight = max(blockLight, blockLightmapFallback(g.lightmap.x));
     else blockLight += gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_HAND_FILL).handFill * ao;
+#ifdef GLASS_CAUSTIC_LAMPS
+    // 符号付きの補正で、足跡と元の照明の差があっても空や GI まで暗くしない
+    vec3 handDiffuse = H.handMain.irradiance * max(dot(g.geoNormal, H.handMain.direction), 0.0)
+                     + H.handOff.irradiance * max(dot(g.geoNormal, H.handOff.direction), 0.0);
+    blockLight += max(glassLampDelta, -(blockLight + handDiffuse));
+#endif
     vec3 indirectLight = indirect.rgb * g.ao;
     if (A.giSky > 0.0) {
         // GI は幾何法線で張った半球なので、テクスチャ法線の凹凸は空の SH の向きによる差で戻す
