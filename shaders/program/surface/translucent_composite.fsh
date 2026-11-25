@@ -206,8 +206,26 @@ void main() {
     float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
 
     bool hasSurface = d0 < d1 && !isHandDepth(d0) && (matT == MAT_WATER || isReflectiveTranslucent(matT));
+    bool armor = matT == MAT_METAL_ARMOR && d0 < d1 && !isHandDepth(d0);
     // 半透明の面が無い画素とガラスの奥で同じ texel / d1 を使う。関数は inline 展開されるので、分岐の前で 1 回だけ呼ぶ (水は使わない)
     vec3 env = d1 < 1.0 && !(hasSurface && matT == MAT_WATER) ? opaqueEnvSpecular(texel, d1) : vec3(0.0);
+    vec3 surfView;
+    vec3 surfPlayer;
+    float dist;
+    vec3 V;
+    if (hasSurface || armor) {
+        surfView = screenToView(vec3(texcoord, d0));
+        surfPlayer = viewToPlayer(surfView);
+        dist = length(surfPlayer);
+        V = -surfPlayer / max(dist, 1e-4);
+    }
+    // 装備とガラスは同じ反射バッファを読む。背景と分ける前にまとめ、空の反射やバッファの補間を重複して展開しない
+    float roughness = armor ? 1.0 - unpack2x8(data.a).y : translucentRoughness(matT);
+    vec3 surfaceEnv = vec3(0.0);
+    if (armor || (hasSurface && matT != MAT_WATER)) {
+        vec3 normal = dot(nT, V) < 0.0 ? -nT : nT;
+        surfaceEnv = reflectionAt(texel, dist, reflect(-V, normal), lmT.y, roughness, vec3(0.0));
+    }
     if (!hasSurface) {
         vec3 color = scene;
         color += env;
@@ -219,15 +237,9 @@ void main() {
         // 光る粒 (lib/surface/particle_glow.glsl) の白を超えた分も渡す。遠くの数画素の火花が TAA の箱で潰れない (照らされる半透明はほとんど白を超えない)
         sparkle += luminance(sparkleExcess(translucent.rgb, getExposure()));
 #endif
-        if (matT == MAT_METAL_ARMOR && d0 < d1 && !isHandDepth(d0)) {
+        if (armor) {
             // 金属・宝石の装備: 前方で照らした色に、不透明の金属と同じ 反射 x 重み を足す (重みは colortex15 の rgb、gbuffers_translucent.fsh)
-            vec3 armorPlayer = screenToPlayer(vec3(texcoord, d0));
-            float armorDist = length(armorPlayer);
-            vec3 armorV = -armorPlayer / max(armorDist, 1e-4);
-            vec3 armorN = dot(nT, armorV) < 0.0 ? -nT : nT;
-            float roughness = 1.0 - unpack2x8(data.a).y;
-            vec3 armorEnv = reflectionAt(texel, armorDist, reflect(-armorV, armorN), lmT.y, roughness, vec3(0.0))
-                * (texelFetch(colortex15, texel, 0).rgb / ARMOR_ENV_WEIGHT_SCALE);
+            vec3 armorEnv = surfaceEnv * (texelFetch(colortex15, texel, 0).rgb / ARMOR_ENV_WEIGHT_SCALE);
             result += armorEnv;
             sparkle += luminance(sparkleExcess(armorEnv, getExposure()));
         }
@@ -235,10 +247,6 @@ void main() {
         return;
     }
 
-    vec3 surfView = screenToView(vec3(texcoord, d0));
-    vec3 surfPlayer = viewToPlayer(surfView);
-    float dist = length(surfPlayer);
-    vec3 V = -surfPlayer / max(dist, 1e-4);
     // 水の波の法線はかすめ角で視線の裏を向くことがあり、そのまま表裏を決めると画素ごとに反射が水の上下へ入れ替わる。水の表裏は面の向きで決める
     vec3 faceRef = matT != MAT_WATER ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
     vec3 N = dot(faceRef, V) < 0.0 ? -nT : nT;
@@ -500,9 +508,8 @@ void main() {
             vec4 tint = getTint(tintIndex - 1);
             transmit *= mix(vec3(1.0), tint.rgb, tint.a * GLASS_TINT_STRENGTH);
         }
-        float roughness = translucentRoughness(matT);
         vec3 R = reflect(-V, N);
-        vec3 refl = reflectionAt(texel, dist, R, lmT.y, roughness, vec3(0.0));
+        vec3 refl = surfaceEnv;
         if (roughness < MIRROR_ROUGHNESS) {
             float emissiveGain = 1.0;
 #if REFLECTIONS >= 2
