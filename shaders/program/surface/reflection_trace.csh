@@ -239,6 +239,9 @@ void main() {
     bool skyMiss = false;
     // 反射の先までの距離 (反射の経路のフォグ)。空とボクセルの当たりは距離が分からないので描画距離とボクセルの探索距離の半分で代える
     float reflLen = fogRenderDistance();
+#if REFLECTIONS >= 2
+    bool emissive = false;
+#endif
 
     if (s.perceptualRoughness < SSR_ROUGHNESS_LIMIT || waterRough) {
         // 鏡面 (水・ガラス) と水面は遠くの島や岸も映るよう描画距離まで辿る
@@ -249,7 +252,6 @@ void main() {
         float edge = hit.z;
         float screenLen = found ? distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos) : maxDist;
 #if REFLECTIONS >= 2
-        bool emissive = false;
         if (dist < REFLECT_LIGHT_RECEIVER_RANGE && !underside) {
             if (s.translucent) {
                 float blockLm = unpack2x8(texelFetch(colortex5, texel, 0).b).x;
@@ -333,10 +335,15 @@ void main() {
             if (h.a > 0.0 && abs(h.a - expected) < expected * 0.04 + 0.1) {
                 // 明るい側の重みを 1/(1+L) で下げて混ぜる。たまたま灯りを引いた 1 本が履歴に数フレーム居座って点に見えていた
                 // 引き換えに混合は暗い側へ偏り (調和平均寄り)、暗い履歴の上に明るい反射が現れるのは遅れる。重みの下限は 1/(1+上限の明るさ) で遅れは有限
-                float e = getExposure();
-                float wNew = alpha / (1.0 + luminance(radiance) * e);
-                float wHist = (1.0 - alpha) / (1.0 + luminance(h.rgb) * e);
-                radiance = (h.rgb * wHist + radiance * wNew) / (wHist + wNew);
+                if (emissive) {
+                    // 発光体を映す面では、まれな当たりも像の被覆。暗い外れを優先すると氷と波で光源の形が消える
+                    radiance = mix(h.rgb, radiance, alpha);
+                } else {
+                    float e = getExposure();
+                    float wNew = alpha / (1.0 + luminance(radiance) * e);
+                    float wHist = (1.0 - alpha) / (1.0 + luminance(h.rgb) * e);
+                    radiance = (h.rgb * wHist + radiance * wNew) / (wHist + wNew);
+                }
             }
         }
     }
