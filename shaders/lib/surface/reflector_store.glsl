@@ -1,6 +1,6 @@
 /*
  * 反射光の芯 (平らな鏡の経路) の受け渡し (REFLECTOR_LIGHT、surface モジュール)
- * deferred10_a (program/surface/reflector_gi.csh) が GI の解像度の画素ごとに、光源の向きに垂直な照度と光の来る向きを TEX_REFLECTOR_LIGHT に書き、
+ * deferred10_a (program/surface/reflector_gi.csh) が GI の解像度の画素ごとに、受ける面の照度と光の来る向きを TEX_REFLECTOR_LIGHT に書き、
  * deferred30 (program/surface/opaque_shading.fsh) がほかの光源と同じく拡散と鏡面 (金属・鉱物の照り返し、キラキラ、白飛びの受け渡し) で受ける
  * GI の照度に足すと金属 (拡散がほぼ 0) が反射光で明るくならず、GI の多重反射の履歴に入って GI のレイがまれに当てる明るい点のノイズになった
  * 向きは八面体の 45 x 45 の格子の番号を a に入れる (fp16 は 2048 までの整数をそのまま持てる。1 マスは約 4 度)。0 は反射光なし

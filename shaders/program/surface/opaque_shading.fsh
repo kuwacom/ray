@@ -297,9 +297,9 @@ const float SPARKLE_TEXEL_SIZE = 1.0 / 16.0;
  * 磨いた面 (MAT_GLOSSY の滑らかさ 0.72-0.87) と宝石 (0.93) は照り返しの芯がはっきり出るので対象
  */
 const vec2 BLOCK_SPECULAR_TRACE_ROUGHNESS = vec2(0.4, 0.55);
-#ifdef REFLECTOR_CAUSTIC
+#ifdef REFLECTOR_LIGHT
 // 代表方向で照度を戻すのは鏡面だけ。かすめ角で割りすぎると鏡面のピークが跳ねる
-const float REFLECTOR_CAUSTIC_SPECULAR_MIN_COS = 0.2;
+const float REFLECTOR_SPECULAR_MIN_COS = 0.2;
 #endif
 
 #ifdef REFLECTOR_LIGHT
@@ -381,7 +381,7 @@ vec3 reflectorDebugColor(ivec2 texel, vec3 pos, vec3 n) {
     vec3 dir;
     float realLight = luminance(reflectorCausticAt(vox, n, dir));
     LightSample planar = reflectorReadCore(texel, pos, n);
-    float flatLight = luminance(planar.irradiance) * max(0.0, dot(planar.direction, n));
+    float flatLight = luminance(planar.irradiance);
     return vec3(0.018) + 0.8 * vec3(saturate(flatLight), saturate(realLight), 0.0);
 }
 #endif
@@ -509,14 +509,18 @@ void main() {
     for (int j = 0; j < blockSpecCount; j++) directSpecular(m, g.normal, V, S.blockSpec[j], puddleVar, SPECULAR_BLOCK_STRENGTH, specSum);
 #ifdef REFLECTOR_LIGHT
     /*
-     * 反射体の反射光の芯 (deferred10_a、lib/surface/reflector_store.glsl)。ほかの光源と同じく向きを持つ光として拡散と鏡面で受ける。
-     * 金属・鉱物 (拡散がほぼ 0) も鏡面で明るくなり、キラキラ (REFLECTOR_GLINT) と白飛びの受け渡し (ブルーム) にも乗る。植物は向きによらない拡散だけ
+     * 反射体の反射光の芯 (deferred10_a、lib/surface/reflector_store.glsl)。拡散は受ける面の照度、鏡面だけ代表方向で受ける。
+     * 金属・鉱物 (拡散がほぼ 0) も鏡面で明るくなり、キラキラ (REFLECTOR_GLINT) と白飛びの受け渡し (ブルーム) にも乗る。植物は拡散だけ
      */
     if (!hand) {
         LightSample mirrored = reflectorReadCore(texel, playerPos, g.geoNormal);
         if (maxOf(mirrored.irradiance) > 0.0) {
-            if (plant) color += evalDiffuseIrradiance(m, mirrored.irradiance * PLANT_LIGHT_NDOTL);
-            else color += directLight(m, g.normal, V, mirrored, puddleVar, 1.0, 1.0, 1.0, specSum);
+            color += evalDiffuseIrradiance(m, mirrored.irradiance);
+            float ndl = dot(g.geoNormal, mirrored.direction);
+            if (!plant && ndl > 0.0) {
+                mirrored.irradiance /= max(ndl, REFLECTOR_SPECULAR_MIN_COS);
+                directSpecular(m, g.normal, V, mirrored, puddleVar, 1.0, specSum);
+            }
         }
 #ifdef REFLECTOR_CAUSTIC
         if (!isEntityMaterial(g.materialId) && g.materialId != MAT_BLOCK_ENTITY) {
@@ -527,7 +531,7 @@ void main() {
                 color += evalDiffuseIrradiance(m, e);
                 float ndl = dot(g.geoNormal, caustic.direction);
                 if (!plant && ndl > 0.0) {
-                    caustic.irradiance = e / max(ndl, REFLECTOR_CAUSTIC_SPECULAR_MIN_COS);
+                    caustic.irradiance = e / max(ndl, REFLECTOR_SPECULAR_MIN_COS);
                     caustic.angularSize = REFLECTOR_IMAGE_ANGULAR_SIZE;
                     directSpecular(m, g.normal, V, caustic, puddleVar, 1.0, specSum);
                 }

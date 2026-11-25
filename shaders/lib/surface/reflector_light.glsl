@@ -427,7 +427,7 @@ int reflectorProbePane(vec3 x, vec3 lightPos, bool directional, int a, float mid
  * pick: 0-1 なら、経路 (太陽の面の組・光源と面の組) を 1 つだけこの乱数で選び、選ぶ確率で割って戻す (照り返しの先は時間の蓄積で平均する)。
  *   経路は向きの上で届くものだけを、光の強さと cos の重みで選ぶ (一様に選ぶと届かない経路に当たった標本が 0 になり、当たった標本だけが
  *   経路の数の倍になって点のノイズになった)。負なら全部
- * split: 平らな鏡の経路 (芯) を戻り値に足さず、reflectorCore に光の向きと照度で返す (着色点。deferred30 が光源と同じく拡散と鏡面で受ける)
+ * split: 平らな鏡の経路 (芯) を戻り値に足さず、reflectorCore に光の向きと受ける面の照度で返す (着色点。deferred30 が光源と同じく拡散と鏡面で受ける)
  * 霧・水の粒 (volume、fog_march の光芒): 面の cos の代わりに、視線 view (カメラ -> 点) と光の来る向きの位相関数 (Henyey-Greenstein の g と等方の割合 phase) を掛ける
  */
 struct ReflectorReceiver {
@@ -692,7 +692,7 @@ bool reflectorCausticLamp(ivec3 mirrorCell, int bin, int slot) {
 }
 #endif
 
-// 平らな鏡の経路 (芯) の照度。r.split の受け手で reflectorLightAt が書く (光源の向きに垂直な面の照度と、明るさで重みを付けた光の来る向きの和)
+// 平らな鏡の経路 (芯) の照度。r.split の受け手で reflectorLightAt が書く (受ける面の照度と、明るさで重みを付けた光の来る向きの和)
 vec3 reflectorCoreIrradiance = vec3(0.0);
 vec3 reflectorCoreDirection = vec3(0.0);
 
@@ -821,7 +821,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         float side = 1.0;
         float cosIn = 1.0;
         vec3 e = vec3(pickWeight);
-        // 受ける点の cos (粒は位相関数)。芯を光源の向きに垂直な照度で返すため、e とは別に持つ
+        // 受ける点の cos (粒は位相関数)。反射・透過で減った光と、受ける面の向きによる減り方を分けて持つ
         float recv = 1.0;
         // 鏡 2 枚の経路の 2 区間目
         vec3 L1 = sunDir;
@@ -1018,9 +1018,10 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         }
         if (!ok) continue;
         if (r.split) {
-            // 芯は光源と同じく、向きと垂直な照度で返す (受ける面の cos は deferred30 がテクスチャの法線で掛ける)
-            reflectorCoreIrradiance += e;
-            reflectorCoreDirection += recvDir * luminance(e * recv);
+            // 両側からかすめる光の代表方向に cos を掛けると、横の成分が打ち消されて真上からの強い光になり、方向の量子化で筋が出る
+            vec3 received = e * recv;
+            reflectorCoreIrradiance += received;
+            reflectorCoreDirection += recvDir * luminance(received);
         } else {
             sum += e * recv;
         }
