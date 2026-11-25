@@ -158,7 +158,6 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, bool terrai
     if (!reflectorNear(r.xVox)) return vec3(0.0);
     r.split = true;
 #ifdef REFLECTOR_CAUSTIC
-    vec3 causticSun = getCelestialLight().irradiance * (REFLECTOR_STRENGTH * REFLECTOR_SUN_STRENGTH);
     bool causticAvailable = reflectorCausticAvailable();
     vec3 xs = playerToVoxel(originPlayer);
     r.causticReceiver = terrain && causticAvailable && reflectorCausticSurface(xs, N, reflectorCausticCell(xs, N)) >= 0;
@@ -189,7 +188,7 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, bool terrai
         throughput *= giSkyBounceAlbedo(readVoxelAlbedo(readVoxelBlock(ivec3(floor(hv - hn * VOXEL_HIT_INSET))), hb, hn));
 #ifdef REFLECTOR_CAUSTIC
         vec3 causticDir;
-        bounce += throughput * reflectorCausticAt(hv, hn, causticDir) * causticSun;
+        bounce += throughput * reflectorCausticAt(hv, hn, causticDir);
 #endif
         r = reflectorSurface(playerToVoxel(voxelRayOrigin(hp, hn)), hn, TRACE_ENTITY_SKIP_START, fract(noise.z + r1Sequence(REFLECTOR_BOUNCE_NOISE_OFFSET + hop)));
 #ifdef REFLECTOR_CAUSTIC

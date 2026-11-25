@@ -14,6 +14,7 @@
 #define SURFACE_REFLECTOR_CAUSTIC_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/light/reflector_near.glsl"
 //@include "/lib/common/encoding.glsl"
@@ -22,7 +23,16 @@
 //@include "/lib/light/voxel_read.glsl"
 
 #ifdef REFLECTOR_CAUSTIC
-// 上限の全光束が細かい 1 テクセルに重なっても uint に収まるよう、天体光と全体の強さは蓄積に含めない
+/*
+ * 積む値の単位: 照度 x 露出 (frameData.exposure。composite25 が書く前のフレームの値で、このフレームの中は変わらない)
+ * 天体と点光源 (色と減衰が光源ごとに違う) を同じタイルに足すので、天体の照度に対する比では持てない。露出を掛けると画面の明るさにそろい、
+ * 暗い月・現実の光の比の夜でも固定小数点の刻みが画面の白に対して同じになる。全体の強さ REFLECTOR_STRENGTH は読む時に掛ける
+ */
+const float REFLECTOR_CAUSTIC_UNIT_MIN = 1e-20;
+float reflectorCausticUnit() { return max(frameData.exposure, REFLECTOR_CAUSTIC_UNIT_MIN); }
+// 1 回の積み込みの上限 (固定小数点)。明るい光源のすぐ前の光子が uint を溢れさせない
+const float REFLECTOR_CAUSTIC_ADD_MAX = 1e7;
+// 上限の全光束が細かい 1 テクセルに重なっても uint に収まるよう、2 回目の反射の倍率の分だけ刻みを下げる
 #if defined REFLECTOR_REREFLECT && REFLECTOR_BOUNCES > 0
 const float REFLECTOR_CAUSTIC_MAX_GAIN = 1.0 + max(REFLECTOR_METAL_STRENGTH, REFLECTOR_GEM_STRENGTH);
 #else
@@ -109,7 +119,7 @@ vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size
 }
 
 /*
- * 受ける面の点 xs (ボクセル空間、面の上) の照度 (天体光に対する比)。dir: 鏡面用の光の来る向き (無ければ 0)
+ * 受ける面の点 xs (ボクセル空間、面の上) の照度 (REFLECTOR_STRENGTH 込み)。dir: 鏡面用の光の来る向き (無ければ 0)
  */
 vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     dir = vec3(0.0);
@@ -150,7 +160,7 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
         }
     }
     if (dot(sumDir, sumDir) > 0.0) dir = normalize(sumDir);
-    return e * (1.0 / REFLECTOR_CAUSTIC_FIXED);
+    return e * (REFLECTOR_STRENGTH / (REFLECTOR_CAUSTIC_FIXED * reflectorCausticUnit()));
 }
 #endif
 
