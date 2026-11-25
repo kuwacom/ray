@@ -437,7 +437,11 @@ void main() {
     sp.sss = m.sss;
 #endif
     // SSS が無ければ透過を足さないので、裏向きの面の厚みの探索と影のにじみも要らない
+#ifdef GLASS_CAUSTIC
     SurfaceLights L = gatherSurfaceLights(sp, SL_SUN_SHADOW_MAP_FALLBACK, SL_BLOCK_NONE, SL_SUN_CONTACT | SL_POM | SL_GLASS_CAUSTIC);
+#else
+    SurfaceLights L = gatherSurfaceLights(sp, SL_SUN_SHADOW_MAP_FALLBACK, SL_BLOCK_NONE, SL_SUN_CONTACT | SL_POM);
+#endif
 
     // 太陽 / 月
     float moonGain = moonDielectricSpecularGain(m.metalness);

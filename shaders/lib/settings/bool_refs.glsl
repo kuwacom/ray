@@ -14,6 +14,10 @@
 #endif
 #ifdef FLOODFILL
 #endif
+#ifdef GLASS_CAUSTIC_CLEAR
+#endif
+#ifdef GLASS_CAUSTIC_STAINED
+#endif
 #ifdef GLASS_CAUSTIC_PANES
 #endif
 #ifdef LIGHT_VANILLA_BLOCKLIGHT

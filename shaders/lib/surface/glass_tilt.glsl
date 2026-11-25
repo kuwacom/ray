@@ -4,13 +4,16 @@
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
+//@include "/lib/light/glass_sprite.glsl"
 
 #ifdef GLASS_CAUSTIC
 const float GLASS_IOR_DELTA = 0.5;
 
 // 高さの勾配。正のふくらみの中心へ光を寄せるため、法線の接線成分とは符号が逆
-vec2 glassSurfaceTilt(ivec3 worldCell, int face, vec2 uv) {
-#if GLASS_CAUSTIC_MODE == 2 || GLASS_CAUSTIC_MODE == 3
+vec2 glassSurfaceTilt(ivec3 worldCell, int face, vec2 uv, int sprite) {
+#if GLASS_CAUSTIC_MODE == 1
+    return glassSpriteTilt(sprite, uv);
+#elif GLASS_CAUSTIC_MODE == 2 || GLASS_CAUSTIC_MODE == 3
     const float height = 1.0 / (16.0 * GLASS_LENS_FOCUS * GLASS_IOR_DELTA);
     const float direction = GLASS_CAUSTIC_MODE == 2 ? -1.0 : 1.0;
     return direction * 8.0 * height * (uv - 0.5);

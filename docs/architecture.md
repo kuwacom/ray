@@ -555,6 +555,9 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | GLASS_CAUSTIC_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | GLASS_CAUSTIC_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 | GLASS_LENS_FOCUS | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 |
+| GLASS_CAUSTIC_CLEAR | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| GLASS_CAUSTIC_STAINED | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| GLASS_CAUSTIC_PANES | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | LIGHT_RANGE_MAJOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |
 | LIGHT_RANGE_MINOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |
 | LIGHT_SHADOWS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |

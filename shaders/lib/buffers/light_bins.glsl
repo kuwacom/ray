@@ -48,7 +48,7 @@ const int REFLECTOR_CAUSTIC_SLOTS = REFLECTOR_CAUSTIC_TILES;
 const int REFLECTOR_CAUSTIC_STRIDE = 8 + 256 * 3 + 16 * 3;
 const int REFLECTOR_CAUSTIC_UINTS = REFLECTOR_CAUSTIC_SLOTS * REFLECTOR_CAUSTIC_STRIDE;
 
-#if GLASS_CAUSTIC_MODE != 0 && defined WORLD_OVERWORLD
+#if GLASS_CAUSTIC_MODE != 0 && defined WORLD_OVERWORLD && (defined GLASS_CAUSTIC_CLEAR || defined GLASS_CAUSTIC_STAINED)
 #define GLASS_CAUSTIC
 const int GLASS_CAUSTIC_CELLS = 64;
 const int GLASS_CAUSTIC_RANGE = 16;
@@ -63,6 +63,8 @@ const int GLASS_CAUSTIC_UINTS = GLASS_CAUSTIC_SLOTS * REFLECTOR_CAUSTIC_STRIDE;
 const int GLASS_CAUSTIC_NEAR_SET = 3;
 const int GLASS_SPRITE_SIDE = 16;
 const int GLASS_SPRITE_AREA = GLASS_SPRITE_SIDE * GLASS_SPRITE_SIDE;
+// 解析のモードは透明なガラスの枠だけ。色ガラスの絵が要るのはテクスチャのモードのみ
+const int GLASS_SPRITE_TYPES = GLASS_CAUSTIC_MODE == 1 ? 17 : 1;
 #endif
 
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
@@ -76,8 +78,8 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     uint causticList[GLASS_CAUSTIC_LIST_ALLOC];
     uint causticTiles[REFLECTOR_CAUSTIC_UINTS + GLASS_CAUSTIC_UINTS];
     // 枠のマスクは影の頂点から読むので、影マップで捨てる中のテクセルも分かる
-    uint glassSpriteReady;
-    uint glassSprite[GLASS_SPRITE_AREA];
+    uint glassSpriteScale[GLASS_SPRITE_TYPES];
+    uint glassSprite[GLASS_SPRITE_AREA * GLASS_SPRITE_TYPES];
 #else
     uint causticList[REFLECTOR_CAUSTIC_LIST_ALLOC];
     uint causticTiles[REFLECTOR_CAUSTIC_UINTS];

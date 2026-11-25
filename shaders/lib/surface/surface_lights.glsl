@@ -8,8 +8,6 @@
 #ifndef SURFACE_SURFACE_LIGHTS_GLSL
 #define SURFACE_SURFACE_LIGHTS_GLSL
 
-//@include "/lib/surface/reflector_caustic.glsl"
-
 //@include "/lib/settings.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/look_presets.glsl"
@@ -29,6 +27,7 @@
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/gi.glsl"
+//@include "/lib/surface/reflector_caustic.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 
@@ -49,6 +48,9 @@ const int SL_BLOCK_HIT_FLOOD = 4;         // 2 次ヒットの floodfill だけ
 
 // 足す項 (組み合わせ)
 const uint SL_SUN_CONTACT = 1u << 0;
+#ifdef GLASS_CAUSTIC
+const uint SL_GLASS_CAUSTIC = 1u << 1;
+#endif
 const uint SL_POM = 1u << 2;
 const uint SL_SKY = 1u << 3;
 const uint SL_GI = 1u << 4;               // GI の出力 (TEX_GI) を読み、GI が運ぶ空・地面の分を sky から引く
@@ -59,7 +61,6 @@ const uint SL_CELESTIAL = 1u << 8;      // 太陽の影を取らなくても、�
 const uint SL_BLOCK_SPECULAR_TRACED = 1u << 9; // 鏡面の光源を 1 つずつトレースして可視率を出す (colortex7 に無い半透明の面用)
 // 呼ぶ側が決めた終点 (p.extraTraceTarget) への遮りを同じトレースのループで辿り、extraVis に返す (p.extraTrace の点だけ。花火の光など)
 const uint SL_EXTRA_TRACE = 1u << 10;
-const uint SL_GLASS_CAUSTIC = 1u << 1;
 
 // 影マップの外での日向の判定 (スカイライトがこれ以上なら日向とみなす)
 const vec2 SHADOW_FALLBACK_SKYLIGHT = vec2(0.8, 0.97);

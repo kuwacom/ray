@@ -258,7 +258,7 @@ DISABLED: list[Disable] = [
     Disable(("deferred_c",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0) || !defined REFLECTOR_SUN || REFLECTOR_PATTERN_MODE != 1"
             " || (!defined REFLECTOR_GEM_PATTERN && !defined REFLECTOR_METAL_PATTERN)", ("world0",)),
     Disable(("deferred_c",), None, ("world-1", "world1"), "Reflector caustics only follow the sun"),
-    Disable(("deferred_d",), "#if GLASS_CAUSTIC_MODE == 0", ("world0",)),
+    Disable(("deferred_d",), "#if GLASS_CAUSTIC_MODE == 0 || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)", ("world0",)),
     Disable(("deferred_d",), None, ("world-1", "world1"), "Glass caustics only follow the sun"),
     # 空のレイの先の列の高さ場 (lib/settings/internal.glsl の GI_SKY_HEIGHT と同じ条件。properties からは #undef が見えないので親の設定も書く)
     Disable(("deferred_b",), "#if !defined GI_SKY_HEIGHTFIELD || defined GI_VANILLA_SKYLIGHT || !defined VOXEL_LOD"

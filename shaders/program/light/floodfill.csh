@@ -21,6 +21,7 @@
 //@include "/lib/light/voxel_lod.glsl"
 //@include "/lib/light/far_lights.glsl"
 //@include "/lib/light/reflector_near.glsl"
+//@include "/lib/light/glass_sprite.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -75,6 +76,7 @@
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
 #include "/lib/light/reflector_near.glsl"
+#include "/lib/light/glass_sprite.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
@@ -457,11 +459,7 @@ void main() {
     if (reflector != REFLECTOR_KIND_NONE) markReflectorCell(cell, reflector);
 #endif
 #ifdef GLASS_CAUSTIC
-    if (voxelId == BLOCK_GLASS
-#ifdef GLASS_CAUSTIC_PANES
-        || voxelId == BLOCK_GLASS_PANE
-#endif
-    ) {
+    if (glassCausticTarget(voxelId)) {
         int ring = int(reflectorCausticSourceDistance(cell));
         if (ring < GLASS_CAUSTIC_RANGE) {
             atomicAdd(lightBins.causticList[GLASS_CAUSTIC_COUNT], 1u);
