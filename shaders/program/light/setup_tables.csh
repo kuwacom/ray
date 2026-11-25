@@ -131,7 +131,7 @@ void main() {
     // 最初の begin に全ページの中身を初期化させる (以降は使ったページだけ消す)
     for (int j = i; j < REFLECTOR_CAUSTIC_PAGE_COUNT; j += 256) lightBins.causticTiles[REFLECTOR_CAUSTIC_PAGE_KEYS + j] = ~0u;
 #endif
-#if defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE == 1
+#ifdef GLASS_CAUSTIC_SPRITE
     // 未登録の印は確保直後の内容に頼らない。0 でなければ影パスが書けず、未初期化の傾きが残る
     if (i < GLASS_SPRITE_TYPES) lightBins.glassSpriteScale[i] = 0u;
 #endif

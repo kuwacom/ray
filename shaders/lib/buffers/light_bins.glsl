@@ -48,7 +48,10 @@ const int REFLECTOR_CAUSTIC_LIST_ALLOC = REFLECTOR_CAUSTIC_LIST_START + REFLECTO
 const int REFLECTOR_CAUSTIC_SLOTS = REFLECTOR_CAUSTIC_TILES;
 const int REFLECTOR_CAUSTIC_STRIDE = 8 + 256 * 3 + 16 * 3;
 const int REFLECTOR_CAUSTIC_DENSE_UINTS = REFLECTOR_CAUSTIC_SLOTS * REFLECTOR_CAUSTIC_STRIDE;
-#if defined REFLECTOR_LIGHT && REFLECTOR_PATTERN_MODE == 1 && REFLECTOR_CAUSTIC_RESOLUTION > 16
+#if defined REFLECTOR_LIGHT && REFLECTOR_GLASS_CAUSTIC_MODE != 0
+#define REFLECTOR_GLASS_CAUSTIC
+#endif
+#if defined REFLECTOR_LIGHT && (REFLECTOR_PATTERN_MODE == 1 || defined REFLECTOR_GLASS_CAUSTIC) && REFLECTOR_CAUSTIC_RESOLUTION > 16
 #define REFLECTOR_CAUSTIC_PAGES
 const int REFLECTOR_CAUSTIC_PAGE_SIDE = 16;
 const int REFLECTOR_CAUSTIC_PAGE_WORDS = REFLECTOR_CAUSTIC_PAGE_SIDE * REFLECTOR_CAUSTIC_PAGE_SIDE * 3;
@@ -73,11 +76,12 @@ const int GLASS_CAUSTIC_LIST_ALLOC = GLASS_CAUSTIC_LIST_START + GLASS_CAUSTIC_RA
 const int GLASS_CAUSTIC_SLOTS = 256;
 const int GLASS_CAUSTIC_UINTS = GLASS_CAUSTIC_SLOTS * REFLECTOR_CAUSTIC_STRIDE;
 const int GLASS_CAUSTIC_NEAR_SET = 3;
-#if GLASS_CAUSTIC_MODE == 1
+#endif
+#if (defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE == 1) || (defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE == 1)
+#define GLASS_CAUSTIC_SPRITE
 const int GLASS_SPRITE_SIDE = 16;
 const int GLASS_SPRITE_AREA = GLASS_SPRITE_SIDE * GLASS_SPRITE_SIDE;
 const int GLASS_SPRITE_TYPES = 17;
-#endif
 #endif
 
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
@@ -90,14 +94,14 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
 #ifdef GLASS_CAUSTIC
     uint causticList[GLASS_CAUSTIC_LIST_ALLOC];
     uint causticTiles[REFLECTOR_CAUSTIC_UINTS + GLASS_CAUSTIC_UINTS];
-#if GLASS_CAUSTIC_MODE == 1
-    // 影マップで捨てる中のテクセルも含め、テクスチャの傾きは影の頂点で記録する
-    uint glassSpriteScale[GLASS_SPRITE_TYPES];
-    uint glassSprite[GLASS_SPRITE_AREA * GLASS_SPRITE_TYPES];
-#endif
 #else
     uint causticList[REFLECTOR_CAUSTIC_LIST_ALLOC];
     uint causticTiles[REFLECTOR_CAUSTIC_UINTS];
+#endif
+#ifdef GLASS_CAUSTIC_SPRITE
+    // 影マップで捨てる中のテクセルも含め、反射と透過で使うテクスチャの傾きは影の頂点で記録する
+    uint glassSpriteScale[GLASS_SPRITE_TYPES];
+    uint glassSprite[GLASS_SPRITE_AREA * GLASS_SPRITE_TYPES];
 #endif
     // ビンの中身 (キー, lib/light/light_select.glsl)。下位 13 bit が globalLights.lights のインデックス
     // 細かい窓の外の光源 (VOXEL_FAR_RANGE) の表とビンも後ろに置く (lib/light/light_bins.glsl)

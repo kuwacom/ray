@@ -76,6 +76,7 @@
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
+#include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"
 #ifdef FIREWORK_LIGHT
     #include "/lib/common/phase.glsl"

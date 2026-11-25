@@ -21,6 +21,7 @@
 //@include "/lib/light/voxel_lod.glsl"
 //@include "/lib/light/far_lights.glsl"
 //@include "/lib/light/reflector_near.glsl"
+//@include "/lib/surface/glass_caustic_geometry.glsl"
 //@include "/lib/light/glass_sprite.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -75,8 +76,11 @@
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
-#include "/lib/light/reflector_near.glsl"
 #include "/lib/light/glass_sprite.glsl"
+#include "/lib/light/reflector_near.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
+#include "/lib/surface/glass_caustic_geometry.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
@@ -356,13 +360,17 @@ void markReflectorRows(ivec3 bin, int radius, int set) {
  * 作業グループで反射体の有無をまとめる共有メモリと barrier を使わない (反射体の無いセルは比べるだけ)。ビンは作業グループと同じ窓の格子なので、
  * ワールドにそろえた格子のための各軸 1 グループ多い dispatch も要らない
  */
-void markReflectorCell(ivec3 cell, int kind) {
+void markReflectorCell(ivec3 cell, int kind, int id) {
     ivec3 bin = cell / REFLECTOR_NEAR_BIN;
     int word = reflectorNearWord(bin);
     uint bit = 1u << uint(bin.x & 31);
     if ((atomicOr(lightBins.reflectorNearBits[2 * REFLECTOR_NEAR_SET + word], bit) & bit) == 0u) markReflectorRows(bin, REFLECTOR_NEAR_RADIUS, 0);
 #ifdef REFLECTOR_CAUSTIC
-    if (reflectorCausticKind(kind)) {
+    if (reflectorCausticTarget(kind, id)) {
+#ifdef REFLECTOR_GLASS_CAUSTIC
+        vec2 ends;
+        if (kind == REFLECTOR_KIND_PANE && glassPaneAxis(cell, ends) < 0) return;
+#endif
         int ring = int(reflectorCausticSourceDistance(cell));
         if (ring < REFLECTOR_CAUSTIC_RANGE) {
             atomicAdd(lightBins.causticList[REFLECTOR_CAUSTIC_COUNT], 1u);
@@ -456,7 +464,7 @@ void main() {
     int voxelId = unpackVoxelBlockId(voxelData);
 #ifdef REFLECTOR_LIGHT
     int reflector = reflectorKind(voxelId);
-    if (reflector != REFLECTOR_KIND_NONE) markReflectorCell(cell, reflector);
+    if (reflector != REFLECTOR_KIND_NONE) markReflectorCell(cell, reflector, voxelId);
 #endif
 #ifdef GLASS_CAUSTIC
     if (glassCausticTarget(voxelId)) {

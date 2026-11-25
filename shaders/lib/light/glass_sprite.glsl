@@ -7,7 +7,7 @@
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/ids/block_ids.glsl"
 
-#ifdef GLASS_CAUSTIC
+#if defined GLASS_CAUSTIC || defined REFLECTOR_GLASS_CAUSTIC
 bool glassCausticPane(int id) {
     return id == BLOCK_GLASS_PANE || (id >= BLOCK_STAINED_GLASS_PANE && id < BLOCK_STAINED_GLASS_PANE + 16);
 }
@@ -32,8 +32,9 @@ bool glassCausticTarget(int id) {
 #endif
     return false;
 }
+#endif
 
-#if GLASS_CAUSTIC_MODE == 1
+#ifdef GLASS_CAUSTIC_SPRITE
 vec2 glassSpriteTiltTexel(int i, ivec2 t) {
     uint word = lightBins.glassSprite[i * GLASS_SPRITE_AREA + t.y * GLASS_SPRITE_SIDE + t.x];
     return unpackSnorm2x16(word);
@@ -107,7 +108,6 @@ void storeGlassSprite(int id, vec2 vertexUv, vec2 midUv, vec3 normal, vec3 midBl
     }
     lightBins.glassSpriteScale[i] = floatBitsToUint(maxSlope / maxGrad);
 }
-#endif
 #endif
 #endif
 

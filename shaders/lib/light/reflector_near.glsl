@@ -16,6 +16,7 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/light_bins.glsl"
+//@include "/lib/light/glass_sprite.glsl"
 //@include "/lib/ids/block_ids.glsl"
 
 // 反射体の種類。パネルは面が中央にあるので別にする
@@ -54,7 +55,7 @@ const int REFLECTOR_NEAR_LIGHT_REACH = 32;
  */
 const int REFLECTOR_NEAR_REACH = REFLECTOR_DISTANCE > REFLECTOR_NEAR_LIGHT_REACH ? REFLECTOR_DISTANCE : REFLECTOR_NEAR_LIGHT_REACH;
 const int REFLECTOR_NEAR_RADIUS = (REFLECTOR_NEAR_REACH + REFLECTOR_NEAR_BIN - 1) / REFLECTOR_NEAR_BIN + 1;
-#if defined REFLECTOR_LIGHT && REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN)
+#if defined REFLECTOR_LIGHT && ((REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN)) || defined REFLECTOR_GLASS_CAUSTIC)
     // 天体 (オーバーワールドの太陽・月) と点光源 (設置光源・手持ち光源) の光子。どちらかがあればパスとタイルを使う
     #if defined WORLD_OVERWORLD && defined REFLECTOR_SUN
         #define REFLECTOR_CAUSTIC_SUN
@@ -65,20 +66,31 @@ const int REFLECTOR_NEAR_RADIUS = (REFLECTOR_NEAR_REACH + REFLECTOR_NEAR_BIN - 1
 #endif
 #if defined REFLECTOR_CAUSTIC_SUN || defined REFLECTOR_CAUSTIC_LAMPS
 /*
- * リアルな模様: 金属・鉱物の反射光を、面のテクセルごとの傾きで光の側から積むコースティクス (lib/surface/reflector_caustic.glsl)。
- * floodfill がカメラから REFLECTOR_CAUSTIC_RANGE ブロック以内の金属・鉱物のセルを一覧 (lightBins.causticList) に足す
+ * リアルな模様: 金属・鉱物・ガラスの反射光を、面の局所の傾きで光の側から積むコースティクス (lib/surface/reflector_caustic.glsl)。
+ * floodfill がカメラから REFLECTOR_CAUSTIC_RANGE ブロック以内の反射体のセルを一覧 (lightBins.causticList) に足す
  */
 #define REFLECTOR_CAUSTIC
 // カメラと反射体の距離は登録の予算。光路長までこの範囲に縛ると、少数の反射体でも離れた受け面だけ平面になる
 const float REFLECTOR_CAUSTIC_DISTANCE = float(REFLECTOR_DISTANCE);
 const float REFLECTOR_CAUSTIC_FADE = 4.0;
 
-bool reflectorCausticKind(int kind) {
-#ifdef REFLECTOR_METAL_PATTERN
+bool reflectorCausticTarget(int kind, int id) {
+#if REFLECTOR_PATTERN_MODE == 1 && defined REFLECTOR_METAL_PATTERN
     if (kind == REFLECTOR_KIND_METAL) return true;
 #endif
-#ifdef REFLECTOR_GEM_PATTERN
+#if REFLECTOR_PATTERN_MODE == 1 && defined REFLECTOR_GEM_PATTERN
     if (kind == REFLECTOR_KIND_GEM) return true;
+#endif
+#ifdef REFLECTOR_GLASS_CAUSTIC
+    if (kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_PANE) {
+        int sprite = glassSpriteIndex(id);
+        if (sprite < 0 || GLASS_CAUSTIC_STRENGTH <= 0.0 || REFLECTOR_GLASS_STRENGTH <= 0.0) return false;
+#if REFLECTOR_GLASS_CAUSTIC_MODE == 1
+        return lightBins.glassSpriteScale[sprite] != 0u;
+#else
+        return true;
+#endif
+    }
 #endif
     return false;
 }

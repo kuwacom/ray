@@ -75,6 +75,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define REFLECTOR_CAUSTIC_CELLS 64 // [32 64 128 256] リアルな模様の反射体の上限
 #define REFLECTOR_CAUSTIC_PHOTONS 64 // [32 48 64 128 256] 反射面の 1 辺に並べる光子の数
 #define REFLECTOR_CAUSTIC_RESOLUTION 64 // [16 64 256 1024] 受ける面の 1 ブロックの 1 辺の最大解像度
+#define REFLECTOR_GLASS_CAUSTIC_MODE 0 // [0 1 2 3 4 5 6] ガラス・板ガラスの表面で反射する光の模様
 #define REFLECTOR_CAUSTIC_TILES 512 // [512 1024 2048] リアルな模様の受け面タイルの容量
 #define REFLECTOR_CAUSTIC_SUN_BLUR 0.65 // [0.0 0.25 0.5 0.65 0.8 1.0 1.5] 太陽・月の円盤で広がる反射光子の足跡の幅の倍率
 #define REFLECTOR_CAUSTIC_LIGHTS 1 // [0 1 2 4] リアルな模様を出す設置光源の数 (反射体ごとに近くの明るい順)。手持ち光源は別に両手まで。0=設置光源・手持ち光源はまっすぐの反射
