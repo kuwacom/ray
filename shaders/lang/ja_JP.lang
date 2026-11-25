@@ -493,7 +493,7 @@ value.REFLECTOR_CAUSTIC_TILES.2048=2048 (最も重い)
 option.REFLECTOR_CAUSTIC_SUN_BLUR=スカイライトの反射光のぼかし
 option.REFLECTOR_CAUSTIC_SUN_BLUR.comment=天体の円盤の見かけの大きさで反射光子の着地が広がる幅。1.0 は従来の幅、0.65 は少し細い幅、0.0 は円盤によるぼかしなし。光子の足跡の補間や設置光源には影響しない
 option.REFLECTOR_CAUSTIC_LIGHTS=模様を出す光源の数
-option.REFLECTOR_CAUSTIC_LIGHTS.comment=反射体ごとに、近くの明るい順にリアルな模様を出す設置光源の数。手持ち光源はこれとは別に足す。0 で設置光源と手持ち光源はまっすぐの反射。反射体と灯りの多い場面ほど 1 つあたりの重さが増える
+option.REFLECTOR_CAUSTIC_LIGHTS.comment=反射体・ガラスごとに、近くの明るい順に反射や透過の模様を出す設置光源の数。手持ち光源は別枠。0 で設置・手持ち光源は平面の反射・直進の透過になる
 value.REFLECTOR_CAUSTIC_LIGHTS.0=0 (まっすぐ)
 value.REFLECTOR_CAUSTIC_LIGHTS.1=1 (標準)
 value.REFLECTOR_CAUSTIC_LIGHTS.2=2 (重い)
@@ -1908,7 +1908,7 @@ value.RAY_REPO.1=github.com/kuwacom/ray
 
 screen.GLASS_CAUSTIC_OPTIONS=ガラスの集光模様
 option.GLASS_CAUSTIC_MODE=ガラスの透過光の模様
-option.GLASS_CAUSTIC_MODE.comment=ガラスを通る太陽や月の光の模様。平面では元の影を保ちます。
+option.GLASS_CAUSTIC_MODE.comment=ガラスを通る太陽・月・設置光源・手持ち光源の模様。平面では光が直進する。設置光源の数は「模様を出す光源の数」で調整できる
 value.GLASS_CAUSTIC_MODE.0=平面
 value.GLASS_CAUSTIC_MODE.1=テクスチャ
 value.GLASS_CAUSTIC_MODE.2=凸レンズ

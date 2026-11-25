@@ -493,7 +493,7 @@ value.REFLECTOR_CAUSTIC_TILES.2048=2048 (Most costly)
 option.REFLECTOR_CAUSTIC_SUN_BLUR=Skylight Reflection Softness
 option.REFLECTOR_CAUSTIC_SUN_BLUR.comment=Scales the blur from the apparent disk of the sun and moon in reflected caustics. 1.0 is the original width, 0.65 is narrower and 0.0 removes disk blur. Photon interpolation and nearby lights are unaffected.
 option.REFLECTOR_CAUSTIC_LIGHTS=Pattern Lights
-option.REFLECTOR_CAUSTIC_LIGHTS.comment=Placed lights per reflector (brightest nearby first) that cast the realistic pattern. Held lights are added on top. 0 keeps placed and held lights as straight reflections. Each light costs more in scenes with many lit reflectors.
+option.REFLECTOR_CAUSTIC_LIGHTS.comment=Placed lights per surface (brightest nearby first) that cast patterns in reflections and through glass. Held lights are added separately. 0 keeps placed and held light paths straight at glass or flat on reflectors.
 value.REFLECTOR_CAUSTIC_LIGHTS.0=0 (Straight)
 value.REFLECTOR_CAUSTIC_LIGHTS.1=1 (Default)
 value.REFLECTOR_CAUSTIC_LIGHTS.2=2 (Costly)
@@ -1908,7 +1908,7 @@ value.RAY_REPO.1=github.com/kuwacom/ray
 
 screen.GLASS_CAUSTIC_OPTIONS=Glass Caustics
 option.GLASS_CAUSTIC_MODE=Glass Transmission Pattern
-option.GLASS_CAUSTIC_MODE.comment=Changes the pattern of sunlight and moonlight passing through glass. Flat preserves the original shadows.
+option.GLASS_CAUSTIC_MODE.comment=Changes the pattern of sun, moon, placed and held lights passing through glass. Flat leaves the light paths straight. Pattern Lights controls the number of placed lights.
 value.GLASS_CAUSTIC_MODE.0=Flat
 value.GLASS_CAUSTIC_MODE.1=Texture
 value.GLASS_CAUSTIC_MODE.2=Convex Lens
