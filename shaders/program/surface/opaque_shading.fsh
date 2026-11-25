@@ -445,6 +445,11 @@ void main() {
             // 雲による減衰は入射時に積んでいるので、ここでは重ねない
             L.sunVis = max(L.sunVis + delta * (L.sunShadow.fade * celestialShadowStrength() / NoL) * sunSkylightGate(sp.lightmap.y), vec3(0.0));
             L.sun.irradiance = L.celestial.irradiance * L.sunVis;
+#ifdef WATER_LIGHT_REFRACTION_SUN
+            // ガラスの補正後も水中の水平面を通る光束を保つ
+            if (L.sunShadow.waterDepth > 0.0 && L.celestial.direction.y > 0.0)
+                L.sun.irradiance *= L.celestial.direction.y / L.sun.direction.y;
+#endif
         }
 #endif
     }
