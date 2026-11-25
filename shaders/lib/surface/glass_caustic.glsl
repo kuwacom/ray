@@ -12,17 +12,20 @@
 const float GLASS_CAUSTIC_FIXED = 8192.0;
 
 int glassCausticProbe(uint key, int stepIndex) {
-    uint h = ((key ^ (key >> 16u)) * 2654435761u) >> 24u;
-    return REFLECTOR_CAUSTIC_UINTS + int((h + uint(stepIndex)) & uint(GLASS_CAUSTIC_SLOTS - 1)) * GLASS_CAUSTIC_STRIDE;
+    const uint shift = GLASS_CAUSTIC_SLOTS == 1024 ? 22u : 24u;
+    uint h = ((key ^ (key >> 16u)) * 2654435761u) >> shift;
+    return int((h + uint(stepIndex)) & uint(GLASS_CAUSTIC_SLOTS - 1));
 }
+
+int glassCausticBase(int slot) { return GLASS_CAUSTIC_DATA + slot * GLASS_CAUSTIC_STRIDE; }
 
 int glassCausticFind(ivec3 cell, int axis, bool positive) {
     if (!isInVoxelVolume(cell)) return -1;
     uint key = reflectorCausticKey(cell, axis, positive);
     for (int i = 0; i < GLASS_CAUSTIC_SLOTS; i++) {
-        int base = glassCausticProbe(key, i);
-        uint k = lightBins.causticTiles[base];
-        if (k == key) return base;
+        int slot = glassCausticProbe(key, i);
+        uint k = lightBins.causticTiles[GLASS_CAUSTIC_KEYS + slot];
+        if (k == key) return glassCausticBase(slot);
         if (k == 0u) break;
     }
     return -1;
@@ -45,7 +48,7 @@ vec3 glassCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size, in
         vec2 w = mix(1.0 - f, f, bvec2(corner));
         e += vec3(words) * (w.x * w.y);
 #ifdef GLASS_CAUSTIC_LAMPS
-        i += GLASS_CAUSTIC_LAMP_OFFSET;
+        i += GLASS_CAUSTIC_RGB_WORDS;
         ivec3 lampWords = ivec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
         lampDelta += vec3(lampWords) * (w.x * w.y);
 #endif
@@ -78,8 +81,8 @@ vec3 glassCausticAt(vec3 xs, vec3 n, out vec3 lampDelta) {
         c[va] += o.y;
         bases[k] = o == ivec2(0) ? base : glassCausticFind(c, axis, positive);
     }
-    vec3 sunDelta = glassCausticLevel(bases, o0, REFLECTOR_CAUSTIC_HEAD, uv, 16, lampDelta);
-    sunDelta += glassCausticLevel(bases, o0, REFLECTOR_CAUSTIC_COARSE, uv, 4, lampDelta);
+    vec3 sunDelta = glassCausticLevel(bases, o0, 0, uv, 16, lampDelta);
+    sunDelta += glassCausticLevel(bases, o0, GLASS_CAUSTIC_COARSE, uv, 4, lampDelta);
 #ifdef GLASS_CAUSTIC_LAMPS
     lampDelta *= 1.0 / (GLASS_CAUSTIC_FIXED * getExposure());
 #endif

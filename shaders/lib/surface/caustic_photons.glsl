@@ -60,10 +60,10 @@ int causticClaim(ivec3 cell, int axis, bool positive) {
     if (!isInVoxelVolume(cell)) return -1;
     uint key = reflectorCausticKey(cell, axis, positive);
     for (int i = 0; i < GLASS_CAUSTIC_SLOTS; i++) {
-        int base = glassCausticProbe(key, i);
-        uint prev = atomicCompSwap(lightBins.causticTiles[base], 0u, key);
+        int slot = glassCausticProbe(key, i);
+        uint prev = atomicCompSwap(lightBins.causticTiles[GLASS_CAUSTIC_KEYS + slot], 0u, key);
         if (prev == 0u) markCausticTile(cell, axis);
-        if (prev == 0u || prev == key) return base;
+        if (prev == 0u || prev == key) return glassCausticBase(slot);
     }
     atomicOr(lightBins.causticList[GLASS_CAUSTIC_OVERFLOW], 1u);
     return -1;
@@ -85,9 +85,9 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
     CausticFootprint footprint = causticFootprint(vec2(xu[ua], xu[va]) - hit, vec2(xv[ua], xv[va]) - hit, slope, discWidth);
     bool coarse = max(footprint.width.x, footprint.width.y) * 16.0 > CAUSTIC_FINE_MAX;
     int size = coarse ? 4 : 16;
-    int offset = coarse ? REFLECTOR_CAUSTIC_COARSE : REFLECTOR_CAUSTIC_HEAD;
+    int offset = coarse ? GLASS_CAUSTIC_COARSE : 0;
 #ifdef GLASS_CAUSTIC_LAMPS
-    if (!directional) offset += GLASS_CAUSTIC_LAMP_OFFSET;
+    if (!directional) offset += GLASS_CAUSTIC_RGB_WORDS;
 #endif
     CausticRaster raster = causticRaster(footprint, hit - vec2(cell[ua], cell[va]), float(size));
     // テクセルの面積 (細かい段 1/256、粗い段 1/16 ブロック^2) で割って照度に
