@@ -92,10 +92,13 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
     int va = (axis + 2) % 3;
     vec2 hit = vec2(hv[ua], hv[va]);
     vec2 slope = vec2(toLight[ua], toLight[va]) / max(abs(toLight[axis]), REFLECTOR_MIN_COS);
-    CausticFootprint footprint = causticFootprint(vec2(xu[ua], xu[va]) - hit, vec2(xv[ua], xv[va]) - hit, slope, discWidth);
 #ifdef CAUSTIC_MATERIAL_BLUR
-    // 幅だけを変え、正規化した足跡で同じ光束を積む
-    footprint.width *= materialBlur;
+    // 隣の着地点の差だけを伸縮する。光源自体の見かけの幅は残し、正規化した足跡で同じ光束を積む
+    vec2 du = (vec2(xu[ua], xu[va]) - hit) * materialBlur;
+    vec2 dv = (vec2(xv[ua], xv[va]) - hit) * materialBlur;
+    CausticFootprint footprint = causticFootprint(du, dv, slope, discWidth);
+#else
+    CausticFootprint footprint = causticFootprint(vec2(xu[ua], xu[va]) - hit, vec2(xv[ua], xv[va]) - hit, slope, discWidth);
 #endif
     float width = maxOf(footprint.width);
     bool coarse = width * 16.0 > CAUSTIC_FINE_MAX;
