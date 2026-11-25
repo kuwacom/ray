@@ -118,6 +118,9 @@ const ivec3 workGroups = ivec3(16, 3, 64);
 #endif
 
 #ifdef REFLECTOR_CAUSTIC
+#if REFLECTOR_METAL_PATTERN_BLUR != 100 || REFLECTOR_GEM_PATTERN_BLUR != 100
+#define CAUSTIC_MATERIAL_BLUR
+#endif
 #if defined REFLECTOR_CAUSTIC_SUN && defined HAS_SUN_SHADOWS
 #define CAUSTIC_EMIT_SUN
 #endif
@@ -314,7 +317,11 @@ int causticClaimPage(uint key) {
  * 受ける面の点 hv (法線 hn) に光子 e (面照度 x 面積 x 露出) を積む。xu / xv: 隣の光子の同じ面の上の位置
  * 足跡がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。鏡面用の方向は光が届く各タイルに残す
  */
-void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth, uint photonSeed) {
+void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth, uint photonSeed
+#ifdef CAUSTIC_MATERIAL_BLUR
+    , float materialBlur
+#endif
+) {
     bool positive = hn[axis] > 0.0;
     ivec3 cell = ivec3(floor(hv - hn * REFLECTOR_CAUSTIC_INSET));
     int ua = (axis + 1) % 3;
@@ -322,6 +329,10 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
     vec2 hit = vec2(hv[ua], hv[va]);
     vec2 slope = vec2(toLight[ua], toLight[va]) / max(abs(toLight[axis]), REFLECTOR_MIN_COS);
     CausticFootprint footprint = causticFootprint(vec2(xu[ua], xu[va]) - hit, vec2(xv[ua], xv[va]) - hit, slope, discWidth);
+#ifdef CAUSTIC_MATERIAL_BLUR
+    // 幅だけを変え、正規化した足跡で同じ光束を積む
+    footprint.width *= materialBlur;
+#endif
     float width = maxOf(footprint.width);
     bool coarse = width * 16.0 > CAUSTIC_FINE_MAX;
     int size = coarse ? 4 : 16;
@@ -595,7 +606,12 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
         uint sourceSeed = pcgHash(worldCell.x ^ pcgHash(worldCell.y ^ pcgHash(worldCell.z)));
         photonSeed = pcgHash(sourceSeed ^ (uint(face + 6 * s) << 16u) ^ (uint(pi.y) << 8u) ^ uint(pi.x));
 #endif
-        causticDeposit(hv, hn, a, xu, xv, e * weight, -r, 2.0 * discRadius * path, photonSeed);
+        causticDeposit(hv, hn, a, xu, xv, e * weight, -r, 2.0 * discRadius * path, photonSeed
+#ifdef CAUSTIC_MATERIAL_BLUR
+            , kind == REFLECTOR_KIND_METAL ? 0.01 * float(REFLECTOR_METAL_PATTERN_BLUR)
+                : (kind == REFLECTOR_KIND_GEM ? 0.01 * float(REFLECTOR_GEM_PATTERN_BLUR) : 1.0)
+#endif
+        );
         if (hop + 1 == REFLECTOR_CAUSTIC_HOPS) break;
 
         int hitKind = reflectorKind(hb);

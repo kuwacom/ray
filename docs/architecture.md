@@ -616,7 +616,9 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | REFLECTOR_SUN_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 | REFLECTOR_BLOCKLIGHT_STRENGTH | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 |
 | REFLECTOR_GEM_PATTERN | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| REFLECTOR_GEM_PATTERN_BLUR | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 | REFLECTOR_METAL_PATTERN | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| REFLECTOR_METAL_PATTERN_BLUR | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 | REFLECTOR_CAUSTIC_RANGE | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 |
 | REFLECTOR_CAUSTIC_CELLS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
 | REFLECTOR_CAUSTIC_PHOTONS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |

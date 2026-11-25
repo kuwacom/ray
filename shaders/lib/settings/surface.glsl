@@ -67,8 +67,10 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define REFLECTOR_GEM_STRENGTH 2.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0 8.0] 鉱物ブロック (ラピスラズリ・エメラルド・ダイヤモンド) の反射光の倍率
 #define REFLECTOR_GEM_PATTERN // 鉱物ブロックの反射光の模様: 面の凹凸で反射の向きがずれ、受ける面に光の集まる所と散る所ができる
 #define REFLECTOR_GEM_PATTERN_STRENGTH 1.5 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 鉱物の模様の濃さ
+#define REFLECTOR_GEM_PATTERN_BLUR 100 // [25 50 75 100 150 200 300] 鉱物のリアルな反射模様のぼかし (光子の足跡の幅、%)
 #define REFLECTOR_METAL_PATTERN // 金属ブロックの反射光の模様。鉱物より凹凸が小さく、穏やか
 #define REFLECTOR_METAL_PATTERN_STRENGTH 1.5 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 金属の模様の濃さ
+#define REFLECTOR_METAL_PATTERN_BLUR 100 // [25 50 75 100 150 200 300] 金属のリアルな反射模様のぼかし (光子の足跡の幅、%)
 #define REFLECTOR_PATTERN_MODE 1 // [0 1] 金属・鉱物の模様の作り方 0=まっすぐ (平面の鏡の帯の濃淡) 1=リアル (テクセルごとの面の傾き。平らな所は模様の明暗のまま鏡に近く返り、鉄の縁・鉱石の面は向きを変えて四方へ散る)
 #define REFLECTOR_PATTERN_SPREAD 6 // [2 4 6 8 12 16 24] リアルな模様の傾きの角度 (度)。鉄の額縁の縁と鉱石の面 (傾きの二乗平均平方根) の法線の傾き
 #define REFLECTOR_CAUSTIC_RANGE 24 // [16 24 32 40] リアルな模様の範囲 (ブロック)
