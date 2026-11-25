@@ -319,7 +319,7 @@ void emitCausticSource(uint index) {
 
 void main() {
 #if defined REFLECTOR_CAUSTIC && defined HAS_SUN_SHADOWS && defined REFLECTOR_FACET_PATTERN
-    if (gl_WorkGroupID.x >= CAUSTIC_GROUPS_PER_SIDE * CAUSTIC_GROUPS_PER_SIDE) return;
+    if (REFLECTOR_SUN_STRENGTH <= 0.0 || gl_WorkGroupID.x >= CAUSTIC_GROUPS_PER_SIDE * CAUSTIC_GROUPS_PER_SIDE) return;
     uint count = min(lightBins.causticList[REFLECTOR_CAUSTIC_COUNT], uint(REFLECTOR_CAUSTIC_CELLS));
     uint index = gl_WorkGroupID.z;
     #if REFLECTOR_CAUSTIC_CELLS <= 64

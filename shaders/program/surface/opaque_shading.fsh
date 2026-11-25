@@ -358,7 +358,7 @@ vec3 reflectorDebugColor(ivec2 texel, vec3 pos, vec3 n) {
     int kind = isInVoxelVolume(cell) ? reflectorKind(fetchVoxelBlockId(cell)) : REFLECTOR_KIND_NONE;
     if (kind != REFLECTOR_KIND_NONE) {
         vec3 flatOnly = vec3(1.0, 0.36, 0.02);
-        if (!reflectorCausticKind(kind)) return vec3(0.15, 0.35, 1.0);
+        if (REFLECTOR_SUN_STRENGTH <= 0.0 || !reflectorCausticKind(kind)) return vec3(0.15, 0.35, 1.0);
         if (lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] != 0u) return vec3(1.0, 0.0, 0.85);
         float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
         float realWeight = cutoff > 0.0 ? reflectorCausticSourceWeight(cell, cutoff) : 0.0;
@@ -368,7 +368,7 @@ vec3 reflectorDebugColor(ivec2 texel, vec3 pos, vec3 n) {
     float realLight = luminance(reflectorCausticAt(vox, n, dir));
     LightSample planar = reflectorReadCore(texel, pos, n);
     float flatLight = luminance(planar.irradiance) * max(0.0, dot(planar.direction, n));
-    return vec3(0.018) + 0.8 * vec3(saturate(flatLight), saturate(realLight * REFLECTOR_STRENGTH), 0.0);
+    return vec3(0.018) + 0.8 * vec3(saturate(flatLight), saturate(realLight * (REFLECTOR_STRENGTH * REFLECTOR_SUN_STRENGTH)), 0.0);
 }
 #endif
 
@@ -501,7 +501,7 @@ void main() {
             LightSample caustic;
             vec3 e = reflectorCausticAt(playerToVoxel(playerPos), g.geoNormal, caustic.direction);
             if (maxOf(e) > 0.0) {
-                e *= L.celestial.irradiance * REFLECTOR_STRENGTH;
+                e *= L.celestial.irradiance * (REFLECTOR_STRENGTH * REFLECTOR_SUN_STRENGTH);
                 color += evalDiffuseIrradiance(m, e);
                 float ndl = dot(g.geoNormal, caustic.direction);
                 if (!plant && ndl > 0.0) {

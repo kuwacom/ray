@@ -158,7 +158,7 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, bool terrai
     if (!reflectorNear(r.xVox)) return vec3(0.0);
     r.split = true;
 #ifdef REFLECTOR_CAUSTIC
-    vec3 causticSun = getCelestialLight().irradiance * REFLECTOR_STRENGTH;
+    vec3 causticSun = getCelestialLight().irradiance * (REFLECTOR_STRENGTH * REFLECTOR_SUN_STRENGTH);
     bool causticAvailable = reflectorCausticAvailable();
     ivec3 cell;
     r.causticReceiver = terrain && causticAvailable && reflectorCausticSurface(playerToVoxel(originPlayer), N, cell) >= 0;

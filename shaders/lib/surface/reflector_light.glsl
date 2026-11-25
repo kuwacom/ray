@@ -597,7 +597,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
 #if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
     LightSample sun = getCelestialLight();
     sunDir = sun.direction;
-    sunIrr = sun.irradiance;
+    sunIrr = sun.irradiance * REFLECTOR_SUN_STRENGTH;
     if (maxOf(sunIrr) > 0.0) {
         sunPaths = 5;
     #ifdef REFLECTOR_SUN_CHAIN_PATHS
@@ -621,13 +621,15 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
      * 経路を 1 つだけ選ぶ受け手 (照り返しの先・霧の粒) は、ビンの先頭 (重要度の降順) の REFLECTOR_BLOCKLIGHT_COUNT 個だけを候補にする。
      * 候補を 16 個読んで受ける点からの重みで並べるのは、全部の経路を求める着色点だけ (照り返しの 2 回で読みが 3 倍になっていた)
      */
-    uint count = min(lightBinCount(bin), uint(r.pick < 0.0 ? REFLECTOR_BLOCKLIGHT_CANDIDATES : REFLECTOR_BLOCKLIGHT_COUNT));
+    uint count = REFLECTOR_BLOCKLIGHT_STRENGTH > 0.0
+        ? min(lightBinCount(bin), uint(r.pick < 0.0 ? REFLECTOR_BLOCKLIGHT_CANDIDATES : REFLECTOR_BLOCKLIGHT_COUNT)) : 0u;
     int topIdx[REFLECTOR_BLOCKLIGHT_COUNT];
     float topW[REFLECTOR_BLOCKLIGHT_COUNT];
     for (int j = 0; j < REFLECTOR_BLOCKLIGHT_COUNT; j++) { topIdx[j] = -1; topW[j] = 0.0; }
     for (uint k = 0u; k < count; k++) {
         LightInstance L = lightBinLight(bin, k);
-        float w = luminance(L.colorSize.rgb) * lightFalloff(distance(L.posRadius.xyz, r.xVox), L.posRadius.w);
+        // 経路を標本化するときも、太陽・月との比に倍率を反映する
+        float w = luminance(L.colorSize.rgb) * REFLECTOR_BLOCKLIGHT_STRENGTH * lightFalloff(distance(L.posRadius.xyz, r.xVox), L.posRadius.w);
         int ci = int(k);
         for (int j = 0; j < REFLECTOR_BLOCKLIGHT_COUNT; j++) {
             if (w > topW[j]) {
@@ -807,7 +809,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     focus = d1 * (dist - d1) / dist;
                     path = d1;
                     lightSpread = 0.0;
-                    e *= L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightOneSidedGate(L, h.q));
+                    e *= L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightOneSidedGate(L, h.q) * REFLECTOR_BLOCKLIGHT_STRENGTH);
                 }
 #if defined REFLECTOR_CAUSTIC && !defined REFLECTOR_LIGHT_LITE
                 if (directional && segments == 2 && s == 0) {
