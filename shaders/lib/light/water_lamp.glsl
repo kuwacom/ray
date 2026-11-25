@@ -19,18 +19,22 @@ struct WaterLampPath {
     bool absorbed;
 };
 
+// 同じ着色点から複数の光源を見るとき、受け手の列は一度だけ読む
+WaterColumn waterLampReceiverColumn(vec3 receiver, vec3 normal) {
+    vec3 test = receiver + normal * WATER_LAMP_PUSH;
+    WaterColumn column = readWaterColumn(test, test.xz);
+    if (waterColumnDepth(column, test.y) <= 0.0) column.weight = 0.0;
+    return column;
+}
+
 // 空気側の tan θ を解くと、横距離は a t + b t / sqrt(n² + (n² - 1)t²)。臨界角をまたがず両向きで同じ解になる
-WaterLampPath waterLampPath(vec3 receiver, vec3 source, vec3 normal, float range) {
+WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColumn, float range) {
     vec3 delta = source - receiver;
     float dist = length(delta);
     WaterLampPath p = WaterLampPath(delta / max(dist, 1e-4), vec3(1.0), false);
-    vec3 test = receiver + normal * WATER_LAMP_PUSH;
-    WaterColumn receiverColumn = readWaterColumn(test, test.xz);
     WaterColumn sourceColumn = readWaterColumn(source, source.xz);
-    float r = waterColumnDepth(receiverColumn, test.y);
-    float s = waterColumnDepth(sourceColumn, source.y);
-    bool receiverWet = r > 0.0;
-    bool sourceWet = s > 0.0;
+    bool receiverWet = receiverColumn.weight > 0.0;
+    bool sourceWet = waterColumnDepth(sourceColumn, source.y) > 0.0;
     if (!receiverWet && !sourceWet) return p;
     if (receiverWet && sourceWet) {
         p.transport = mix(vec3(1.0), exp(-waterExtinction() * dist), min(receiverColumn.weight, sourceColumn.weight));
@@ -82,6 +86,10 @@ WaterLampPath waterLampPath(vec3 receiver, vec3 source, vec3 normal, float range
     p.transport = mix(vec3(1.0), exp(-waterExtinction() * (b / cosW)) * (transmission * min(falloff, WATER_LAMP_MAX_GAIN)), weight);
     p.absorbed = true;
     return p;
+}
+
+WaterLampPath waterLampPath(vec3 receiver, vec3 source, vec3 normal, float range) {
+    return waterLampPath(receiver, source, waterLampReceiverColumn(receiver, normal), range);
 }
 
 float waterLampDiffuseRatio(vec3 n, vec3 oldDirection, vec3 direction) {

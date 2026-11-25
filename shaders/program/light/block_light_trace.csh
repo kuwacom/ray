@@ -25,6 +25,7 @@
 //@include "/lib/light/light.glsl"
 //@include "/lib/light/voxel_far.glsl"
 //@include "/lib/light/water_lamp.glsl"
+//@include "/lib/common/water_columns.glsl"
 //@include "/lib/buffers/slots.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -137,6 +138,9 @@ layout(rgba16f) uniform image2D debugImg;
 // 表示の 1.0 に当たる辿ったセルの数 (1 画素の全部のレイの和)
 const float STEP_DEBUG_SCALE = 512.0;
 #endif
+#ifdef WATER_LAMP_REFRACTION
+WaterColumn lampReceiver;
+#endif
 
 /*
  * 光源 1 つの可視率 (色付き)。終点を光源半径の円板上で揺らして半影を作る
@@ -170,8 +174,16 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
 #endif
 #ifdef WATER_LAMP_REFRACTION
     vec3 center = voxelToPlayer(lp);
-    WaterLampPath path = waterLampPath(playerPos, center, geoNormal, L.posRadius.w);
-    if (path.absorbed) tierFlags |= TRACE_WATER_VOLUME;
+    WaterLampPath path = waterLampPath(playerPos, center, lampReceiver, L.posRadius.w);
+    // DDA の間は照度の倍率だけを保持し、屈折の方向や光源位置でレジスタを使わない
+    vec3 transport = path.transport;
+    if (path.absorbed) {
+        tierFlags |= TRACE_WATER_VOLUME;
+        if (!plant) {
+            vec3 straight = (center - playerPos) / max(length(center - playerPos), EPS);
+            transport *= waterLampDiffuseRatio(geoNormal, straight, path.direction);
+        }
+    }
 #endif
     vec3 vis = traceVisibility(fromVoxel, target, tierFlags, dither, skipStart, lightEntitySkip(L));
 #ifdef LIGHT_CONTACT_SHADOWS
@@ -183,10 +195,7 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
 #endif
     vec3 weight = blockLightShadow(vis);
 #ifdef WATER_LAMP_REFRACTION
-    if (path.absorbed) {
-        vec3 straight = (center - playerPos) / max(length(center - playerPos), EPS);
-        weight *= path.transport * (plant ? 1.0 : waterLampDiffuseRatio(geoNormal, straight, path.direction));
-    }
+    weight *= transport;
 #endif
     return weight;
 }
@@ -304,6 +313,9 @@ void main() {
         }
         vec4 bn = blueNoise(low);
         dominant = topIdx[0];
+    #ifdef WATER_LAMP_REFRACTION
+        if (dominant >= 0) lampReceiver = waterLampReceiverColumn(playerPos, geoNormal);
+    #endif
     #ifdef TRACE_RAY_DIV
         int rayDiv = 1;
         #if VOXEL_RAY_LOD_MODE > 0
