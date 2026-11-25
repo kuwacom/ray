@@ -30,7 +30,9 @@
     #define WATER_LIGHT_COLUMNS
 #endif
 #if WATER_LIGHT_REFRACTION_MODE == 2 && defined WATER_LIGHT_REFRACTION_LAMPS && defined LIGHT_SHADOWS && !defined WORLD_NETHER
-    #define WATER_LAMP_REFRACTION
+    #ifndef WATER_LAMP_COMPOSITE_REUSE
+        #define WATER_LAMP_REFRACTION
+    #endif
     #ifndef WATER_LIGHT_COLUMNS
         #define WATER_LIGHT_COLUMNS
     #endif

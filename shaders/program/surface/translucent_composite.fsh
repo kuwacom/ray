@@ -16,6 +16,8 @@
 #define REFLECTION_FOG_SKY_ONLY
 // 媒質の量は main の先頭で 1 回だけ求める (lib/sky/fog.glsl の FOG_MEDIUM_ONCE。呼ぶ所ごとに展開すると最適化が打ち切られる)
 #define FOG_MEDIUM_ONCE
+// 透過先の照明は前のパスで屈折済み。最終合成の界面の鏡面・泡で点光源の光路まで解くと NVIDIA の最適化が打ち切られる
+#define WATER_LAMP_COMPOSITE_REUSE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/joint_bilateral.glsl"
 //@include "/lib/surface/surface.glsl"
