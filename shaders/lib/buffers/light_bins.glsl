@@ -59,7 +59,15 @@ const int REFLECTOR_CAUSTIC_DENSE_UINTS = REFLECTOR_CAUSTIC_SLOTS * REFLECTOR_CA
 #if defined REFLECTOR_LIGHT && REFLECTOR_GLASS_CAUSTIC_MODE != 0
 #define REFLECTOR_GLASS_CAUSTIC
 #endif
-#if defined WATER_REFLECT_LIGHT && defined WORLD_OVERWORLD && defined HAS_SUN_SHADOWS
+#ifdef WATER_REFLECT_LIGHT
+#if defined REFLECTOR_SUN && defined WORLD_OVERWORLD && defined HAS_SUN_SHADOWS
+#define WATER_REFLECT_SUN
+#endif
+#if defined REFLECTOR_BLOCKLIGHT && REFLECTOR_CAUSTIC_LIGHTS > 0 && !defined WORLD_NETHER
+#define WATER_REFLECT_LAMPS
+#endif
+#endif
+#if defined WATER_REFLECT_SUN || defined WATER_REFLECT_LAMPS
 #define WATER_REFLECT
 const int WATER_REFLECT_COUNT = 0;
 const int WATER_REFLECT_CLAIMS = 1;
@@ -73,7 +81,10 @@ const int WATER_REFLECT_RING_START = 3;
 const int WATER_REFLECT_RANGE_END = WATER_REFLECT_RANGE;
 #endif
 const int WATER_REFLECT_LIST_START = WATER_REFLECT_RING_START + WATER_REFLECT_RANGE_END;
-const int WATER_REFLECT_LIST_ALLOC = WATER_REFLECT_LIST_START + WATER_REFLECT_RANGE_END * WATER_REFLECT_CELLS;
+const int WATER_REFLECT_MASK_START = WATER_REFLECT_LIST_START + WATER_REFLECT_RANGE_END * WATER_REFLECT_CELLS;
+// 8³ ブロックを 1 ビットで記録する。最大の 384×128×384 の窓で 1152 語
+const int WATER_REFLECT_MASK_WORDS = 1152;
+const int WATER_REFLECT_LIST_ALLOC = WATER_REFLECT_MASK_START + WATER_REFLECT_MASK_WORDS;
 #endif
 #if defined REFLECTOR_LIGHT && (REFLECTOR_PATTERN_MODE == 1 || defined REFLECTOR_GLASS_CAUSTIC || defined WATER_REFLECT)
 #define REFLECTOR_CAUSTIC_PAGES
@@ -128,7 +139,7 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     uint entityAcc[ENTITY_ACC_UINTS];
     // 近くに反射体があるビンの印 (REFLECTOR_LIGHT)。begin で 0 -> deferred (floodfill) が付ける -> 反射光を受ける点が読む
     uint reflectorNearBits[REFLECTOR_NEAR_ALLOC];
-    // 反射体のコースティクスの一覧とタイル (REFLECTOR_LIGHT)。begin で見出しとタイルをクリア -> deferred が一覧 -> deferred_c / deferred9 が積む -> deferred30 などが読む
+    // 反射体のコースティクスの一覧とタイル (REFLECTOR_LIGHT)。begin で見出しとタイルをクリア -> deferred が一覧 -> deferred_c / deferred9_a が積む -> deferred30 などが読む
 #ifdef GLASS_CAUSTIC
     uint causticList[GLASS_CAUSTIC_LIST_ALLOC];
     uint causticTiles[REFLECTOR_CAUSTIC_UINTS + GLASS_CAUSTIC_UINTS];

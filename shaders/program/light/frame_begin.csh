@@ -168,6 +168,7 @@ void main() {
 #endif
 #ifdef WATER_REFLECT
     if (i < uint(WATER_REFLECT_LIST_START)) lightBins.waterReflectList[i] = 0u;
+    if (i < uint(WATER_REFLECT_MASK_WORDS)) lightBins.waterReflectList[uint(WATER_REFLECT_MASK_START) + i] = 0u;
 #endif
 #ifdef CAUSTIC_TILE_BUFFER
     // コースティクスのタイル (約 42 万 uint) はスレッドの数より多いので飛ばしながら消す

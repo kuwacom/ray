@@ -1,0 +1,172 @@
+/* deferred9 (compute): 光源のビンが完成してから、受け面へ光を返せる水面を距離帯に登録する */
+#define SSBO_LIGHT_BINS_WRITE
+#define WATER_REFLECT_SELECT_LAMPS
+//@include "/lib/common/frame_offset.glsl"
+//@include "/lib/light/trace.glsl"
+//@include "/lib/surface/reflector_light.glsl"
+//@include "/lib/surface/water_reflect_source.glsl"
+//@include "/lib/surface/water_self.glsl"
+// BEGIN GENERATED includes (tools/gen_includes.py)
+#include "/lib/common/frame_offset.glsl"
+#include "/lib/settings/look.glsl"
+#include "/lib/settings/light.glsl"
+#include "/lib/settings/surface.glsl"
+#include "/lib/settings/sky.glsl"
+#include "/lib/settings/post.glsl"
+#include "/lib/settings/internal.glsl"
+#include "/lib/settings/bool_refs.glsl"
+#include "/lib/settings.glsl"
+#include "/lib/common/constants.glsl"
+#include "/lib/common/math.glsl"
+#include "/lib/common/samplers.glsl"
+#include "/lib/common/uniforms.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/buffers/block_data.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/common/color.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/light/block_data.glsl"
+#include "/lib/buffers/entity_tris.glsl"
+#include "/lib/light/voxel_read.glsl"
+#include "/lib/light/voxel_color.glsl"
+#include "/lib/light/voxel.glsl"
+#include "/lib/light/floodfill.glsl"
+#include "/lib/light/entity_tri.glsl"
+#include "/lib/light/glass_pane.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
+#include "/lib/light/trace.glsl"
+#include "/lib/common/phase.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/settings/capabilities.glsl"
+#include "/lib/light/hand_pose.glsl"
+#include "/lib/buffers/global_lights.glsl"
+#include "/lib/common/dimension.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/light/light_bins.glsl"
+#include "/lib/light/far_lights.glsl"
+#include "/lib/light/light_select.glsl"
+#include "/lib/light/hand_light.glsl"
+#include "/lib/light/glass_sprite.glsl"
+#include "/lib/light/reflector_near.glsl"
+#include "/lib/sky/cloud_styles.glsl"
+#include "/lib/common/pre_exposure.glsl"
+#include "/lib/sky/clouds.glsl"
+#include "/lib/common/celestial_shape.glsl"
+#include "/lib/common/look_presets.glsl"
+#include "/lib/common/polarizer.glsl"
+#include "/lib/sky/atmosphere.glsl"
+#include "/lib/sky/celestial.glsl"
+#include "/lib/sky/sh.glsl"
+#include "/lib/sky/sky_color.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/common/gbuffer.glsl"
+#include "/lib/surface/material.glsl"
+#include "/lib/surface/brdf.glsl"
+#include "/lib/common/shadow_space.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/common/water_glitter.glsl"
+#include "/lib/common/water_lod.glsl"
+#include "/lib/common/water_normal.glsl"
+#include "/lib/common/water.glsl"
+#include "/lib/common/shadow_volume.glsl"
+#include "/lib/surface/sun_shadow.glsl"
+#include "/lib/surface/water_self.glsl"
+#include "/lib/surface/reflector_light.glsl"
+#include "/lib/surface/reflector_caustic.glsl"
+#include "/lib/surface/water_reflect_source.glsl"
+// END GENERATED includes
+
+layout(local_size_x = 8, local_size_y = 8) in;
+const ivec3 workGroups = ivec3(1152, 1, 1);
+
+#ifdef WATER_REFLECT
+// 平らな鏡の近くを広げて調べ、光を受ける地形の無い沖の水面でセル予算を埋めない
+bool waterReflectHasReceiver(ivec3 cell, bool directional, vec3 lightDir, vec4 pointRange) {
+    const float PROBE_SPREAD = 0.3;
+    for (int i = 0; i < 5; i++) {
+        vec2 corner = i == 0 ? vec2(0.0) : vec2((i & 1) == 0 ? -1.0 : 1.0, i < 3 ? -1.0 : 1.0);
+        vec3 q = vec3(cell) + vec3(0.5 + 0.45 * corner.x, WATER_SELF_SURFACE, 0.5 + 0.45 * corner.y);
+        vec3 L = lightDir;
+        float maxPath = float(WATER_REFLECT_DISTANCE);
+        if (!directional) {
+            vec3 delta = pointRange.xyz - q;
+            float d = length(delta);
+            maxPath = min(maxPath, pointRange.w - d);
+            if (maxPath <= 0.0) continue;
+            L = delta / d;
+        }
+        vec2 azimuth = -L.xz + corner * PROBE_SPREAD;
+        vec3 hit, normal;
+        int id;
+        if (traceVoxelRay(q, vec3(azimuth.x, L.y, azimuth.y), maxPath, hit, normal, id) && reflectorCausticFullBlock(id)) return true;
+    }
+    return false;
+}
+
+void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
+    int ring = int(reflectorCausticSourceDistance(cell));
+    if (ring >= WATER_REFLECT_RANGE_END || !waterReflectSurface(cell, fetchVoxelBlockId(cell))) return;
+
+    uint sources = 0u;
+    int count = 0;
+#ifdef WATER_REFLECT_LAMPS
+    LightInstance lamps[WATER_REFLECT_LAMP_SLOTS];
+    uint hands;
+    count = waterReflectLamps(cell, lamps, hands);
+#endif
+    for (int s = sunActive ? -1 : 0; s < count; s++) {
+        bool directional = s < 0;
+        vec4 pointRange = vec4(0.0);
+#ifdef WATER_REFLECT_LAMPS
+        if (!directional) pointRange = lamps[s].posRadius;
+#endif
+        if (!waterReflectHasReceiver(cell, directional, sunDir, pointRange)) continue;
+        sources |= directional ? WATER_REFLECT_SOURCE_SUN : WATER_REFLECT_SOURCE_LAMPS;
+        if (!directional) break;
+    }
+    if (sources == 0u) return;
+    int countSlot = WATER_REFLECT_COUNT;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    if (ring >= WATER_REFLECT_RANGE) countSlot = WATER_REFLECT_FAR_COUNT;
+#endif
+    atomicAdd(lightBins.waterReflectList[countSlot], 1u);
+    uint slot = atomicAdd(lightBins.waterReflectList[WATER_REFLECT_RING_START + ring], 1u);
+    if (slot < uint(WATER_REFLECT_CELLS)) {
+        int start = WATER_REFLECT_LIST_START + ring * WATER_REFLECT_CELLS;
+        lightBins.waterReflectList[uint(start) + slot] = sources | uint(cell.x) | (uint(cell.y) << 10u) | (uint(cell.z) << 20u);
+    }
+}
+#endif
+
+void main() {
+#ifdef WATER_REFLECT
+    uint word = gl_WorkGroupID.x;
+    uint mask = lightBins.waterReflectList[uint(WATER_REFLECT_MASK_START) + word];
+    if (mask == 0u) return;
+    vec3 sunDir = vec3(0.0);
+    bool sunActive = false;
+#ifdef WATER_REFLECT_SUN
+    sunDir = getShadowLightDir();
+    sunActive = sunDir.y > REFLECTOR_MIN_COS && REFLECTOR_SUN_STRENGTH > 0.0 && maxOf(frameData.shadowLightIrradiance.rgb) > 0.0;
+#endif
+    for (; mask != 0u; mask &= mask - 1u) {
+        int rank = int(word << 5u) + findLSB(mask);
+        int width = WATER_REFLECT_GROUP_GRID.x;
+        int height = WATER_REFLECT_GROUP_GRID.y;
+        ivec3 group = ivec3(rank % width, rank / width % height, rank / (width * height));
+        // 水面の水平な列を同じワープに寄せ、空の列でレイを展開しない
+        ivec3 cell = group * WATER_REFLECT_GROUP_SIDE + ivec3(gl_LocalInvocationID.x, 0, gl_LocalInvocationID.y);
+        for (int y = 0; y < WATER_REFLECT_GROUP_SIDE; y++, cell.y++) {
+            registerWaterReflectCandidate(cell, sunDir, sunActive);
+        }
+    }
+#endif
+}

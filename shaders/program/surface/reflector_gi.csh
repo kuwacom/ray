@@ -115,6 +115,7 @@
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/brdf.glsl"
+#include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/reflector_store.glsl"
 #include "/lib/surface/reflector_caustic.glsl"

@@ -113,7 +113,7 @@ const int noiseTextureResolution = 256;
 #ifndef REFLECTOR_SUN
     #undef REFLECTOR_REREFLECT
 #endif
-#if !defined REFLECTOR_SUN || !defined WATER_WAVES
+#if (!defined REFLECTOR_SUN && (!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0)) || !defined WATER_WAVES
     #undef WATER_REFLECT_LIGHT
 #endif
 

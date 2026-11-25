@@ -98,6 +98,7 @@
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
+#include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
 // END GENERATED includes
 
