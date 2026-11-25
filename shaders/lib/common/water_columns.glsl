@@ -43,8 +43,10 @@ WaterColumn readWaterColumn(vec3 p, vec2 column) {
     uint bottom = lightBins.waterColumnBottom[i];
     ivec2 edge = min(ivec2(WATER_LIGHT_REFRACTION_RANGE) + c, ivec2(WATER_LIGHT_REFRACTION_RANGE - 1) - c);
     float weight = smoothstep(0.0, WATER_COLUMN_EDGE, float(min(edge.x, edge.y)));
+    // 底が地形に接する列には底面自体が描かれない。0 を反転して最高の底と解釈すると水中全体が消える
+    float bottomY = bottom == 0u ? WATER_COLUMN_Y_ORIGIN : decodeWaterColumnY(WATER_COLUMN_Y_MAX - bottom);
     return WaterColumn(decodeWaterColumnY(surface >> 8u) - cameraPosition.y,
-        decodeWaterColumnY(WATER_COLUMN_Y_MAX - bottom) - cameraPosition.y, weight, float(surface & 255u) / 255.0);
+        bottomY - cameraPosition.y, weight, float(surface & 255u) / 255.0);
 }
 
 float waterColumnDepth(WaterColumn c, float y) {
