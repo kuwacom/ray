@@ -105,6 +105,7 @@
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/caustic_footprint.glsl"
+#include "/lib/surface/caustic_lod.glsl"
 #include "/lib/surface/caustic_deposit.glsl"
 // END GENERATED includes
 
@@ -179,11 +180,22 @@ int causticLitFace(bool directional, vec3 lightDir, vec3 lampPos, vec3 center) {
 
 ivec3 causticSourceCell(uint code) { return ivec3(code & 1023u, (code >> 10u) & 1023u, code >> 20u); }
 
-void selectCausticSource(uint index) {
+void selectCausticSource(uint index, uint nearCount) {
     uint used = 0u;
     uint code = 0u;
-    int cutoff = REFLECTOR_CAUSTIC_RANGE;
-    for (int ring = 0; ring < REFLECTOR_CAUSTIC_RANGE; ring++) {
+    int first = 0;
+    int end = REFLECTOR_CAUSTIC_RANGE;
+    int cutoffSlot = REFLECTOR_CAUSTIC_CUTOFF;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    if (index >= nearCount) {
+        index -= nearCount;
+        first = REFLECTOR_CAUSTIC_RANGE;
+        end = REFLECTOR_CAUSTIC_RANGE_END;
+        cutoffSlot = REFLECTOR_CAUSTIC_FAR_CUTOFF;
+    }
+#endif
+    int cutoff = end;
+    for (int ring = first; ring < end; ring++) {
         uint count = lightBins.causticList[REFLECTOR_CAUSTIC_RING_START + ring];
         // 容量の境目の帯を丸ごと外せば、同じ距離の反射体が実行順で入れ替わらない
         if (used + count > uint(REFLECTOR_CAUSTIC_CELLS)) {
@@ -209,7 +221,7 @@ void selectCausticSource(uint index) {
         }
     }
 #endif
-    if (index == 0u && all(equal(gl_WorkGroupID.xy, uvec2(0u)))) lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] = uint(cutoff);
+    if (index == 0u && all(equal(gl_WorkGroupID.xy, uvec2(0u)))) lightBins.causticList[cutoffSlot] = uint(cutoff);
 #ifdef REFLECTOR_CAUSTIC_LAMPS
     /*
      * 点光源: セルの近くの明るい設置光源 (reflectorCausticLampSlots。平面の経路 reflectorCausticLamp と同じ選び方なので二重に足さない)。
@@ -275,7 +287,11 @@ vec3 causticNormal(vec2 t, vec3 n, vec3 u, vec3 v) {
  * 点光源: 光子ごとに光の来る向きが違い、隣の光子もそれぞれの向きで反射させるので、光源からの広がりも足跡に入る。
  * 面の点の照度は光源の減衰と片面の門、面から光源へのトレースの遮り
  */
-void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint lampGroups, int s) {
+void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint lampGroups, int s
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    , int lodLevel
+#endif
+) {
     bool directional = s == 0;
     vec3 lightDir = vec3(0.0, 1.0, 0.0);
     vec3 sunIrr = vec3(0.0);
@@ -308,6 +324,11 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
         traceLamp = (vis & CAUSTIC_LAMP_VIS_ALL) != CAUSTIC_LAMP_VIS_ALL;
 #endif
     }
+    uint side = groups * 16u;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    side = causticLodSide(side, lodLevel);
+    groups = (side + 15u) / 16u;
+#endif
     if (gl_WorkGroupID.x >= groups * groups) return;
     vec3 center = vec3(cell) + 0.5;
     if (directional) face = causticLitFace(true, lightDir, vec3(0.0), center);
@@ -329,7 +350,10 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     if (kind == REFLECTOR_KIND_GLASS && N.y < 0.0) V = -V;
 #endif
     ivec2 pi = ivec2(gl_WorkGroupID.x % groups, gl_WorkGroupID.x / groups) * 16 + ivec2(gl_LocalInvocationID.xy);
-    float du = 1.0 / (16.0 * float(groups));
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    if (any(greaterThanEqual(uvec2(pi), uvec2(side)))) return;
+#endif
+    float du = 1.0 / float(side);
     vec2 uv = (vec2(pi) + 0.5) * du;
     vec2 stepUv = vec2(du);
     float faceOffset = 0.5;
@@ -420,7 +444,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
         e *= transmit;
         if (maxOf(e) <= 0.0) return;
         uint photonSeed = 0u;
-#if REFLECTOR_CAUSTIC_PHOTONS > 64
+#if REFLECTOR_CAUSTIC_PHOTONS > 64 || REFLECTOR_CAUSTIC_LOD_LEVELS > 0
         uvec3 worldCell = uvec3(getCameraBlock() - VOXEL_HALF + cell);
         uint sourceSeed = pcgHash(worldCell.x ^ pcgHash(worldCell.y ^ pcgHash(worldCell.z)));
         photonSeed = pcgHash(sourceSeed ^ (uint(face + 6 * s) << 16u) ^ (uint(pi.y) << 8u) ^ uint(pi.x));
@@ -429,6 +453,9 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
 #ifdef CAUSTIC_MATERIAL_BLUR
             , kind == REFLECTOR_KIND_METAL ? 0.01 * float(REFLECTOR_METAL_PATTERN_BLUR)
                 : (kind == REFLECTOR_KIND_GEM ? 0.01 * float(REFLECTOR_GEM_PATTERN_BLUR) : 1.0)
+#endif
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+            , lodLevel
 #endif
         );
         if (hop + 1 == REFLECTOR_CAUSTIC_HOPS) break;
@@ -447,14 +474,15 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     }
 }
 
-void emitCausticSource(uint index) {
-    if (gl_LocalInvocationIndex == 0u) selectCausticSource(index);
+void emitCausticSource(uint index, uint nearCount) {
+    if (gl_LocalInvocationIndex == 0u) selectCausticSource(index, nearCount);
     barrier();
     if (causticSourceCode == 0u) return;
     ivec3 cell = causticSourceCell(causticSourceCode - 1u);
     int id = fetchVoxelBlockId(cell);
     int kind = reflectorKind(id);
-    float sourceWeight = reflectorCausticSourceWeight(cell, causticSourceCutoff);
+    float distance = reflectorCausticSourceDistance(cell);
+    float sourceWeight = reflectorCausticSourceWeight(distance, causticSourceCutoff);
     int sources = 1;
     uint lampGroups = 0u;
 #ifdef REFLECTOR_CAUSTIC_LAMPS
@@ -500,21 +528,34 @@ void emitCausticSource(uint index) {
     }
 #endif
     // 光源の数は共有メモリの値なのでループは展開されず、本文は 1 つ
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    CausticLod lod = causticLod(distance, float(REFLECTOR_CAUSTIC_RANGE));
+    int grids = lod.blend > 0.0 ? 2 : 1;
+    for (int k = 0; k < grids; k++) {
+        float w = k == 0 ? 1.0 - lod.blend : lod.blend;
+        for (int s = 0; s < sources; s++) emitCausticPhoton(cell, id, kind, sourceWeight * w, lampGroups, s, lod.level + k);
+    }
+#else
     for (int s = 0; s < sources; s++) emitCausticPhoton(cell, id, kind, sourceWeight, lampGroups, s);
+#endif
 }
 #endif
 
 void main() {
 #ifdef REFLECTOR_CAUSTIC
     if (gl_WorkGroupID.x >= CAUSTIC_GROUPS_PER_SIDE * CAUSTIC_GROUPS_PER_SIDE) return;
-    uint count = min(lightBins.causticList[REFLECTOR_CAUSTIC_COUNT], uint(REFLECTOR_CAUSTIC_CELLS));
+    uint nearCount = min(lightBins.causticList[REFLECTOR_CAUSTIC_COUNT], uint(REFLECTOR_CAUSTIC_CELLS));
+    uint count = nearCount;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    count += min(lightBins.causticList[REFLECTOR_CAUSTIC_FAR_COUNT], uint(REFLECTOR_CAUSTIC_CELLS));
+#endif
     uint index = gl_WorkGroupID.z;
-    #if REFLECTOR_CAUSTIC_CELLS <= 64
-    if (index < count) emitCausticSource(index);
+    #if REFLECTOR_CAUSTIC_CELLS <= 64 && REFLECTOR_CAUSTIC_LOD_LEVELS == 0
+    if (index < count) emitCausticSource(index, nearCount);
     #else
     // 上限を上げた時だけ同じグループを再利用し、既定で空のグループを増やさない
     for (; index < count; index += gl_NumWorkGroups.z) {
-        emitCausticSource(index);
+        emitCausticSource(index, nearCount);
         barrier();
     }
     #endif

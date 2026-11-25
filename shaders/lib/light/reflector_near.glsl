@@ -102,8 +102,21 @@ float reflectorCausticSourceDistance(ivec3 cell) {
 }
 
 #ifdef REFLECTOR_CAUSTIC
-float reflectorCausticSourceWeight(ivec3 cell, float cutoff) {
-    return 1.0 - smoothstep(max(cutoff - REFLECTOR_CAUSTIC_FADE, 0.0), cutoff, reflectorCausticSourceDistance(cell));
+float reflectorCausticSourceWeight(float distance, float cutoff) {
+    if (cutoff <= 0.0) return 0.0;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    if (cutoff == float(REFLECTOR_CAUSTIC_RANGE)) return float(distance < cutoff);
+#endif
+    return 1.0 - smoothstep(max(cutoff - REFLECTOR_CAUSTIC_FADE, 0.0), cutoff, distance);
+}
+
+float reflectorCausticActiveWeight(ivec3 cell) {
+    float distance = reflectorCausticSourceDistance(cell);
+    int slot = REFLECTOR_CAUSTIC_CUTOFF;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    if (distance >= float(REFLECTOR_CAUSTIC_RANGE)) slot = REFLECTOR_CAUSTIC_FAR_CUTOFF;
+#endif
+    return reflectorCausticSourceWeight(distance, float(lightBins.causticList[slot]));
 }
 
 float reflectorCausticPathWeight(float distance) {
@@ -112,7 +125,11 @@ float reflectorCausticPathWeight(float distance) {
 
 bool reflectorCausticAvailable() {
     // タイルが足りない場合は同じ面の中で欠けた箇所だけ平面を足さない (REFLECTOR_CAUSTIC_TILES)
-    return lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] > 0u && lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] == 0u;
+    return (lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] > 0u
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+        || lightBins.causticList[REFLECTOR_CAUSTIC_FAR_CUTOFF] > uint(REFLECTOR_CAUSTIC_RANGE)
+#endif
+    ) && lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] == 0u;
 }
 #endif
 
@@ -122,6 +139,9 @@ bool causticTilesReadable() {
 #ifdef REFLECTOR_CAUSTIC
     if (lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] != 0u) return false;
     if (lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF] > 0u) return true;
+    #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    if (lightBins.causticList[REFLECTOR_CAUSTIC_FAR_CUTOFF] > uint(REFLECTOR_CAUSTIC_RANGE)) return true;
+    #endif
 #endif
 #ifdef WATER_REFLECT
     return lightBins.waterReflectList[WATER_REFLECT_CLAIMS] > 0u;

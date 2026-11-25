@@ -375,8 +375,7 @@ vec3 reflectorDebugColor(ivec2 texel, vec3 pos, vec3 n) {
     #endif
         if (!anySource || !reflectorCausticTarget(kind, id)) return vec3(0.15, 0.35, 1.0);
         if (lightBins.causticList[REFLECTOR_CAUSTIC_OVERFLOW] != 0u) return vec3(1.0, 0.0, 0.85);
-        float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
-        float realWeight = cutoff > 0.0 ? reflectorCausticSourceWeight(cell, cutoff) : 0.0;
+        float realWeight = reflectorCausticActiveWeight(cell);
         return mix(flatOnly, vec3(0.02, 0.8, 0.13), realWeight);
     }
     #endif

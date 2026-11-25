@@ -5,6 +5,7 @@
 //@include "/lib/common/encoding.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/surface/caustic_footprint.glsl"
+//@include "/lib/surface/caustic_lod.glsl"
 //@include "/lib/surface/reflector_caustic.glsl"
 //@include "/lib/surface/reflector_light.glsl"
 
@@ -81,6 +82,9 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
 #ifdef CAUSTIC_MATERIAL_BLUR
     , float materialBlur
 #endif
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    , int lodLevel
+#endif
 ) {
     bool positive = hn[axis] > 0.0;
     ivec3 cell = ivec3(floor(hv - hn * REFLECTOR_CAUSTIC_INSET));
@@ -95,12 +99,22 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
 #endif
     float width = maxOf(footprint.width);
     bool coarse = width * 16.0 > CAUSTIC_FINE_MAX;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    int maxSize = REFLECTOR_CAUSTIC_TOP_PAGES * REFLECTOR_CAUSTIC_PAGE_SIDE;
+    #ifdef CAUSTIC_WATER_WRITER
+    maxSize = min(maxSize, 64);
+    #endif
+    maxSize = causticLodResolution(maxSize, lodLevel);
+    coarse = coarse || maxSize < 16;
+#endif
     int size = coarse ? 4 : 16;
     int offset = coarse ? REFLECTOR_CAUSTIC_COARSE : REFLECTOR_CAUSTIC_HEAD;
 #ifdef REFLECTOR_CAUSTIC_PAGES
     for (int pages = REFLECTOR_CAUSTIC_TOP_PAGES; pages > 1; pages /= 4) {
         int level = pages * REFLECTOR_CAUSTIC_PAGE_SIDE;
-#ifdef CAUSTIC_WATER_WRITER
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+        if (level > maxSize) continue;
+#elif defined CAUSTIC_WATER_WRITER
         // 円盤と波が網目を広げるので水は 64 より細かいページを要らない
         if (level > 64) continue;
 #endif
@@ -117,7 +131,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
 #endif
     vec3 add = min(e * (float(size * size) * fixedScale), vec3(REFLECTOR_CAUSTIC_ADD_MAX));
     float rounding = 0.5;
-    #if REFLECTOR_CAUSTIC_PHOTONS > 64 || defined CAUSTIC_WATER_WRITER
+    #if REFLECTOR_CAUSTIC_PHOTONS > 64 || defined CAUSTIC_WATER_WRITER || REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     // 光子を増やすと 1 本の光束が刻み未満になる。時間で変わらない丸めで暗い光も保つ
     rounding = float(photonSeed >> 8u) * (1.0 / 16777216.0);
     #endif

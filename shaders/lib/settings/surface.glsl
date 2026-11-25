@@ -77,6 +77,9 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define REFLECTOR_CAUSTIC_CELLS 64 // [32 64 128 256] リアルな模様の反射体の上限
 #define REFLECTOR_CAUSTIC_PHOTONS 64 // [32 48 64 128 256] 反射面の 1 辺に並べる光子の数
 #define REFLECTOR_CAUSTIC_RESOLUTION 64 // [32 64 128 192 256 384 512 768 1024] 受ける面の 1 ブロックの 1 辺の最大解像度
+#define REFLECTOR_CAUSTIC_LOD_LEVELS 3 // [0 1 2 3] 反射光子を距離で粗くする回数。0 は近景の模様だけ
+#define REFLECTOR_CAUSTIC_LOD_DISTANCE 80 // [48 64 80 96 128] 反射光子の遠景の上限 (ブロック)
+#define REFLECTOR_CAUSTIC_LOD_REDUCTION 2 // [2 4] 遠景の段ごとに光子格子の 1 辺を何分の 1 にするか
 #define REFLECTOR_GLASS_CAUSTIC_MODE 0 // [0 1 2 3 4 5 6] ガラス・板ガラスの表面で反射する光の模様
 #define REFLECTOR_CAUSTIC_TILES 512 // [512 1024 2048] リアルな模様の受け面タイルの容量
 #define REFLECTOR_CAUSTIC_SUN_BLUR 0.65 // [0.0 0.25 0.5 0.65 0.8 1.0 1.5] 太陽・月の円盤で広がる反射光子の足跡の幅の倍率

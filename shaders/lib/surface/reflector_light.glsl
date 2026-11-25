@@ -979,8 +979,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     }
     #endif
                     if (forwardOwned) {
-                        float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
-                        float forward = reflectorCausticSourceWeight(h.cell, cutoff) * reflectorCausticPathWeight(path);
+                        float forward = reflectorCausticActiveWeight(h.cell) * reflectorCausticPathWeight(path);
                         if (forward >= 1.0) { ok = false; break; }
                         e *= 1.0 - forward;
                     }
