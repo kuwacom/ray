@@ -109,8 +109,6 @@
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
-#include "/lib/light/reflector_near.glsl"
-#include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/generated_normal.glsl"

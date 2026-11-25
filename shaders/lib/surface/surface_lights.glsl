@@ -27,7 +27,6 @@
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/gi.glsl"
-//@include "/lib/surface/reflector_caustic.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 
@@ -48,9 +47,6 @@ const int SL_BLOCK_HIT_FLOOD = 4;         // 2 次ヒットの floodfill だけ
 
 // 足す項 (組み合わせ)
 const uint SL_SUN_CONTACT = 1u << 0;
-#ifdef GLASS_CAUSTIC
-const uint SL_GLASS_CAUSTIC = 1u << 1;
-#endif
 const uint SL_POM = 1u << 2;
 const uint SL_SKY = 1u << 3;
 const uint SL_GI = 1u << 4;               // GI の出力 (TEX_GI) を読み、GI が運ぶ空・地面の分を sky から引く
@@ -356,14 +352,6 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
 #endif
         L.cloudShadow = getCloudShadow(p.playerPos);
         L.sunVis = mix(vec3(1.0), vis, shadowStrength) * L.cloudShadow * sunSkylightGate(p.lightmap.y);
-#ifdef GLASS_CAUSTIC
-        if ((terms & SL_GLASS_CAUSTIC) != 0u && !p.hand && ss.fade > 0.0) {
-            vec3 delta = glassCausticAt(playerToVoxel(p.playerPos), p.geoNormal);
-            float NoL = max(dot(p.geoNormal, L.celestial.direction), 0.05);
-            // 雲による減衰は入射時に積んでいるので、ここでは重ねない
-            L.sunVis = max(L.sunVis + delta * (ss.fade * shadowStrength / NoL) * sunSkylightGate(p.lightmap.y), vec3(0.0));
-        }
-#endif
         L.sun = L.celestial;
         L.sun.irradiance *= L.sunVis;
     } else if (sunMode == SL_SUN_VOLUME) {

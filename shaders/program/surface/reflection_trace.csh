@@ -114,8 +114,6 @@
 #include "/lib/post/tonemap.glsl"
 #include "/lib/post/post.glsl"
 #include "/lib/surface/screen_trace.glsl"
-#include "/lib/light/reflector_near.glsl"
-#include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/common/joint_bilateral.glsl"

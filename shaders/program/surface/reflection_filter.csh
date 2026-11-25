@@ -86,8 +86,6 @@
 #include "/lib/sky/celestial.glsl"
 #include "/lib/sky/sh.glsl"
 #include "/lib/sky/sky_color.glsl"
-#include "/lib/light/reflector_near.glsl"
-#include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/screen_trace.glsl"

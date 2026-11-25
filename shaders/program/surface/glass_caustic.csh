@@ -61,7 +61,6 @@
 #include "/lib/sky/clouds.glsl"
 #include "/lib/sky/sh.glsl"
 #include "/lib/sky/sky_color.glsl"
-#include "/lib/common/encoding.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_glitter.glsl"
@@ -72,7 +71,9 @@
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/caustic_source.glsl"
 #include "/lib/light/reflector_near.glsl"
+#include "/lib/common/encoding.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
+#include "/lib/surface/glass_caustic.glsl"
 #include "/lib/surface/caustic_photons.glsl"
 #include "/lib/surface/glass_tilt.glsl"
 // END GENERATED includes
@@ -324,7 +325,7 @@ void main() {
         vec3 xv = causticOnPlane(qv, straight ? d : rv, a, hv[a]);
         float path = length(hv - p);
         float fade = 1.0 - smoothstep(GLASS_CAUSTIC_PATH - GLASS_CAUSTIC_FADE, GLASS_CAUSTIC_PATH, path);
-        causticDeposit(hv, hn, a, xu, xv, energy * fade, -ray, 2.0 * sun.angularSize * path, GLASS_CAUSTIC_STORAGE, straight);
+        causticDeposit(hv, hn, a, xu, xv, energy * fade, -ray, 2.0 * sun.angularSize * path, straight);
     }
 }
 #else
