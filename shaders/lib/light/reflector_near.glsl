@@ -54,9 +54,18 @@ const int REFLECTOR_NEAR_LIGHT_REACH = 32;
  */
 const int REFLECTOR_NEAR_REACH = REFLECTOR_DISTANCE > REFLECTOR_NEAR_LIGHT_REACH ? REFLECTOR_DISTANCE : REFLECTOR_NEAR_LIGHT_REACH;
 const int REFLECTOR_NEAR_RADIUS = (REFLECTOR_NEAR_REACH + REFLECTOR_NEAR_BIN - 1) / REFLECTOR_NEAR_BIN + 1;
-#if defined REFLECTOR_LIGHT && defined WORLD_OVERWORLD && REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN) && defined REFLECTOR_SUN
+#if defined REFLECTOR_LIGHT && REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN)
+    // 天体 (オーバーワールドの太陽・月) と点光源 (設置光源・手持ち光源) の光子。どちらかがあればパスとタイルを使う
+    #if defined WORLD_OVERWORLD && defined REFLECTOR_SUN
+        #define REFLECTOR_CAUSTIC_SUN
+    #endif
+    #if defined REFLECTOR_BLOCKLIGHT && REFLECTOR_CAUSTIC_LIGHTS > 0
+        #define REFLECTOR_CAUSTIC_LAMPS
+    #endif
+#endif
+#if defined REFLECTOR_CAUSTIC_SUN || defined REFLECTOR_CAUSTIC_LAMPS
 /*
- * リアルな模様: 金属・鉱物の太陽の反射光を、面のテクセルごとの傾きで光の側から積むコースティクス (lib/surface/reflector_caustic.glsl)。
+ * リアルな模様: 金属・鉱物の反射光を、面のテクセルごとの傾きで光の側から積むコースティクス (lib/surface/reflector_caustic.glsl)。
  * floodfill がカメラから REFLECTOR_CAUSTIC_RANGE ブロック以内の金属・鉱物のセルを一覧 (lightBins.causticList) に足す
  */
 #define REFLECTOR_CAUSTIC

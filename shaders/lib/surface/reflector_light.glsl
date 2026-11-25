@@ -313,8 +313,8 @@ struct ReflectorHit {
 
 /*
  * 反射の点 h から受ける点に届く割合 x 反射率 (色)。面の縁のぼかし x 模様
- * REFLECTOR_PATTERN_MODE 1 の金属・鉱物 (ブロックライトの鏡像): 平らな鏡として縁を狭いローブでぼかし、テクスチャの明るさの模様 (鉄の横縞) を掛ける。
- * 太陽の光は傾いたテクセルごとに光の側から積むコースティクス (lib/surface/reflector_caustic.glsl) が近距離を受け持つ
+ * REFLECTOR_PATTERN_MODE 1 の金属・鉱物 (光子の受け持たない鏡像): 平らな鏡として縁を狭いローブでぼかし、テクスチャの明るさの模様 (鉄の横縞) を掛ける。
+ * 太陽の光と近くの点光源は、傾いたテクセルごとに光の側から積むコースティクス (lib/surface/reflector_caustic.glsl) が近距離を受け持つ
  * REFLECTOR_LIGHT_LITE (霧の光芒。プログラムが include の前に定義する): 縁のぼかしだけ。霧の光の通り道は模様が見えないうえ、模様の本文が大きく、
  * 光芒のパス (composite1_a) が NVIDIA の最適化の打ち切りを越えた (docs/shader-guidelines.md の「最適化の打ち切り」)
  * edgeRadius: 縁のぼかしの半径 (ブロック)、focus / path / lightSpread は reflectorPattern と同じ、cosI: 面が光を受ける cos
@@ -614,10 +614,47 @@ LightInstance reflectorHandLight(bool mainHand) {
     return L;
 }
 
+/*
+ * 鏡の点から点光源への区間の遮りのフラグと、光源の側でエンティティを見ない長さ skipEnd
+ * 手持ち光源は evalHandLight と同じく、一人称では自分を外し、三人称では手と腕の先だけを外す
+ */
+uint reflectorLampTraceFlags(LightInstance L, bool hand, out float skipEnd) {
+    uint flags = reflectorTraceFlags();
+    skipEnd = lightEntitySkip(L);
+#ifdef HAND_LIGHT
+    if (hand) {
+        if (firstPersonCamera) flags &= ~TRACE_PLAYER;
+    #ifdef ENTITY_TRI_OCCLUSION
+        else skipEnd = HAND_TRI_SELF_SKIP;
+    #else
+        else skipEnd = HAND_THIRD_PERSON_SELF_SKIP;
+    #endif
+    }
+#endif
+    return flags;
+}
+
 LightInstance reflectorCandidate(int bin, int slot) {
     if (slot >= REFLECTOR_HAND_SLOT) return reflectorHandLight(slot == REFLECTOR_HAND_SLOT);
     return lightBinLight(bin, uint(slot));
 }
+
+#if defined REFLECTOR_CAUSTIC_LAMPS && !defined REFLECTOR_LIGHT_LITE
+/*
+ * 受ける点のビンの slot 番目の光源 (か手持ち) の、鏡のセル mirrorCell の反射を光子 (deferred_c) が積んでいるか。
+ * 光子の側は鏡のセルのビンの先頭 REFLECTOR_CAUSTIC_LIGHTS 個と両手を並べ直さずに使うので、同じ番号がそこにあるかを見るだけ
+ */
+bool reflectorCausticLamp(ivec3 mirrorCell, int bin, int slot) {
+    if (slot >= REFLECTOR_HAND_SLOT) return true;
+    int index = lightBinEntry(bin, uint(slot));
+    int mirrorBin = lightBinIndex(mirrorCell);
+    uint n = min(lightBinCount(mirrorBin), uint(REFLECTOR_CAUSTIC_LIGHTS));
+    for (uint k = 0u; k < n; k++) {
+        if (lightBinEntry(mirrorBin, k) == index) return true;
+    }
+    return false;
+}
+#endif
 
 // 平らな鏡の経路 (芯) の照度。r.split の受け手で reflectorLightAt が書く (光源の向きに垂直な面の照度と、明るさで重みを付けた光の来る向きの和)
 vec3 reflectorCoreIrradiance = vec3(0.0);
@@ -639,7 +676,8 @@ vec3 reflectorCoreDirection = vec3(0.0);
  *   光源が受信点と同じ側にある面だけが鏡になるので、面は受信点と光源の両方より先 (反射体の側) に置く。
  *   片面の光源 (点灯したかまど) は、光が当たる鏡の面の点 (反射点) が口の前にある時だけ光る (lightOneSidedGate)。
  *   鏡 2 枚の経路は持たない (鏡像の点が 2 枚の面の位置で決まり、面の組ごとに探すと光源 x 面 x 面の探しになる)
- * - REFLECTOR_CAUSTIC (リアルな模様) の金属・鉱物の太陽の光は、光の側から積むコースティクス (lib/surface/reflector_caustic.glsl) が受け持つので、
+ * - REFLECTOR_CAUSTIC (リアルな模様) の金属・鉱物の太陽の光と、鏡のセルの近くの点光源 (reflectorCausticLamp) は、
+ *   光の側から積むコースティクス (lib/surface/reflector_caustic.glsl) が受け持つので、
  *   受ける面・反射体・距離を共有する反射は、コースティクスの重みに応じて平面の割合を下げる。受ける点の側から傾いた面を選ぶと到達する経路を偶然でしか引けず、
  *   網目にならないか点のノイズになった (.work/reflcaustic526/offline.png)
  */
@@ -761,6 +799,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         L.posRadius = vec4(0.0);
         L.colorSize = vec4(0.0);
         bool handPath = false;
+        int lampSlot = -1;
         // 鏡 1 の面の外向きの法線
         vec3 n1 = vec3(0.0);
         if (directional) {
@@ -787,9 +826,9 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
         } else {
 #ifdef REFLECTOR_BLOCKLIGHT
             int c = p - sunPaths;
-            int slot = topIdx[c / REFLECTOR_LIGHT_FACES];
-            L = reflectorCandidate(bin, slot);
-            handPath = slot >= REFLECTOR_HAND_SLOT;
+            lampSlot = topIdx[c / REFLECTOR_LIGHT_FACES];
+            L = reflectorCandidate(bin, lampSlot);
+            handPath = lampSlot >= REFLECTOR_HAND_SLOT;
             target = L.posRadius.xyz;
             axis = reflectorLightPathAxis(c);
             side = reflectorLightPathSide(c);
@@ -883,11 +922,19 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     e *= L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightOneSidedGate(L, h.q) * REFLECTOR_BLOCKLIGHT_STRENGTH);
                 }
 #if defined REFLECTOR_CAUSTIC && !defined REFLECTOR_LIGHT_LITE
+                bool forwardOwned = false;
+    #ifdef REFLECTOR_CAUSTIC_SUN
                 if (directional && segments == 2 && s == 0) {
                     // forward の再反射は、着地レイが当たる金属・鉱物の面を受け持つ
                     forwardReceiver = forwardReceiver && (h.kind == REFLECTOR_KIND_METAL || h.kind == REFLECTOR_KIND_GEM);
                 }
-                if (directional && s == segments - 1 && forwardReceiver && reflectorCausticKind(h.kind)) {
+                forwardOwned = directional && s == segments - 1;
+    #endif
+    #ifdef REFLECTOR_CAUSTIC_LAMPS
+                // 点光源は光子の側が選んだ光源 (鏡のセルのビンの先頭と手持ち) だけ。ほかの光源の鏡像は平面のまま
+                if (!directional && forwardReceiver && reflectorCausticKind(h.kind)) forwardOwned = reflectorCausticLamp(h.cell, bin, lampSlot);
+    #endif
+                if (forwardOwned && forwardReceiver && reflectorCausticKind(h.kind)) {
                     float cutoff = float(lightBins.causticList[REFLECTOR_CAUSTIC_CUTOFF]);
                     float forward = reflectorCausticSourceWeight(h.cell, cutoff) * reflectorCausticPathWeight(path);
                     if (forward >= 1.0) { ok = false; break; }
@@ -904,19 +951,8 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
              * 細かい窓の中だけで辿る (受ける点と鏡の点は窓の中。窓の外の光源への区間は、窓を出た先を遮りなしとみなす)。
              * 窓の外の分岐を持つ traceVisibility はリンクが伸びる (GTX 1070、ユーザーの設定で deferred10 の反射光の分の約 2 割)
              */
-            uint flags = reflectorTraceFlags();
-            float skipEnd = find ? 0.0 : lightEntitySkip(L);
-#ifdef HAND_LIGHT
-            // 手持ち光源の側の区間は evalHandLight と同じく、一人称では自分を外し、三人称では手と腕の先だけを外す
-            if (!find && handPath) {
-                if (firstPersonCamera) flags &= ~TRACE_PLAYER;
-    #ifdef ENTITY_TRI_OCCLUSION
-                else skipEnd = HAND_TRI_SELF_SKIP;
-    #else
-                else skipEnd = HAND_THIRD_PERSON_SELF_SKIP;
-    #endif
-            }
-#endif
+            float skipEnd = 0.0;
+            uint flags = find ? reflectorTraceFlags() : reflectorLampTraceFlags(L, handPath, skipEnd);
             vec3 vis = traceVisibilityNear(from, to, flags, 0.5, s == 0 ? r.skipStart : 0.0, skipEnd);
             if (maxOf(vis) <= 0.0) { ok = false; break; }
             e *= vis;
