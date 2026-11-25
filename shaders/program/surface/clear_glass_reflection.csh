@@ -106,18 +106,18 @@ void main() {
 #if REFLECTIONS >= 2
     ivec2 low = ivec2(gl_GlobalInvocationID.xy);
     ivec2 screen = ivec2(viewSize());
-    if (any(greaterThanEqual(low * 2, screen))) return;
-    ivec2 texel;
+    ivec2 base = low * 2;
+    if (any(greaterThanEqual(base, screen))) return;
+    ivec2 texel = base;
     uint data = 0u;
-    float depth;
     // 枠に落ちた代表点を避ける。水や別の半透明面の後ろ側は合成しない
     for (int i = 0; i < 4; i++) {
-        texel = min(low * 2 + ivec2(i & 1, i >> 1), screen - 1);
-        uint candidate = clearGlass.surfaces[clearGlassIndex(texel)];
+        ivec2 coord = min(base + ivec2(i & 1, i >> 1), screen - 1);
+        uint candidate = clearGlass.surfaces[clearGlassIndex(coord)];
         if (candidate == 0u) continue;
-        depth = clearGlassDepth(candidate);
-        if (depth >= texelFetch(depthtex0, texel, 0).r) continue;
+        if (clearGlassDepth(candidate) >= texelFetch(depthtex0, coord, 0).r) continue;
         data = candidate;
+        texel = coord;
         break;
     }
     if (data == 0u) {
@@ -125,7 +125,7 @@ void main() {
         return;
     }
     vec2 uv = (vec2(texel) + 0.5) / viewSize();
-    vec3 viewPos = screenToView(vec3(uv, depth));
+    vec3 viewPos = screenToView(vec3(uv, clearGlassDepth(data)));
     vec3 p = viewToPlayer(viewPos);
     float dist = length(p);
     vec3 V = -p / dist;
