@@ -1,7 +1,6 @@
 /* deferred9 (compute): 水面で反射した天体光を、金属などと共有する受け面のタイルへ積む */
 #define SSBO_LIGHT_BINS_WRITE
 #define TRACE_VOXEL_RAY_VISIBILITY
-#define TRACE_REFLECTOR_PANES
 #define CAUSTIC_WATER_WRITER
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"

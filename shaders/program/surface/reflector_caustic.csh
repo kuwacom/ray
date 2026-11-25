@@ -11,7 +11,6 @@
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_LIGHT_BINS_WRITE
 #define TRACE_VOXEL_RAY_VISIBILITY
-#define TRACE_REFLECTOR_PANES
 #define CAUSTIC_REFLECTOR_WRITER
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/color.glsl"

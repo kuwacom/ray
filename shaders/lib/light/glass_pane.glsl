@@ -52,20 +52,30 @@ float glassPaneFaceSample(GlassPaneFace pane, float u, float width) {
     return pane.gap && x >= GLASS_PANE_CENTER.x ? x + 2.0 * GLASS_PANE_HALF_THICKNESS : x;
 }
 
-#ifdef TRACE_REFLECTOR_PANES
-bool glassPaneRayBox(vec3 ro, vec3 rdInv, vec2 x, vec2 z, float t0, float t1) {
+struct GlassPaneRaySpan {
+    float nearT;
+    float farT;
+    int exitAxis;
+};
+
+GlassPaneRaySpan glassPaneRaySpan(vec3 ro, vec3 rdInv, vec2 x, vec2 z) {
     vec3 a = (vec3(x.x, 0.0, z.x) - ro) * rdInv;
     vec3 b = (vec3(x.y, 1.0, z.y) - ro) * rdInv;
-    return max(maxOf(min(a, b)), t0) < min(minOf(max(a, b)), t1);
+    vec3 farT = max(a, b);
+    int axis = farT.x <= min(farT.y, farT.z) ? 0 : (farT.y <= farT.z ? 1 : 2);
+    return GlassPaneRaySpan(maxOf(min(a, b)), farT[axis], axis);
+}
+
+bool glassPaneRayOverlaps(GlassPaneRaySpan span, float t0, float t1) {
+    return max(span.nearT, t0) < min(span.farT, t1);
 }
 
 bool glassPaneRayHit(ivec3 cell, vec3 origin, vec3 rdInv, float t0, float t1) {
     uint links = glassPaneLinks(cell);
     vec3 ro = origin - vec3(cell);
     // 柱を含む直交 2 本の箱。両方を通っても 1 セルの透過率は 1 回だけ掛ける
-    return glassPaneRayBox(ro, rdInv, glassPaneBounds(links, 0), GLASS_PANE_CENTER, t0, t1)
-        || glassPaneRayBox(ro, rdInv, GLASS_PANE_CENTER, glassPaneBounds(links, 2), t0, t1);
+    return glassPaneRayOverlaps(glassPaneRaySpan(ro, rdInv, glassPaneBounds(links, 0), GLASS_PANE_CENTER), t0, t1)
+        || glassPaneRayOverlaps(glassPaneRaySpan(ro, rdInv, GLASS_PANE_CENTER, glassPaneBounds(links, 2)), t0, t1);
 }
-#endif
 
 #endif

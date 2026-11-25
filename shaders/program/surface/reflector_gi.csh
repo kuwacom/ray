@@ -12,7 +12,6 @@
 // このプログラムで読み書きする image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_GI_RAW
 #define IMG_BLOCKLIGHT_RAW
-#define TRACE_REFLECTOR_PANES
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/jitter.glsl"

@@ -66,11 +66,7 @@ const int REFLECTOR_BLOCKLIGHT_PLANES = 12;
 // 全枠 (極限は 96) の重みを画素ごとに計算して並べるより軽い
 const int REFLECTOR_BLOCKLIGHT_CANDIDATES = 16;
 // 遮蔽のトレース。ガラスの色付けと部分形状は見る
-#ifdef TRACE_REFLECTOR_PANES
-const uint REFLECTOR_TRACE_FLAGS = TRACE_TINT | TRACE_SHAPES | TRACE_PANE_SHAPE;
-#else
 const uint REFLECTOR_TRACE_FLAGS = TRACE_TINT | TRACE_SHAPES;
-#endif
 
 // REFLECTOR_ENTITY_SHADOWS ではボクセルのレイの光と同じく、エンティティと自分 (LIGHT_ENTITY_OCCLUSION / LIGHT_PLAYER_OCCLUSION) でも遮る。
 // 面から太陽までは影マップなので、エンティティの影は影マップが持っている
