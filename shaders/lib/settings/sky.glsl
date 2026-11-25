@@ -101,7 +101,7 @@
 #define FOG_LAYER // 中くらいの高さの霧の層
 #define FOG_LAYER_MODE 0 // [0 1] 0=時刻・天候で雲量が変わる 1=常に一面の帯
 #define FOG_LAYER_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 霧の層の濃さの倍率
-#define FOG_MOUNTAIN // 山の霧 (雲底の少し下の帯)
+//#define FOG_MOUNTAIN // 山の霧 (雲底の少し下の帯)
 #define FOG_MOUNTAIN_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0] 山の霧の濃さの倍率
 #define FOG_MOUNTAIN_DEPTH 24 // [8 16 24 32 48 64] 雲底から下へ山の霧が降りる深さ (ブロック)
 #define FOG_WEATHER // 天候の霧 (雨・雷雨・雪の靄と雨上がりの霧)
