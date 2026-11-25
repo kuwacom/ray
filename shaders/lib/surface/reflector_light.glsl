@@ -506,7 +506,8 @@ bool reflectorWalk(vec3 from, vec3 target, bool directional, int a, float side, 
         float plane = start + side * float(i);
         int st = reflectorProbe(from, target, directional, a, side, plane, hn, h);
         if (st == 2) return false;
-        if (st == 0) st = reflectorProbePane(from, target, directional, a, plane + 0.5 * side, hn, h);
+        // 板は縦の面しか無い (上面・下面の経路で中央の y の面を引くと、板が水平な鏡になる)
+        if (st == 0 && a != 1) st = reflectorProbePane(from, target, directional, a, plane + 0.5 * side, hn, h);
         if (st != 0) return true;
     }
     return false;
