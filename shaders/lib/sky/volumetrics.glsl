@@ -165,15 +165,24 @@ float vlCaveGate(float surfaceSkyLm) {
  * farVisibility: 影マップの範囲の外にある遮蔽物による太陽の見え方 (画面空間の光芒。無ければ 1)
  *   x = 範囲より遠い区間の点、y = 範囲内の点 (範囲内の点も、影マップに写らない遠い壁や山には遮られる)
  * aerial: 空中遠近を掛ける画素 (空以外)。空中遠近 (composite19) の内散乱は影を見ないので、視線上の影の分をここで引く
- * caveGate: 影マップの範囲内の太陽の上限 (vlCaveGate)。影マップに穴があっても、空の無い所の光芒に太陽を入れない
+ * surfaceSkyLm: 影マップに穴があっても太陽が漏れないための上限と、洞窟から外を見ている視線の手がかり
  * 戻り値: rgb = 内散乱 (空中遠近の影の分を引いた後), a = 透過率 (灰色)
  */
-vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, float caveGate, bool aerial) {
+vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, float surfaceSkyLm, bool aerial) {
     FogLighting fl = fogLightingSetup(dir);
-    float outdoor = 1.0 - getCaveFactor();
+    // 空の画素のフォグは変えず、地形までの視線は周囲の開け具合と出口の向こうの面で切り替える
+    float outdoor = 1.0;
+    float ambientOpen = 1.0 - getCaveFactor();
+#if defined HAS_SKY
+    if (aerial) {
+        outdoor = fogPathOutdoor(dir, endDist, surfaceSkyLm, fogCameraOutdoor());
+        ambientOpen = outdoor;
+    }
+#endif
+    float caveGate = vlCaveGate(surfaceSkyLm);
 #ifdef CAVE_LEAK_PREVENTION
     // 影マップの外では遮蔽が分からないので、目の位置の空の見え方と太陽の見え方で光芒を抑える
-    float farSunVisibility = outdoor * farSunShade(dir) * farVisibility.x;
+    float farSunVisibility = ambientOpen * farSunShade(dir) * farVisibility.x;
 #else
     float farSunVisibility = farVisibility.x;
 #endif
@@ -196,6 +205,7 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
 #endif
 #if defined HAS_SKY
     float invD = fogScenicInvD();
+    float caveDensity = fogCaveExtinction(outdoor);
 #endif
 
     vec3 scattering = vec3(0.0);
@@ -217,6 +227,8 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
         vec2 density = fogDensityAt(p, medium);
         // 景色の成分は写像した距離で積む
         density.x *= fogScenicStretch(t, invD);
+        density *= outdoor;
+        float extinction = density.x + density.y + caveDensity;
 #else
         // ネザー・エンドは一様な霞に、ゆっくり漂う濃淡だけを付ける
         vec3 wp = p + cameraPosition + vec3(frameTimeCounter * 0.4, frameTimeCounter * 0.15, 0.0);
@@ -224,8 +236,8 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
     #ifdef WORLD_NETHER
         density.x *= netherFogNearFade(t);
     #endif
-#endif
         float extinction = density.x + density.y;
+#endif
         if (extinction < 1e-7) continue;
 
         bool inside;
@@ -234,7 +246,7 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
         shadow *= getCloudShadow(p);
 #endif
         float sunVisibility = inside ? farVisibility.y * caveGate : farSunVisibility;
-        float skyVisibility = inside ? max(outdoor, luminance(shadow)) : outdoor;
+        float skyVisibility = inside ? max(ambientOpen, luminance(shadow)) : ambientOpen;
 
         float ambientVisibility = max(skyVisibility, VL_MIN_AMBIENT_SCALE * MIN_AMBIENT / max(luminance(fl.ambient), 1e-6 * PHYSICAL_MIN_AMBIENT));
 #if defined HAS_SKY
@@ -249,7 +261,7 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
         float skyScale = 1.0;
         vec3 sunScatter = density.y > 0.0 ? fogDropletSunLight(fl, medium, p.y + cameraPosition.y, slabDepth, skyScale) : fl.light * fl.phaseMist;
         vec3 mistLight = (sunScatter * shadow * (sunVisibility * FOG_VL_STRENGTH) + fl.ambient * (ambientVisibility * skyScale)) * FOG_ALBEDO;
-        vec3 light = (density.x * hazeLight + density.y * mistLight) / extinction;
+        vec3 light = (density.x * hazeLight + density.y * mistLight + caveDensity * FOG_CAVE_RADIANCE) / extinction;
 #else
         float phase = (density.x * fl.phaseHaze + density.y * fl.phaseMist) / extinction;
         vec3 light = fl.light * shadow * (phase * sunVisibility * optVlStrength);
@@ -265,7 +277,7 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
         if (transmittance < VL_MIN_TRANSMITTANCE) break;
     }
     if (endDist > marchEnd && transmittance > VL_MIN_TRANSMITTANCE) {
-        vec4 rest = fogAnalyticSegment(dir, marchEnd, endDist, fl, farSunVisibility, outdoor);
+        vec4 rest = fogAnalyticSegment(dir, marchEnd, endDist, fl, farSunVisibility, ambientOpen, outdoor);
         scattering += transmittance * rest.rgb;
         transmittance *= rest.a;
 #if defined HAS_SKY
@@ -280,9 +292,8 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
      * 森や壁の陰を通る視線でも奥が地平線の橙に光った。もやと同じく、日陰の区間の割合だけ影の中の値まで下げる
      * composite19 は空中遠近の後にこの透過率を掛けるので、引く分にも透過率を掛ける
      */
-    if (aerial && aerialWeight > 0.0) {
-        float outdoorScale = mix(AERIAL_OUTDOOR_MIN, 1.0, outdoor);
-        vec3 aerialT = exp(-fogAerialExtinction(cameraPosition.y, cameraPosition.y + dir.y * endDist) * fogScenicDistance(endDist, invD) * outdoorScale);
+    if (aerial && outdoor > 0.0 && aerialWeight > 0.0) {
+        vec3 aerialT = fogAerialTransmittance(cameraPosition.y + dir.y * endDist, fogScenicDistance(endDist, invD), outdoor);
         vec3 shadedLoss = max(fl.air * outdoor - fogHazeRadiance(fl, 0.0, outdoor), 0.0);
         scattering -= transmittance * shadedLoss * (1.0 - aerialT) * (aerialShaded / aerialWeight);
     }

@@ -162,7 +162,7 @@ void main() {
             // ガラスや水の向こうが空の画素も不透明の面が無く 0 のままなので、半透明を含まない深度でも空を見る
             bool opaqueSky = isSky || texelFetch(depthtex1, texel, 0).r >= 1.0;
             float surfaceSkyLm = opaqueSky ? 1.0 : unpack2x8(texelFetch(colortex2, texel, 0).a).y;
-            raw = marchAirFog(dir, dist, dither, farVisibility, vlCaveGate(surfaceSkyLm), !isSky);
+            raw = marchAirFog(dir, dist, dither, farVisibility, surfaceSkyLm, !isSky);
         }
 #if defined REFLECTOR_FOG || defined REFLECTOR_WATER_FOG
         // 反射光の光芒: composite_b (reflector_fog.csh) がこのフレームの書き先の枠に置いた値を、時間蓄積の前に足す

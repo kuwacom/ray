@@ -99,7 +99,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 7 | shadow_entities.vsh/gsh/fsh | light | エンティティのボクセル化 (GS で表面サンプル)・エンティティ光源登録・影マップ | entityId, currentRenderedItemId | voxelEntityImg, voxelEmitImg, SSBO2, 影マップ | 同上 | shadowEntities |
 | 8 | shadow_block.vsh/gsh/fsh | light | ブロックエンティティ版 (本体共通, `PROGRAM_SHADOW_BLOCK`) | blockEntityId | voxelEntityImg, 影マップ | 同上 | shadowBlockEntities |
 | 9 | prepare.csh | sky | SkyView LUT | transmittance, multiScatter | skyViewImg 192x108 | local 8x4, (24,27,1) | ATMOSPHERE_MODE=1, world0 |
-| 10 | prepare1.csh | sky | 太陽・月の直達照度、空の SH (全モジュールが使う光の色)。SH は同じフレームの SkyView LUT から (前のフレームの LUT を読むと pre-exposure の P が変わるフレームで 1 段跳ぶ) | skyView / 解析式 | SSBO0 sun/moon/shadowLight/skySH | (1,1,1) | 常時 |
+| 10 | prepare1.csh | sky | 太陽・月の直達照度、空の SH (全モジュールが使う光の色)、遠景フォグ用のカメラ周囲の開け具合。SH は同じフレームの SkyView LUT から (前のフレームの LUT を読むと pre-exposure の P が変わるフレームで 1 段跳ぶ) | skyView / 解析式、voxelBlockImg | SSBO0 sun/moon/shadowLight/skySH/skyParams | (1,1,1)、world0 は local 16 | 常時 |
 | 11 | prepare2.csh | sky | 雲の天気マップ (バニラの形は柱の表) と雲影マップ、カメラの位置の雲の中の霧と雨の空の置き換え (FrameData) | - | cloudWeatherImg, cloudShadowImg 512² | local 16², (32,32,1) | CLOUDS>=2, world0 |
 | 12 | gbuffers_* (不透明) | surface (空/雲は sky) | G バッファ書き込み、TAA ジッター、エンティティ光源登録 (light の関数)。能力の無いローダーでは gbuffers が次も扱う: MC 26.1 未満の花火の火花 (不透明のパーティクルで来るので発光と花火の光をここで足す、`FX_SPARKS_IN_PARTICLES`)、Oculus の雷 (`FX_LIGHTNING_IN_ENTITIES`)、Iris 1.8 未満の自分の判定 (`FX_SELF_BY_DISTANCE`) | アトラス | colortex1,2,3,15 (手・エンティティ・ブロックエンティティ・パーティクルは深度テストを通った画素で colortex4,5 を空にして、先に描かれた半透明 (額縁の地図など) を消す。エンティティとブロックエンティティは a = 1 で消し (ブロックエンティティは renderStage がブロックエンティティの描画だけ。ピストンで動く半透明ブロックは消さない)、電気の渦の層 (deferred の後に描かれる帯電したクリーパー・ウィザーの防壁。テクスチャ行列が単位行列でないことで見分ける) だけ a = 0 で colortex4 へ加算する) / voxelEmitImg, SSBO2 | 画面 | 常時 |
 | 13 | deferred.csh | light | floodfill 1 ステップ伝搬 + ブロック光源・エンティティ光源をグローバルリストへ | voxelBlock/Emit, flood(前) | flood(今), SSBO2 | local 8³, VOXEL_SIZE/8 | 常時 |
@@ -519,6 +519,8 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | アナログ (CCD ビデオカメラ) | ANALOG (既定 OFF) で 3 段にする。composite26 (compute) が列ごとの平均を SSBO 6 に書き、composite27 (`post/final.fsh` + `FINAL_DEVELOP_PASS`) が final の本体の現像までを表示値で colortex0 に書く。現像の中で、ブルーミング (縦のタップ) と縦スミア (列の平均 x スミア比) を露出の前に足し、ニー (ANALOG_KNEE) が ON ならトーンマップと sRGB の代わりにチャンネルごとの Rec.709 のニーで 109 % まで記録し 100 % で切る。final は記録の段で、colortex0 のミップを読んでインターレース・センサーのノイズ・解像・輪郭強調・ブロックとモスキート・色差の間引きを仮想の形式の画素 (DV は 720 x 480) で掛ける。機材は ANALOG_PRESET (1〜6、0 はカスタム ANALOG_C_*) で `lib/post/analog_presets.glsl` の AP_* を差し替える (LENS_PRESET の型。常に効く値は ANALOG_NOISE_STRENGTH・ANALOG_SMEAR_LIGHT_STRENGTH・ANALOG_INTERLACE_MODE)。値 0 の効果は定数の比較で外れる。プロファイルに載せないので、glslang の検証は validate_shaders.py の検証用の組で行う。設計は `docs/ideas/ccd-analog-look.md` | post |
 
 ---
+
+地形に掛ける遠景フォグでは、真上のスカイライトだけで屋外かを決めない。`prepare1` はカメラから斜め上 16 方向にボクセルのレイを飛ばし、平滑化した開け具合を `skyParams[2].a` に書く。縦穴や峡谷でも周囲が壁なら、空中遠近・高さフォグを距離の写像なしの淡い無彩色の霧へ切り替える。開口部越しの空そのものは変えず、明るい高所へ抜ける視線には屋外の遠景フォグを戻す
 
 ## 設定とプリセット
 

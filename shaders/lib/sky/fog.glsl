@@ -28,6 +28,7 @@
 //@include "/lib/sky/atmosphere.glsl"
 //@include "/lib/sky/sh.glsl"
 //@include "/lib/sky/sky_color.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 
 //@include "/lib/sky/fog_template.glsl"
 //@include "/lib/sky/climate.glsl"
@@ -218,9 +219,31 @@ const float AERIAL_PERSPECTIVE_SCALE = 10.0;
 const float AERIAL_PERSPECTIVE_RAIN = 1.5;
 // 洞窟の中の空中遠近の濃さの倍率 (遠い洞窟の壁が霞みすぎないように)
 const float AERIAL_OUTDOOR_MIN = 0.2;
+const float FOG_CAVE_EXTINCTION = 8e-4;
+const vec3 FOG_CAVE_RADIANCE = vec3(0.25 * MIN_AMBIENT);
+const vec2 FOG_EXIT_RISE = vec2(8.0, 24.0); // 穴の上に出るまでの高さ (ブロック)
+const vec2 FOG_EXIT_SLOPE = vec2(0.18, 0.60); // 真上の明るい列を横切るだけの視線を除く
 // 描画距離に対する割合。端の霞みは景色の成分の写像 (FOG_EDGE_DEPTH) が作り、その先は虚空 (skyBelowHorizon) が同じ式で続けるので、
 // 端のフォグは地形の切れ目を隠すだけにする
 const float BORDER_FOG_START = 0.95;
+
+float fogCameraOutdoor() {
+#ifdef HAS_SKY
+    return min(1.0 - getCaveFactor(), frameData.skyParams[2].a);
+#else
+    return 1.0;
+#endif
+}
+
+// 洞窟から出口の向こうにある、明るい高所の地形を見る視線は屋外に戻す
+float fogPathOutdoor(vec3 dir, float dist, float surfaceSkyLm, float cameraOutdoor) {
+    float rise = dir.y * dist;
+    float exitWeight = smoothstep(FOG_EXIT_RISE.x, FOG_EXIT_RISE.y, rise)
+                     * smoothstep(FOG_EXIT_SLOPE.x, FOG_EXIT_SLOPE.y, dir.y) * sqr(surfaceSkyLm);
+    return mix(cameraOutdoor, 1.0, exitWeight);
+}
+
+float fogCaveExtinction(float outdoor) { return FOG_CAVE_EXTINCTION * LOOK_FOG_DENSITY * (1.0 - outdoor); }
 
 /*
  * 景色の成分の距離の写像 d (1 + (d / D)^2)
@@ -971,9 +994,10 @@ vec3 fogHazeRadiance(FogLighting fl, float sunVisibility, float ambientVisibilit
  * 解析的な高さフォグ (VL OFF の時と、VL のマーチ範囲より遠い区間)
  * origin: 距離 0 の点 (player 空間。fogSheetSegmentPatch), dir: 視線, startDist/endDist: 区間,
  * sunVisibility: 区間の太陽の見え方 (影マップが無いので洞窟度などで近似)
+ * outdoor: 屋外の媒質を通る割合。残りは距離を縮めず弱い無彩色の洞窟の霧を積む
  * 戻り値: rgb = 内散乱, a = 透過率
  */
-vec4 fogAnalyticPath(vec3 origin, vec3 dir, float startDist, float endDist, FogLighting fl, float sunVisibility, float ambientVisibility) {
+vec4 fogAnalyticPath(vec3 origin, vec3 dir, float startDist, float endDist, FogLighting fl, float sunVisibility, float ambientVisibility, float outdoor) {
     float len = max(endDist - startDist, 0.0);
     if (len <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
 #if defined HAS_SKY
@@ -982,15 +1006,16 @@ vec4 fogAnalyticPath(vec3 origin, vec3 dir, float startDist, float endDist, FogL
     float invD = fogScenicInvD();
     float scenicLen = fogScenicDistance(endDist, invD) - fogScenicDistance(startDist, invD);
     FogMedium m = fogMedium();
-    float odHaze = m.haze * scenicLen * fogHazeProfileMean(y0, y1, m.hazeTop);
-    float odMist = fogLocalDepth(m, y0, y1, len, fogNearRampLength(startDist, endDist, FOG_GROUND_NEAR_CLEAR), fogSheetSegmentPatches(m, origin, dir, startDist, endDist));
-    float od = odHaze + odMist;
+    float odHaze = m.haze * scenicLen * fogHazeProfileMean(y0, y1, m.hazeTop) * outdoor;
+    float odMist = fogLocalDepth(m, y0, y1, len, fogNearRampLength(startDist, endDist, FOG_GROUND_NEAR_CLEAR), fogSheetSegmentPatches(m, origin, dir, startDist, endDist)) * outdoor;
+    float odCave = fogCaveExtinction(outdoor) * len;
+    float od = odHaze + odMist + odCave;
     if (od <= 1e-6) return vec4(0.0, 0.0, 0.0, 1.0);
     float transmittance = exp(-od);
     float skyScale;
     vec3 sunScatter = fogDropletSunLight(fl, m, 0.5 * (y0 + y1), fogDropletSlabDepth(m), skyScale);
     vec3 mistRadiance = (sunScatter * (sunVisibility * FOG_VL_STRENGTH) + fl.ambient * (ambientVisibility * skyScale)) * FOG_ALBEDO;
-    vec3 radiance = (odHaze * fogHazeRadiance(fl, sunVisibility, ambientVisibility) + odMist * mistRadiance) / od;
+    vec3 radiance = (odHaze * fogHazeRadiance(fl, sunVisibility, ambientVisibility) + odMist * mistRadiance + odCave * FOG_CAVE_RADIANCE) / od;
     return vec4(radiance * (1.0 - transmittance), transmittance);
 #elif defined WORLD_END
     float transmittance = exp(-END_FOG_EXTINCTION * END_FOG_DENSITY * len);
@@ -1002,8 +1027,8 @@ vec4 fogAnalyticPath(vec3 origin, vec3 dir, float startDist, float endDist, FogL
 #endif
 }
 // カメラからの視線の区間 (fogAnalyticPath の距離 0 がカメラ)
-vec4 fogAnalyticSegment(vec3 dir, float startDist, float endDist, FogLighting fl, float sunVisibility, float ambientVisibility) {
-    return fogAnalyticPath(vec3(0.0), dir, startDist, endDist, fl, sunVisibility, ambientVisibility);
+vec4 fogAnalyticSegment(vec3 dir, float startDist, float endDist, FogLighting fl, float sunVisibility, float ambientVisibility, float outdoor) {
+    return fogAnalyticPath(vec3(0.0), dir, startDist, endDist, fl, sunVisibility, ambientVisibility, outdoor);
 }
 
 /*
@@ -1025,6 +1050,10 @@ vec3 fogAerialExtinction(float y0, float y1) {
     return extinction * (BLOCKS_TO_KM * AERIAL_PERSPECTIVE_SCALE * LOOK_FOG_DENSITY);
 }
 
+vec3 fogAerialTransmittance(float endY, float scenicDist, float outdoor) {
+    return exp(-fogAerialExtinction(cameraPosition.y, endY) * (scenicDist * outdoor));
+}
+
 /*
  * 地平線より下の虚空 (描画距離の外) の視線の透過率。仮想の地面までの距離 groundDist まで、描画距離の中の地形と同じ式で積む
  * 空中遠近は全区間、もやと地表の霧は描画距離の外の区間だけ (中の区間は composite1_a / composite19 が空の画素に積む)
@@ -1043,19 +1072,6 @@ vec3 fogVoidTransmittance(vec3 dir, float groundDist) {
     return exp(-od);
 }
 #endif
-
-vec3 applyAerialPerspective(vec3 color, vec3 playerPos) {
-#if defined HAS_SKY
-    float dist = length(playerPos);
-    vec3 dir = playerPos / max(dist, EPS);
-    vec3 extinction = fogAerialExtinction(cameraPosition.y, cameraPosition.y + playerPos.y);
-    float outdoor = 1.0 - getCaveFactor();
-    vec3 transmittance = exp(-extinction * fogScenicDistance(dist, fogScenicInvD()) * mix(AERIAL_OUTDOOR_MIN, 1.0, outdoor));
-    return color * transmittance + fogAirRadiance(dir) * (1.0 - transmittance) * outdoor;
-#else
-    return color;
-#endif
-}
 
 /*
  * 反射の経路 (反射面から反射の先まで) のフォグ (空中遠近と高さフォグ)。radiance T + S で掛ける
@@ -1076,7 +1092,7 @@ void reflectionFogTerms(vec3 surfacePlayer, vec3 R, float surfaceDist, float len
     float scenic = fogScenicDistance(surfaceDist + len, invD) - fogScenicDistance(surfaceDist, invD);
     T = exp(-fogAerialExtinction(y0, y0 + R.y * len) * scenic * mix(AERIAL_OUTDOOR_MIN, 1.0, outdoor));
     S = fl.air * (1.0 - T) * outdoor;
-    vec4 f = fogAnalyticPath(surfacePlayer - R * surfaceDist, R, surfaceDist, surfaceDist + len, fl, outdoor, max(outdoor, 0.05));
+    vec4 f = fogAnalyticPath(surfacePlayer - R * surfaceDist, R, surfaceDist, surfaceDist + len, fl, outdoor, max(outdoor, 0.05), 1.0);
     T *= f.a;
     S = S * f.a + f.rgb;
 #endif

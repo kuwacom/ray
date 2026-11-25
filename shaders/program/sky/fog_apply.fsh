@@ -223,15 +223,27 @@ void main() {
     vec3 playerPos = screenToPlayer(vec3(texcoord, fixedDepth));
     vec3 dir = normalize(playerPos);
     float dist = isSky ? fogRenderDistance() : length(playerPos);
+    float outdoor = 1.0;
     // 地形の手前の雲 (空気中のみ)。フォグの後に重ねる
     vec4 frontClouds = vec4(0.0, 0.0, 0.0, 1.0);
 
     // 遠景 (空気中のみ。水中・溶岩の中からは遠景が見えないので媒質のフォグだけで十分)
     if (!isSky && isEyeInWater == 0) {
-        color = applyAerialPerspective(color, playerPos);
-        // 空中遠近の透過率 (加わる空の色を除いた分)。白飛び分のある画素だけ求める
-        if (sparkle > 0.0) sparkle *= luminance(applyAerialPerspective(vec3(1.0), playerPos) - applyAerialPerspective(vec3(0.0), playerPos));
-        float borderFog = getBorderFog(playerPos);
+#if defined HAS_SKY
+        outdoor = fogCameraOutdoor();
+        if (outdoor < 1.0 && playerPos.y > FOG_EXIT_RISE.x && dir.y > FOG_EXIT_SLOPE.x) {
+            bool opaqueSky = texelFetch(depthtex1, texel, 0).r >= 1.0;
+            float surfaceSkyLm = opaqueSky ? 1.0 : unpack2x8(texelFetch(colortex2, texel, 0).a).y;
+            outdoor = fogPathOutdoor(dir, dist, surfaceSkyLm, outdoor);
+        }
+        if (outdoor > 0.0) {
+            vec3 T = fogAerialTransmittance(cameraPosition.y + playerPos.y, fogScenicDistance(dist, fogScenicInvD()), outdoor);
+            color = color * T + fogAirRadiance(dir) * (1.0 - T) * outdoor;
+            // 白飛び分にも地形と同じ空中遠近の透過率だけを掛ける
+            sparkle *= luminance(T);
+        }
+#endif
+        float borderFog = getBorderFog(playerPos) * outdoor;
         // 水面は描画距離の外へ続く平面で、端の色は地平線の空の映り込みとほぼ同じ。端のフォグで地平線の色へ溶かすと
         // 遠くの水面の雲や島の映り込みが消え、水平線の手前が白い帯になっていた
         vec3 nT; vec2 lmT; int matT;
@@ -283,14 +295,14 @@ void main() {
 #ifdef VL
         vec4 fog = upsampleVolumetrics(texel, linearizeDepth(fixedDepth));
 #else
-        float outdoor = 1.0 - getCaveFactor();
+        float ambientOpen = isSky ? 1.0 - getCaveFactor() : outdoor;
     #ifdef CAVE_LEAK_PREVENTION
-        float sunVisibility = outdoor * farSunShade(dir);
+        float sunVisibility = ambientOpen * farSunShade(dir);
     #else
-        float sunVisibility = outdoor;
+        float sunVisibility = ambientOpen;
     #endif
         sunVisibility *= farSunHiddenShade(dir);
-        vec4 fog = fogAnalyticSegment(dir, 0.0, dist, fogLightingSetup(dir), sunVisibility, max(outdoor, 0.05));
+        vec4 fog = fogAnalyticSegment(dir, 0.0, dist, fogLightingSetup(dir), sunVisibility, max(ambientOpen, 0.05), outdoor);
 #endif
         // VL の内散乱は空中遠近の影の分を引いてあり、深度の境で低解像度の値が隣の画素から来ると負になりうる
         color = max(color * fog.a + fog.rgb, 0.0);
@@ -324,7 +336,7 @@ void main() {
             color += evalBeaconBeams(beamDir, opaqueDist, front ? dist : opaqueDist, frontAlpha, fog.a, dist, texel);
         }
 #if defined HAS_SKY
-        scatterCoeff = vec3((localDensity.x + localDensity.y) * FOG_ALBEDO);
+        scatterCoeff = vec3(((localDensity.x + localDensity.y) * outdoor + fogCaveExtinction(outdoor)) * FOG_ALBEDO);
 #elif defined WORLD_END
         scatterCoeff = vec3(END_FOG_EXTINCTION * END_FOG_DENSITY);
 #else
