@@ -174,7 +174,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "deferred2": fullscreen("fsh"),
     # Iris は無効な接尾辞で読み込みを打ち切るので、ガラスの透過と水面は反射体と独立した番号に置く
     "deferred8": ["csh"],
-    "deferred9": ["csh", "csh_a"],
+    "deferred9": {"csh": None, "csh_a": None, "csh_b": ("surface/water_reflect.csh", ("WATER_TRANSMIT_PASS",))},
     # deferred10_a は反射光を GI の生値に足す (GI と 1 本にするとリンクが超線形に伸びる)
     "deferred10": ["csh", "csh_a"],
     "deferred11": fullscreen("fsh"),
@@ -279,6 +279,10 @@ DISABLED: list[Disable] = [
     Disable(("deferred9", "deferred9_a"), "#if !defined WATER_REFLECT_LIGHT || !defined WATER_WAVES || !defined REFLECTOR_LIGHT || (!defined REFLECTOR_SUN && (!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0)) || (GI_MODE == 0 && AO_MODE == 0)", ("world0",)),
     Disable(("deferred9", "deferred9_a"), "#if !defined WATER_REFLECT_LIGHT || !defined WATER_WAVES || !defined REFLECTOR_LIGHT || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0 || (GI_MODE == 0 && AO_MODE == 0)", ("world1",)),
     Disable(("deferred9", "deferred9_a"), None, ("world-1",), "Water does not survive in the Nether"),
+    Disable(("deferred9_b",), "#if !defined WATER_LAMP_CAUSTICS || WATER_LIGHT_REFRACTION_MODE != 2 || !defined WATER_LIGHT_REFRACTION_LAMPS"
+            " || !defined LIGHT_SHADOWS || !defined WATER_REFLECT_LIGHT || !defined WATER_WAVES || !defined REFLECTOR_LIGHT"
+            " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0 || (GI_MODE == 0 && AO_MODE == 0)", ("world0", "world1")),
+    Disable(("deferred9_b",), None, ("world-1",), "Water does not survive in the Nether"),
     # 空のレイの先の列の高さ場 (lib/settings/internal.glsl の GI_SKY_HEIGHT と同じ条件。properties からは #undef が見えないので親の設定も書く)
     # Iris は欠けた接尾辞で読み込みを止めるので、ガラスの反射光子 (deferred_c) を使う時は空の高さ場がなくても空のパスを置く
     Disable(("deferred_b",), "#if (!defined GI_SKY_HEIGHTFIELD || defined GI_VANILLA_SKYLIGHT || !defined VOXEL_LOD"
