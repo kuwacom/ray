@@ -573,6 +573,9 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         return vec4(emissiveShapeRadiance(hitBlock, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo) * emissiveGain, weight);
     }
 #endif
+#if defined TRACE_EMISSIVE_REFLECTION_ONLY && REFLECTIONS >= 2
+    return vec4(0.0);
+#else
     if (voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer)) {
         if (useSceneColor) return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb), 1.0);
         albedo = srgbToLinear(texelFetch(colortex1, t, 0).rgb);
@@ -602,6 +605,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     vec3 prev = GI_MULTI_BOUNCE > 0.0 && screenTexel.x >= 0 ? giHistoryAtPlayer(hitPlayer) : vec3(-1.0);
     return vec4(shadeSecondaryHitGi(hitPlayer, hitNormal, albedo, skyLm, prev, E)
         + albedo * secondaryHitEmission(emission, hitBlock, hitMaterial), 1.0);
+#endif
 }
 
 #endif

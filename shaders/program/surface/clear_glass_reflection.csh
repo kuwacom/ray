@@ -1,6 +1,8 @@
 #define SSBO_CLEAR_GLASS
 #define IMG_BLOCKLIGHT_AUX
 #define TRACE_EMISSIVE_REFLECTION
+// 画面外の非発光面は描かないので、水中を含む二次ヒットの照明をコンパイルにも入れない
+#define TRACE_EMISSIVE_REFLECTION_ONLY
 //@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/polarizer.glsl"
