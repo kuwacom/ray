@@ -16,6 +16,34 @@ const float WATER_LAMP_SURFACE_EPS = 1.0 / 64.0;
 const float WATER_LAMP_SURFACE_MATCH = 0.25;
 const float WATER_LAMP_MAX_GAIN = 4.0;
 
+#if defined WATER_LAMP_FOCUS_FIRST_LAYER && defined WATER_LAMP_IN_CAUSTICS && defined WATER_WAVES
+    #define WATER_LAMP_IN_FOCUS 1
+
+const float WATER_LAMP_FOCUS_TAP = 0.06;
+const float WATER_LAMP_FOCUS_STRENGTH = 0.8;
+const float WATER_LAMP_FOCUS_DEPTH_FADE = 0.08;
+
+float waterLampFocus(vec2 entry, vec2 radial, float depth, float airShare, float radialScale, float cosA, float cosW, float radius) {
+    WaterSea sea = waterSeaState(1.0);
+    float bend = 1.0 - cosA / (WATER_IOR * cosW);
+    // 波が強いほど着地点の幅が広がる。光源の大きさも水面側の幅に換算する
+    float width = max(WATER_LAMP_FOCUS_TAP, (1.0 - airShare) * radius + depth * bend * airShare * sea.amp[WATER_LAYERS - 2]);
+    vec2 worldEntry = entry + cameraPosition.xz - width / 3.0;
+    vec2 slope[3];
+    for (int i = 0; i < 3; i++) {
+        vec2 p = worldEntry + vec2(i == 1 ? width : 0.0, i == 2 ? width : 0.0);
+        slope[i] = waterChoppy(waterWaveSum(sea, p, WATER_LAMP_FOCUS_FIRST_LAYER, WATER_LAYERS - 1, width)).yz;
+    }
+    mat2 grad = mat2(slope[1] - slope[0], slope[2] - slope[0]);
+    // 平面の光束の広がりは既存の屈折に含まれる。波による面積の一次変化だけを足し、折り返し付近は正負対称に抑える
+    float stretch = radialScale / (cosW * cosW) - 1.0;
+    float convergence = -(grad[0].x + grad[1].y + stretch * dot(radial, grad * radial) / max(dot(radial, radial), EPS))
+                        * (depth * bend * airShare / width);
+    return WATER_LAMP_FOCUS_STRENGTH * exp(-WATER_LAMP_FOCUS_DEPTH_FADE * depth / cosW)
+         * convergence * inversesqrt(1.0 + convergence * convergence);
+}
+#endif
+
 struct WaterLampPath {
     vec3 direction;
     vec3 transport;
@@ -67,7 +95,11 @@ float waterLampAbsorptionLength(float path, float airHeight, vec2 sourceLocal, v
 #endif
 
 // 空気側の tan θ を解くと、横距離は a t + b t / sqrt(n² + (n² - 1)t²)。臨界角をまたがず両向きで同じ解になる
+#ifdef WATER_LAMP_IN_FOCUS
+WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColumn, float range, float focusRadius) {
+#else
 WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColumn, float range) {
+#endif
     vec3 delta = source - receiver;
     float dist = length(delta);
     WaterLampPath p = WaterLampPath(delta / max(dist, 1e-4), vec3(1.0), false);
@@ -137,12 +169,21 @@ WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColu
     wetLength = waterLampAbsorptionLength(wetLength, airGap, fract(playerToVoxel(source).xz), vec3(wetDirection.x, cosW, wetDirection.y));
 #endif
     p.transport = mix(vec3(1.0), exp(-waterExtinction() * wetLength) * (transmission * min(falloff, WATER_LAMP_MAX_GAIN)), weight);
+#ifdef WATER_LAMP_IN_FOCUS
+    if (focusRadius >= 0.0 && receiverWet) {
+        p.transport *= 1.0 + weight * waterLampFocus(entry, delta.xz, b, airShare, span / deriv, cosA, cosW, focusRadius);
+    }
+#endif
     p.absorbed = true;
     return p;
 }
 
 WaterLampPath waterLampPath(vec3 receiver, vec3 source, vec3 normal, float range) {
+#ifdef WATER_LAMP_IN_FOCUS
+    return waterLampPath(receiver, source, waterLampReceiverColumn(receiver, normal), range, -1.0);
+#else
     return waterLampPath(receiver, source, waterLampReceiverColumn(receiver, normal), range);
+#endif
 }
 
 float waterLampDiffuseRatio(vec3 n, vec3 oldDirection, vec3 direction) {

@@ -12,6 +12,8 @@
  *   SSS: 影のブロッカー探索で得た厚みで減衰させた太陽光を裏面透過として足す。手持ち光源の透過も含め、設定 SSS が無ければ外す
  *   AO: 空の照度には多重バウンス AO を全部、ブロックライトには半分 (光源シャドウで既に遮蔽されているため)、GI はバニラ AO だけ
  */
+// 手持ちは全画素で評価するため、曲率の小さい長い波の帯は省く
+#define WATER_LAMP_FOCUS_FIRST_LAYER 2
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/pre_exposure.glsl"

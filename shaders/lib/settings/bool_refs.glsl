@@ -170,6 +170,8 @@
 #endif
 #ifdef WATER_LAMP_CAUSTICS
 #endif
+#ifdef WATER_LAMP_IN_CAUSTICS
+#endif
 #ifdef WATER_TEXTURE
 #endif
 #ifdef SPECULAR_SPARKLE

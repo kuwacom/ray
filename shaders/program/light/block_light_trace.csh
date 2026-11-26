@@ -18,6 +18,7 @@
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_BLOCKLIGHT_RAW
 #define IMG_BLOCKLIGHT_AUX
+#define WATER_LAMP_FOCUS_FIRST_LAYER 1
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/common/encoding.glsl"
@@ -155,7 +156,12 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
     vec3 dir = toL / max(dist, EPS);
     mat3 tbn = tbnFromNormal(dir);
     float a = xi.y * TAU;
+#ifdef WATER_LAMP_IN_FOCUS
+    float lampRadius = lightJitterRadius(L);
+    vec2 disk = sqrt(xi.x) * vec2(cos(a), sin(a)) * lampRadius;
+#else
     vec2 disk = sqrt(xi.x) * vec2(cos(a), sin(a)) * lightJitterRadius(L);
+#endif
     vec3 target = lp + tbn[0] * disk.x + tbn[1] * disk.y;
     // 片面の光源 (かまど) は口の面のすぐ内側にあり、揺らした終点が口の前のセルへ出る。トレースは終点のセルを判定しないので、
     // 口の前を塞いだ石の向こうの床まで照らしていた。終点を光源のセルの中に留める
@@ -175,7 +181,11 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
 #endif
 #ifdef WATER_LAMP_REFRACTION
     vec3 center = voxelToPlayer(lp);
+#ifdef WATER_LAMP_IN_FOCUS
+    WaterLampPath path = waterLampPath(playerPos, center, lampReceiver, L.posRadius.w, lampRadius);
+#else
     WaterLampPath path = waterLampPath(playerPos, center, lampReceiver, L.posRadius.w);
+#endif
     // DDA の間は照度の倍率だけを保持し、屈折の方向や光源位置でレジスタを使わない
     vec3 transport = path.transport;
     bool skipWaterTint = path.absorbed;
