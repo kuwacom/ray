@@ -245,7 +245,7 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
         float dist = length(toLight);
         if (dist >= h.range) continue;
         vec3 direction = toLight / max(dist, EPS);
-        vec3 emission = h.emission;
+        vec3 emission = h.emission * h.flicker;
     #ifdef WATER_LAMP_REFRACTION
         WaterLampPath path = waterLampPath(playerPos, h.pos, normal, h.range);
         direction = path.direction;
