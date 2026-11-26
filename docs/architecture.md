@@ -196,7 +196,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_BLOCKLIGHT_AUX / STORE_BLOCKLIGHT_AUX | blockLightAuxImg | deferred1 -> deferred2 |
 | TEX_WATER_MIRROR / STORE_WATER_MIRROR | giRawImg | composite1 -> composite2 |
 | TEX_REFLECTOR_LIGHT / STORE_REFLECTOR_LIGHT | blockLightRawImg | deferred10_a -> deferred30 |
-| TEX_WATER_SUNVIS / STORE_WATER_SUNVIS | blockLightRawImg | composite1 -> composite2 |
+| TEX_WATER_SUNVIS / STORE_WATER_SUNVIS (水・ガラスの太陽の可視率) | blockLightRawImg | composite1 -> composite2 |
 | TEX_CLEAR_GLASS_SPECULAR / STORE_CLEAR_GLASS_SPECULAR | blockLightAuxImg | composite2_b -> composite19 |
 - 画面相対の image の blockLightRawImg と giRawImg も、deferred の用途 (TEX_BLOCKLIGHT_RAW / TEX_GI_RAW) と composite1 -> 2 の水の用途 (TEX_WATER_SUNVIS / TEX_WATER_MIRROR) で分け合うので、読みは slots.glsl の TEX_*、書きは STORE_* で書く。deferred の側は毎フレーム、読む範囲を全部書き直してから読むので、水の値は次のフレームに残らない
 - `shadowcolor0` RGBA8: 最も太陽側の面の色 (半透明は透過色 + a 不透明度、不透明は a=1)。`shadowcolor1` RGBA16: rg 法線 (oct), b スカイライト, a 種別 (0 不透明 / 0.5 半透明 / 1 水)。RSM (surface) と色付き影 (surface) と色付き光芒 (sky) が読む

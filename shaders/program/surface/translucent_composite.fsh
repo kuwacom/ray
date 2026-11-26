@@ -522,7 +522,7 @@ void main() {
 #ifdef CAMERA_PL
         refl *= polarizerReflection(V, N, ior);
 #endif
-        vec3 glassSunVis = surfaceSunVisibility(surfPlayer, N, lmT.y, dither) * getCloudSunDiscVisibility();
+        vec3 glassSunVis = texelFetch(TEX_WATER_SUNVIS, texel, 0).rgb * getCloudSunDiscVisibility();
         float glassAlpha = max(roughness * roughness, MIN_ROUGHNESS);
         // 前方で照らした拡散 (translucent.rgb) は鏡面で反射する F の分を除く (太陽の鏡面を足すので、その分だけ明るくならないように)
         vec3 spec = refl * F + sunSpecular(N, V, GLASS_F0, glassAlpha, glassSunVis) + localLightSpecular(lights, N, V, GLASS_F0, glassAlpha, false, handScale);
