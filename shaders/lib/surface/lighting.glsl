@@ -450,9 +450,7 @@ bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, fl
 
 #if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
 // 色はバニラの各モデル面のアルベド x 発光推定の平均。照明用の色や減衰は像の放射輝度に使わない
-vec3 emissiveShapeRadiance(int id, uint part, vec3 local, vec3 normal, vec3 albedo) {
-    int light = getBlockLightIndex(id);
-    LightDef def = getLightDef(light);
+vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 local, vec3 normal, vec3 albedo) {
     uint flags = def.info.x;
     vec3 glow = vec3(0.0);
     if (part == REFLECT_LIGHT_BOX) {
@@ -749,13 +747,16 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     bool onScreen = voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer);
 #if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
     if (hitEmissive) {
-        float weight = emissiveReflectionOwnership(distance(vec3(hitCell) + getLightDef(getBlockLightIndex(hitBlock)).shape.xyz, originVoxel));
+        // 中心と色で同じ表を展開すると、形の増えた極限の反射 compute が打ち切りに近づく
+        int light = getBlockLightIndex(hitBlock);
+        LightDef def = getLightDef(light);
+        float weight = emissiveReflectionOwnership(distance(vec3(hitCell) + def.shape.xyz, originVoxel));
         // 細い物では同じ平面だけでは隣のブロックの画素を借り得る。セルも一致した画面色だけを使う
         if (onScreen
                 && all(equal(playerToVoxelCell(scenePlayer - hitNormal * VOXEL_HIT_INSET), hitCell))) {
             return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb) * (readGBufferEmission(t) > 0.0 ? emissiveGain : 1.0), weight);
         }
-        return vec4(emissiveShapeRadiance(hitBlock, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo) * emissiveGain, weight);
+        return vec4(emissiveShapeRadiance(hitBlock, light, def, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo) * emissiveGain, weight);
     }
 #endif
 #if defined TRACE_EMISSIVE_REFLECTION_ONLY && REFLECTIONS >= 2
