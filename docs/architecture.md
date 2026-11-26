@@ -189,12 +189,13 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_CLOUD_LOW | colortex14 | deferred20 -> deferred21 |
 | TEX_WATER_BEHIND | colortex14 | deferred30 -> composite1 |
 | TEX_WATER_REFR | colortex14 | composite1 -> composite2 |
+| TEX_GLASS_MIRROR | colortex14 | composite1 -> composite2 (水の屈折と排他。ガラスの鏡面 SSR、P 倍) |
 | TEX_TRANSLUCENT_ALPHA | colortex14 | composite2 -> composite19 |
 | TEX_BLOOM | colortex14 | composite23 -> final |
 | TEX_GI_RAW / STORE_GI_RAW | giRawImg | deferred10 -> deferred11 |
 | TEX_BLOCKLIGHT_RAW / STORE_BLOCKLIGHT_RAW | blockLightRawImg | deferred1 -> deferred2 |
 | TEX_BLOCKLIGHT_AUX / STORE_BLOCKLIGHT_AUX | blockLightAuxImg | deferred1 -> deferred2 |
-| TEX_SURFACE_MIRROR / STORE_SURFACE_MIRROR | giRawImg | composite1 -> composite2 |
+| TEX_SURFACE_MIRROR / STORE_SURFACE_MIRROR | giRawImg | composite1 -> composite2 (水面か不透明面の鏡面) |
 | TEX_REFLECTOR_LIGHT / STORE_REFLECTOR_LIGHT | blockLightRawImg | deferred10_a -> deferred30 |
 | TEX_WATER_SUNVIS / STORE_WATER_SUNVIS (水・ガラスの太陽の可視率) | blockLightRawImg | composite1 -> composite2 |
 | TEX_CLEAR_GLASS_SPECULAR / STORE_CLEAR_GLASS_SPECULAR | blockLightAuxImg | composite2_b -> composite19 |
@@ -216,7 +217,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | cloudWeatherImg | RGBA8 | 512x512 | 永続 | sky | 天気マップ (r 低層の被覆, g 低層の雲種, b 中層の被覆, a 上層の被覆。被覆は 1/1.4 倍して格納)。バニラの形 (CLOUD_VANILLA_SHAPE) のときは天気図を使わず、バニラの雲のマス (clouds.png の 1 画素) ごとの柱の表 (r 柱の頭の高さ (ブロック。0 は雲のないマス), a 4x4 マスの区画に雲があるか) |
 | blockLightRawImg | RGBA16F | 画面 1.0 | 永続 | light, surface | deferred1 -> 2: トレース生値: rgb 影あり照度 S, a 視線方向の距離 (左上 1/LIGHT_TRACE_RES を使用)。deferred10_a -> 30: 反射光の芯 (REFLECTOR_LIGHT。左上 1/GI_RES): rgb 受け面に入る照度 (P 倍), a 鏡面用の代表方向の番号。composite1 -> 2: 水の画素だけ、上向きの水面の太陽の可視率 (影の PCSS + 雲影、rgb。内散乱・泡・波頭の透過光と太陽の照り返しに使う), a = 水の屈折先の白飛び分の輝度 (屈折先の deferred30 の a から) |
 | blockLightAuxImg | RGBA16F | 画面 1.0 | 永続 | light, surface | deferred1 -> 2: rgb 同じ光源選択での影なし照度 U, a 寄与最大の光源インデックス (鏡面用)。composite2_b -> 19: ガラスの透明な画素の反射光 (rgb、P 倍) |
-| giRawImg | RGBA16F | 画面 1.0 | 永続 | surface | deferred10 -> 11: GI / AO 生値 (rgb は P 倍)。composite1 -> 2: 水面・不透明面のフル解像度の鏡面 SSR (rgb = 当たりの色 x 画面端の重み、P 倍、a = 重み、外れは 0)、REFLECTIONS > 0。凪の水面と不透明の鏡面だけで使い、水面の奥の不透明面は別に求めない |
+| giRawImg | RGBA16F | 画面 1.0 | 永続 | surface | deferred10 -> 11: GI / AO 生値 (rgb は P 倍)。composite1 -> 2: 水面・不透明面のフル解像度の鏡面 SSR (rgb = 当たりの色 x 画面端の重み + ビーコンの芯、P 倍、a = 重み)、REFLECTIONS > 0。水面の奥の不透明面は別に求めない |
 | reflectionImg | RGBA16F | 画面 1.0 | 永続 | surface | 反射。上の半分は半分の解像度の 2 面 (偶奇のフレームで交互、時間蓄積の履歴)、下の半分の左は空間でぼかした結果 |
 | fogHistoryImg | RGBA16F | 画面 1.0 | 永続 | sky | VL の時間蓄積 (rgb は P 倍) |
 | debugImg | RGBA16F | 画面 1.0 | 毎フレーム | 全員 | デバッグ出力。IMG_DEBUG を定義したプログラムが書き、DEBUG_VIEW=12 で表示 (deferred1 が光源の影のレイの歩数を書く)。VOXEL_FAR_RANGE > 0 の時は同じ枠を voxelFarImg (R32UI 3D、R/2 x 192 x R/2、毎フレームクリア) に替える: 細かい窓の外のボクセル (`lib/light/voxel_far.glsl`。1 texel = 4x2x4 ブロック、xz はカメラからの相対 + カメラのブロックの 4 の剰余 (texel の区切りがワールドの格子にそろう。範囲の最後の texel は最初の texel に巻き戻す)、y はワールドの高さ (下端から 384 ブロック)) |

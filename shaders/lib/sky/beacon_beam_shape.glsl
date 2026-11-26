@@ -20,9 +20,9 @@ bool hasBeaconBeams() { return frameData.beaconBeamKey[0] != 0u; }
 
 /*
  * 視線と光線 i の位置関係
- * c: カメラから軸への水平のベクトル, s0: 視線が軸に最も近づく点までの距離, h2: その水平の距離の 2 乗,
+ * c: 始点から軸への水平のベクトル, s0: 視線が軸に最も近づく点までの距離, h2: その水平の距離の 2 乗,
  * [s1, s2]: 視線が光線の高さの区間にあり奥の面 (opaqueDist) より手前の範囲, sp: 光線の見える点 (s0 を区間に収めた距離)
- * yMin / yMax: カメラから見た光線の下端・上端の高さ
+ * yMin / yMax: 始点から見た光線の下端・上端の高さ
  */
 struct BeaconBeamSpan {
     vec2 c;
@@ -35,11 +35,11 @@ struct BeaconBeamSpan {
     float yMax;
 };
 
-// 視線が光線の高さの区間を通らない (s2 <= s1) 時は false
-bool beaconBeamSpan(int i, vec3 dir, float opaqueDist, out BeaconBeamSpan b) {
+// 直視では origin = 0、映り込みでは反射面から測る。光線の高さの区間を通らなければ false
+bool beaconBeamSpan(int i, vec3 origin, vec3 dir, float opaqueDist, out BeaconBeamSpan b) {
     float a2 = dot(dir.xz, dir.xz);
     float a = max(a2, BEACON_BEAM_MIN_SIN2);
-    b.c = vec2(frameData.beaconBeamCell[i]) - cameraPosition.xz + 0.5;
+    b.c = vec2(frameData.beaconBeamCell[i]) - cameraPosition.xz + 0.5 - origin.xz;
     b.s0 = dot(dir.xz, b.c) / a;
     // 最短距離は外積で求める (|c|^2 - s0^2 a の引き算は、視線が軸に沿う時に大きな数どうしの差になる)
     // 真上・真下ちょうどの視線は水平の向きが無く、軸までの距離はカメラの水平の距離そのもの
@@ -47,8 +47,8 @@ bool beaconBeamSpan(int i, vec3 dir, float opaqueDist, out BeaconBeamSpan b) {
     b.h2 = a2 > BEACON_BEAM_MIN_SIN2 ? sqr(b.c.x * dir.z - b.c.y * dir.x) / a2 : dot(b.c, b.c);
 
     // 光線の区間の高さと、奥の面までで視線を切る
-    b.yMin = float(frameData.beaconBeamYMin[i]) - cameraPosition.y;
-    b.yMax = float(frameData.beaconBeamYMax[i]) - cameraPosition.y;
+    b.yMin = float(frameData.beaconBeamYMin[i]) - cameraPosition.y - origin.y;
+    b.yMax = float(frameData.beaconBeamYMax[i]) - cameraPosition.y - origin.y;
     b.s1 = 0.0;
     b.s2 = opaqueDist;
     if (abs(dir.y) > 1e-5) {
@@ -81,7 +81,7 @@ bool beaconBeamCorePoint(vec3 dir, float opaqueDist, float pixel, out vec3 point
     for (int i = 0; i < BEACON_BEAM_MAX; i++) {
         if (frameData.beaconBeamKey[i] == 0u) break;
         BeaconBeamSpan b;
-        if (!beaconBeamSpan(i, dir, opaqueDist, b)) continue;
+        if (!beaconBeamSpan(i, vec3(0.0), dir, opaqueDist, b)) continue;
         float q = b.h2 / sqr(beaconBeamCoreRadius(b, pixel));
         if (q < best) {
             best = q;

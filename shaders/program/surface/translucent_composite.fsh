@@ -510,15 +510,13 @@ void main() {
             vec4 tint = getTint(tintIndex - 1);
             transmit *= mix(vec3(1.0), tint.rgb, tint.a * GLASS_TINT_STRENGTH);
         }
-        vec3 R = reflect(-V, N);
         vec3 refl = surfaceEnv;
+#if REFLECTIONS > 0
         if (roughness < MIRROR_ROUGHNESS) {
-            float emissiveGain = 1.0;
-#if REFLECTIONS >= 2
-            if (lp.emissiveReflection) emissiveGain = emissiveImageGain(F);
-#endif
-            refl = mirrorReflection(refl, surfView, surfPlayer, N, R, dist, false, false, dither, emissiveGain);
+            vec4 mirror = hdrFromStore(texelFetch(TEX_GLASS_MIRROR, texel, 0));
+            refl = refl * (1.0 - mirror.a) + mirror.rgb;
         }
+#endif
 #ifdef CAMERA_PL
         refl *= polarizerReflection(V, N, ior);
 #endif

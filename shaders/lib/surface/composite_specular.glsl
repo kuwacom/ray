@@ -44,32 +44,6 @@ vec3 reflectionAt(ivec2 texel, float dist, vec3 R, float skyLm, float roughness,
     return blendReflectionAt(texel, dist, normal, fallback);
 }
 
-/*
- * 鏡面 (水・水たまり・ガラス) の物の映り込みはフル解像度で辿り直す。氷は粗さが MIRROR_ROUGHNESS 以上なので対象外。composite.csh の半分の解像度の結果を
- * 2x2 で引き伸ばすと、映り込みの輪郭がぼけて角張り、鏡のはずの面がつやの無い面に見えた
- * 外れた画素 (空・画面外・ボクセルの当たり) は半分の解像度の結果 refl のまま
- */
-// emissiveGain: 近い光源の像の倍率 (emissiveImageGain。1 で掛けない)
-vec3 mirrorReflection(vec3 refl, vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dist, bool opaque, bool waterTop, float dither, float emissiveGain) {
-#if REFLECTIONS > 0
-    vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, mirrorTraceDistance(), opaque, waterTop, dither);
-    if (hit.w > 0.5) {
-        vec3 hitRadiance = reflectionHitRadiance(hit.xy);
-        // 映り込みにも反射面から当たりまでのフォグを掛ける (composite19 はカメラから反射面までしか掛けない)
-        bool fog = !opaque && isEyeInWater == 0;
-        if (fog || emissiveGain > 1.0) {
-            float hitLen = distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos);
-#if REFLECTIONS >= 2
-            hitRadiance *= emissiveHitGain(ivec2(hit.xy * viewSize()), emissiveGain, hitLen);
-#endif
-            if (fog) hitRadiance = applyReflectionFog(hitRadiance, playerPos, R, dist, hitLen);
-        }
-        refl = mix(refl, hitRadiance, hit.z);
-    }
-#endif
-    return refl;
-}
-
 #ifdef GI_RAY_SKY
 const float GI_ROUGH_SKY_FULL = 0.8;
 #endif

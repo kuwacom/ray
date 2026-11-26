@@ -9,6 +9,7 @@
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/reflection.glsl"
 //@include "/lib/sky/fog.glsl"
+//@include "/lib/sky/beacon_beam.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -102,6 +103,8 @@
 #include "/lib/sky/climate.glsl"
 #include "/lib/sky/fog_styles.glsl"
 #include "/lib/sky/fog.glsl"
+#include "/lib/sky/beacon_beam_shape.glsl"
+#include "/lib/sky/beacon_beam.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -168,16 +171,20 @@ void main() {
             }
         }
     }
+    if (any(greaterThan(refl, vec3(0.0)))) {
+        if (isEyeInWater == 0) refl = applyReflectionFog(refl, p, R, dist, rayLen);
+        const float CLEAR_GLASS_FADE_START = 20.0;
+        refl *= 1.0 - smoothstep(CLEAR_GLASS_FADE_START, REFLECT_LIGHT_RECEIVER_RANGE, dist);
+    }
+    if (hasBeaconBeams()) refl += evalBeaconReflection(p, R, rayLen, dist);
     if (!any(greaterThan(refl, vec3(0.0)))) {
         imageStore(STORE_CLEAR_GLASS_SPECULAR, low, vec4(0.0));
         return;
     }
-    if (isEyeInWater == 0) refl = applyReflectionFog(refl, p, R, dist, rayLen);
-    const float CLEAR_GLASS_FADE_START = 20.0;
 #ifdef CAMERA_PL
     refl *= polarizerReflection(V, N, GLASS_IOR);
 #endif
-    refl *= F * (1.0 - smoothstep(CLEAR_GLASS_FADE_START, REFLECT_LIGHT_RECEIVER_RANGE, dist));
+    refl *= F;
     imageStore(STORE_CLEAR_GLASS_SPECULAR, low, vec4(hdrToStore(refl), -viewPos.z));
 #endif
 }
