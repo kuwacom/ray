@@ -381,7 +381,7 @@ void main() {
         // 火花は空の映り込みの手前、物の映り込みの奥
         refl = refl * (1.0 - sparks.a) + sparks.rgb;
         // 物の映り込みのフル解像度の SSR は composite1 (water_trace.fsh) が辿った当たり (rgb = 色 x 重み, a = 重み)
-        vec4 mirror = texelFetch(TEX_WATER_MIRROR, texel, 0);
+        vec4 mirror = hdrFromStore(texelFetch(TEX_SURFACE_MIRROR, texel, 0));
         refl = refl * (1.0 - mirror.a) + mirror.rgb;
 #else
         refl = below ? vec3(0.0) : skyReflectionFallback(R, lmT.y, 0.0);

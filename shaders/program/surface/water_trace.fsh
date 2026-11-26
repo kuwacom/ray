@@ -1,6 +1,6 @@
 /*
  * composite1: 水面の光線を辿る部分。屈折先の色と水の中の経路長 (colortex14。ブルームより前の空き)、上向きの水面の太陽の可視率と屈折先の白飛び分
- * (STORE_WATER_SUNVIS)、鏡面の映り込みのフル解像度の SSR (STORE_WATER_MIRROR) を書き、半透明の合成 (composite2) が読む
+ * (STORE_WATER_SUNVIS)、水と不透明面のフル解像度の鏡面 SSR (STORE_SURFACE_MIRROR) を書き、半透明の合成 (composite2) が読む
  * 後の 2 つは deferred だけで使う image を composite1 -> 2 の間だけ借りる (lib/buffers/slots.glsl)。colortex の枚数を 16 に収めるため
  * surface モジュール (lib/surface)
  *
@@ -32,7 +32,9 @@
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/pre_exposure.glsl"
+//@include "/lib/common/gbuffer.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
+//@include "/lib/surface/lighting.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -229,6 +231,48 @@ bool waterBehindLayerNearby(vec3 surfView, vec3 dir, float maxDist, vec2 floorUv
     return false;
 }
 
+#if REFLECTIONS > 0
+void storeOpaqueMirror(ivec2 texel, float depth, float dither) {
+    if (depth >= 1.0 || isHandDepth(depth)) return;
+    GBufferData g = readGBuffer(texel);
+    if (1.0 - g.smoothness >= MIRROR_ROUGHNESS) return;
+    vec3 viewPos = screenToView(vec3(texcoord, depth));
+    vec3 playerPos = viewToPlayer(viewPos);
+    float dist = length(playerPos);
+    vec3 V = -playerPos / max(dist, 1e-4);
+    // composite.csh と同様、幾何面の上に向けないと隣の床を映してちらつく
+    vec3 Ng = dot(g.geoNormal, V) < 0.0 ? -g.geoNormal : g.geoNormal;
+    vec3 N = frontFacingNormal(g.normal, V, REFLECT_MIN_NOV);
+    vec3 R = reflect(-V, N);
+    float e = dot(R, Ng);
+    R = normalize(R + Ng * (max(abs(e), REFLECT_MIN_ELEVATION) - e));
+    vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, mirrorTraceDistance(), true, false, dither);
+    vec4 mirror = vec4(0.0);
+    if (hit.z > 0.0) {
+        vec3 radiance = reflectionHitRadiance(hit.xy);
+#if REFLECTIONS >= 2
+        float pomShadow, puddle;
+        readSurfaceExtra(texel, pomShadow, puddle);
+        if (puddle >= 0.5 && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
+            bool placed = emissiveReflectionReceiver(dist, g.lightmap.x);
+            bool dynamicLight = false;
+    #ifdef ENTITY_LIGHTS
+            dynamicLight = frameData.entityReflectionCount != 0u;
+    #endif
+            if (placed || dynamicLight) {
+                // composite.csh が光源のローブを像へ渡す面・距離とそろえないと、重ねた SSR の像だけ暗くなる
+                float gain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), WATER_IOR));
+                float len = distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos);
+                radiance *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), gain, len, placed, dynamicLight);
+            }
+        }
+#endif
+        mirror = vec4(radiance, 1.0) * hit.z;
+    }
+    imageStore(STORE_SURFACE_MIRROR, texel, hdrToStore(mirror));
+}
+#endif
+
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     float d0 = texelFetch(depthtex0, texel, 0).r;
@@ -239,13 +283,17 @@ void main() {
     decodeTranslucentData(texelFetch(colortex5, texel, 0), nT, lmT, matT);
     vec4 translucent = texelFetch(TEX_TRANSLUCENT, texel, 0);
     outTranslucent = translucent;
-    bool water = matT == MAT_WATER;
-    if (!(d0 < d1 && !isHandDepth(d0) && (water || isReflectiveTranslucent(matT)))) {
+    bool hasSurface = d0 < d1 && !isHandDepth(d0) && isReflectiveTranslucent(matT);
+    bool water = hasSurface && matT == MAT_WATER;
+    float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
+#if REFLECTIONS > 0
+    // 合成は水の奥の不透明面の環境鏡面を読まないので、水と不透明面で同じ image を使える
+    if (!water) storeOpaqueMirror(texel, d1, dither);
+#endif
+    if (!hasSurface) {
         outRefraction = vec4(0.0);
         return;
     }
-    float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
-
     vec3 surfView = screenToView(vec3(texcoord, d0));
     vec3 surfPlayer = viewToPlayer(surfView);
     float dist = length(surfPlayer);
@@ -474,7 +522,7 @@ void main() {
      * 自分の水の中の画素は gbuffers_entities_translucent が捨てるので、ここで水底の代わりに描く。色は三角形ごとの平均のアルベドを
      * 当たった点で照らしたもの (水の中の太陽の影・コースティクス・空)。体を描かない一人称では当てない
      * カメラが水の中の時は、水面の上へ屈折した視線を水面より上の体 (半透明の層が捨てた所) に当てる。全反射の画素は
-     * 反射した視線を水の中の体に当て、鏡面の映り込み (STORE_WATER_MIRROR) に重ねる (画面の像に体が無く、SSR では映らない)
+     * 反射した視線を水の中の体に当て、鏡面の映り込み (STORE_SURFACE_MIRROR) に重ねる (画面の像に体が無く、SSR では映らない)
      */
     #if REFLECTIONS > 0
     bool selfMirror = below && !refracts;
@@ -563,6 +611,6 @@ void main() {
         }
     #endif
     }
-    imageStore(STORE_WATER_MIRROR, texel, outMirror);
+    imageStore(STORE_SURFACE_MIRROR, texel, hdrToStore(outMirror));
 #endif
 }

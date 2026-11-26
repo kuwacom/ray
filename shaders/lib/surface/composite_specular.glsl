@@ -16,6 +16,7 @@
 //@include "/lib/common/shading_types.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
+//@include "/lib/buffers/slots.glsl"
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/gi.glsl"
 //@include "/lib/surface/lighting.glsl"
@@ -55,7 +56,6 @@ vec3 mirrorReflection(vec3 refl, vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, 
     if (hit.w > 0.5) {
         vec3 hitRadiance = reflectionHitRadiance(hit.xy);
         // 映り込みにも反射面から当たりまでのフォグを掛ける (composite19 はカメラから反射面までしか掛けない)
-        // 不透明の鏡面には掛けない。composite2 の 2 か所の展開が花火の遮りのレイと重なるとローカルメモリが 56 -> 320 に増え、全画素が遅くなる
         bool fog = !opaque && isEyeInWater == 0;
         if (fog || emissiveGain > 1.0) {
             float hitLen = distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos);
@@ -92,15 +92,13 @@ vec3 opaqueEnvSpecular(ivec2 texel, float depth) {
     vec3 refl = hand ? skyReflectionFallback(R, g.lightmap.y, m.perceptualRoughness)
         : reflectionAt(texel, dist, R, g.lightmap.y, m.perceptualRoughness, g.normal);
 #endif
+#if REFLECTIONS > 0
     if (!hand && m.perceptualRoughness < MIRROR_ROUGHNESS) {
-        // composite.csh と同じ反射方向 (視線側へ倒した法線で反射し、幾何面より上へ折り返す)
-        vec3 Ng = dot(g.geoNormal, V) < 0.0 ? -g.geoNormal : g.geoNormal;
-        vec3 Rm = reflect(-V, frontFacingNormal(g.normal, V, REFLECT_MIN_NOV));
-        float e = dot(Rm, Ng);
-        Rm = normalize(Rm + Ng * (max(abs(e), REFLECT_MIN_ELEVATION) - e));
-        refl = mirrorReflection(refl, playerToView(playerPos), playerPos, Ng, Rm, dist, true, false,
-            interleavedGradientNoise(gl_FragCoord.xy, frameCounter), 1.0);
+        // 発光の判定を含むフル解像度の SSR は composite1 に分ける。合成に展開すると花火の遮りのレイと重なり最適化が打ち切られる
+        vec4 mirror = hdrFromStore(texelFetch(TEX_SURFACE_MIRROR, texel, 0));
+        refl = refl * (1.0 - mirror.a) + mirror.rgb;
     }
+#endif
     // 環境光の鏡面の共通の遮蔽には AO を使う
     vec4 indirect = getIndirectLight(texel);
     float ao = g.ao * indirect.a;
