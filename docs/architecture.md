@@ -487,7 +487,8 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 
 - 判定: バニラが自己発光の粒 (花火の火花と尾・エンドロッド・トーテム・発光イカの粒など) をライトマップ最大 (空と光源とも 240) で描くことを使う。粒の ID は無いので種類は分けない
 - 見た目 (FIREWORK_GLOW、`lib/surface/particle_glow.glsl`): gbuffers_particles_translucent で照明の代わりに HDR の発光にする。四角を画面で 1.5 画素広げて明るさを面積の比で割り (遠くの粒が TAA で潰れない)、数画素の粒は丸い点で描く。遠いほど距離の平方根で明るくする。白を超えた分は composite2 が鏡面の白飛びと同じく TAA の外へ渡す。開いた瞬間の閃光 (ライトマップが周りのままの大きな粒) は 2.5 ブロックより大きい半透明の粒として見分けて柔らかく光らせる
-- 光 (FIREWORK_LIGHT、`lib/light/firework_light.glsl`): 粒の頂点 (4 頂点に 1 回) が SSBO5 に位置と色を足し、次のフレームの begin が平均の位置・色と粒の数から点光源を 1 つ決める。deferred30 が空の見える面 (スカイライトで近似、影なし) の拡散に、composite19 が霧と煙の内散乱 (手持ち光源と同じ解析積分) に足す。到達距離が 100 ブロック近くあるので光源リスト・ビンには入れない
+- 光 (FIREWORK_LIGHT、`lib/light/firework_light.glsl`): 粒の頂点 (4 頂点に 1 回) が SSBO5 に位置と色を足し、次のフレームの begin が平均の位置・色と粒の数から点光源を 1 つ決める。deferred30 が空の見える面 (スカイライトで近似) の拡散に、composite19 が霧と煙の内散乱 (手持ち光源と同じ解析積分) に足す。到達距離が 100 ブロック近くあるので光源リスト・ビンには入れない
+- 追加効果: `FIREWORK_FAR_SHADOWS` は光源シャドウが有効なとき、細かい窓の外の受け面にも影を付ける。`CLOUD_FIREWORK_LIGHT` は deferred20 で雲の層ごとに散乱を近似する。両方とも全プリセットで既定 OFF
 
 ---
 
@@ -606,6 +607,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | HAND_LIGHT_RAYS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
 | HAND_LIGHT_SS_SHADOWS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
 | ENTITY_LIGHTS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
+| FIREWORK_FAR_SHADOWS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 
 #### surface (`lib/settings/surface.glsl`)
 
@@ -686,6 +688,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | CLOUD_MULTISCATTER | 4 | **2** | 4 | 4 | 4 | 4 | **8** | **8** | **8** | **8** |
 | CLOUD_CIRRUS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
 | CLOUD_SHADOWS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| CLOUD_FIREWORK_LIGHT | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 | FOG_LAYER | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
 | FOG_MOUNTAIN | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 | FOG_WEATHER | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |

@@ -4,8 +4,12 @@
  * 低解像度の 1 テクセル = フル解像度の CLOUD_RES 四方のブロック。今フレームはブロック内の 1 ピクセルだけを計算する
  * sky モジュール (lib/sky)
  */
+#define CLOUD_FIREWORK_MARCH
 //@include "/lib/common/common.glsl"
 //@include "/lib/sky/sky.glsl"
+#if defined CLOUD_FIREWORK_LIGHT && defined FIREWORK_LIGHT
+//@include "/lib/sky/cloud_firework.glsl"
+#endif
 //@include "/lib/sky/cloud_volume.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -46,6 +50,12 @@
 #include "/lib/sky/fog_styles.glsl"
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/sky.glsl"
+#if defined CLOUD_FIREWORK_LIGHT && defined FIREWORK_LIGHT
+#include "/lib/buffers/firework_light.glsl"
+#include "/lib/light/firework_light.glsl"
+#include "/lib/sky/cloud_constants.glsl"
+#include "/lib/sky/cloud_firework.glsl"
+#endif
 #include "/lib/sky/cloud_constants.glsl"
 #include "/lib/sky/cloud_weather.glsl"
 #include "/lib/sky/cloud_vanilla.glsl"

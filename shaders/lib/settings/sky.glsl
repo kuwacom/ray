@@ -45,6 +45,7 @@
 #define CLOUD_CIRRUS_COVERAGE 0.1 // [0.0 0.05 0.1 0.15 0.2 0.25 0.3 0.35 0.4 0.45 0.5 0.6 0.7 0.75 0.8 0.9 1.0]
 #define CLOUD_CUMULONIMBUS // 積乱雲 (雷雨と熱帯の午後。かなとこ・降水の柱)
 #define CLOUD_SHADOWS
+//#define CLOUD_FIREWORK_LIGHT // 体積雲が花火の光を散乱する
 #define CLOUD_VANILLA_THICKNESS 16 // [4 6 8 10 12 14 16 20 24] バニラの形の雲の板の厚さ (ブロック)
 #define CLOUD_VANILLA_TIER_COUNT 2 // [0 1 2] バニラの形の雲の上の段 (0 なし / 1 中段 / 2 中段と上段)
 #define CLOUD_VANILLA_TIER_COVERAGE 0.35 // [0.25 0.35 0.5 0.6 0.75 0.9 1.0] 上の段で残すマスの割合

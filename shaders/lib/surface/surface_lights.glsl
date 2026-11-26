@@ -193,8 +193,13 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
     float specScale = 0.0;
     vec3 fromVoxel = playerToVoxel(p.playerPos + p.geoNormal * TRACE_NORMAL_OFFSET);
 #ifdef LIGHT_SHADOWS
+#if defined FIREWORK_FAR_SHADOWS && VOXEL_FAR_RANGE > 0
+    // 窓の外からも辿る花火は、呼び手がレイの範囲を判定する
+    if (extra) extraCount = 1;
+#else
     // ボクセルの範囲の外の始点は遮りなし (extraVis = 1)
     if (extra && isInVoxelVolume(fromVoxel)) extraCount = 1;
+#endif
     if ((specular || bins) && isInVoxelVolume(fromVoxel)) {
         bin = lightBinIndex(ivec3(fromVoxel));
         uint n = lightBinCount(bin);

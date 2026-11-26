@@ -26,6 +26,20 @@ float cloudRefDistance(CloudContext ctx, vec3 dir, float t, float altitude, floa
 }
 float cloudRefDistance(CloudContext ctx, vec3 dir, float t, float altitude) { return cloudRefDistance(ctx, dir, t, altitude, CLOUD_KH); }
 
+#if defined CLOUD_FIREWORK_MARCH && defined CLOUD_FIREWORK_LIGHT && defined FIREWORK_LIGHT
+// 花火を読むのは描画パスだけ。雲影パスや OFF の本文に SSBO 宣言を入れない
+bool hasFireworkLight();
+vec3 evalCloudFirework(vec3 playerPos, float height, float transmittance);
+
+// 光学的に重み付けされた既存の点を使い、花火の散乱を歩ごとでなく層ごとに評価する
+float cloudFireworkWorldDistance(CloudAccum acc, CloudContext ctx, float kh) {
+    float refHeight = acc.meanAltitude - ctx.cameraAltitude;
+    float horizontal2 = max(sqr(acc.meanDistance) - sqr(refHeight), 0.0) / sqr(kh);
+    float vertical = CLOUD_WORLD_Y(acc.meanAltitude) - cameraPosition.y;
+    return sqrt(horizontal2 + sqr(vertical));
+}
+#endif
+
 // 重み付き平均の距離・高度を書き込む
 void cloudAccumFinish(inout CloudAccum acc, vec3 sums, CloudContext ctx, vec3 dir, float tStart) {
     if (sums.z > 1e-4) {
@@ -133,6 +147,13 @@ CloudAccum cloudMarchLow(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
         }
     }
     cloudAccumFinish(acc, sums, ctx, dir, seg.x);
+#if defined CLOUD_FIREWORK_MARCH && defined CLOUD_FIREWORK_LIGHT && defined FIREWORK_LIGHT
+    if (acc.transmittance < 1.0 && hasFireworkLight()) {
+        float t = cloudFireworkWorldDistance(acc, ctx, CLOUD_KH);
+        float height = saturate((acc.meanAltitude - CLOUD_R_BASE) / CLOUD_R_DEPTH);
+        acc.scattering += evalCloudFirework(dir * t, height, acc.transmittance);
+    }
+#endif
     return acc;
 }
 
@@ -268,6 +289,15 @@ CloudAccum cloudMarchVanilla(CloudContext ctx, CloudLighting l, vec3 dir, vec2 s
         t += dt;
     }
     cloudAccumFinish(acc, sums, ctx, dir, seg.x);
+#if defined CLOUD_FIREWORK_MARCH && defined CLOUD_FIREWORK_LIGHT && defined FIREWORK_LIGHT
+    if (acc.transmittance < 1.0 && hasFireworkLight()) {
+        float t = cloudFireworkWorldDistance(acc, ctx, CLOUD_KH);
+        float h = CLOUD_WORLD_Y(acc.meanAltitude) - tier.bottom;
+        vec2 column = vanillaCloudColumn(tier, vanillaCloudCellOf(tier, origin + dir.xz * t));
+        float height = saturate((h - vanillaCloudSpan(column, h).x) / tier.baseDepth);
+        acc.scattering += evalCloudFirework(dir * t, height, acc.transmittance);
+    }
+#endif
     return acc;
 }
 #endif
@@ -319,6 +349,13 @@ CloudAccum cloudMarchMid(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
         }
     }
     cloudAccumFinish(acc, sums, ctx, dir, seg.x);
+#if defined CLOUD_FIREWORK_MARCH && defined CLOUD_FIREWORK_LIGHT && defined FIREWORK_LIGHT
+    if (acc.transmittance < 1.0 && hasFireworkLight()) {
+        float t = cloudFireworkWorldDistance(acc, ctx, CLOUD_KH);
+        float height = saturate((acc.meanAltitude - CLOUD_R_MID_BASE) / CLOUD_R_MID_DEPTH);
+        acc.scattering += evalCloudFirework(dir * t, height, acc.transmittance);
+    }
+#endif
     return acc;
 }
 #endif
@@ -366,6 +403,13 @@ CloudAccum cloudMarchHigh(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg,
         acc.transmittance *= stepT;
     }
     cloudAccumFinish(acc, sums, ctx, dir, seg.x);
+#if defined CLOUD_FIREWORK_MARCH && defined CLOUD_FIREWORK_LIGHT && defined FIREWORK_LIGHT
+    if (acc.transmittance < 1.0 && hasFireworkLight()) {
+        float t = cloudFireworkWorldDistance(acc, ctx, CLOUD_KH_HIGH);
+        float height = saturate((acc.meanAltitude - CLOUD_R_HIGH_BASE) / CLOUD_R_HIGH_DEPTH);
+        acc.scattering += evalCloudFirework(dir * t, height, acc.transmittance);
+    }
+#endif
     return acc;
 }
 #endif
