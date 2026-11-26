@@ -177,15 +177,15 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
     WaterLampPath path = waterLampPath(playerPos, center, lampReceiver, L.posRadius.w);
     // DDA の間は照度の倍率だけを保持し、屈折の方向や光源位置でレジスタを使わない
     vec3 transport = path.transport;
-    if (path.absorbed) {
-        tierFlags |= TRACE_WATER_VOLUME;
-        if (!plant) {
-            vec3 straight = (center - playerPos) / max(length(center - playerPos), EPS);
-            transport *= waterLampDiffuseRatio(geoNormal, straight, path.direction);
-        }
+    bool skipWaterTint = path.absorbed;
+    if (path.absorbed && !plant) {
+        vec3 straight = (center - playerPos) / max(length(center - playerPos), EPS);
+        transport *= waterLampDiffuseRatio(geoNormal, straight, path.direction);
     }
+#else
+    const bool skipWaterTint = false;
 #endif
-    vec3 vis = traceVisibility(fromVoxel, target, tierFlags, dither, skipStart, lightEntitySkip(L));
+    vec3 vis = traceVisibility(fromVoxel, target, tierFlags, dither, skipStart, lightEntitySkip(L), skipWaterTint);
 #ifdef LIGHT_CONTACT_SHADOWS
     if (contact && maxOf(vis) > 0.0) {
         // 光源自身の形 (たいまつの棒・ランタンの枠) で遮らないよう手前で止める

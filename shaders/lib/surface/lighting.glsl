@@ -70,27 +70,19 @@ const float GI_HIT_FLOOD_SCALE = 1.0;
 // sun: 太陽・月の照度、block: floodfill の照度。照り返しの色を光の出どころごとに変えるので分けて返す
 void secondaryHitDirect(vec3 playerPos, vec3 normal, float skyLm, out vec3 sun, out vec3 block) {
     // 省く項: 手持ち光源と直接光 (secondaryHitBlockLight が別に返す)、GI と AO と鏡面 (拡散の放射輝度だけ)
-    SurfacePoint p = surfacePoint(playerPos, normal);
-    p.lightmap.y = skyLm;
-    SurfaceLights L = gatherSurfaceLights(p, SL_SUN_VOLUME, SL_BLOCK_HIT_FLOOD, 0u);
-    sun = L.sun.irradiance;
-    block = L.block * GI_HIT_FLOOD_SCALE;
+    sun = surfaceVolumeSun(playerPos, normal, skyLm, true);
+    block = sampleFloodfill(playerPos, normal) * GI_HIT_FLOOD_SCALE;
 }
 
 // ヒット点の空の拡散照度 (スカイライトの絞り込み)
-vec3 secondaryHitSky(vec3 playerPos, vec3 normal, float skyLm) {
-    SurfacePoint p = surfacePoint(playerPos, normal);
-    p.lightmap.y = skyLm;
-    return gatherSurfaceLights(p, SL_SUN_NONE, SL_BLOCK_NONE, SL_SKY).sky;
+vec3 secondaryHitSky(vec3 normal, float skyLm) {
+    return getSkyIrradiance(normal) * skylightCurve(skyLm);
 }
 
 // caustics: 水の下の点にコースティクスを掛ける。2 つの点の照明の比だけに使う時は両方 false にして軽くする
 vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, bool caustics) {
-    SurfacePoint p = surfacePoint(playerPos, normal);
-    p.lightmap.y = skyLm;
-    p.caustics = caustics;
-    SurfaceLights L = gatherSurfaceLights(p, SL_SUN_VOLUME, SL_BLOCK_HIT_FLOOD, SL_SKY);
-    return albedo * RCP_PI * (L.sun.irradiance + L.block + L.sky + minAmbientIrradiance());
+    return albedo * RCP_PI * (surfaceVolumeSun(playerPos, normal, skyLm, caustics)
+        + sampleFloodfill(playerPos, normal) + secondaryHitSky(normal, skyLm) + minAmbientIrradiance());
 }
 
 vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm) { return shadeSecondaryHit(playerPos, normal, albedo, skyLm, true); }
@@ -109,7 +101,7 @@ vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm) { 
  * 履歴は両方が混ざった後の光なので、彩度だけを当たりの照度の比で混ぜて掛ける (giHistoryBounceAlbedo)
  */
 vec3 shadeSecondaryHitGi(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, vec3 prevIndirect, vec3 blockDirect) {
-    vec3 sky = secondaryHitSky(playerPos, normal, skyLm);
+    vec3 sky = secondaryHitSky(normal, skyLm);
     vec3 skyE, blockE;
     secondaryHitDirect(playerPos, normal, skyLm, skyE, blockE);
     blockE += blockDirect;
@@ -208,6 +200,7 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
     vec3 E = vec3(0.0);
     vec3 fromVoxel = playerToVoxel(playerPos + normal * TRACE_NORMAL_OFFSET);
     int strongest = -1;
+    bool offScreenBin = false;
     if (screenTexel.x >= 0) {
     #ifdef GI_HIT_DIRECT_REUSE
         // colortex6.a は、近距離の放射を除いた影込みの照度の輝度の比 (deferred2 がビンの和と一緒に求める)。光源のループを回さない
@@ -220,41 +213,62 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
     #endif
     } else if (isInLightVolume(fromVoxel)) {
         E = secondaryHitBinLights(fromVoxel, normal, nearField, strongest);
-        if (strongest >= 0) {
-            uint flags = blockLightTraceFlags() & ~(TRACE_ENTITIES | TRACE_PLAYER);
-            vec4 lamp = globalLights.lights[strongest].posRadius;
-        #ifdef WATER_LAMP_REFRACTION
-            vec3 source = voxelToPlayer(lamp.xyz);
-            WaterLampPath path = waterLampPath(playerPos, source, normal, lamp.w);
-            if (path.absorbed) {
-                flags |= TRACE_WATER_VOLUME;
-                E *= path.transport * waterLampDiffuseRatio(normal, normalize(source - playerPos), path.direction);
-            }
-        #endif
-            E *= luminance(blockLightShadow(traceVisibility(fromVoxel, lamp.xyz, flags, 0.5, 0.0, 0.0)));
-        }
-        if (nearField) E += sumBinBoxIrradiance(fromVoxel, normal);
+        offScreenBin = true;
     }
     #ifdef HAND_LIGHT
-    for (int i = 0; i < 2; i++) {
-        bool mainHand = i == 0;
-        int level = mainHand ? heldBlockLightValue : heldBlockLightValue2;
-        if (level <= 0) continue;
-        HandLight h = handLightAt(mainHand);
-        vec3 toLight = h.pos - playerPos;
-        float dist = length(toLight);
-        if (dist >= h.range) continue;
-        vec3 direction = toLight / max(dist, EPS);
-        vec3 emission = h.emission * h.flicker;
-    #ifdef WATER_LAMP_REFRACTION
-        WaterLampPath path = waterLampPath(playerPos, h.pos, normal, h.range);
-        direction = path.direction;
-        emission *= path.transport;
+    const int hands = 2;
+    #else
+    const int hands = 0;
     #endif
-        float ndl = sphereLightNdotL(normal, direction, dist, h.radius);
-        E += emission * lightFalloff(dist, h.range) * (ndl * HAND_LIGHT_BRIGHTNESS * handScale);
+    // 設置と手持ちで屈折の計算を共有し、反射パスで同じ本体を二重に展開しない
+    for (int i = offScreenBin ? -1 : 0; i < hands; i++) {
+        bool placed = i < 0;
+        if (!placed || strongest >= 0) {
+            vec4 lamp;
+            vec3 toLight;
+            float dist;
+            HandLight h;
+            if (placed) {
+                lamp = globalLights.lights[strongest].posRadius;
+            } else {
+                bool mainHand = i == 0;
+                int level = mainHand ? heldBlockLightValue : heldBlockLightValue2;
+                if (level <= 0) continue;
+                h = handLightAt(mainHand);
+                toLight = h.pos - playerPos;
+                dist = length(toLight);
+                if (dist >= h.range) continue;
+                lamp = vec4(h.pos, h.range);
+            }
+        #ifdef WATER_LAMP_REFRACTION
+            vec3 source = placed ? voxelToPlayer(lamp.xyz) : lamp.xyz;
+            WaterLampPath path = waterLampPath(playerPos, source, normal, lamp.w);
+        #endif
+            if (placed) {
+                uint flags = blockLightTraceFlags() & ~(TRACE_ENTITIES | TRACE_PLAYER);
+            #ifdef WATER_LAMP_REFRACTION
+                bool skipWaterTint = path.absorbed;
+                if (path.absorbed) {
+                    E *= path.transport * waterLampDiffuseRatio(normal, normalize(source - playerPos), path.direction);
+                }
+            #else
+                const bool skipWaterTint = false;
+            #endif
+                E *= luminance(blockLightShadow(traceVisibility(fromVoxel, lamp.xyz, flags, 0.5, 0.0, 0.0, skipWaterTint)));
+            } else {
+                vec3 emission = h.emission * h.flicker;
+            #ifdef WATER_LAMP_REFRACTION
+                vec3 direction = path.direction;
+                emission *= path.transport;
+            #else
+                vec3 direction = toLight / max(dist, EPS);
+            #endif
+                float ndl = sphereLightNdotL(normal, direction, dist, h.radius);
+                E += emission * lightFalloff(dist, h.range) * (ndl * HAND_LIGHT_BRIGHTNESS * handScale);
+            }
+        }
+        if (placed && nearField) E += sumBinBoxIrradiance(fromVoxel, normal);
     }
-    #endif
     return E;
 #else
     return vec3(0.0);

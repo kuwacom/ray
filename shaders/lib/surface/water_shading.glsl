@@ -237,7 +237,7 @@ vec3 waterInscatter(float skyLm, vec3 sunVis, vec3 localE, float muView, float p
     float sunY = saturate(sun.direction.y);
     float muSun = sqrt(max(1.0 - (1.0 - sunY * sunY) / sqr(WATER_IOR), 0.0));
     vec3 sunE = sun.irradiance * sunY * sunVis;
-    vec3 skyE = secondaryHitSky(vec3(0.0), vec3(0.0, 1.0, 0.0), skyLm) + localE;
+    vec3 skyE = secondaryHitSky(vec3(0.0, 1.0, 0.0), skyLm) + localE;
     vec3 kSun = ext * (1.0 + muView / muSun);
     vec3 kSky = ext * (1.0 + muView);
     vec3 E = sunE * (1.0 - exp(-kSun * pathLen)) / kSun + skyE * (1.0 - exp(-kSky * pathLen)) / kSky;

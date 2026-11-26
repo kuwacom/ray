@@ -39,14 +39,12 @@
 const int SL_SUN_NONE = 0;
 const int SL_SUN_SHADOW_MAP = 1;          // PCSS。影マップの外は 1
 const int SL_SUN_SHADOW_MAP_FALLBACK = 2; // PCSS。影マップの外と一人称の手はスカイライトで近似
-const int SL_SUN_VOLUME = 3;              // ボクセル体積の 1 タップ (2 次ヒット)。sun.irradiance は NoL 込み
 
 // ブロックライトの集め方 (どれか 1 つ)
 const int SL_BLOCK_NONE = 0;
 const int SL_BLOCK_OPAQUE = 1;            // colortex6 の直接光 + floodfill x FLOODFILL_STRENGTH + 壁の照り返し
 const int SL_BLOCK_FORWARD = 2;           // floodfill だけ
 const int SL_BLOCK_FORWARD_ENTITY = 3;    // ビンの光源を直接トレース
-const int SL_BLOCK_HIT_FLOOD = 4;         // 2 次ヒットの floodfill だけ
 
 // 足す項 (組み合わせ)
 const uint SL_SUN_CONTACT = 1u << 0;
@@ -118,9 +116,6 @@ struct SurfacePoint {
     float sss;        // 太陽の影のブロッカー探索の SSS の強さ
     float sunFade;    // 太陽の影を別の呼び出しで集めた時の sunShadow.fade (SL_GI の RSM が空を置き換える範囲)
     bool hand;        // 一人称の手
-    // SL_SUN_VOLUME で水の下の点にコースティクスを掛けるか (照明の比だけに使う 2 次ヒットは false)。項の組 (terms) に
-    // 入れると実行時の値になって全部の項がリンクされるので、点の値で渡す
-    bool caustics;
     // SL_BLOCK_SPECULAR_TRACED を集めるか。装備の金属だけが実行時に決めるので、caustics と同じく点の値で渡す
     bool blockSpecular;
     bool emissiveReflection;
@@ -147,7 +142,6 @@ SurfacePoint surfacePoint(vec3 playerPos, vec3 normal) {
     p.sss = 0.0;
     p.sunFade = 0.0;
     p.hand = false;
-    p.caustics = true;
     p.blockSpecular = true;
     p.emissiveReflection = false;
     p.specOcclusion = 0.0;
@@ -258,14 +252,14 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
             range = B.posRadius.w;
         #endif
         }
-        uint rayFlags = flags;
+        bool skipWaterTint = false;
 #ifdef WATER_LAMP_REFRACTION
         vec3 transport = vec3(1.0);
         if (!isExtra) {
             vec3 source = voxelToPlayer(target);
             WaterLampPath path = waterLampPath(p.playerPos, source, p.geoNormal, range);
+            skipWaterTint = path.absorbed;
             if (path.absorbed) {
-                rayFlags |= TRACE_WATER_VOLUME;
                 transport = path.transport;
                 if (isSpec) cur.direction = path.direction;
                 else if (!p.plant) transport *= waterLampDiffuseRatio(p.geoNormal, normalize(source - p.playerPos), path.direction);
@@ -273,7 +267,7 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
         }
 #endif
         // 呼ぶ側の終点は半影を p.dither で揺らす (設置光源は揺らさない)
-        vec3 w = blockLightShadow(traceVisibility(fromVoxel, target, rayFlags, isExtra ? p.dither : 0.5, 0.0, 0.0));
+        vec3 w = blockLightShadow(traceVisibility(fromVoxel, target, flags, isExtra ? p.dither : 0.5, 0.0, 0.0, skipWaterTint));
 #ifdef WATER_LAMP_REFRACTION
         w *= transport;
 #endif
@@ -335,6 +329,28 @@ int getBlockLightSpecularOccluded(SurfacePoint p, out LightSample s[BLOCKLIGHT_S
     return count;
 }
 #endif
+
+// 二次ヒットには面の照明をまとめて展開せず、NoL 込みの体積の 1 タップ影だけを求める
+// caustics は照明の比だけに使う二次ヒットで false。項の組に入れて面の照明全体をリンクさせない
+vec3 surfaceVolumeSun(vec3 playerPos, vec3 normal, float skyLm, bool caustics) {
+    float shadowStrength = celestialShadowStrength();
+    LightSample sun = getCelestialLight();
+#ifdef WATER_LIGHT_REFRACTION_SUN
+    float waterDepth;
+    vec3 visibility = sampleShadowVolume(playerPos + normal * 0.08, caustics, waterDepth);
+    waterRefractSun(sun.direction, sun.irradiance, waterDepth);
+    float NoL = saturate(dot(normal, sun.direction));
+    sun.irradiance *= NoL * mix(vec3(1.0), visibility, shadowStrength) * getCloudShadow(playerPos) * sunSkylightGate(skyLm);
+    return sun.irradiance;
+#else
+    float NoL = saturate(dot(normal, sun.direction));
+    vec3 E = vec3(0.0);
+    if (NoL > 0.0) {
+        E += sun.irradiance * NoL * mix(vec3(1.0), sampleShadowVolume(playerPos + normal * 0.08, caustics), shadowStrength) * getCloudShadow(playerPos) * sunSkylightGate(skyLm);
+    }
+    return E;
+#endif
+}
 
 SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, uint terms) {
     SurfaceLights L;
@@ -402,23 +418,6 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
         L.cloudShadow = getCloudShadow(p.playerPos);
         L.sunVis = mix(vec3(1.0), vis, shadowStrength) * L.cloudShadow * sunSkylightGate(p.lightmap.y);
         L.sun.irradiance *= L.sunVis;
-    } else if (sunMode == SL_SUN_VOLUME) {
-        L.celestial = getCelestialLight();
-#ifdef WATER_LIGHT_REFRACTION_SUN
-        L.sun = L.celestial;
-        float waterDepth;
-        vec3 visibility = sampleShadowVolume(p.playerPos + p.normal * 0.08, p.caustics, waterDepth);
-        waterRefractSun(L.sun.direction, L.sun.irradiance, waterDepth);
-        float NoL = saturate(dot(p.normal, L.sun.direction));
-        L.sun.irradiance *= NoL * mix(vec3(1.0), visibility, shadowStrength) * getCloudShadow(p.playerPos) * sunSkylightGate(p.lightmap.y);
-#else
-        float NoL = saturate(dot(p.normal, L.celestial.direction));
-        L.sun = L.celestial;
-        L.sun.irradiance = vec3(0.0);
-        if (NoL > 0.0) {
-            L.sun.irradiance += L.celestial.irradiance * NoL * mix(vec3(1.0), sampleShadowVolume(p.playerPos + p.normal * 0.08, p.caustics), shadowStrength) * getCloudShadow(p.playerPos) * sunSkylightGate(p.lightmap.y);
-        }
-#endif
     }
 
     if ((terms & SL_HAND) != 0u) {
@@ -445,8 +444,6 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
         L.block = getBlockLightOpaque(p.texel, p.playerPos, p.geoNormal, p.normal, p.lightmap.x);
     } else if (blockMode == SL_BLOCK_FORWARD) {
         L.block = getBlockLightForward(p.playerPos, p.normal, p.lightmap.x);
-    } else if (blockMode == SL_BLOCK_HIT_FLOOD) {
-        L.block = sampleFloodfill(p.playerPos, p.normal);
     }
 
     if ((terms & SL_SKY) != 0u) {

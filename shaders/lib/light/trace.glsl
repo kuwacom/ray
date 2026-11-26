@@ -33,9 +33,6 @@ const uint TRACE_ENTITIES = 1u; // エンティティ占有で遮る (LIGHT_ENTI
 const uint TRACE_PLAYER = 2u;   // 自分 (current_player) で遮る。一人称の手持ち光源では外す
 const uint TRACE_TINT = 4u;     // 半透明ブロックで色付け
 const uint TRACE_SHAPES = 8u;   // 部分形状の AABB で判定
-#ifdef WATER_LAMP_REFRACTION
-const uint TRACE_WATER_VOLUME = 16u; // 屈折光路で体積の吸収を掛けるのでボクセルの水面だけは二重に数えない
-#endif
 
 // 最大ステップ数。到達半径 15 の光源を対角に辿ると 45 セル前後、雷 (半径 30) で 90 セル前後
 // 足りないと遠い光源の影が途中で打ち切られて光が漏れる (打ち切り = 見通せる扱い)
@@ -141,12 +138,13 @@ bool shapeIntersect(int voxelId, vec3 ro, vec3 rdInv, float tEnter, float tLeave
 /*
  * ブロックボクセル 1 セルの透過率 (rgb)。origin/rdInv はレイ、[tEnter, tLeave] はセル内の区間
  */
-vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float tEnter, float tLeave, uint flags) {
+vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float tEnter, float tLeave, uint flags, bool skipWaterTint) {
     if (isPlainSolidBlock(id) || (id >= 10 && id < 100)) return vec3(0.0);
     if (id < 200) return id == BLOCK_LEAVES ? vec3(TRACE_LEAVES_TRANSMITTANCE) : vec3(1.0);
     if (id < 300) {
 #ifdef WATER_LAMP_REFRACTION
-        if (id == BLOCK_WATER && (flags & TRACE_WATER_VOLUME) != 0u) return vec3(1.0);
+        // 屈折光路で体積の吸収を掛けるので、ボクセルの水だけは二重に数えない
+        if (id == BLOCK_WATER && skipWaterTint) return vec3(1.0);
 #endif
         if ((flags & TRACE_TINT) != 0u) {
             // 薄い板はセル全体を覆わないので、実体を通ったレイだけ色付けする
@@ -281,8 +279,9 @@ bool giEntityBlocksTo(vec3 hitPlayer) {
  * エンティティ占有は区間 [entSkipStart, 長さ - entSkipEnd] だけで判定する (着色点・光源自身の体を除くため)
  * 体積の外に出たら以降は遮蔽なしとみなす
  * traceVisibilityNear は細かい窓のボクセルだけで辿る (窓の外の分岐を持たない。展開ごとに分岐の両側が付き、リンクが伸びるため。反射光が使う)
+ * 画素ごとに決まる skipWaterTint を flags に混ぜると、エンティティなど無効な分岐まで展開される
  */
-vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd) {
+vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd, bool skipWaterTint) {
     vec3 delta = toVoxel - fromVoxel;
     float len = length(delta);
     if (len < 1e-4) return vec3(1.0);
@@ -348,7 +347,7 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
             // 界面はセルの中にあるので、光線が板を横切れば端点のセルでも透過率を見る
             bool interior = !firstCell && !lastCell;
             if (interior || (testTint && ((firstCell && id == BLOCK_WATER) || isGlassPaneBlock(id)))) {
-                transmit *= voxelCellTransmittance(id, cell, fromVoxel, rdInv, tEnter, tLeave, flags);
+                transmit *= voxelCellTransmittance(id, cell, fromVoxel, rdInv, tEnter, tLeave, flags, skipWaterTint);
                 if (!firstCell && maxOf(transmit) < TRACE_MIN_TRANSMITTANCE) return vec3(0.0);
             }
         }
@@ -377,12 +376,20 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
     return transmit;
 }
 
+vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd) {
+    return traceVisibilityNear(fromVoxel, toVoxel, flags, dither, entSkipStart, entSkipEnd, false);
+}
+
 // VOXEL_FAR_RANGE: 端のどちらかが細かい窓の外なら、窓の外のボクセル (1 bit、形・色付け・エンティティなし) で辿る (lib/light/voxel_far.glsl)
-vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd) {
+vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd, bool skipWaterTint) {
 #if VOXEL_FAR_RANGE > 0
     if (!isInVoxelVolume(fromVoxel) || !isInVoxelVolume(toVoxel)) return vec3(traceVisibilityVoxelFar(fromVoxel, toVoxel));
 #endif
-    return traceVisibilityNear(fromVoxel, toVoxel, flags, dither, entSkipStart, entSkipEnd);
+    return traceVisibilityNear(fromVoxel, toVoxel, flags, dither, entSkipStart, entSkipEnd, skipWaterTint);
+}
+
+vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd) {
+    return traceVisibility(fromVoxel, toVoxel, flags, dither, entSkipStart, entSkipEnd, false);
 }
 
 #ifdef TRACE_VOXEL_RAY_VISIBILITY
@@ -392,7 +399,7 @@ vec3 voxelRayCellVisibility(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, i
         uint mask = entityOccupancyForFlags(texelFetch(voxelEntitySampler, cell, 0).r, flags);
         if (traceSubcells(mask, ro - vec3(cell), dir, rdInv, stepDir, t0, t1)) return vec3(0.0);
     }
-    if ((flags & TRACE_TINT) != 0u && isTintBlock(id)) return voxelCellTransmittance(id, cell, ro, rdInv, t0, t1, flags);
+    if ((flags & TRACE_TINT) != 0u && isTintBlock(id)) return voxelCellTransmittance(id, cell, ro, rdInv, t0, t1, flags, false);
     return vec3(1.0);
 }
 #endif
@@ -430,19 +437,10 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 
 #if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
     // 発光体が窓に接している時は、窓から押し出したセル自身にも小さな形があり得る
-    if (emissive && isInVoxelVolume(cell)) {
-        int id = fetchVoxelBlockId(cell);
-        float t;
-        vec3 n;
-        hitPart = emissiveShapeHit(id, fr, dir, 0.0, min(minOf(tMax), maxDist), t, n);
-        if (hitPart != REFLECT_LIGHT_NONE) {
-            hitVoxel = originVoxel + dir * t;
-            hitNormal = n;
-            hitBlockId = id;
-            return true;
-        }
-    }
-#endif
+    // 始点も同じループで判定して、2 種類の形状の交差処理を重複して展開しない
+    int firstStep = isInVoxelVolume(cell) ? -1 : 0;
+#else
+    const int firstStep = 0;
     // 開始セルが形のあるブロックなら、そのセルの形で当たる (ハーフブロックの上の壁ぎわから下向きのレイが床の下へ抜けていた)
     if (isInVoxelVolume(cell)) {
         int startId = fetchVoxelBlockId(cell);
@@ -461,15 +459,24 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         }
 #endif
     }
+#endif
 
-    for (int i = 0; i < maxSteps; i++) {
-        float tEnter = minOf(tMax);
-        if (tEnter >= maxDist) return false;
-        vec3 axis;
-        if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; axis = vec3(1.0, 0.0, 0.0); }
-        else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; axis = vec3(0.0, 1.0, 0.0); }
-        else { cell.z += stepDir.z; tMax.z += tDelta.z; axis = vec3(0.0, 0.0, 1.0); }
-        if (!isInVoxelVolume(cell)) return false;
+    for (int i = firstStep; i < maxSteps; i++) {
+#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+        bool initial = i < 0;
+#else
+        const bool initial = false;
+#endif
+        float tEnter = 0.0;
+        vec3 axis = vec3(0.0);
+        if (!initial) {
+            tEnter = minOf(tMax);
+            if (tEnter >= maxDist) return false;
+            if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; axis = vec3(1.0, 0.0, 0.0); }
+            else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; axis = vec3(0.0, 1.0, 0.0); }
+            else { cell.z += stepDir.z; tMax.z += tDelta.z; axis = vec3(0.0, 0.0, 1.0); }
+            if (!isInVoxelVolume(cell)) return false;
+        }
 
         int id = fetchVoxelBlockId(cell);
 #ifdef TRACE_VOXEL_RAY_VISIBILITY
@@ -480,10 +487,10 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         bool solid = false;
         float tHit = tEnter;
         vec3 n = -vec3(stepDir) * axis;
-        if (id >= 300 && id < 400) {
+        if (isShapeBlock(id)) {
             vec3 sn;
             float tLeave = minOf(tMax);
-            if (shapeIntersect(id, originVoxel - vec3(cell), rdInv, tEnter, tLeave, false, tHit, sn)) {
+            if (shapeIntersect(id, originVoxel - vec3(cell), rdInv, tEnter, tLeave, initial, tHit, sn)) {
                 solid = true;
                 n = sn;
             }
@@ -492,25 +499,31 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #else
         } else {
 #endif
-            solid = isVoxelOpaque(id) || id == BLOCK_LEAVES;
+            solid = !initial && (isVoxelOpaque(id) || id == BLOCK_LEAVES);
         }
 #if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
-        if (emissive && tEnter < REFLECT_LIGHT_RANGE) {
-            if (solid) {
+        if (emissive && (initial || tEnter < REFLECT_LIGHT_RANGE)) {
+            if (!initial && solid) {
                 if (getBlockLightIndex(id) != LIGHT_NONE) hitPart = REFLECT_LIGHT_BOX;
             } else {
                 vec3 sn;
+                float modelHit;
+                float end = initial ? maxDist : min(maxDist, REFLECT_LIGHT_RANGE);
                 hitPart = emissiveShapeHit(id, originVoxel - vec3(cell), dir, tEnter,
-                                           min(minOf(tMax), min(maxDist, REFLECT_LIGHT_RANGE)), tHit, sn);
+                                           min(minOf(tMax), end), modelHit, sn);
                 if (hitPart != REFLECT_LIGHT_NONE) {
                     solid = true;
+                    tHit = modelHit;
                     n = sn;
                 }
             }
         }
 #endif
         if (solid) {
-            if (tHit >= maxDist) return false;
+            if (tHit >= maxDist) {
+                if (initial) continue;
+                return false;
+            }
 #if defined TRACE_VOXEL_RAY_VISIBILITY && defined ENTITY_TRI_OCCLUSION
             if ((flags & (TRACE_ENTITIES | TRACE_PLAYER)) != 0u && traceEntityTriangles(originVoxel, dir, ENTITY_TRI_T_MIN, tHit,
                                                        (flags & TRACE_PLAYER) != 0u, (flags & TRACE_ENTITIES) != 0u)) return false;

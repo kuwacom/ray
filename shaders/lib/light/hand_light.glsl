@@ -185,7 +185,9 @@ LightSample evalHandLight(bool mainHand, vec3 playerPos, vec3 geoNormal, float d
         vec2 disk = sqrt(fract(dither * HAND_DISK_PHASE_SCALE + HAND_DISK_PHASE_OFFSET)) * vec2(cos(a), sin(a)) * radius;
         uint flags = blockLightTraceFlags();
     #ifdef WATER_LAMP_REFRACTION
-        if (path.absorbed) flags |= TRACE_WATER_VOLUME;
+        bool skipWaterTint = path.absorbed;
+    #else
+        const bool skipWaterTint = false;
     #endif
         float skipEnd = TRACE_ENTITY_SKIP_END;
         vec3 jitter = tbn[0] * disk.x + tbn[1] * disk.y;
@@ -210,7 +212,7 @@ LightSample evalHandLight(bool mainHand, vec3 playerPos, vec3 geoNormal, float d
             skipEnd = HAND_THIRD_PERSON_SELF_SKIP;
         }
     #endif
-        s.irradiance *= mix(vec3(1.0), traceVisibility(fromVoxel, target, flags, dither, TRACE_ENTITY_SKIP_START, skipEnd), HAND_DIRECT_SHADOW_STRENGTH);
+        s.irradiance *= mix(vec3(1.0), traceVisibility(fromVoxel, target, flags, dither, TRACE_ENTITY_SKIP_START, skipEnd, skipWaterTint), HAND_DIRECT_SHADOW_STRENGTH);
     }
 #endif
 #ifdef HAND_LIGHT_SS_SHADOWS
