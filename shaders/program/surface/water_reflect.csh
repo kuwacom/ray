@@ -144,6 +144,7 @@ shared LightInstance waterTransmitLights[WATER_REFLECT_LAMP_SLOTS];
 shared int waterTransmitCount;
 shared uint waterTransmitHands;
 shared uint waterTransmitPacked;
+shared float waterTransmitAirGap[WATER_REFLECT_LAMP_SLOTS];
 shared WaterColumn waterTransmitColumn;
 shared vec2 waterTransmitGradient;
 const uint WATER_TRANSMIT_SIDE = uint(WATER_REFLECT_PHOTONS) / CAUSTIC_POINT_GRID_DIVISOR;
@@ -408,12 +409,13 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
         if (axis < 0 || !reflectorCausticFullBlock(id)) continue;
         float path = length(hv - origin);
         float inPath = straight ? inFlat : dist;
+        float wetPath = waterLampAbsorptionLength(inPath, waterTransmitAirGap[s], fract(lamp.posRadius.xz), straight ? incidentFlat : incidence);
         float fade = (1.0 - smoothstep(float(WATER_REFLECT_DISTANCE) - WATER_REFLECT_FADE, float(WATER_REFLECT_DISTANCE), path))
                    * voxelEdgeFade(hv, REFLECTOR_VOLUME_FADE) * weight;
         float rangeGain = waterTransmitFalloff(max(hv.y - o.y, WATER_LAMP_SURFACE_EPS), depth, flatRay.y, incidentFlat.y, lamp.posRadius.w);
         float fresnel = 1.0 - fresnelDielectric(cosI, 1.0 / WATER_IOR);
         float area = sqr(stepUv / max(inPath, WATER_REFLECT_LAMP_NEAR)) / (straight ? 1.0 : n.y);
-        vec3 e = incident * transmit * exp(-waterExtinction() * inPath) * (cosI * fresnel * area * rangeGain * fade * getExposure());
+        vec3 e = incident * transmit * exp(-waterExtinction() * wetPath) * (cosI * fresnel * area * rangeGain * fade * getExposure());
         vec4 ru = straight ? vec4(waterFlatRays[iu], 0.0) : waterReflectRays[iu];
         vec4 rv = straight ? vec4(waterFlatRays[iv], 0.0) : waterReflectRays[iv];
         vec3 xu = causticOnPlane(o + vec3(float(su) * stepUv, ru.w, 0.0), ru.y > 0.0 ? ru.xyz : r, axis, hv[axis]);
@@ -444,6 +446,9 @@ void emitWaterSource(uint index) {
             if ((code & (1u << (WATER_TRANSMIT_HAND_SHIFT + j))) == 0u) continue;
             waterTransmitHands |= 1u << uint(waterTransmitCount);
             waterTransmitLights[waterTransmitCount++] = reflectorHandLight(j == 0);
+        }
+        for (int j = 0; j < waterTransmitCount; j++) {
+            waterLampSourceColumn(voxelToPlayer(waterTransmitLights[j].posRadius.xyz), waterTransmitAirGap[j]);
         }
         waterReflectSea = waterSeaState(waterTransmitColumn.sky);
         waterTransmitGradient = vec2(0.0);
