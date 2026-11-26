@@ -9,6 +9,7 @@
 #define SURFACE_SURFACE_LIGHTS_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/look_presets.glsl"
 //@include "/lib/common/math.glsl"
@@ -17,6 +18,7 @@
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/common/water_refract.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/light/blocklight.glsl"
 //@include "/lib/light/floodfill.glsl"
@@ -24,6 +26,7 @@
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel_far.glsl"
+//@include "/lib/light/water_lamp.glsl"
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/gi.glsl"
@@ -223,6 +226,9 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
         // 使わない種類の枝はリテラルの specular / bins で消す (残すと届かない添字の範囲外がリンクの誤りになる)
         bool isSpec = specular && !isExtra && u < specCount;
         vec3 target = isExtra ? p.extraTraceTarget : vec3(0.0);
+#ifdef WATER_LAMP_REFRACTION
+        float range = 0.0;
+#endif
         // トレースの前に影を掛ける前の光を求め、後は可視率を掛けて足すだけにする (光源の構造体をトレースの後まで持つとレジスタが増える)
         // cur: 鏡面は LightSample、ビンの光源は irradiance に影の前の直接光。box と bounceE はビンの光源だけ
         LightSample cur = noLight();
@@ -238,6 +244,9 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
             if (scale <= 0.0) continue;
             cur = blockSpecularSample(B, voxelPos, scale);
             target = B.posRadius.xyz;
+        #ifdef WATER_LAMP_REFRACTION
+            range = B.posRadius.w;
+        #endif
 #endif
         } else if (bins && !isExtra) {
             if (traced >= FORWARD_TRACED_LIGHTS) break;
@@ -245,9 +254,29 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
             if (distance(B.posRadius.xyz, fromVoxel) >= B.posRadius.w) continue;
             cur.irradiance = forwardEntityLightUnshadowed(B, fromVoxel, p.normal, p.geoNormal, box, bounceE);
             target = B.posRadius.xyz;
+        #ifdef WATER_LAMP_REFRACTION
+            range = B.posRadius.w;
+        #endif
         }
+        uint rayFlags = flags;
+#ifdef WATER_LAMP_REFRACTION
+        vec3 transport = vec3(1.0);
+        if (!isExtra) {
+            vec3 source = voxelToPlayer(target);
+            WaterLampPath path = waterLampPath(p.playerPos, source, p.geoNormal, range);
+            if (path.absorbed) {
+                rayFlags |= TRACE_WATER_VOLUME;
+                transport = path.transport;
+                if (isSpec) cur.direction = path.direction;
+                else if (!p.plant) transport *= waterLampDiffuseRatio(p.geoNormal, normalize(source - p.playerPos), path.direction);
+            }
+        }
+#endif
         // 呼ぶ側の終点は半影を p.dither で揺らす (設置光源は揺らさない)
-        vec3 w = blockLightShadow(traceVisibility(fromVoxel, target, flags, isExtra ? p.dither : 0.5, 0.0, 0.0));
+        vec3 w = blockLightShadow(traceVisibility(fromVoxel, target, rayFlags, isExtra ? p.dither : 0.5, 0.0, 0.0));
+#ifdef WATER_LAMP_REFRACTION
+        w *= transport;
+#endif
         if (isExtra) {
             L.extraVis = w;
         } else if (isSpec) {
@@ -315,6 +344,9 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
     L.sunShadow.visibility = vec3(1.0);
     L.sunShadow.thickness = 0.0;
     L.sunShadow.fade = 0.0;
+#ifdef WATER_LIGHT_REFRACTION_SUN
+    L.sunShadow.waterDepth = 0.0;
+#endif
     L.sunFallback = 0.0;
     L.cloudShadow = 1.0;
     L.sky = vec3(0.0);
@@ -331,8 +363,15 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
     float shadowStrength = celestialShadowStrength();
     if (sunMode == SL_SUN_SHADOW_MAP) {
         L.celestial = getCelestialLight();
-        L.sunVis = mix(vec3(1.0), getSunShadow(p.playerPos, p.geoNormal, p.dither), shadowStrength) * getCloudShadow(p.playerPos) * sunSkylightGate(p.lightmap.y);
         L.sun = L.celestial;
+#ifdef WATER_LIGHT_REFRACTION_SUN
+        SunShadow ss = evalSunShadow(p.playerPos, p.geoNormal, 0.0, p.dither);
+        waterRefractSun(L.sun.direction, L.sun.irradiance, ss.waterDepth);
+        vec3 sunVisibility = mix(vec3(1.0), ss.visibility, ss.fade);
+#else
+        vec3 sunVisibility = getSunShadow(p.playerPos, p.geoNormal, p.dither);
+#endif
+        L.sunVis = mix(vec3(1.0), sunVisibility, shadowStrength) * getCloudShadow(p.playerPos) * sunSkylightGate(p.lightmap.y);
         L.sun.irradiance *= L.sunVis;
     } else if (sunMode == SL_SUN_SHADOW_MAP_FALLBACK) {
         L.celestial = getCelestialLight();
@@ -351,23 +390,35 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
         if ((terms & SL_POM) != 0u) vis *= p.pomShadow;
         // 一人称の手は影マップ上で自分の体の影の中にあるので、スカイライトから日向を推定する
         if (p.hand) vis = vec3(fallback);
+        L.sun = L.celestial;
+#ifdef WATER_LIGHT_REFRACTION_SUN
+        waterRefractSun(L.sun.direction, L.sun.irradiance, ss.waterDepth);
+#endif
 #ifdef SCREEN_SPACE_SHADOWS
         if ((terms & SL_SUN_CONTACT) != 0u && !p.hand && maxOf(vis) > 0.0) {
-            vis *= sunContactShadow(p.viewPos, playerToViewDir(p.geoNormal), playerToViewDir(L.celestial.direction), p.dither);
+            vis *= sunContactShadow(p.viewPos, playerToViewDir(p.geoNormal), playerToViewDir(L.sun.direction), p.dither);
         }
 #endif
         L.cloudShadow = getCloudShadow(p.playerPos);
         L.sunVis = mix(vec3(1.0), vis, shadowStrength) * L.cloudShadow * sunSkylightGate(p.lightmap.y);
-        L.sun = L.celestial;
         L.sun.irradiance *= L.sunVis;
     } else if (sunMode == SL_SUN_VOLUME) {
         L.celestial = getCelestialLight();
+#ifdef WATER_LIGHT_REFRACTION_SUN
+        L.sun = L.celestial;
+        float waterDepth;
+        vec3 visibility = sampleShadowVolume(p.playerPos + p.normal * 0.08, p.caustics, waterDepth);
+        waterRefractSun(L.sun.direction, L.sun.irradiance, waterDepth);
+        float NoL = saturate(dot(p.normal, L.sun.direction));
+        L.sun.irradiance *= NoL * mix(vec3(1.0), visibility, shadowStrength) * getCloudShadow(p.playerPos) * sunSkylightGate(p.lightmap.y);
+#else
         float NoL = saturate(dot(p.normal, L.celestial.direction));
         L.sun = L.celestial;
         L.sun.irradiance = vec3(0.0);
         if (NoL > 0.0) {
             L.sun.irradiance += L.celestial.irradiance * NoL * mix(vec3(1.0), sampleShadowVolume(p.playerPos + p.normal * 0.08, p.caustics), shadowStrength) * getCloudShadow(p.playerPos) * sunSkylightGate(p.lightmap.y);
         }
+#endif
     }
 
     if ((terms & SL_HAND) != 0u) {

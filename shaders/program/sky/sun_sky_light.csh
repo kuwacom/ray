@@ -21,6 +21,7 @@
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/shadow_space.glsl"
+//@include "/lib/common/water_refract.glsl"
 //@include "/lib/common/shadow_volume.glsl"
 //@include "/lib/common/water_waves.glsl"
 //@include "/lib/common/water_glitter.glsl"
@@ -46,17 +47,20 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/shadow_space.glsl"
-#include "/lib/common/color.glsl"
-#include "/lib/common/transforms.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/common/water_columns.glsl"
 #include "/lib/common/noise.glsl"
+#include "/lib/common/transforms.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/water_waves.glsl"
+#include "/lib/common/water_refract.glsl"
+#include "/lib/common/color.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_volume.glsl"
-#include "/lib/common/voxel_space.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/buffers/images.glsl"
@@ -178,7 +182,7 @@ float eyeSunVisibility(float radius, float height) {
     for (int i = 0; i < EYE_SUN_TAPS; i++) {
         vec2 d = vogelDisk(i, EYE_SUN_TAPS, 0.0) * vec2(radius, height);
         vec3 p = L * EYE_SUN_OFFSET + right * d.x + up * d.y;
-        vec3 s = playerToShadowScreen(p);
+        vec3 s = playerToShadowScreen(waterShadowPoint(p, vec3(0.0)));
         // 影マップの範囲外は遮る物が分からないので見えるとする
         if (any(lessThan(s, vec3(0.0))) || any(greaterThan(s, vec3(1.0)))) {
             sum += 1.0;

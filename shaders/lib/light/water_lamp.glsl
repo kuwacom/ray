@@ -1,0 +1,100 @@
+#ifndef LIGHT_WATER_LAMP_GLSL
+#define LIGHT_WATER_LAMP_GLSL
+
+//@include "/lib/common/dimension.glsl"
+//@include "/lib/common/math.glsl"
+//@include "/lib/common/water_columns.glsl"
+//@include "/lib/common/water_waves.glsl"
+//@include "/lib/light/block_data.glsl"
+
+#ifdef WATER_LAMP_REFRACTION
+const float WATER_LAMP_PUSH = 0.05;
+const float WATER_LAMP_SURFACE_EPS = 1.0 / 64.0;
+const float WATER_LAMP_SURFACE_MATCH = 0.25;
+const float WATER_LAMP_MAX_GAIN = 4.0;
+
+struct WaterLampPath {
+    vec3 direction;
+    vec3 transport;
+    bool absorbed;
+};
+
+// 同じ着色点から複数の光源を見るとき、受け手の列は一度だけ読む
+WaterColumn waterLampReceiverColumn(vec3 receiver, vec3 normal) {
+    vec3 test = receiver + normal * WATER_LAMP_PUSH;
+    WaterColumn column = readWaterColumn(test, test.xz);
+    if (waterColumnDepth(column, test.y) <= 0.0) column.weight = 0.0;
+    return column;
+}
+
+// 空気側の tan θ を解くと、横距離は a t + b t / sqrt(n² + (n² - 1)t²)。臨界角をまたがず両向きで同じ解になる
+WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColumn, float range) {
+    vec3 delta = source - receiver;
+    float dist = length(delta);
+    WaterLampPath p = WaterLampPath(delta / max(dist, 1e-4), vec3(1.0), false);
+    WaterColumn sourceColumn = readWaterColumn(source, source.xz);
+    bool receiverWet = receiverColumn.weight > 0.0;
+    bool sourceWet = waterColumnDepth(sourceColumn, source.y) > 0.0;
+    if (!receiverWet && !sourceWet) return p;
+    if (receiverWet && sourceWet) {
+        p.transport = mix(vec3(1.0), exp(-waterExtinction() * dist), min(receiverColumn.weight, sourceColumn.weight));
+        p.absorbed = true;
+        return p;
+    }
+
+    WaterColumn wetColumn = receiverWet ? receiverColumn : sourceColumn;
+    float airHeight = (receiverWet ? source.y : receiver.y) - wetColumn.surface;
+    // 岸の同じ高さの空気へ出る光は水平な界面を通らない
+    if (airHeight <= 0.0 || dist >= range) return p;
+    float a = max(airHeight, WATER_LAMP_SURFACE_EPS);
+    float b = max(wetColumn.surface - (receiverWet ? receiver.y : source.y), WATER_LAMP_SURFACE_EPS);
+    float radial = length(delta.xz);
+    const float n2 = WATER_IOR * WATER_IOR;
+    const float k = n2 - 1.0;
+    // どちらも解以下の初期値。臨界角に近い時は水中での最大の横距離から上側の残りを見積もる
+    float t = max(radial / (a + b / WATER_IOR), (radial - b * inversesqrt(k)) / a);
+    for (int i = 0; i < 3; i++) {
+        float invQ = inversesqrt(n2 + k * t * t);
+        t -= (t * (a + b * invQ) - radial) / (a + b * n2 * invQ * invQ * invQ);
+    }
+    float invQ = inversesqrt(n2 + k * t * t);
+    float span = a + b * invQ;
+    float airShare = a / span;
+    vec2 entry = mix((receiverWet ? source : receiver).xz, (receiverWet ? receiver : source).xz, airShare);
+    WaterColumn exitColumn = readWaterColumn(vec3(entry.x, wetColumn.surface - WATER_LAMP_SURFACE_EPS, entry.y), entry);
+    if (exitColumn.weight <= 0.0 || abs(exitColumn.surface - wetColumn.surface) > WATER_LAMP_SURFACE_MATCH) return p;
+
+    float cosA = inversesqrt(1.0 + t * t);
+    float sinA = t * cosA;
+    float sinW = sinA / WATER_IOR;
+    float cosW = sqrt(1.0 - sinW * sinW);
+    float cosR = receiverWet ? cosW : cosA;
+    float rs = (cosA - WATER_IOR * cosW) / (cosA + WATER_IOR * cosW);
+    float rp = (WATER_IOR * cosA - cosW) / (WATER_IOR * cosA + cosW);
+    float transmission = 1.0 - 0.5 * (rs * rs + rp * rp);
+
+    // 光源の立体角を受け面での光束の面積へ換算し、Ray の距離減衰に見かけの距離として渡す
+    float deriv = a + b * n2 * invQ * invQ * invQ;
+    float sourceFactor = sourceWet ? invQ / WATER_IOR : 1.0;
+    float ratio = dist * dist * (cosA * cosA * cosA * sourceFactor) / (span * deriv * cosR);
+    float apparentDistance = dist * inversesqrt(max(ratio, 1e-4));
+    float falloff = lightFalloff(apparentDistance, range) / max(lightFalloff(dist, range), 1e-5);
+    vec2 xz = delta.xz / (span * (receiverWet ? WATER_IOR : 1.0)) * cosA;
+    vec3 bent = vec3(xz.x, receiverWet ? cosR : -cosR, xz.y);
+    float weight = min(wetColumn.weight, exitColumn.weight);
+    p.direction = normalize(mix(p.direction, bent, weight));
+    p.transport = mix(vec3(1.0), exp(-waterExtinction() * (b / cosW)) * (transmission * min(falloff, WATER_LAMP_MAX_GAIN)), weight);
+    p.absorbed = true;
+    return p;
+}
+
+WaterLampPath waterLampPath(vec3 receiver, vec3 source, vec3 normal, float range) {
+    return waterLampPath(receiver, source, waterLampReceiverColumn(receiver, normal), range);
+}
+
+float waterLampDiffuseRatio(vec3 n, vec3 oldDirection, vec3 direction) {
+    return clamp(1.0 + dot(n, direction - oldDirection) / max(dot(n, oldDirection), 1e-3), 0.0, WATER_LAMP_MAX_GAIN);
+}
+#endif
+
+#endif

@@ -19,6 +19,7 @@
 //@include "/lib/light/light.glsl"
 //@include "/lib/post/post.glsl"
 //@include "/lib/buffers/slots.glsl"
+//@include "/lib/light/water_lamp.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -75,6 +76,9 @@
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/entity_light.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/light/water_lamp.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
@@ -119,6 +123,12 @@ const float HISTORY_DEPTH_ABS = 0.1;
 const float SAFE_RATIO_BIAS = 0.02;      // safeRatio の下地の強さ (輝度に対する比)
 const float WEIGHT_MIN = 1e-4;
 const float HISTORY_MIN_WEIGHT = 0.05;
+#ifdef WATER_LAMP_REFRACTION
+// 受け面へ向きを立てる光は比が 1 を超える。影の比と同じ履歴で扱うが増幅は上限を決める
+const float BLOCK_LIGHT_MAX_RATIO = WATER_LAMP_MAX_GAIN;
+#else
+const float BLOCK_LIGHT_MAX_RATIO = 1.0;
+#endif
 #ifdef GI_HIT_DIRECT_REUSE
 // colortex6.a の比を求める下限の明るさと、比の上限 (fp16 で溢れないように。暗い所でテクスチャ法線が光源の裏を向いた画素だけが大きくなる)
 const float GI_REUSE_LUM_MIN = 1e-5 * PHYSICAL_BLOCKLIGHT;
@@ -130,7 +140,7 @@ vec3 safeRatio(vec3 s, vec3 u) {
     float lu = luminance(u);
     float lr = luminance(s) / max(lu, 1e-8);
     float k = SAFE_RATIO_BIAS * lu + 1e-7;
-    return saturate((s + k * lr) / (u + k));
+    return clamp((s + k * lr) / (u + k), 0.0, BLOCK_LIGHT_MAX_RATIO);
 }
 
 void main() {
@@ -273,7 +283,7 @@ void main() {
     }
 #endif
 
-    ratio = saturate(ratio);
+    ratio = clamp(ratio, 0.0, BLOCK_LIGHT_MAX_RATIO);
 #ifdef GI_HIT_DIRECT_REUSE
     // a: 画面に映る GI の当たりが rgb に掛ける比 (lib/surface/lighting.glsl の secondaryHitBlockLight)。色は rgb のまま、明るさだけを合わせる
     vec3 direct = full * ratio + box;

@@ -25,6 +25,7 @@
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/shadow_volume.glsl"
+//@include "/lib/common/water_refract.glsl"
 
 const float SHADOW_NORMAL_OFFSET_MIN = 0.6;   // 法線オフセット (テクセル)。正面向きの面
 const float SHADOW_NORMAL_OFFSET_SLOPE = 1.4; // 法線オフセット (テクセル)。傾いた面での追加分
@@ -57,6 +58,9 @@ struct SunShadow {
     vec3 visibility; // 直接光の色付き透過率
     float thickness; // 受け点から光源側の最寄りの不透明物までの距離 (ブロック, SSS 用。遮蔽なしなら 0)
     float fade;      // 1 = 影マップの範囲内。0 に近いほど呼び出し側のフォールバックを使う
+#ifdef WATER_LIGHT_REFRACTION_SUN
+    float waterDepth;
+#endif
 };
 
 vec2 shadowClipPerBlock() { return vec2(shadowProjection[0][0], shadowProjection[1][1]); }
@@ -82,11 +86,25 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
     r.visibility = vec3(1.0);
     r.thickness = 0.0;
     r.fade = 0.0;
+#ifdef WATER_LIGHT_REFRACTION_SUN
+    r.waterDepth = 0.0;
+#endif
 #ifdef HAS_SUN_SHADOWS
     vec3 L = getShadowLightDir();
     float NoL = dot(geoNormal, L);
+    float columnDepth = 0.0;
+#ifdef WATER_SHADOW_WARP
+    WaterColumn column = readWaterColumn(playerPos, playerPos.xz + geoNormal.xz * WATER_WARP_COLUMN_PUSH);
+    columnDepth = waterColumnDepth(column, playerPos.y);
+    r.waterDepth = columnDepth;
+    if (columnDepth > 0.0) NoL = dot(geoNormal, waterRefractLightDir(L));
+#endif
     // 裏を向いた面は SSS が無ければ光らないので探索しない
-    if (NoL <= 0.0 && sss <= 0.0) {
+    if (NoL <= 0.0 && sss <= 0.0
+#if defined WATER_LIGHT_REFRACTION_SUN && !defined WATER_SHADOW_WARP
+        && dot(geoNormal, waterRefractLightDir(L)) <= 0.0
+#endif
+    ) {
         r.visibility = vec3(0.0);
         r.fade = 1.0;
         return r;
@@ -96,19 +114,33 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
     r.fade = saturate((1.0 - dist / shadowDistance) / SHADOW_EDGE_FADE);
     if (r.fade <= 0.0) return r;
 
-    vec3 clip0 = playerToShadowClip(playerPos);
+    vec3 warped = playerPos;
+    vec3 biasNormal = geoNormal;
+#ifdef WATER_SHADOW_WARP
+    vec2 slope = vec2(0.0);
+    if (columnDepth > 0.0) {
+        vec3 warpLight = waterShadowLightDir();
+        slope = waterShadowWaveSlope(playerPos, waterWarpSlope(warpLight), columnDepth, warpLight, column.sky);
+        warped = waterShadowWarp(playerPos, slope, columnDepth * column.weight);
+        biasNormal = waterShadowWarpNormal(geoNormal, slope * column.weight, columnDepth * column.weight);
+    }
+#endif
+    vec3 clip0 = playerToShadowClip(warped);
     float texelWorld = shadowTexelWorldSize(clip0.xy);
     float absNoL = max(abs(NoL), 0.02);
     float sinT = sqrt(saturate(1.0 - absNoL * absNoL));
 
     // 1. 法線オフセット (裏向きの面は光源側へ押すと自分の厚みを測れないので外向きのまま)
     vec3 biased = playerPos + geoNormal * texelWorld * (SHADOW_NORMAL_OFFSET_MIN + SHADOW_NORMAL_OFFSET_SLOPE * sinT);
+#ifdef WATER_SHADOW_WARP
+    if (columnDepth > 0.0) biased = waterShadowWarp(biased, slope, waterColumnDepth(column, biased.y) * column.weight);
+#endif
     vec3 clip = playerToShadowClip(biased);
     vec2 clipPerBlock = shadowClipPerBlock();
     float depthPerBlock = shadowDepthPerBlock();
 
     // 2. 受け面の深度勾配 (影ビュー空間で面内の移動 1 ブロックあたりの深度変化)
-    vec3 nS = mat3(shadowModelView) * geoNormal;
+    vec3 nS = mat3(shadowModelView) * biasNormal;
     vec2 dzdxy = -nS.xy / max(abs(nS.z), 1e-3) * sign(nS.z);
     dzdxy = clamp(dzdxy, -SHADOW_MAX_DEPTH_SLOPE, SHADOW_MAX_DEPTH_SLOPE);
     // 深度は影ビューの -z 方向に増えるので符号を反転して深度単位へ
@@ -139,6 +171,9 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
     bool lod = sss <= 0.0 && texelWorld > SHADOW_LOD_TEXEL * (1.0 + SHADOW_LOD_BAND * fract(dither * SHADOW_LOD_DITHER_SCALE));
     // 回数は実行時の値にする (2 通りの回数で展開すると本文が大きくなり、最適化の打ち切りに近づく)
     int samples = lod ? SHADOW_LOD_SAMPLES : SHADOW_SAMPLES;
+#elif SHADOW_FILTER == 2 && defined WATER_LIGHT_REFRACTION_SUN
+    const bool lod = false;
+    int samples = SHADOW_SAMPLES;
 #else
     const bool lod = false;
     const int samples = SHADOW_SAMPLES;
@@ -169,16 +204,19 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
     float blockerDistance = blockerCount > 0.0 ? blockerSum / blockerCount / depthPerBlock : 0.0;
     r.thickness = blockerDistance;
 
-    #if SHADOW_FILTER == 2
+    #if SHADOW_FILTER == 2 && !defined WATER_LIGHT_REFRACTION_SUN
         // ブロッカーが 1 つも無ければ不透明の影は無い。半透明の色だけ 1 タップで見る
         if (blockerCount <= 0.0 && sss <= 0.0 && !lod) {
             #ifdef SHADOW_COLORED
                 float va0 = shadowCompareBilinear(shadowtex0, uv0, z0);
-                if (va0 < 0.999) r.visibility = mix(shadowTranslucentTint(uv0, z0, playerPos), vec3(1.0), va0);
+                float waterDepth;
+                if (va0 < 0.999) r.visibility = mix(shadowTranslucentTint(uv0, z0, playerPos, true, true, 0.0, waterDepth), vec3(1.0), va0);
             #endif
             r.visibility *= step(0.0, NoL);
             return r;
         }
+        float radius = lod ? SHADOW_PCF_RADIUS_TEXELS * texelWorld : blockerDistance * SHADOW_SUN_ANGULAR_RADIUS * SHADOW_SOFTNESS + texelWorld;
+    #elif SHADOW_FILTER == 2
         float radius = lod ? SHADOW_PCF_RADIUS_TEXELS * texelWorld : blockerDistance * SHADOW_SUN_ANGULAR_RADIUS * SHADOW_SOFTNESS + texelWorld;
     #else
         float radius = SHADOW_PCF_RADIUS_TEXELS * texelWorld;
@@ -188,6 +226,18 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
     // 段 2: 可変半径 PCF
     float vo = 0.0;
     float va = 0.0;
+#if SHADOW_FILTER == 2 && defined WATER_LIGHT_REFRACTION_SUN
+    // 水の模様の計算を PCSS の早期終了と通常の経路に重複して展開しない
+    if (blockerCount <= 0.0 && sss <= 0.0 && !lod) {
+        vo = 1.0;
+    #ifdef SHADOW_COLORED
+        va = shadowCompareBilinear(shadowtex0, uv0, z0);
+    #else
+        va = 1.0;
+    #endif
+        samples = 0;
+    }
+#endif
     for (int i = 0; i < samples; i++) {
         vec2 off = vogelDisk(i, samples, phi) * radius;
         vec2 uv = shadowClipToUv(clip.xy + off * clipPerBlock);
@@ -200,13 +250,18 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
             va += o;
         #endif
     }
-    vo /= float(samples);
-    va /= float(samples);
+    vo /= float(max(samples, 1));
+    va /= float(max(samples, 1));
 #endif
 
     // 不透明で遮られず半透明で遮られた割合に透過色を掛ける (透過色は中心 1 点で代表させる)
     vec3 tint = vec3(1.0);
-    if (vo - va > 0.001) tint = shadowTranslucentTint(uv0, z0, playerPos);
+    float waterDepth = 0.0;
+    if (vo - va > 0.001) tint = shadowTranslucentTint(uv0, z0, playerPos, true, true, columnDepth, waterDepth);
+#ifdef WATER_LIGHT_REFRACTION_SUN
+    r.waterDepth = max(columnDepth, waterDepth);
+    if (columnDepth <= 0.0 && waterDepth > 0.0) NoL = dot(geoNormal, waterRefractLightDir(L));
+#endif
     r.visibility = vec3(va) + max(vo - va, 0.0) * tint;
     if (NoL <= 0.0) r.visibility = vec3(0.0);
 #endif

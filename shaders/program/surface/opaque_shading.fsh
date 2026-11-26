@@ -81,6 +81,9 @@
 #include "/lib/common/water_normal.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_space.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/common/water_refract.glsl"
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/waving.glsl"
@@ -99,7 +102,6 @@
 #include "/lib/sky/fog_styles.glsl"
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/sky.glsl"
-#include "/lib/buffers/light_bins.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/buffers/block_data.glsl"
@@ -122,6 +124,7 @@
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/entity_light.glsl"
+#include "/lib/light/water_lamp.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
@@ -442,6 +445,11 @@ void main() {
             // 雲による減衰は入射時に積んでいるので、ここでは重ねない
             L.sunVis = max(L.sunVis + delta * (L.sunShadow.fade * celestialShadowStrength() / NoL) * sunSkylightGate(sp.lightmap.y), vec3(0.0));
             L.sun.irradiance = L.celestial.irradiance * L.sunVis;
+#ifdef WATER_LIGHT_REFRACTION_SUN
+            // ガラスの補正後も水中の水平面を通る光束を保つ
+            if (L.sunShadow.waterDepth > 0.0 && L.celestial.direction.y > 0.0)
+                L.sun.irradiance *= L.celestial.direction.y / L.sun.direction.y;
+#endif
         }
 #endif
     }

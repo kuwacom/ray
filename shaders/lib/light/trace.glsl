@@ -9,6 +9,7 @@
 
 //@include "/lib/settings.glsl"
 //@include "/lib/common/constants.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/common/transforms.glsl"
@@ -32,6 +33,9 @@ const uint TRACE_ENTITIES = 1u; // エンティティ占有で遮る (LIGHT_ENTI
 const uint TRACE_PLAYER = 2u;   // 自分 (current_player) で遮る。一人称の手持ち光源では外す
 const uint TRACE_TINT = 4u;     // 半透明ブロックで色付け
 const uint TRACE_SHAPES = 8u;   // 部分形状の AABB で判定
+#ifdef WATER_LAMP_REFRACTION
+const uint TRACE_WATER_VOLUME = 16u; // 屈折光路で体積の吸収を掛けるのでボクセルの水面だけは二重に数えない
+#endif
 
 // 最大ステップ数。到達半径 15 の光源を対角に辿ると 45 セル前後、雷 (半径 30) で 90 セル前後
 // 足りないと遠い光源の影が途中で打ち切られて光が漏れる (打ち切り = 見通せる扱い)
@@ -141,6 +145,9 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
     if (isPlainSolidBlock(id) || (id >= 10 && id < 100)) return vec3(0.0);
     if (id < 200) return id == BLOCK_LEAVES ? vec3(TRACE_LEAVES_TRANSMITTANCE) : vec3(1.0);
     if (id < 300) {
+#ifdef WATER_LAMP_REFRACTION
+        if (id == BLOCK_WATER && (flags & TRACE_WATER_VOLUME) != 0u) return vec3(1.0);
+#endif
         if ((flags & TRACE_TINT) != 0u) {
             // 薄い板はセル全体を覆わないので、実体を通ったレイだけ色付けする
             if (isGlassPaneBlock(id) && !glassPaneRayHit(cell, origin, rdInv, tEnter, tLeave)) return vec3(1.0);

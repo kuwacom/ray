@@ -11,6 +11,7 @@
 #define IMG_VOXEL_EMIT
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/shadow_space.glsl"
+//@include "/lib/common/water_refract.glsl"
 //@include "/lib/light/shadow_entity.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -30,6 +31,13 @@
 #include "/lib/common/common.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/voxel_space.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/common/water_refract.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/common/color.glsl"
@@ -38,7 +46,6 @@
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/buffers/images.glsl"
-#include "/lib/common/noise.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
@@ -47,8 +54,6 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
-#include "/lib/buffers/frame_data.glsl"
-#include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/entity_light.glsl"
 #include "/lib/light/shadow_entity.glsl"
@@ -84,11 +89,23 @@ void main() {
 #endif
 
     if (!castShadow) return;
+#ifdef WATER_SHADOW_WARP
+    vec3 center = (vPlayerPos[0] + vPlayerPos[1] + vPlayerPos[2]) / 3.0;
+    center.y = min(vPlayerPos[0].y, min(vPlayerPos[1].y, vPlayerPos[2].y));
+    vec2 front = (vNormal[0].xz + vNormal[1].xz + vNormal[2].xz) / 12.0;
+    WaterColumn column = readWaterColumn(center, center.xz + front);
+    vec3 L = waterShadowLightDir();
+    vec2 slope = column.weight > 0.0 ? waterWarpSlope(L) : vec2(0.0);
+#endif
     for (int i = 0; i < 3; i++) {
         texcoord = vTexcoord[i];
         glcolor = vColor[i];
         normalPlayer = vNormal[i];
-        vec3 clip = (shadowProjection * vec4(playerToShadowView(vPlayerPos[i]), 1.0)).xyz;
+        vec3 p = vPlayerPos[i];
+    #ifdef WATER_SHADOW_WARP
+        p = waterShadowColumnPoint(p, column, slope, waterColumnDepth(column, p.y), L);
+    #endif
+        vec3 clip = playerToShadowClip(p);
         gl_Position = vec4(distortShadowClip(clip), 1.0);
         EmitVertex();
     }

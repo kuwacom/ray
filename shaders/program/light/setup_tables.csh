@@ -68,6 +68,9 @@
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/entity_light.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/light/water_lamp.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
@@ -129,6 +132,10 @@ void main() {
      */
     for (int j = i; j < LIGHT_BINS_ALLOC; j += 256) lightBins.binCount[j] = 0u;
     for (int j = i; j < LIGHT_BIN_KEYS_ALLOC; j += 256) lightBins.binLights[j] = 0u;
+#ifdef WATER_LIGHT_COLUMNS
+    // 最初の影パスが読む面にはまだ前フレームの水面がない
+    if (i < 2) lightBins.waterColumnTop[i] = 0u;
+#endif
 #ifdef REFLECTOR_CAUSTIC_PAGES
     // 最初の begin に全ページの中身を初期化させる (以降は使ったページだけ消す)
     for (int j = i; j < REFLECTOR_CAUSTIC_PAGE_COUNT; j += 256) lightBins.causticTiles[REFLECTOR_CAUSTIC_PAGE_KEYS + j] = ~0u;

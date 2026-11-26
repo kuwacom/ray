@@ -29,6 +29,7 @@
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
+//@include "/lib/light/water_lamp.glsl"
 
 // 一人称のカメラから見た手の位置 (view 空間, ブロック)
 // 目から離すほど段差の縁の影 (黒い楔) と、両手持ちで片方の影にだけ乗る色の帯が太く見えるので画面の手より内側に置く
@@ -150,6 +151,15 @@ LightSample evalHandLight(bool mainHand, vec3 playerPos, vec3 geoNormal, float d
 
     // 一人称の手そのものはカメラの直近なので影を計算しない (自分の腕で遮ってしまう)
     if (firstPersonCamera && length(playerPos) < HAND_SELF_DIST) return s;
+#ifdef WATER_LAMP_REFRACTION
+    vec3 straight = s.direction;
+    WaterLampPath path = waterLampPath(playerPos, lightPos, geoNormal, h.range);
+    if (path.absorbed) {
+        s.direction = path.direction;
+        s.irradiance *= path.transport;
+        if (plant) geoNormal = s.direction;
+    }
+#endif
     /*
      * 光源に背を向けた面は自分のブロックの影なので 0 にする。影なしで返すと、透過 (evalTranslucency) と
      * 自動法線で NoL が正に残る画素が、間のブロックを抜けて光った。影を追うと背面の画素の分だけ重くなる
@@ -161,10 +171,17 @@ LightSample evalHandLight(bool mainHand, vec3 playerPos, vec3 geoNormal, float d
     if (isInVoxelVolume(fromVoxel)) {
         // 光源半径の円板上で終点を揺らして半影を作る
         float radius = min(h.radius * LIGHT_SOURCE_SIZE * LIGHT_SOURCE_SIZE_SCALE, LIGHT_JITTER_MAX_RADIUS);
+    #ifdef WATER_LAMP_REFRACTION
+        mat3 tbn = tbnFromNormal(straight);
+    #else
         mat3 tbn = tbnFromNormal(s.direction);
+    #endif
         float a = (dither + (mainHand ? 0.0 : 0.5)) * TAU;
         vec2 disk = sqrt(fract(dither * HAND_DISK_PHASE_SCALE + HAND_DISK_PHASE_OFFSET)) * vec2(cos(a), sin(a)) * radius;
         uint flags = blockLightTraceFlags();
+    #ifdef WATER_LAMP_REFRACTION
+        if (path.absorbed) flags |= TRACE_WATER_VOLUME;
+    #endif
         float skipEnd = TRACE_ENTITY_SKIP_END;
         vec3 jitter = tbn[0] * disk.x + tbn[1] * disk.y;
     #ifdef ENTITY_TRI_OCCLUSION

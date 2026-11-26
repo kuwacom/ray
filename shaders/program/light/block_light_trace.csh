@@ -24,6 +24,8 @@
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/light/light.glsl"
 //@include "/lib/light/voxel_far.glsl"
+//@include "/lib/light/water_lamp.glsl"
+//@include "/lib/common/water_columns.glsl"
 //@include "/lib/buffers/slots.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -79,6 +81,9 @@
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/entity_light.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/light/water_lamp.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
@@ -133,12 +138,15 @@ layout(rgba16f) uniform image2D debugImg;
 // 表示の 1.0 に当たる辿ったセルの数 (1 画素の全部のレイの和)
 const float STEP_DEBUG_SCALE = 512.0;
 #endif
+#ifdef WATER_LAMP_REFRACTION
+WaterColumn lampReceiver;
+#endif
 
 /*
  * 光源 1 つの可視率 (色付き)。終点を光源半径の円板上で揺らして半影を作る
  */
 vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uint flags, float skipStart,
-                     vec2 xi, float dither, bool contact) {
+                     vec2 xi, float dither, bool contact, bool plant) {
     LightInstance L = globalLights.lights[li];
     vec3 lp = L.posRadius.xyz;
     vec3 toL = lp - fromVoxel;
@@ -159,12 +167,25 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
      * 中の段で形を外すと、ハーフブロックの屋根・フェンス・開いた扉から光源の光が漏れる
      */
     uint tierFlags = pixelLodTier == 0 ? flags : (pixelLodTier == 1 ? (flags & ~(TRACE_ENTITIES | TRACE_PLAYER)) : 0u);
-    vec3 vis = traceVisibility(fromVoxel, target, tierFlags, dither, skipStart, lightEntitySkip(L));
     // 遠くの接触影は画素より細かいので付けない
     contact = contact && pixelLodTier == 0;
 #else
-    vec3 vis = traceVisibility(fromVoxel, target, flags, dither, skipStart, lightEntitySkip(L));
+    uint tierFlags = flags;
 #endif
+#ifdef WATER_LAMP_REFRACTION
+    vec3 center = voxelToPlayer(lp);
+    WaterLampPath path = waterLampPath(playerPos, center, lampReceiver, L.posRadius.w);
+    // DDA の間は照度の倍率だけを保持し、屈折の方向や光源位置でレジスタを使わない
+    vec3 transport = path.transport;
+    if (path.absorbed) {
+        tierFlags |= TRACE_WATER_VOLUME;
+        if (!plant) {
+            vec3 straight = (center - playerPos) / max(length(center - playerPos), EPS);
+            transport *= waterLampDiffuseRatio(geoNormal, straight, path.direction);
+        }
+    }
+#endif
+    vec3 vis = traceVisibility(fromVoxel, target, tierFlags, dither, skipStart, lightEntitySkip(L));
 #ifdef LIGHT_CONTACT_SHADOWS
     if (contact && maxOf(vis) > 0.0) {
         // 光源自身の形 (たいまつの棒・ランタンの枠) で遮らないよう手前で止める
@@ -172,7 +193,11 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
         vis *= lightContactShadow(playerPos, geoNormal, normalize(target - fromVoxel), len, LIGHT_CONTACT_STEPS, dither);
     }
 #endif
-    return blockLightShadow(vis);
+    vec3 weight = blockLightShadow(vis);
+#ifdef WATER_LAMP_REFRACTION
+    weight *= transport;
+#endif
+    return weight;
 }
 
 void main() {
@@ -288,6 +313,9 @@ void main() {
         }
         vec4 bn = blueNoise(low);
         dominant = topIdx[0];
+    #ifdef WATER_LAMP_REFRACTION
+        if (dominant >= 0) lampReceiver = waterLampReceiverColumn(playerPos, geoNormal);
+    #endif
     #ifdef TRACE_RAY_DIV
         int rayDiv = 1;
         #if VOXEL_RAY_LOD_MODE > 0
@@ -347,7 +375,7 @@ void main() {
                 // 接触影は、割り振りを変えない時と同じく上位 CONTACT_SHADOW_LIGHTS 個の光源だけに付ける
                 // (くじの光源すべてに付けると、接触影の付く光の割合が増えて物の根元が暗くなる)
                 bool contact = r < det ? r < CONTACT_SHADOW_LIGHTS : splitW[r] >= topW[SPLIT_CONTACT_RANK];
-                shadowed += e * traceBlockLight(li, fromVoxel, playerPos, geoNormal, flags, skipStart, xi, dither, contact && !plant);
+                shadowed += e * traceBlockLight(li, fromVoxel, playerPos, geoNormal, flags, skipStart, xi, dither, contact && !plant, plant);
                 unshadowed += e;
             }
         } else {
@@ -359,7 +387,7 @@ void main() {
     #endif
             vec2 xi = fract(bn.xy + r2Sequence(j));
             float dither = fract(bn.z + DITHER_STEP * float(j));
-            vec3 vis = traceBlockLight(topIdx[j], fromVoxel, playerPos, geoNormal, flags, skipStart, xi, dither, j < CONTACT_SHADOW_LIGHTS && !plant);
+            vec3 vis = traceBlockLight(topIdx[j], fromVoxel, playerPos, geoNormal, flags, skipStart, xi, dither, j < CONTACT_SHADOW_LIGHTS && !plant, plant);
             shadowed += topE[j] * vis;
             unshadowed += topE[j];
     #ifndef STOCHASTIC_SLOT
@@ -383,7 +411,7 @@ void main() {
         if (pickIdx >= 0) {
             vec2 xi = fract(bn.xy + r2Sequence(DET_COUNT));
             float dither = fract(bn.w + 0.5);
-            shadowed += pickE * traceBlockLight(pickIdx, fromVoxel, playerPos, geoNormal, flags, skipStart, xi, dither, false);
+            shadowed += pickE * traceBlockLight(pickIdx, fromVoxel, playerPos, geoNormal, flags, skipStart, xi, dither, false, plant);
             unshadowed += pickE;
         }
         if (moving) {
