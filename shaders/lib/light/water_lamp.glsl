@@ -95,7 +95,11 @@ float waterLampAbsorptionLength(float path, float airHeight, vec2 sourceLocal, v
 #endif
 
 // 空気側の tan θ を解くと、横距離は a t + b t / sqrt(n² + (n² - 1)t²)。臨界角をまたがず両向きで同じ解になる
+#ifdef WATER_LAMP_IN_FOCUS
 WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColumn, float range, float focusRadius) {
+#else
+WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColumn, float range) {
+#endif
     vec3 delta = source - receiver;
     float dist = length(delta);
     WaterLampPath p = WaterLampPath(delta / max(dist, 1e-4), vec3(1.0), false);
@@ -175,7 +179,11 @@ WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColu
 }
 
 WaterLampPath waterLampPath(vec3 receiver, vec3 source, vec3 normal, float range) {
+#ifdef WATER_LAMP_IN_FOCUS
     return waterLampPath(receiver, source, waterLampReceiverColumn(receiver, normal), range, -1.0);
+#else
+    return waterLampPath(receiver, source, waterLampReceiverColumn(receiver, normal), range);
+#endif
 }
 
 float waterLampDiffuseRatio(vec3 n, vec3 oldDirection, vec3 direction) {
