@@ -60,7 +60,7 @@ layout(std430, binding = 2) SSBO_GLOBAL_LIGHTS_ACCESS buffer GlobalLightsBuffer 
     uint farTableFillPrev; // 前フレームの farTableFill (begin が移す)
     uint cullHist[LIGHT_CULL_BUCKETS]; // 登録しようとした光源の距離の分布 (deferred が足し、deferred_a が読んで 0 に戻す)
     LightInstance lights[GLOBAL_LIGHTS_ALLOC];
-    float lightPower[]; // 揺らぎを掛ける前の放射の輝度 (ビンの重要度用。揺らぎで順位が入れ替わらないように)。要素数: GLOBAL_LIGHTS_ALLOC
+    float lightPower[]; // 揺らぎの前の放射の輝度 (絶対値)。負はカメラに形を映せる設置光源。要素数: GLOBAL_LIGHTS_ALLOC
 } globalLights;
 
 #endif

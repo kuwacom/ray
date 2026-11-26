@@ -11,6 +11,11 @@
  * 半透明エンティティ / ブロックエンティティ: Iris 26.1 はプレイヤー (スキンが entityTranslucent)・文字・旗の模様などを
  *     deferred の後 (renderTranslucentFeatures) に描くので G バッファに書いても照明されない。ここで前方シェーディングする
  */
+#ifdef GBUF_WATER
+    #define SSBO_CLEAR_GLASS
+    #define SSBO_CLEAR_GLASS_WRITE
+#endif
+//@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/surface/surface.glsl"
@@ -39,13 +44,19 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/common/color.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/buffers/clear_glass.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/exposure.glsl"
-#include "/lib/common/color.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
-#include "/lib/ids/block_ids.glsl"
-#include "/lib/ids/material_ids.glsl"
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
 #include "/lib/common/frame_offset.glsl"
@@ -55,7 +66,6 @@
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/slots.glsl"
 #include "/lib/surface/gi.glsl"
-#include "/lib/common/transforms.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
@@ -64,7 +74,6 @@
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/surface/sun_shadow.glsl"
-#include "/lib/ids/light_ids.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
 #include "/lib/sky/sh.glsl"
@@ -90,8 +99,6 @@
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
 #include "/lib/light/block_data.glsl"
-#include "/lib/ids/entity_ids.glsl"
-#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
@@ -304,7 +311,13 @@ void main() {
         return;
     }
 #endif
-    if (albedo.a < 0.01) discard;
+    if (albedo.a < 0.01) {
+#if defined GBUF_WATER && REFLECTIONS >= 2
+        // 深度にも半透明の層にも書かない。反射を受けるためだけに面を残し、水の屈折や DoF は元の深度を使う
+        recordClearGlass(ivec2(gl_FragCoord.xy), gl_FragCoord.z, blockId, viewPos, normalPlayer, lmcoord);
+#endif
+        discard;
+    }
 
     vec3 texRgb = albedo.rgb;
 #if defined GBUF_ENTITIES_TRANSLUCENT

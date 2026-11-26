@@ -6,7 +6,11 @@
  * 光芒をここで足すのは、フォグ・手前の雲・雲の中の霧・盲目の順番に自然に乗せ、全画面の読み書きを増やさないため
  * sky モジュール (lib/sky)
  */
+#define SSBO_CLEAR_GLASS
+//@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/common/common.glsl"
+//@include "/lib/common/exposure.glsl"
+//@include "/lib/common/specular_sparkle.glsl"
 //@include "/lib/buffers/block_data.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/phase.glsl"
@@ -37,14 +41,23 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
-#include "/lib/buffers/block_data.glsl"
+#include "/lib/common/transforms.glsl"
 #include "/lib/common/color.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/buffers/clear_glass.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/exposure.glsl"
+#include "/lib/common/specular_sparkle.glsl"
+#include "/lib/buffers/block_data.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/common/noise.glsl"
-#include "/lib/common/transforms.glsl"
-#include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
@@ -69,23 +82,17 @@
 #include "/lib/sky/sky.glsl"
 #include "/lib/buffers/slots.glsl"
 #include "/lib/sky/godrays.glsl"
-#include "/lib/common/exposure.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"
 #include "/lib/sky/beacon_beam.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_bins.glsl"
-#include "/lib/ids/block_ids.glsl"
-#include "/lib/ids/light_ids.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
-#include "/lib/ids/material_ids.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/common/voxel_space.glsl"
-#include "/lib/ids/entity_ids.glsl"
-#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
@@ -218,6 +225,19 @@ void main() {
     bool lavaGlow = sparkle <= 0.0 && readMaterialId(texel) == MAT_LAVA;
     if (lavaGlow) sparkle = luminance(color);
     float depth = texelFetch(depthtex0, texel, 0).r;
+#if REFLECTIONS >= 2
+    // 水・ガラスの重い合成 (composite2) に重ねる分を入れると Iris の本文でリンクが長くなる
+    uint glassData = clearGlass.surfaces[clearGlassIndex(texel)];
+    if (glassData != 0u && clearGlassDepth(glassData) < depth) {
+        vec4 clearSpec = hdrFromStore(texelFetch(TEX_CLEAR_GLASS_SPECULAR, texel / 2, 0));
+        float z = linearizeDepth(clearGlassDepth(glassData));
+        // 同じ面の反射だけを重ね、2x2 の中で奥行きが違う窓に像を持ち移らないようにする
+        if (abs(clearSpec.a - z) < (0.05 + z * 0.02)) {
+            color += clearSpec.rgb;
+            if (!lavaGlow) sparkle += luminance(sparkleExcess(clearSpec.rgb, getExposure()));
+        }
+    }
+#endif
     bool isSky = depth >= 1.0;
     float fixedDepth = isSky ? 1.0 : fixHandDepth(depth);
     vec3 playerPos = screenToPlayer(vec3(texcoord, fixedDepth));

@@ -101,6 +101,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 9 | prepare.csh | sky | SkyView LUT | transmittance, multiScatter | skyViewImg 192x108 | local 8x4, (24,27,1) | ATMOSPHERE_MODE=1, world0 |
 | 10 | prepare1.csh | sky | 太陽・月の直達照度、空の SH (全モジュールが使う光の色)、遠景フォグ用のカメラ周囲の開け具合。SH は同じフレームの SkyView LUT から (前のフレームの LUT を読むと pre-exposure の P が変わるフレームで 1 段跳ぶ) | skyView / 解析式、voxelBlockImg | SSBO0 sun/moon/shadowLight/skySH/skyParams | (1,1,1)、world0 は local 16 | 常時 |
 | 11 | prepare2.csh | sky | 雲の天気マップ (バニラの形は柱の表) と雲影マップ、カメラの位置の雲の中の霧と雨の空の置き換え (FrameData) | - | cloudWeatherImg, cloudShadowImg 512² | local 16², (32,32,1) | CLOUDS>=2, world0 |
+| 11a | prepare3.csh | surface | cutout と半透明の描画より先にガラスの反射専用の深度をクリア | - | SSBO8 の一時領域 | local 8², 画面 | REFLECTIONS>=2 |
 | 12 | gbuffers_* (不透明) | surface (空/雲は sky) | G バッファ書き込み、TAA ジッター、エンティティ光源登録 (light の関数)。能力の無いローダーでは gbuffers が次も扱う: MC 26.1 未満の花火の火花 (不透明のパーティクルで来るので発光と花火の光をここで足す、`FX_SPARKS_IN_PARTICLES`)、Oculus の雷 (`FX_LIGHTNING_IN_ENTITIES`)、Iris 1.8 未満の自分の判定 (`FX_SELF_BY_DISTANCE`) | アトラス | colortex1,2,3,15 (手・エンティティ・ブロックエンティティ・パーティクルは深度テストを通った画素で colortex4,5 を空にして、先に描かれた半透明 (額縁の地図など) を消す。エンティティとブロックエンティティは a = 1 で消し (ブロックエンティティは renderStage がブロックエンティティの描画だけ。ピストンで動く半透明ブロックは消さない)、電気の渦の層 (deferred の後に描かれる帯電したクリーパー・ウィザーの防壁。テクスチャ行列が単位行列でないことで見分ける) だけ a = 0 で colortex4 へ加算する) / voxelEmitImg, SSBO2 | 画面 | 常時 |
 | 13 | deferred.csh | light | floodfill 1 ステップ伝搬 + ブロック光源・エンティティ光源をグローバルリストへ | voxelBlock/Emit, flood(前) | flood(今), SSBO2 | local 8³, VOXEL_SIZE/8 | 常時 |
 | 14 | deferred_a.csh | light | 光源をワールド空間ライトビン (8³ ブロック) に重要度の降順で振り分け (LIGHT_CULL_MODE)、次フレームの間引き距離を更新 | SSBO2 | SSBO3, SSBO2 cullDistance | local 64, (LIGHT_MAX_COUNT/64,1,1) | 常時 |
@@ -124,11 +125,12 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 24 | composite1_a.csh | sky | VL / 高さフォグのレイマーチ (影マップ空間 + floodfill + 雲影)。反射光の光芒は composite_b の値を足す | 影マップ, flood, cloudShadow, colorimg12 / fogHistoryImg (composite_b) | colorimg12 (左上 1/VL_RES), fogHistoryImg | local 8², 1/VL_RES | VL |
 | 25 | composite1.vsh/fsh | surface | 水面の光線を辿る部分: 屈折先の色と水の中の経路長 (画面の歩き + ボクセルの屈折、側面の水の厚み)、上向きの水面の太陽の可視率 (PCSS + 雲影)、鏡面の映り込みのフル解像度の SSR (映り込みを散らさない凪の水面だけ)。水の奥の半透明の層 (colortex14 の TEX_WATER_BEHIND) を屈折した位置から読み直して colortex4 を書き直す (他の画素は写すだけ)。合成と分けるのは、光線を辿る処理と影が合成のシェーダーに入ると、合成の重い経路でレジスタの数が決まってワープが減り、水の画素の全部の処理が遅くなるため | colortex0/4/5/14, depthtex0/1, voxel, 影マップ | colortex14, colortex4, blockLightRawImg (太陽の可視率), giRawImg (SSR、REFLECTIONS>0) (image は imageStore で、deferred の用途から composite1 -> 2 の間だけ借りる) | 画面 | 常時 |
 | 26 | composite2_a.csh | surface | 何もしない compute。Iris が compute の後に出す glMemoryBarrier で、composite1 の fragment の imageStore を composite2 の sampler の読みより前に終わらせる | - | - | (1,1,1) | 常時 |
+| 26a | composite2_b.csh | surface | ガラスの透明な画素の映り込み。`gbuffers_terrain` / `gbuffers_water` は透明な画素の色と深度を捨てる前に反射専用の面を SSBO8 に記録する。実際に描いた面より手前の窓だけを辿るため、水の屈折と DoF が読む深度は変わらない。2×2 で窓の画素を最大 1 点選ぶ | SSBO8, depthtex0/1, colortex0, voxel | blockLightAuxImg (rgb P 倍、a 線形深度) | local 8², 0.5 | REFLECTIONS>=2 |
 | 27 | composite2.vsh/fsh | surface | 半透明合成 (水中吸収・反射・太陽の鏡面・泡、ガラスの透過) | colortex0/4/5/14, blockLightRaw/giRaw (水), reflectionImg | colortex0, colortex14 (r = 半透明の不透明度、composite19 のビーコンの光線が読む) | 画面 | 常時 |
 | 28 | composite12.vsh/fsh | sky | 画面空間の光芒 1/3: 空のマスク (深度 x 雲の透過率 x 光源からの角度) をタップごとに求め、光源へ向かう最短のスパンでぼかす | depthtex2, colortex11 | colortex4 (左上) | 画面 (1/GODRAYS_RES、\scale.*\) | GODRAYS, world0 |
 | 29 | composite13.vsh/fsh | sky | 同 2/3: 中のスパン | colortex4 | colortex4 | 同上 | 同上 |
 | 30 | composite14.vsh/fsh | sky | 同 3/3: 全長のスパン | colortex4 | colortex4 | 同上 | 同上 |
-| 31 | composite19.vsh/fsh | sky | フォグ / VL の適用 (バイラテラルアップサンプル)、水中フォグ、画面空間の光芒の加算 (カメラの位置の霧の濃さで強さを決める)、カメラが雲より上のときの手前の雲 (高さフォグと光芒の後に重ねる。半透明が手前の画素は `cloudFrontPart` でカメラから半透明までの分に割り引く)、ビーコンの光線 (FrameData の表から視線ごとに積分し、光線の点までの雲・フォグ・半透明を掛けて足す) | colortex0/4/12/14 | colortex0 | 画面 | 常時 |
+| 31 | composite19.vsh/fsh | sky | ガラスの透明な画素の反射の加算、フォグ / VL の適用 (バイラテラルアップサンプル)、水中フォグ、画面空間の光芒の加算 (カメラの位置の霧の濃さで強さを決める)、カメラが雲より上のときの手前の雲 (高さフォグと光芒の後に重ねる。半透明が手前の画素は `cloudFrontPart` でカメラから半透明までの分に割り引く)、ビーコンの光線 (FrameData の表から視線ごとに積分し、光線の点までの雲・フォグ・半透明を掛けて足す) | colortex0/4/12/14, blockLightAuxImg, SSBO8 | colortex0 | 画面 | 常時 |
 | 32 | composite20.vsh/fsh | post | TAA (LENS_WARP_TAA の時は歪曲・魚眼の組み立ても) | colortex0/8/13/15 | colortex0, colortex13, colortex8 | 画面 | TAA |
 | 33 | composite21_a.csh | post | シャッター速度の反映の長時間露光の状態をフレームに 1 回進める (溜める重みと印、`postParams[7]`)。1 枚ずつは溜め直しの後、自動露出が落ち着くまで (1〜10 秒) 最初の露光を待つ | - | SSBO 0 | 1x1 | SHUTTER |
 | 34 | composite21.vsh/fsh | post | モーションブラー。SHUTTER の時はぶれの長さをシャッター速度にし、ぶれの後の色を SSBO 7 (1 枚ずつは 8 も) に溜めて溜めた絵を書く | colortex0/15, SSBO 7/8 | colortex0, SSBO 7/8 | 画面 | MOTION_BLUR か SHUTTER |
@@ -191,9 +193,11 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_BLOOM | colortex14 | composite23 -> final |
 | TEX_GI_RAW / STORE_GI_RAW | giRawImg | deferred10 -> deferred11 |
 | TEX_BLOCKLIGHT_RAW / STORE_BLOCKLIGHT_RAW | blockLightRawImg | deferred1 -> deferred2 |
+| TEX_BLOCKLIGHT_AUX / STORE_BLOCKLIGHT_AUX | blockLightAuxImg | deferred1 -> deferred2 |
 | TEX_WATER_MIRROR / STORE_WATER_MIRROR | giRawImg | composite1 -> composite2 |
 | TEX_REFLECTOR_LIGHT / STORE_REFLECTOR_LIGHT | blockLightRawImg | deferred10_a -> deferred30 |
 | TEX_WATER_SUNVIS / STORE_WATER_SUNVIS | blockLightRawImg | composite1 -> composite2 |
+| TEX_CLEAR_GLASS_SPECULAR / STORE_CLEAR_GLASS_SPECULAR | blockLightAuxImg | composite2_b -> composite19 |
 - 画面相対の image の blockLightRawImg と giRawImg も、deferred の用途 (TEX_BLOCKLIGHT_RAW / TEX_GI_RAW) と composite1 -> 2 の水の用途 (TEX_WATER_SUNVIS / TEX_WATER_MIRROR) で分け合うので、読みは slots.glsl の TEX_*、書きは STORE_* で書く。deferred の側は毎フレーム、読む範囲を全部書き直してから読むので、水の値は次のフレームに残らない
 - `shadowcolor0` RGBA8: 最も太陽側の面の色 (半透明は透過色 + a 不透明度、不透明は a=1)。`shadowcolor1` RGBA16: rg 法線 (oct), b スカイライト, a 種別 (0 不透明 / 0.5 半透明 / 1 水)。RSM (surface) と色付き影 (surface) と色付き光芒 (sky) が読む
 
@@ -211,7 +215,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | cloudShadowImg | R16F | 512x512 | 永続 | sky | 雲影マップ |
 | cloudWeatherImg | RGBA8 | 512x512 | 永続 | sky | 天気マップ (r 低層の被覆, g 低層の雲種, b 中層の被覆, a 上層の被覆。被覆は 1/1.4 倍して格納)。バニラの形 (CLOUD_VANILLA_SHAPE) のときは天気図を使わず、バニラの雲のマス (clouds.png の 1 画素) ごとの柱の表 (r 柱の頭の高さ (ブロック。0 は雲のないマス), a 4x4 マスの区画に雲があるか) |
 | blockLightRawImg | RGBA16F | 画面 1.0 | 永続 | light, surface | deferred1 -> 2: トレース生値: rgb 影あり照度 S, a 視線方向の距離 (左上 1/LIGHT_TRACE_RES を使用)。deferred10_a -> 30: 反射光の芯 (REFLECTOR_LIGHT。左上 1/GI_RES): rgb 受け面に入る照度 (P 倍), a 鏡面用の代表方向の番号。composite1 -> 2: 水の画素だけ、上向きの水面の太陽の可視率 (影の PCSS + 雲影、rgb。内散乱・泡・波頭の透過光と太陽の照り返しに使う), a = 水の屈折先の白飛び分の輝度 (屈折先の deferred30 の a から) |
-| blockLightAuxImg | RGBA16F | 画面 1.0 | 永続 | light | rgb 同じ光源選択での影なし照度 U, a 寄与最大の光源インデックス (鏡面用) |
+| blockLightAuxImg | RGBA16F | 画面 1.0 | 永続 | light, surface | deferred1 -> 2: rgb 同じ光源選択での影なし照度 U, a 寄与最大の光源インデックス (鏡面用)。composite2_b -> 19: ガラスの透明な画素の反射光 (rgb、P 倍) |
 | giRawImg | RGBA16F | 画面 1.0 | 永続 | surface | deferred10 -> 11: GI / AO 生値 (rgb は P 倍)。composite1 -> 2: 水の画素のうち映り込みを散らさない凪の水面だけ、鏡面の映り込みのフル解像度の SSR (rgb = 当たりの色 x 画面端の重み, a = 重み、外れは 0)、REFLECTIONS > 0 |
 | reflectionImg | RGBA16F | 画面 1.0 | 永続 | surface | 反射。上の半分は半分の解像度の 2 面 (偶奇のフレームで交互、時間蓄積の履歴)、下の半分の左は空間でぼかした結果 |
 | fogHistoryImg | RGBA16F | 画面 1.0 | 永続 | sky | VL の時間蓄積 (rgb は P 倍) |
@@ -265,7 +269,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | 5 | FireworkLightBuffer (`fireworkLight`) | `firework_light.glsl` | 64 | `posRadius` (花火の光の player 空間の位置, 広がりの半径。0 = 光っていない), `intensity` (放射強度), `acc[]` (光る粒の固定小数点の和 8 個: 数, 重み, 位置 x 重み, 色 x 重み) | `FIREWORK_LIGHT`: begin (光を決めて acc を空にする), gbuffers_particles_translucent の vsh (acc に足す)。MC 26.1 未満の Iris は gbuffers_particles の vsh も足す (`FX_SPARKS_IN_PARTICLES`) |
 | 6 | AnalogSmearBuffer (`analogSmear`) | `analog_smear.glsl` | 131072 (ANALOG かつ ANALOG_SMEAR の時だけ確保) | `vec4 columns[]` (8192 列。rgb = colortex0 の列の平均 (露出前の線形。空でない画素は露出の後の明るさがしきい値を超えた分を灯りの倍率で増やしてから足す)、a 予備)。宣言は opt-in: 読むプログラム (composite27 の現像) は `SSBO_ANALOG_SMEAR_USE` を定義し、ANALOG と ANALOG_SMEAR の時だけブロックが入る | `ANALOG_SMEAR`: composite26 |
 | 7 | ShutterAccumBuffer (`shutterAccum`) | `shutter.glsl` | 画面比 16 バイト/画素 (`16 true 1.0 1.0`、1080p で 33.2 MB。SHUTTER の時だけ確保) | `vec4 accum[]` (画素ごと、添字 y x int(viewWidth) + x。rgb = 溜めた平均の色 (露出前の線形、fp32)、a = colortex0.a の平均)。宣言は opt-in (`SSBO_SHUTTER_USE`) | `SHUTTER`: composite21 |
-| 8 | ShutterShownBuffer (`shutterShown`) | `shutter.glsl` | 画面比 8 バイト/画素 (`8 true 1.0 1.0`、1080p で 16.6 MB。SHUTTER かつ SHUTTER_MODE=1 の時だけ確保) | `uvec2 shown[]` (撮り終えた露光の絵、packHalf2x16 の rgba)。Iris 1.7 と Oculus の `bufferObject` の添字は 8 まで (最新の Iris は 12 まで) | `SHUTTER_MODE=1`: composite21 |
+| 8 | ShutterShownBuffer (`shutterShown`) / ClearGlassBuffer (`clearGlass`) | `shutter.glsl` / `clear_glass.glsl` | 画面比 8 バイト/画素 (SHUTTER かつ SHUTTER_MODE=1) + 4 バイト/画素 (REFLECTIONS>=2) | `uvec2 shown[]` (撮り終えた露光の絵、packHalf2x16 の rgba)。同居する時 `uint surfaces[]` の窓の深度・軸法線・ライトマップはその後ろ。Iris 1.7 と Oculus の `bufferObject` の添字は 8 まで (最新の Iris は 12 まで) | composite21 / prepare3, gbuffers_terrain / gbuffers_water, composite2_b |
 
 SSBO 3 の反射光は、表の 824 語/面の基礎タイル (既定 512 面で 1.61 MiB) に加え、解像度 64 以上で 4096 枚の 16×16 RGB ページとキーを確保する (+12,599,296 B、1024 も同じ)。ページは受け面の枠・段・ページの座標で引く。細かい段の使われたページだけ次の begin で消す。枠不足ならその光子を同じ面の 16×16 へ積む。受け面の枠 `REFLECTOR_CAUSTIC_TILES` は独立で、増やしてもページ数は増えない
 
@@ -308,6 +312,7 @@ struct LightInstance {
 | 400-432 | 染めたブロックエンティティ (地形の面が無く、`blockEntityId` でだけ来る。Iris 1.7 / Oculus もブロックエンティティの ID は block.properties から引く。反射率の設定 `ALBEDO_*_STRENGTH` を掛けるために分けたもの。G バッファ (gbuffers_block) と RSM に掛ける。RSM は shadow_entities.fsh、shadow_entities の無い Iris 1.7 / Oculus では shadow_terrain.vsh (PROGRAM_SHADOW_FALLBACK) がブロックエンティティの間だけ対象の ID を blockId に渡し shadow_terrain.fsh で掛ける。1.21.1 と 26.1.2 のモデルは面を持たない (particle だけ) ので地形・ボクセルには来ない) | 400-415 ベッド (`ALBEDO_WOOL_STRENGTH`), 416 シュルカーボックス, 417-432 色付きのシュルカーボックス (`ALBEDO_DYED_STRENGTH`)。色の順は 210-225 と同じ |
 | 1001-1255 | 光源 (光源インデックス = id - 1000) | 1001 たいまつ … 1062 トライアルスポナー |
 | 1257-1895 | 向きのある光源の東・南・西 (id = 1000 + 256 x 向き + 光源インデックス。向き 1 東 2 南 3 西。北は向きなしと同じ ID) | かまど・燻製器・溶鉱炉 (点灯) 1305 / 1561 / 1817、ジャック・オ・ランタン 1267 / 1523 / 1779 |
+| 1900-1909 | 反射に使う光源の形と向き (照明と平均色は元の光源番号) | エンドロッド 1900-1904、吊りランタン 1905、壁たいまつ 1906-1909 |
 | 2000-4095 | 色の付いた固体 (遮蔽・マテリアルは未登録の固体と同じ)。上の帯に無いブロックを平均の色ごとにまとめたもの。ID ごとの種類 (コンクリート・羊毛・テラコッタ・その他) を `lib/ids/block_ids.glsl` の `blockColorKind` に持つ (反射率の設定用) | 羊毛・コンクリート・石・板材 (使用中は 2000-2351) |
 | 元の ID + 4096 x 判定の番号 (1-5) | 一部だけ金属のブロック。下位 12bit が元の ID (ボクセル・光源・形はそのまま)、上が金属の画素を選ぶ判定 (`METAL_GATE_*`)。Iris の頂点の ID は符号付き 16bit なので 32767 以下 | 1 全体 (銅の鉄格子・鎖・ドア・避雷針・鉄のドア・鎖・鉄格子・感圧板), 2 灰色 (ホッパー・大釜), 3 青みの暗い画素 (ランタンの枠), 4 線路 (レール 4 種。灰色+明るい金、滑らかさ 0.7 (粗さ 0.3) で一定、F0 を持ち上げ、自動法線なし。雨では水たまりを溜めず、金属と枕木を濡らすだけ), 5 金 (鐘) |
 

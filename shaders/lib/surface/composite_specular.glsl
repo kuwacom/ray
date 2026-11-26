@@ -48,16 +48,21 @@ vec3 reflectionAt(ivec2 texel, float dist, vec3 R, float skyLm, float roughness,
  * 2x2 で引き伸ばすと、映り込みの輪郭がぼけて角張り、鏡のはずの面がつやの無い面に見えた
  * 外れた画素 (空・画面外・ボクセルの当たり) は半分の解像度の結果 refl のまま
  */
-vec3 mirrorReflection(vec3 refl, vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dist, bool opaque, bool waterTop, float dither) {
+// emissiveGain: 近い光源の像の倍率 (emissiveImageGain。1 で掛けない)
+vec3 mirrorReflection(vec3 refl, vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dist, bool opaque, bool waterTop, float dither, float emissiveGain) {
 #if REFLECTIONS > 0
     vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, mirrorTraceDistance(), opaque, waterTop, dither);
     if (hit.w > 0.5) {
         vec3 hitRadiance = reflectionHitRadiance(hit.xy);
         // 映り込みにも反射面から当たりまでのフォグを掛ける (composite19 はカメラから反射面までしか掛けない)
         // 不透明の鏡面には掛けない。composite2 の 2 か所の展開が花火の遮りのレイと重なるとローカルメモリが 56 -> 320 に増え、全画素が遅くなる
-        if (!opaque && isEyeInWater == 0) {
+        bool fog = !opaque && isEyeInWater == 0;
+        if (fog || emissiveGain > 1.0) {
             float hitLen = distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos);
-            hitRadiance = applyReflectionFog(hitRadiance, playerPos, R, dist, hitLen);
+#if REFLECTIONS >= 2
+            hitRadiance *= emissiveHitGain(ivec2(hit.xy * viewSize()), emissiveGain, hitLen);
+#endif
+            if (fog) hitRadiance = applyReflectionFog(hitRadiance, playerPos, R, dist, hitLen);
         }
         refl = mix(refl, hitRadiance, hit.z);
     }
@@ -94,7 +99,7 @@ vec3 opaqueEnvSpecular(ivec2 texel, float depth) {
         float e = dot(Rm, Ng);
         Rm = normalize(Rm + Ng * (max(abs(e), REFLECT_MIN_ELEVATION) - e));
         refl = mirrorReflection(refl, playerToView(playerPos), playerPos, Ng, Rm, dist, true, false,
-            interleavedGradientNoise(gl_FragCoord.xy, frameCounter));
+            interleavedGradientNoise(gl_FragCoord.xy, frameCounter), 1.0);
     }
     // 環境光の鏡面の共通の遮蔽には AO を使う
     vec4 indirect = getIndirectLight(texel);

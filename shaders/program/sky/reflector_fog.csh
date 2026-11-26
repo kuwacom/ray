@@ -67,6 +67,7 @@
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"

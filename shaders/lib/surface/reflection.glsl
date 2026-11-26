@@ -29,8 +29,6 @@
 
 // これより粗い面は SSR を飛ばさず空のフォールバックだけ (ほぼ拡散なので見た目が変わらない)
 const float SSR_MAX_ROUGHNESS = 0.75;
-// これより滑らかな面は鏡面反射として扱う (VNDF のノイズと時間蓄積のにじみを避ける)
-const float MIRROR_ROUGHNESS = 0.08;
 
 bool isReflectiveTranslucent(int mat) {
     return mat == MAT_WATER || mat == MAT_GLASS || mat == MAT_STAINED_GLASS || mat == MAT_ICE

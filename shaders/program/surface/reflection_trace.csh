@@ -11,10 +11,12 @@
  */
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_REFLECTION
+#define TRACE_EMISSIVE_REFLECTION
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/temporal.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/surface/surface.glsl"
+//@include "/lib/surface/material.glsl"
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
 //@include "/lib/post/post.glsl"
@@ -23,6 +25,7 @@
 //@include "/lib/surface/reflection.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/pre_exposure.glsl"
+//@include "/lib/light/emissive_reflection_shape.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -98,6 +101,7 @@
 #include "/lib/light/floodfill.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
@@ -115,11 +119,12 @@
 #include "/lib/post/tonemap.glsl"
 #include "/lib/post/post.glsl"
 #include "/lib/surface/screen_trace.glsl"
+#include "/lib/common/exposure.glsl"
 #include "/lib/surface/surface_lights.glsl"
+#include "/lib/surface/visible_emission.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/common/joint_bilateral.glsl"
 #include "/lib/surface/reflection.glsl"
-#include "/lib/common/exposure.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -234,6 +239,12 @@ void main() {
     bool skyMiss = false;
     // 反射の先までの距離 (反射の経路のフォグ)。空とボクセルの当たりは距離が分からないので描画距離とボクセルの探索距離の半分で代える
     float reflLen = fogRenderDistance();
+#if REFLECTIONS >= 2
+    bool emissive = false;
+    // 像の倍率 (emissiveImageGain) と、それを掛けた当たりだけ上げる粗い反射の明るさの上限
+    float imageGain = 1.0;
+    float clampGain = 1.0;
+#endif
 
     if (s.perceptualRoughness < SSR_ROUGHNESS_LIMIT || waterRough) {
         // 鏡面 (水・ガラス) と水面は遠くの島や岸も映るよう描画距離まで辿る
@@ -242,28 +253,69 @@ void main() {
         vec4 hit = traceReflectionHit(s.viewPos, playerPos, Ng, R, dist, maxDist, !s.translucent, waterTop, noise.z);
         bool found = hit.w > 0.5;
         float edge = hit.z;
+        float screenLen = found ? distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos) : maxDist;
+#if REFLECTIONS >= 2
+        if (dist < REFLECT_LIGHT_RECEIVER_RANGE && !underside) {
+            if (s.translucent) {
+                float blockLm = unpack2x8(texelFetch(colortex5, texel, 0).b).x;
+                emissive = emissiveReflectionReceiver(dist, blockLm) && (waterTop || s.materialId == MAT_GLASS
+                    || s.materialId == MAT_STAINED_GLASS || s.materialId == MAT_ICE);
+            } else if (s.perceptualRoughness < MIRROR_ROUGHNESS) {
+                float pomShadow, puddle;
+                readSurfaceExtra(texel, pomShadow, puddle);
+                emissive = puddle >= 0.5 && emissiveReflectionReceiver(dist, unpack2x8(texelFetch(colortex2, texel, 0).a).x);
+            }
+            // 合成が掛ける F と同じ材質の屈折率 (水たまりは水)
+            float ior = s.materialId == MAT_ICE ? ICE_IOR : s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS ? GLASS_IOR : WATER_IOR;
+            if (emissive) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
+        }
 #if REFLECTIONS == 3
         // 画面端で SSR を薄める先は空ではなくボクセルのレイにする。空へ溶かすと洞窟 (スカイライト 0) では
         // 画面の端ほど反射が黒く抜け、屋外でも端に映る地形が空の色に化けていた
-        if (edge < 1.0) {
+        bool shadeWorld = edge < 1.0;
+#else
+        const bool shadeWorld = false;
+#endif
+        if (shadeWorld || emissive) {
             /*
              * 鏡面で反射の向きが画面の外を指す時は体積の端まで辿る。64 ブロックで止めると、湖の向こうの山が画面の上へ外れた所
              * (下を向いた時の手前の水面) で空に化けて映り込みが消えた。向きが画面の中なら遠くは SSR が描画距離まで拾っている
              * 遠くを粗い刻みで探すと、山の頂きを薄くかすめる光線が刻みの間を抜け、映り込みが粒になった
              */
-            float voxelDist = mirror && R.y < VOXEL_FAR_MAX_SLOPE && !reflectDirOnScreen(R) ? mirrorTraceDistance() : VOXEL_REFLECTION_DISTANCE;
+            float voxelDist = shadeWorld ? (mirror && R.y < VOXEL_FAR_MAX_SLOPE && !reflectDirOnScreen(R)
+                ? mirrorTraceDistance() : VOXEL_REFLECTION_DISTANCE) : min(REFLECT_LIGHT_RANGE, screenLen + REFLECT_LIGHT_SSR_TOLERANCE);
             // voxelRayOrigin は幾何法線の主軸で固体セルから押し出す前提 (テクスチャ法線だと横の床セルへ押し出すことがある)
-            vec4 v = traceVoxelRadiance(voxelRayOrigin(playerPos, Ng), R, voxelDist, s.skyLm, true);
-            if (v.a > 0.5) {
-                radiance = v.rgb;
-                reflLen = 0.5 * voxelDist;
+            vec3 origin = voxelRayOrigin(playerPos, Ng);
+            float voxelLen;
+            bool hitEmissive;
+            vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, emissive, shadeWorld, imageGain, voxelLen, hitEmissive);
+            if (v.a > 0.0) {
+                vec3 point = origin + R * voxelLen;
+                voxelLen = distance(point, playerPos);
+                // SSR が見つけた別の表面が手前なら、画面端であってもその奥の発光体を混ぜない
+                bool behindScreenHit = hitEmissive && found && screenLen + REFLECT_LIGHT_SSR_TOLERANCE < voxelLen;
+                if (!behindScreenHit && (!hitEmissive || !waterTop || point.y >= playerPos.y - WATER_REFLECT_HIT_EPS)) {
+                    // 同じ距離の当たりは SSR 優先。別の物を画面が拾った時はレイ上で手前の発光形状を残す
+                    if (hitEmissive && found && voxelLen + REFLECT_LIGHT_SSR_TOLERANCE < screenLen) edge *= 1.0 - v.a;
+                    radiance = mix(radiance, v.rgb, v.a);
+                    reflLen = hitEmissive ? mix(reflLen, voxelLen, v.a) : 0.5 * voxelDist;
+                    if (hitEmissive) clampGain = imageGain;
+                    found = true;
+                }
             }
-            found = found || v.a > 0.5;
         }
 #endif
         if (edge > 0.0) {
-            radiance = mix(radiance, hdrFromStore(textureLod(colortex0, hit.xy, 0.0).rgb), edge);
-            reflLen = mix(reflLen, distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos), edge);
+            vec3 screenRadiance = hdrFromStore(textureLod(colortex0, hit.xy, 0.0).rgb);
+#if REFLECTIONS >= 2
+            if (emissive) {
+                float hitGain = emissiveHitGain(ivec2(hit.xy * viewSize()), imageGain, screenLen);
+                screenRadiance *= hitGain;
+                clampGain = max(clampGain, hitGain);
+            }
+#endif
+            radiance = mix(radiance, screenRadiance, edge);
+            reflLen = mix(reflLen, screenLen, edge);
         }
         // 何にも当たらず空へ抜けた鏡面の反射は、同じ方向の空の画素 (雲込み) を映す。空は無限遠なので面の位置によらず
         // カメラから見た R 方向の画素と同じ。LUT の空 (雲なし) のままだと、昼の水面の遠くが一様な水色の帯になり
@@ -282,6 +334,9 @@ void main() {
 
     if (s.perceptualRoughness >= MIRROR_ROUGHNESS) {
         float maxLum = REFLECTION_MAX_EXPOSED / getExposure();
+#if REFLECTIONS >= 2
+        maxLum *= clampGain;
+#endif
         float lum = luminance(radiance);
         if (lum > maxLum) radiance *= maxLum / lum;
     }
@@ -298,10 +353,16 @@ void main() {
             if (h.a > 0.0 && abs(h.a - expected) < expected * 0.04 + 0.1) {
                 // 明るい側の重みを 1/(1+L) で下げて混ぜる。たまたま灯りを引いた 1 本が履歴に数フレーム居座って点に見えていた
                 // 引き換えに混合は暗い側へ偏り (調和平均寄り)、暗い履歴の上に明るい反射が現れるのは遅れる。重みの下限は 1/(1+上限の明るさ) で遅れは有限
-                float e = getExposure();
-                float wNew = alpha / (1.0 + luminance(radiance) * e);
-                float wHist = (1.0 - alpha) / (1.0 + luminance(h.rgb) * e);
-                radiance = (h.rgb * wHist + radiance * wNew) / (wHist + wNew);
+                if (emissive) {
+                    // 発光体を映す面では、まれな当たりも像の被覆。暗い外れを優先すると氷と波で光源の形が消える
+                    // 像の倍率を掛けた VNDF の裾の当たりが氷で粒に残ったので、水と同じ割合で長く溜める
+                    radiance = mix(h.rgb, radiance, min(alpha, WATER_REFLECTION_ALPHA));
+                } else {
+                    float e = getExposure();
+                    float wNew = alpha / (1.0 + luminance(radiance) * e);
+                    float wHist = (1.0 - alpha) / (1.0 + luminance(h.rgb) * e);
+                    radiance = (h.rgb * wHist + radiance * wNew) / (wHist + wNew);
+                }
             }
         }
     }

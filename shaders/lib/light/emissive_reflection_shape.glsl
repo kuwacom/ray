@@ -1,0 +1,131 @@
+#ifndef LIGHT_EMISSIVE_REFLECTION_SHAPE_GLSL
+#define LIGHT_EMISSIVE_REFLECTION_SHAPE_GLSL
+
+//@include "/lib/common/math.glsl"
+//@include "/lib/ids/block_ids.glsl"
+//@include "/lib/ids/id_decode.glsl"
+//@include "/lib/ids/light_ids.glsl"
+
+const uint REFLECT_LIGHT_NONE = 0u;
+const uint REFLECT_LIGHT_BODY = 1u;
+const uint REFLECT_LIGHT_FRAME = 2u;
+const uint REFLECT_LIGHT_BOX = 3u;
+
+const float REFLECT_LIGHT_NEAR = 10.0;
+const float REFLECT_LIGHT_RANGE = 12.0;
+const float REFLECT_LIGHT_RECEIVER_RANGE = 24.0;
+const float REFLECT_LIGHT_SSR_TOLERANCE = 0.08;
+const float REFLECT_LIGHT_MIN_FRESNEL = 0.01;
+
+bool emissiveReflectionReceiver(float dist, float blockLm) {
+    return blockLm > 0.0 && dist < REFLECT_LIGHT_RECEIVER_RANGE;
+}
+
+float emissiveReflectionOwnership(float lightDist) {
+    return 1.0 - smoothstep(REFLECT_LIGHT_NEAR, REFLECT_LIGHT_RANGE, lightDist);
+}
+
+/*
+ * ローブを渡した光源の像に掛ける倍率 (合成でフレネル F を掛けると、見えている発光体と同じ明るさになる)
+ * 見えている発光は露出の -0.45 乗で抑えてあり (getVisibleEmissionLuminance)、それに F (氷 0.018、水 0.02) だけ掛けた像は
+ * 夜に露出後 0.1 前後で、氷や波の背景に埋もれた。照度から求めた放射輝度に F を掛けた物理の像はこの倍率でもまだ数十倍上なので、
+ * 見えている発光体の明るさで頭を抑える
+ */
+float emissiveImageGain(float fresnel) { return 1.0 / max(fresnel, REFLECT_LIGHT_MIN_FRESNEL); }
+
+bool hasEmissiveReflectionShape(int light, uint flags) {
+    return (flags & LIGHT_FLAG_OCCLUDES) != 0u || light == LIGHT_END_ROD
+        || (light >= LIGHT_TORCH && light <= LIGHT_COPPER_LANTERN);
+}
+
+#ifdef TRACE_EMISSIVE_REFLECTION
+// 全身を照らす球の半径とは異なる。寸法はバニラの end_rod / template_lantern / template_torch のモデル座標
+const float REFLECT_MODEL_UNIT = 1.0 / 16.0;
+const vec3 ROD_CORE_MIN = vec3(7, 1, 7);
+const vec3 ROD_CORE_MAX = vec3(9, 16, 9);
+const vec3 ROD_BASE_MIN = vec3(6, 0, 6);
+const vec3 ROD_BASE_MAX = vec3(10, 1, 10);
+const vec3 LANTERN_BODY_MIN = vec3(5, 0, 5);
+const vec3 LANTERN_BODY_MAX = vec3(11, 7, 11);
+const vec3 LANTERN_CAP_MIN = vec3(6, 7, 6);
+const vec3 LANTERN_CAP_MAX = vec3(10, 9, 10);
+const vec3 TORCH_MIN = vec3(7, 0, 7);
+const vec3 TORCH_MAX = vec3(9, 10, 9);
+const float WALL_TORCH_COS = 0.92387953;
+const float WALL_TORCH_SIN = 0.38268343;
+
+vec3 emissiveRodAxis(int id) {
+    if (id == BLOCK_LIGHT_BASE + LIGHT_END_ROD) return vec3(0.0, 1.0, 0.0);
+    if (id == BLOCK_LIGHT_MODEL_END_ROD_DOWN) return vec3(0.0, -1.0, 0.0);
+    return facingDirection(id - BLOCK_LIGHT_MODEL_END_ROD_NORTH);
+}
+
+// モデルの座標へレイを移すと、縦横の向きと壁たいまつの傾きを同じ 1 組の箱で辿れる
+mat3 emissiveRodBasis(int id) {
+    vec3 axis = emissiveRodAxis(id);
+    vec3 x = abs(axis.x) > 0.5 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    return mat3(x, axis, cross(x, axis));
+}
+
+mat3 emissiveWallTorchBasis(int id) {
+    vec3 x = facingDirection(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH);
+    vec3 y = vec3(0.0, 1.0, 0.0);
+    return mat3(x * WALL_TORCH_COS - y * WALL_TORCH_SIN, x * WALL_TORCH_SIN + y * WALL_TORCH_COS, cross(x, y));
+}
+
+vec3 emissiveWallTorchPivot(int id) {
+    return vec3(0.5, 3.5 * REFLECT_MODEL_UNIT, 0.5) - facingDirection(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH) * 0.5;
+}
+
+bool emissiveBoxHit(vec3 ro, vec3 invDir, vec3 lo, vec3 hi, float tEnter, inout float tHit, out vec3 n) {
+    vec3 a = (lo * REFLECT_MODEL_UNIT - ro) * invDir;
+    vec3 b = (hi * REFLECT_MODEL_UNIT - ro) * invDir;
+    vec3 entry = min(a, b);
+    float t = maxOf(entry);
+    n = -sign(invDir) * vec3(equal(entry, vec3(t)));
+    if (t < tEnter - 1e-5 || t >= min(tHit, minOf(max(a, b)))) return false;
+    tHit = max(t, tEnter);
+    return true;
+}
+
+uint emissiveShapeHit(int id, vec3 ro, vec3 dir, float tEnter, float tLeave, out float tHit, out vec3 n) {
+    int light = getBlockLightIndex(id);
+    bool rod = light == LIGHT_END_ROD;
+    bool torch = light >= LIGHT_TORCH && light <= LIGHT_COPPER_TORCH;
+    bool lantern = light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN;
+    tHit = tLeave;
+    n = vec3(0.0);
+    if (!rod && !torch && !lantern) return REFLECT_LIGHT_NONE;
+
+    mat3 basis = mat3(1.0);
+    vec3 shift = vec3(0.0);
+    if (rod) {
+        basis = emissiveRodBasis(id);
+        shift = vec3(0.5) - basis * vec3(0.5);
+    } else if (id >= BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH && id <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) {
+        basis = emissiveWallTorchBasis(id);
+        shift = emissiveWallTorchPivot(id) - basis * vec3(0.5, 0.0, 0.5);
+    } else if (id == BLOCK_LIGHT_MODEL_LANTERN_HANGING) {
+        shift.y = REFLECT_MODEL_UNIT;
+    }
+    ro = (ro - shift) * basis;
+    dir *= basis;
+    vec3 invDir = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(dir, vec3(0.0))) / max(abs(dir), vec3(1e-7));
+    vec3 sn;
+    vec3 lo = rod ? ROD_CORE_MIN : torch ? TORCH_MIN : LANTERN_BODY_MIN;
+    vec3 hi = rod ? ROD_CORE_MAX : torch ? TORCH_MAX : LANTERN_BODY_MAX;
+    uint part = REFLECT_LIGHT_NONE;
+    if (emissiveBoxHit(ro, invDir, lo, hi, tEnter, tHit, sn)) {
+        part = REFLECT_LIGHT_BODY;
+        n = basis * sn;
+    }
+    if (!torch && emissiveBoxHit(ro, invDir, rod ? ROD_BASE_MIN : LANTERN_CAP_MIN,
+                                  rod ? ROD_BASE_MAX : LANTERN_CAP_MAX, tEnter, tHit, sn)) {
+        part = REFLECT_LIGHT_FRAME;
+        n = basis * sn;
+    }
+    return part;
+}
+#endif
+
+#endif

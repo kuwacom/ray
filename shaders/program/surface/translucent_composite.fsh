@@ -19,8 +19,10 @@
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/joint_bilateral.glsl"
 //@include "/lib/surface/surface.glsl"
+//@include "/lib/surface/material.glsl"
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
+//@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/surface/screen_trace.glsl"
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/reflection.glsl"
@@ -111,6 +113,7 @@
 #include "/lib/light/floodfill.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
@@ -124,11 +127,12 @@
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
 #include "/lib/surface/screen_trace.glsl"
+#include "/lib/common/exposure.glsl"
 #include "/lib/surface/surface_lights.glsl"
+#include "/lib/surface/visible_emission.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflection.glsl"
 #include "/lib/surface/composite_specular.glsl"
-#include "/lib/common/exposure.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/common/specular_sparkle.glsl"
 #include "/lib/common/jitter.glsl"
@@ -144,9 +148,7 @@ layout(location = 0) out vec4 outColor;
 // r = 半透明の不透明度。composite19 のビーコンの光線が読む (colortex4 は composite2 の後に光芒が使う)
 layout(location = 1) out vec4 outTranslucentAlpha;
 
-const float GLASS_IOR = 1.5;
 const float GLASS_F0 = 0.04;
-const float ICE_IOR = 1.31;
 const float THICK_TRANSLUCENT_REFRACTION = 0.02; // 氷・スライムの屈折の UV オフセット
 const float GLASS_TINT_STRENGTH = 0.65;        // 透過色の濃さ (1 で tints 表そのまま)
 
@@ -249,6 +251,10 @@ void main() {
     lp.lightmap = lmT;
     lp.texel = texel;
     lp.dither = dither;
+#if REFLECTIONS >= 2
+    lp.emissiveReflection = emissiveReflectionReceiver(dist, lmT.x) && (matT == MAT_GLASS || matT == MAT_STAINED_GLASS
+        || matT == MAT_ICE || (matT == MAT_WATER && isEyeInWater != 1 && abs(N.y) >= 0.5));
+#endif
 #ifdef FIREWORK_LIGHT
     // 花火の爆発の光 (lib/light/firework_light.glsl): 鏡面と、水の内散乱 (照度は floodfill に足す)
     LightSample firework = noLight();
@@ -492,7 +498,13 @@ void main() {
         float roughness = translucentRoughness(matT);
         vec3 R = reflect(-V, N);
         vec3 refl = reflectionAt(texel, dist, R, lmT.y, roughness, vec3(0.0));
-        if (roughness < MIRROR_ROUGHNESS) refl = mirrorReflection(refl, surfView, surfPlayer, N, R, dist, false, false, dither);
+        if (roughness < MIRROR_ROUGHNESS) {
+            float emissiveGain = 1.0;
+#if REFLECTIONS >= 2
+            if (lp.emissiveReflection) emissiveGain = emissiveImageGain(F);
+#endif
+            refl = mirrorReflection(refl, surfView, surfPlayer, N, R, dist, false, false, dither, emissiveGain);
+        }
 #ifdef CAMERA_PL
         refl *= polarizerReflection(V, N, ior);
 #endif

@@ -32,6 +32,7 @@
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/pre_exposure.glsl"
+//@include "/lib/light/emissive_reflection_shape.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -106,6 +107,7 @@
 #include "/lib/light/floodfill.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
@@ -120,11 +122,12 @@
 #include "/lib/light/light.glsl"
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/common/joint_bilateral.glsl"
+#include "/lib/common/exposure.glsl"
 #include "/lib/surface/surface_lights.glsl"
+#include "/lib/surface/visible_emission.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflection.glsl"
 #include "/lib/surface/composite_specular.glsl"
-#include "/lib/common/exposure.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_self.glsl"
 // END GENERATED includes
@@ -521,11 +524,16 @@ void main() {
         vec4 hit = traceReflectionHit(surfView, surfPlayer, N, R0, dist, mirrorTraceDistance(), false, !below && !side, dither);
         if (hit.w > 0.5) {
             vec3 hitRadiance = reflectionHitRadiance(hit.xy);
-            // 映り込みにも水面から当たりまでのフォグを掛ける (composite19 はカメラから水面までしか掛けない)
-            if (!below && isEyeInWater == 0) {
-                float hitLen = distance(screenToPlayer(vec3(hit.xy, texture(depthtex1, hit.xy).r)), surfPlayer);
-                hitRadiance = applyReflectionFog(hitRadiance, surfPlayer, R0, dist, hitLen);
+            float hitLen = distance(screenToPlayer(vec3(hit.xy, texture(depthtex1, hit.xy).r)), surfPlayer);
+#if REFLECTIONS >= 2
+            // 上から見た水面の近い光源の像 (合成がローブを像へ渡した面。reflection_trace.csh と同じ倍率)
+            if (!below && !side && emissiveReflectionReceiver(dist, lmT.x)) {
+                float gain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), WATER_IOR));
+                hitRadiance *= emissiveHitGain(ivec2(hit.xy * viewSize()), gain, hitLen);
             }
+#endif
+            // 映り込みにも水面から当たりまでのフォグを掛ける (composite19 はカメラから水面までしか掛けない)
+            if (!below && isEyeInWater == 0) hitRadiance = applyReflectionFog(hitRadiance, surfPlayer, R0, dist, hitLen);
             outMirror = vec4(hitRadiance, 1.0) * (hit.z * mirrorW);
         }
     #ifdef WATER_SELF_REFRACTION

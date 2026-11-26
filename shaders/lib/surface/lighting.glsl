@@ -11,6 +11,7 @@
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/dimension.glsl"
 //@include "/lib/common/encoding.glsl"
+//@include "/lib/common/exposure.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/look_presets.glsl"
 //@include "/lib/common/math.glsl"
@@ -28,6 +29,7 @@
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/block_data.glsl"
+//@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/light/voxel_color.glsl"
 //@include "/lib/light/floodfill.glsl"
 //@include "/lib/light/hand_light.glsl"
@@ -39,6 +41,7 @@
 //@include "/lib/surface/gi.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
 //@include "/lib/surface/surface_lights.glsl"
+//@include "/lib/surface/visible_emission.glsl"
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/buffers/slots.glsl"
@@ -428,10 +431,81 @@ bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, fl
     return false;
 }
 
-vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm, bool useSceneColor) {
+#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+// 色はバニラの各モデル面のアルベド x 発光推定の平均。照明用の色や減衰は像の放射輝度に使わない
+vec3 emissiveShapeRadiance(int id, uint part, vec3 local, vec3 normal, vec3 albedo) {
+    int light = getBlockLightIndex(id);
+    LightDef def = getLightDef(light);
+    uint flags = def.info.x;
+    vec3 glow = vec3(0.0);
+    if (part == REFLECT_LIGHT_BOX) {
+        bool facing = (flags & LIGHT_FLAG_FACING) != 0u;
+        if (!facing || dot(normal, facingDirection(blockLightFacing(id))) > 0.5) {
+            vec3 axes = abs(normal);
+            int axis = axes.x > 0.5 ? 0 : axes.y > 0.5 ? 1 : 2;
+            float side = normal[axis];
+            vec2 uv = axis == 0 ? vec2(-side * local.z, -local.y)
+                : axis == 1 ? vec2(local.z, side * local.x) : vec2(side * local.x, -local.y);
+            uv += 0.5;
+            LightFaceMask m = (flags & LIGHT_FLAG_EMISSION_MASK) != 0u
+                ? readLightMask(light, facing ? LIGHT_FACE_FRONT : lightFaceClass(axis, side)) : wholeLightFace();
+            if (all(greaterThanEqual(uv, m.rect.xy)) && all(lessThan(uv, m.rect.zw))) {
+                float emission = m.ratio;
+                if (m.gridScale > 0.0) {
+                    uvec2 q = uvec2(min(floor(4.0 * (uv - m.rect.xy) / (m.rect.zw - m.rect.xy)), vec2(3.0)));
+                    uint word = q.y < 2u ? m.grid.x : m.grid.y;
+                    emission = float((word >> (4u * (q.x + 4u * (q.y & 1u)))) & 15u) * (m.gridScale / 15.0);
+                } else if (light != LIGHT_SEA_LANTERN) {
+                    emission *= smoothstep(0.55, 0.9, maxOf(linearToSrgb(albedo)));
+                }
+                glow = (light == LIGHT_SEA_LANTERN ? vec3(0.444, 0.524, 0.483) : albedo) * emission;
+            }
+        }
+    } else if (part == REFLECT_LIGHT_BODY) {
+        if (light == LIGHT_END_ROD) glow = vec3(0.974, 0.898, 0.781);
+        else if (light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN) {
+            float height = local.y + 0.5 - (id == BLOCK_LIGHT_MODEL_LANTERN_HANGING ? REFLECT_MODEL_UNIT : 0.0);
+            float u = abs(normal.x) > 0.5 ? local.z : local.x;
+            if (abs(normal.y) < 0.5 && abs(u) <= 2.0 * REFLECT_MODEL_UNIT
+                    && height >= REFLECT_MODEL_UNIT && height <= 6.0 * REFLECT_MODEL_UNIT) {
+                // 窓だけに面全体の平均を配るので、暗い枠まで一様に光らせない
+                glow = light == LIGHT_LANTERN ? vec3(0.417, 0.250, 0.079) * 2.1
+                    : light == LIGHT_SOUL_LANTERN ? vec3(0.101, 0.314, 0.327) * 2.1 : vec3(0.233, 0.297, 0.162) * 2.1;
+            }
+        } else {
+            vec3 p = local + 0.5;
+            if (id >= BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH && id <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) {
+                p = (p - emissiveWallTorchPivot(id)) * emissiveWallTorchBasis(id);
+            }
+            if (p.y >= 6.0 * REFLECT_MODEL_UNIT) glow = light == LIGHT_TORCH ? vec3(0.506, 0.374, 0.165) : def.color.rgb * 0.5;
+        }
+    }
+    return (albedo * 0.01 + glow * emissionKindGain(flags) * EMISSION_STRENGTH) * getVisibleEmissionLuminance();
+}
+#endif
+
+// SSR が画面の発光画素に当たった時の像の倍率 (gain = emissiveImageGain)。ローブを渡す距離の外は従来どおり (ローブと二重にしない)
+float emissiveHitGain(ivec2 t, float gain, float hitDist) {
+    return readGBufferEmission(t) > 0.0 ? mix(1.0, gain, emissiveReflectionOwnership(hitDist)) : 1.0;
+}
+
+vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm, bool useSceneColor
+#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+        , bool emissive, bool shadeWorld, float emissiveGain, out float hitDist, out bool hitEmissive
+#endif
+) {
     vec3 hitVoxel, hitNormal;
     int hitBlock;
     vec3 originVoxel = playerToVoxel(originPlayer);
+#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+    uint hitPart;
+    hitDist = maxDist;
+    hitEmissive = false;
+    if (!traceReflectionVoxelRay(originVoxel, dir, maxDist, emissive, hitPart, hitVoxel, hitNormal, hitBlock)) return vec4(0.0);
+    hitDist = distance(hitVoxel, originVoxel);
+    hitEmissive = hitPart != REFLECT_LIGHT_NONE;
+    if (!shadeWorld && !hitEmissive) return vec4(0.0);
+#else
 #if defined GI_RAY_SKY && GI_MODE == 3
     // GI (反射でない呼び出し): 空を見たかをレイが決めるので、照り返しが届く距離 maxDist より遠くまで辿る。遠い当たりは空を遮るだけ (a = 2)
     // 当たった面のスカイライトも使わない。画面に映る当たりは前フレームの GI の履歴 (空の光込み) が、映らない当たりは太陽と floodfill が受け持つ
@@ -462,6 +536,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
 #if defined GI_RAY_SKY && GI_MODE == 3
     if (!useSceneColor && distance(hitVoxel, originVoxel) > maxDist) return vec4(0.0, 0.0, 0.0, 2.0);
 #endif
+#endif
     vec3 hitPlayer = voxelToPlayer(hitVoxel);
     ivec3 hitCell = ivec3(floor(hitVoxel - hitNormal * VOXEL_HIT_INSET));
     vec3 albedo = readVoxelAlbedo(readVoxelBlock(hitCell), hitBlock, hitNormal);
@@ -470,6 +545,17 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     int hitMaterial = MAT_TERRAIN;
     ivec2 t;
     vec3 scenePlayer;
+#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+    if (hitEmissive) {
+        float weight = emissiveReflectionOwnership(distance(vec3(hitCell) + getLightDef(getBlockLightIndex(hitBlock)).shape.xyz, originVoxel));
+        // 細い物では同じ平面だけでは隣のブロックの画素を借り得る。セルも一致した画面色だけを使う
+        if (voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer)
+                && all(equal(playerToVoxelCell(scenePlayer - hitNormal * VOXEL_HIT_INSET), hitCell))) {
+            return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb) * (readGBufferEmission(t) > 0.0 ? emissiveGain : 1.0), weight);
+        }
+        return vec4(emissiveShapeRadiance(hitBlock, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo) * emissiveGain, weight);
+    }
+#endif
     if (voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer)) {
         if (useSceneColor) return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb), 1.0);
         albedo = srgbToLinear(texelFetch(colortex1, t, 0).rgb);

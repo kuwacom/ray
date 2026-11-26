@@ -32,7 +32,9 @@
 #define TEX_WATER_SUNVIS  blockLightRawSampler  // composite1 -> composite2 (image は TEX_BLOCKLIGHT_RAW と共用)
 #define TEX_GI_RAW        giRawSampler          // deferred10 -> deferred11
 #define TEX_BLOCKLIGHT_RAW blockLightRawSampler // deferred1 -> deferred2
+#define TEX_BLOCKLIGHT_AUX blockLightAuxSampler // deferred1 -> deferred2
 #define TEX_REFLECTOR_LIGHT blockLightRawSampler // deferred10_a -> deferred30 (反射光の芯の照度と向き、lib/surface/reflector_store.glsl。image は TEX_BLOCKLIGHT_RAW と共用)
+#define TEX_CLEAR_GLASS_SPECULAR blockLightAuxSampler // composite2_b -> composite19 (ガラスの透明な画素の反射光、P 倍)
 
 /*
  * 上の image の書き側の名前。宣言の opt-in は今までどおり IMG_GI_RAW / IMG_BLOCKLIGHT_RAW (lib/buffers/images.glsl) で、
@@ -45,6 +47,8 @@
 #define STORE_WATER_SUNVIS   blockLightRawImg
 #define STORE_GI_RAW         giRawImg
 #define STORE_BLOCKLIGHT_RAW blockLightRawImg
+#define STORE_BLOCKLIGHT_AUX blockLightAuxImg
 #define STORE_REFLECTOR_LIGHT blockLightRawImg
+#define STORE_CLEAR_GLASS_SPECULAR blockLightAuxImg
 
 #endif

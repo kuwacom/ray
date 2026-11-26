@@ -18,6 +18,7 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/common/shading_types.glsl"
+//@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/light/block_data.glsl"
@@ -130,6 +131,16 @@ vec3 forwardEntityBlockLight(vec3 playerPos, vec3 geoNormal, float lm, vec3 dire
 // 鏡面ハイライトを足す光源の数の上限 (着色点のビンの中で照度の大きい順)
 const int BLOCKLIGHT_SPECULAR_LIGHTS = LIGHT_SPECULAR_COUNT;
 
+// レイが当たった画素だけでローブを消すと、その周囲の円盤を残してしまう。同じ設置光源の像へ範囲ごと渡す
+float blockSpecularImageScale(int bin, uint slot, vec3 source, vec3 receiver, bool emissive) {
+#if REFLECTIONS >= 2
+    if (emissive && globalLights.lightPower[lightBinEntry(bin, slot)] < 0.0) {
+        return 1.0 - emissiveReflectionOwnership(distance(source, receiver));
+    }
+#endif
+    return 1.0;
+}
+
 /*
  * ブロックライトの鏡面ハイライト用の光 (LIGHT_SPECULAR)。照度の大きい順に最大 BLOCKLIGHT_SPECULAR_LIGHTS 個を s に入れ、個数を返す
  * 代表光源 1 つだけだと、2 つの光源の拡散が釣り合う線で代表が入れ替わり、床の照り返しが斜めの直線で切れた
@@ -187,7 +198,7 @@ float blockDirectCoverage(vec3 playerPos) {
 }
 
 // 不透明面の鏡面 (deferred30)。可視率は deferred2 の colortex7
-int getBlockLightSpecular(ivec2 texel, vec3 playerPos, vec3 geoNormal, out LightSample s[BLOCKLIGHT_SPECULAR_LIGHTS]) {
+int getBlockLightSpecular(ivec2 texel, vec3 playerPos, vec3 geoNormal, bool emissive, out LightSample s[BLOCKLIGHT_SPECULAR_LIGHTS]) {
     for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) s[j] = noLight();
 #if defined LIGHT_SPECULAR && defined LIGHT_SHADOWS
     vec3 fromVoxel = playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET);
@@ -200,7 +211,9 @@ int getBlockLightSpecular(ivec2 texel, vec3 playerPos, vec3 geoNormal, out Light
     int count = 0;
     for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) {
         if (topIdx[j] < 0) break;
-        s[j] = blockSpecularSample(lightBinLight(bin, uint(topIdx[j])), voxelPos, scale);
+        uint slot = uint(topIdx[j]);
+        LightInstance source = lightBinLight(bin, slot);
+        s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, emissive));
         count++;
     }
     return count;

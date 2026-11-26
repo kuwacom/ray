@@ -116,7 +116,7 @@ const uint BLOCK_ALBEDO_COLORED[356] = uint[356](
 
 // 向きのある光源の ID (東・南・西) は向きなしの ID の色を使う
 int blockAlbedoBaseId(int id) {
-    return (id > BLOCK_LIGHT_BASE + 255 && id <= BLOCK_LIGHT_LAST) ? BLOCK_LIGHT_BASE + ((id - BLOCK_LIGHT_BASE) & 255) : id;
+    return (id > BLOCK_LIGHT_BASE + 255 && id <= BLOCK_LIGHT_LAST) ? BLOCK_LIGHT_BASE + ((id - BLOCK_LIGHT_BASE) & 255) : blockLightModelBaseId(id);
 }
 
 uint blockAlbedoPacked(int id) {

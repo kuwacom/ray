@@ -10,6 +10,7 @@
 #define IMG_REFLECTION
 //@include "/lib/common/common.glsl"
 //@include "/lib/surface/reflection.glsl"
+//@include "/lib/surface/material.glsl"
 //@include "/lib/common/exposure.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -40,14 +41,16 @@
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/slots.glsl"
 #include "/lib/surface/gi.glsl"
-#include "/lib/buffers/block_data.glsl"
 #include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/exposure.glsl"
+#include "/lib/buffers/block_data.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/light/block_data.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
@@ -88,10 +91,11 @@
 #include "/lib/sky/sh.glsl"
 #include "/lib/sky/sky_color.glsl"
 #include "/lib/surface/surface_lights.glsl"
+#include "/lib/surface/visible_emission.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/surface/reflection.glsl"
-#include "/lib/common/exposure.glsl"
+#include "/lib/surface/material.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;

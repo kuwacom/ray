@@ -1,0 +1,40 @@
+#define SSBO_CLEAR_GLASS
+#define SSBO_CLEAR_GLASS_WRITE
+//@include "/lib/buffers/clear_glass.glsl"
+//@include "/lib/common/transforms.glsl"
+// BEGIN GENERATED includes (tools/gen_includes.py)
+#include "/lib/settings/look.glsl"
+#include "/lib/settings/light.glsl"
+#include "/lib/settings/surface.glsl"
+#include "/lib/settings/sky.glsl"
+#include "/lib/settings/post.glsl"
+#include "/lib/settings/internal.glsl"
+#include "/lib/settings/bool_refs.glsl"
+#include "/lib/settings.glsl"
+#include "/lib/common/dimension.glsl"
+#include "/lib/common/constants.glsl"
+#include "/lib/common/uniforms.glsl"
+#include "/lib/common/samplers.glsl"
+#include "/lib/common/math.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/common/common.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/common/color.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/buffers/clear_glass.glsl"
+// END GENERATED includes
+
+layout(local_size_x = 8, local_size_y = 8) in;
+const vec2 workGroupsRender = vec2(1.0, 1.0);
+
+void main() {
+#if REFLECTIONS >= 2
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (all(lessThan(texel, ivec2(viewSize())))) clearGlass.surfaces[clearGlassIndex(texel)] = 0u;
+#endif
+}
