@@ -203,7 +203,12 @@ LightSample evalHandLight(bool mainHand, vec3 playerPos, vec3 geoNormal, float d
     if (firstPersonCamera && length(playerPos) < HAND_SELF_DIST) return s;
 #ifdef WATER_LAMP_REFRACTION
     vec3 straight = s.direction;
+#ifdef WATER_LAMP_IN_FOCUS
+    float focusRadius = min(h.radius * LIGHT_SOURCE_SIZE * LIGHT_SOURCE_SIZE_SCALE, LIGHT_JITTER_MAX_RADIUS);
+    WaterLampPath path = waterLampPath(playerPos, lightPos, waterLampReceiverColumn(playerPos, geoNormal), h.range, focusRadius);
+#else
     WaterLampPath path = waterLampPath(playerPos, lightPos, geoNormal, h.range);
+#endif
     if (path.absorbed) {
         s.direction = path.direction;
         s.irradiance *= path.transport;
