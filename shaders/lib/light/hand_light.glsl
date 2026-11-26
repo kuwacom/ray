@@ -129,6 +129,11 @@ void handLightsStore() {
 }
 #endif
 
+// 雨・雪も面の向きや遮りを掛ける前の手の照度を使う
+vec3 handLightIrradiance(HandLight h, float dist) {
+    return h.emission * lightFalloff(dist, h.range) * HAND_LIGHT_BRIGHTNESS * h.flicker;
+}
+
 /*
  * plant: 法線を上向きに固定した植物 (isUpNormalPlant)。影の始点は光源の方へ押し出し、画面空間の影は付けない
  * (細い葉どうしを厚み LIGHT_CONTACT_THICKNESS の板として遮るので、葉ごとの縁に黒いギザギザの線が出た。
@@ -146,7 +151,7 @@ LightSample evalHandLight(bool mainHand, vec3 playerPos, vec3 geoNormal, float d
     LightSample s;
     s.direction = toLight / max(dist, EPS);
     s.angularSize = atan(h.radius, max(dist, EPS));
-    s.irradiance = h.emission * lightFalloff(dist, h.range) * HAND_LIGHT_BRIGHTNESS * h.flicker;
+    s.irradiance = handLightIrradiance(h, dist);
     if (plant) geoNormal = s.direction;
 
     // 一人称の手そのものはカメラの直近なので影を計算しない (自分の腕で遮ってしまう)
