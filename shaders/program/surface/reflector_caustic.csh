@@ -435,7 +435,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     if (directional) {
 #ifdef CAUSTIC_EMIT_SUN
         vec3 qPlayer = voxelToPlayer(q);
-        incident = sunIrr * (reflectorSunVisibility(qPlayer, N) * getCloudShadow(qPlayer));
+        incident = sunIrr * (reflectorSunVisibility(qPlayer, N, true) * getCloudShadow(qPlayer));
 #endif
     } else {
         incident = lamp.colorSize.rgb * (lightFalloff(lampDist, lamp.posRadius.w) * lightOneSidedGate(lamp, q) * REFLECTOR_BLOCKLIGHT_STRENGTH);

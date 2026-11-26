@@ -335,11 +335,11 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     if (lightBins.glassSpriteScale[exitSprite] == 0u) return;
 #endif
     if (directional) {
-        float vis = causticIncidentVisibility(q);
+        float vis = causticIncidentVisibility(p);
         if (vis <= 0.0) return;
         incident *= vis;
 #ifdef SHADOW_COLORED
-        // 影マップと同じ透過率を引けば、色の付いた光を曲げた先へ移せる
+        // 影マップは入射面 1 層の透過率を持つので、同じ色を差し引いて曲げた先へ移す
         if (sprite > 0) incident *= min(applySaturation(floodCellTransmittance(id), SHADOW_COLORED_SATURATION), 1.0);
 #endif
     }
@@ -377,7 +377,9 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         if (dot(ray, exitN) <= 0.0) continue;
         vec3 hv, hn, transmit;
         int hb;
-        if (!traceVoxelRayWithVisibility(q + exitN * GLASS_CAUSTIC_RAY_INSET, ray, remaining, traceFlags,
+        // 出口のすぐ先が別の色の板・立方体だと、外側へ押した始点は既にそのガラスの中にある
+        // 元のガラスの内側から出口を横切り、次のガラスの入射面を DDA が落とさないようにする
+        if (!traceVoxelRayWithVisibility(q - ray * GLASS_CAUSTIC_RAY_INSET, ray, remaining + GLASS_CAUSTIC_RAY_INSET, traceFlags,
                                         transmit, hv, hn, hb)) continue;
         int a = reflectorCausticAxis(hn);
         if (a < 0 || !reflectorCausticFullBlock(hb)) continue;

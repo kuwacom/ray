@@ -82,28 +82,33 @@ GlassPaneRaySpan glassPaneRaySpan(vec3 ro, vec3 rdInv, vec2 x, vec2 z) {
     return GlassPaneRaySpan(maxOf(min(a, b)), farT[axis], axis);
 }
 
-bool glassPaneRayHit(ivec3 cell, vec3 origin, vec3 rdInv, float t0, float t1) {
-    vec3 ro = origin - vec3(cell);
-    vec3 lo = -ro * rdInv;
-    vec3 hi = (1.0 - ro) * rdInv;
-    t0 = max(t0, maxOf(min(lo, hi)));
-    t1 = min(t1, minOf(max(lo, hi)));
-    vec2 a = (GLASS_PANE_CENTER.x - ro.xz) * rdInv.xz;
-    vec2 b = (GLASS_PANE_CENTER.y - ro.xz) * rdInv.xz;
-    vec2 enter = max(min(a, b), vec2(t0));
-    vec2 leave = min(max(a, b), vec2(t1));
+bool glassPaneRayEntry(ivec3 cell, vec3 origin, vec3 rdInv, float t0, float t1, float lightT) {
+    // セルの外枠は DDA の区間で切ってあるので、板の幅だけでクリップする
+    vec2 ro = origin.xz - vec2(cell.xz);
+    vec2 a = (GLASS_PANE_CENTER.x - ro) * rdInv.xz;
+    vec2 b = (GLASS_PANE_CENTER.y - ro) * rdInv.xz;
+    vec2 nearT = min(a, b);
+    vec2 farT = max(a, b);
+    vec2 enter = max(nearT, vec2(t0));
+    vec2 leave = min(farT, vec2(t1));
+    bool lightInCell = lightT == t0 || lightT == t1;
+    bvec2 lightInStrip = bvec2(lightInCell && lightT > nearT.x && lightT < farT.x,
+                             lightInCell && lightT > nearT.y && lightT < farT.y);
     // 柱を含む直交 2 本の箱。両方を通っても 1 セルの透過率は 1 回だけ掛ける
-    if (maxOf(enter) < minOf(leave)) return true;
-    // 柱に当たらない区間は腕の片側にしかないので、実際に通る腕の隣だけを読む
-    if (enter.x < leave.x) {
-        int z = (enter.x >= leave.y) == (rdInv.z > 0.0) ? 1 : -1;
-        if (glassPaneConnects(cell + ivec3(0, 0, z))) return true;
+    bool pillar = maxOf(enter) < minOf(leave);
+    if (pillar && lightInStrip.x == lightInStrip.y) return !lightInStrip.x;
+    // 柱を通る場合、光源がつながった腕の中なら入射しない。柱を外れた場合は実際の腕へ入った時だけ色付けする
+    if (pillar ? lightInStrip.x : enter.x < leave.x && !lightInStrip.x) {
+        bool high = pillar ? lightT >= farT.y : enter.x >= leave.y;
+        int z = high == (rdInv.z > 0.0) ? 1 : -1;
+        if (glassPaneConnects(cell + ivec3(0, 0, z))) return !pillar;
     }
-    if (enter.y < leave.y) {
-        int x = (enter.y >= leave.x) == (rdInv.x > 0.0) ? 1 : -1;
-        if (glassPaneConnects(cell + ivec3(x, 0, 0))) return true;
+    if (pillar ? lightInStrip.y : enter.y < leave.y && !lightInStrip.y) {
+        bool high = pillar ? lightT >= farT.x : enter.y >= leave.x;
+        int x = high == (rdInv.x > 0.0) ? 1 : -1;
+        if (glassPaneConnects(cell + ivec3(x, 0, 0))) return !pillar;
     }
-    return false;
+    return pillar;
 }
 
 #endif

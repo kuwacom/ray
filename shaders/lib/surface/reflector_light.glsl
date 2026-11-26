@@ -41,6 +41,7 @@
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/material.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
+//@include "/lib/common/shadow_volume.glsl"
 //@include "/lib/surface/water_self.glsl"
 
 #ifdef REFLECTOR_LIGHT
@@ -500,17 +501,28 @@ int reflectorLightPathAxis(int c) {
 float reflectorLightPathSide(int c) { return (c & 1) == 0 ? 1.0 : -1.0; }
 
 #if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
-// 面の点の太陽の可視率 (影マップを 1 回引く。面から離して自分の影を避ける)。範囲外は 1
-float reflectorSunVisibility(vec3 qPlayer, vec3 n) {
+// 面の点の太陽の可視率。面から離して自分の影を避ける。範囲外は 1
+vec3 reflectorSunVisibility(vec3 qPlayer, vec3 n, bool colorTint) {
     vec3 warped = waterShadowPoint(qPlayer, n);
     vec3 clip0 = playerToShadowClip(warped);
     float texel = shadowTexelWorldSize(clip0.xy);
     vec3 clip = playerToShadowClip(warped + n * (REFLECTOR_SHADOW_OFFSET_MIN + REFLECTOR_SHADOW_BIAS_TEXELS * texel));
     vec2 uv = shadowClipToUv(clip.xy);
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(1.0);
     float z = shadowClipToDepth(clip.z) - SHADOW_CONSTANT_BIAS * texel * shadowDepthPerBlock();
-    return shadowCompareBilinear(shadowtex1, uv, z);
+    float opaque = shadowCompareBilinear(shadowtex1, uv, z);
+#ifdef SHADOW_COLORED
+    if (colorTint && opaque > 0.0) {
+        float allVis = shadowCompareBilinear(shadowtex0, uv, z);
+        if (allVis < opaque && abs(texture(shadowcolor1, uv).a - 0.5) < 0.25) {
+            return vec3(allVis) + (opaque - allVis) * shadowTransmittanceColor(uv);
+        }
+    }
+#endif
+    return vec3(opaque);
 }
+
+float reflectorSunVisibility(vec3 qPlayer, vec3 n) { return reflectorSunVisibility(qPlayer, n, false).r; }
 #endif
 
 /*
@@ -1038,7 +1050,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                 if (directional && s == segments - 1) {
                     // 最後の鏡の面の太陽の可視率。影の中の鏡は遮りのトレースの前に捨てる (夜の屋内・洞窟では月の経路を辿り切ってから 0 になっていた)
                     vec3 qPlayer = voxelToPlayer(h.q);
-                    e *= sunIrr * (reflectorSunVisibility(qPlayer, n) * getCloudShadow(qPlayer));
+                    e *= sunIrr * (reflectorSunVisibility(qPlayer, n, true) * getCloudShadow(qPlayer));
                     if (maxOf(e) <= 0.0) { ok = false; break; }
                 }
 #endif

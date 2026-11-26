@@ -211,6 +211,9 @@ void main() {
 #else
     const bool dropBack = false;
 #endif
+#ifdef SHADOW_COLORED
+    float glassNoL = normalShadowView.z;
+#endif
 
     playerPos = applyWaving(playerPos, blockId, at_midBlock.y < 0.0, skyLight);
 #ifdef WATER_SHADOW_WARP
@@ -223,13 +226,22 @@ void main() {
         if (h > 0.0) {
             vec3 L = waterShadowLightDir();
             playerPos = waterShadowColumnPoint(playerPos, c, waterWarpSlope(L), h, L);
+        #ifdef SHADOW_COLORED
+            glassNoL = dot(normalPlayer, waterRefractLightDir(L));
+        #endif
         #if defined SHADOW_BACK_FACE_LOD && (defined PROGRAM_SHADOW_SOLID || defined PROGRAM_SHADOW_FALLBACK)
             dropBack = renderStage == MC_RENDER_STAGE_TERRAIN_SOLID && dot(normalPlayer, waterRefractLightDir(L)) < 0.0;
         #endif
         }
     }
 #endif
+#ifdef SHADOW_COLORED
+    // shadowtex0 の深度も透過色も、ガラスを出る面ではなく光が入る面に置く
+    bool dropGlassExit = glassNoL < 0.0 && (isGlassOrIceCube(blockId) || isGlassPaneBlock(blockId));
+#else
+    const bool dropGlassExit = false;
+#endif
     vec3 clip = (shadowProjection * vec4(playerToShadowView(playerPos), 1.0)).xyz;
     // 影マップの外 (clip の範囲外) へ出して、ラスタライズ前に捨てさせる
-    gl_Position = dropProp || dropBack ? vec4(SHADOW_DROPPED_CLIP, 1.0) : vec4(distortShadowClip(clip), 1.0);
+    gl_Position = dropProp || dropBack || dropGlassExit ? vec4(SHADOW_DROPPED_CLIP, 1.0) : vec4(distortShadowClip(clip), 1.0);
 }

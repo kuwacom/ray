@@ -136,9 +136,9 @@ bool shapeIntersect(int voxelId, vec3 ro, vec3 rdInv, float tEnter, float tLeave
 }
 
 /*
- * ブロックボクセル 1 セルの透過率 (rgb)。origin/rdInv はレイ、[tEnter, tLeave] はセル内の区間
+ * ブロックボクセル 1 セルの透過率 (rgb)。lightT は光が進む向きの始点で、DDA の始点とは限らない
  */
-vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float tEnter, float tLeave, uint flags, bool skipWaterTint) {
+vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float tEnter, float tLeave, float lightT, uint flags, bool skipWaterTint) {
     if (isPlainSolidBlock(id) || (id >= 10 && id < 100)) return vec3(0.0);
     if (id < 200) return id == BLOCK_LEAVES ? vec3(TRACE_LEAVES_TRANSMITTANCE) : vec3(1.0);
     if (id < 300) {
@@ -147,8 +147,8 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
         if (id == BLOCK_WATER && skipWaterTint) return vec3(1.0);
 #endif
         if ((flags & TRACE_TINT) != 0u) {
-            // 薄い板はセル全体を覆わないので、実体を通ったレイだけ色付けする
-            if (isGlassPaneBlock(id) && !glassPaneRayHit(cell, origin, rdInv, tEnter, tLeave)) return vec3(1.0);
+            // 辺や角に触れただけのセル、板の実体へ光が入らない区間では色付けしない
+            if (tLeave <= tEnter || (isGlassPaneBlock(id) && !glassPaneRayEntry(cell, origin, rdInv, tEnter, tLeave, lightT))) return vec3(1.0);
             vec4 t = getTint(getTintIndex(id));
             vec3 cellT = voxelTintTransmittance(id, t.rgb * (1.0 - t.a));
             /*
@@ -275,7 +275,7 @@ bool giEntityBlocksTo(vec3 hitPlayer) {
 
 /*
  * fromVoxel -> toVoxel の透過率 (rgb, 0 = 完全に遮られた)。光源ブロック自身・着色点のブロック自身では遮らない
- * ただし、水と部分形状は始点側、板の実体は両端で判定する
+ * ただし、水・部分形状・ガラスの立方体は着色点側にも、板の実体は両端にもあり得る
  * エンティティ占有は区間 [entSkipStart, 長さ - entSkipEnd] だけで判定する (着色点・光源自身の体を除くため)
  * 体積の外に出たら以降は遮蔽なしとみなす
  * traceVisibilityNear は細かい窓のボクセルだけで辿る (窓の外の分岐を持たない。展開ごとに分岐の両側が付き、リンクが伸びるため。反射光が使う)
@@ -346,8 +346,10 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
             }
             // 界面はセルの中にあるので、光線が板を横切れば端点のセルでも透過率を見る
             bool interior = !firstCell && !lastCell;
-            if (interior || (testTint && ((firstCell && id == BLOCK_WATER) || isGlassPaneBlock(id)))) {
-                transmit *= voxelCellTransmittance(id, cell, fromVoxel, rdInv, tEnter, tLeave, flags, skipWaterTint);
+            bool receiverTint = firstCell && (id == BLOCK_WATER || (!lastCell && isGlassOrIceCube(id)));
+            if (interior || (testTint && (receiverTint || isGlassPaneBlock(id)))) {
+                // 光源から見れば逆順なので、着色点がガラスの中でも光が入る面がある。光源の入った立方体は含めない
+                transmit *= voxelCellTransmittance(id, cell, fromVoxel, rdInv, tEnter, tLeave, lastCell ? len : 1e9, flags, skipWaterTint);
                 if (!firstCell && maxOf(transmit) < TRACE_MIN_TRANSMITTANCE) return vec3(0.0);
             }
         }
@@ -399,7 +401,16 @@ vec3 voxelRayCellVisibility(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, i
         uint mask = entityOccupancyForFlags(texelFetch(voxelEntitySampler, cell, 0).r, flags);
         if (traceSubcells(mask, ro - vec3(cell), dir, rdInv, stepDir, t0, t1)) return vec3(0.0);
     }
-    if ((flags & TRACE_TINT) != 0u && isTintBlock(id)) return voxelCellTransmittance(id, cell, ro, rdInv, t0, t1, flags, false);
+    if ((flags & TRACE_TINT) != 0u && isTintBlock(id)) {
+#ifdef TRACE_GI_GLASS
+        if (!isGlassOrIceCube(id) && !isGlassPaneBlock(id)) return vec3(1.0);
+        // GI は面・空からの光を受ける側から辿る。レイ始点がガラスの内側でも、光の入射面は途中にある
+        return voxelCellTransmittance(id, cell, ro, rdInv, t0, t1, 1e9, flags, false);
+#else
+        if (t0 == 0.0 && isGlassOrIceCube(id)) return vec3(1.0);
+        return voxelCellTransmittance(id, cell, ro, rdInv, t0, t1, 0.0, flags, false);
+#endif
+    }
     return vec3(1.0);
 }
 #endif
@@ -455,7 +466,9 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #ifdef TRACE_VOXEL_RAY_VISIBILITY
         if (flags != 0u) {
             transmittance *= voxelRayCellVisibility(cell, startId, originVoxel, dir, rdInv, stepDir, 0.0, min(minOf(tMax), maxDist), flags);
+#ifndef TRACE_GI_GLASS
             if (maxOf(transmittance) < TRACE_MIN_TRANSMITTANCE) return false;
+#endif
         }
 #endif
     }
@@ -479,7 +492,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         }
 
         int id = fetchVoxelBlockId(cell);
-#ifdef TRACE_VOXEL_RAY_VISIBILITY
+#if defined TRACE_VOXEL_RAY_VISIBILITY && !defined TRACE_GI_GLASS
         if (id == BLOCK_AIR && flags == 0u) continue;
 #else
         if (id == BLOCK_AIR) continue;
@@ -494,7 +507,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
                 solid = true;
                 n = sn;
             }
-#ifdef TRACE_VOXEL_RAY_VISIBILITY
+#if defined TRACE_VOXEL_RAY_VISIBILITY && !defined TRACE_GI_GLASS
         } else if (id != BLOCK_AIR) {
 #else
         } else {
@@ -536,7 +549,9 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #ifdef TRACE_VOXEL_RAY_VISIBILITY
         if (flags != 0u) {
             transmittance *= voxelRayCellVisibility(cell, id, originVoxel, dir, rdInv, stepDir, tEnter, min(minOf(tMax), maxDist), flags);
+#ifndef TRACE_GI_GLASS
             if (maxOf(transmittance) < TRACE_MIN_TRANSMITTANCE) return false;
+#endif
         }
 #endif
     }
@@ -545,9 +560,17 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 
 #ifdef TRACE_VOXEL_RAY_VISIBILITY
 // flags=0 の薄いラッパーでも水のリンク結果が変わるため、出射を求めるパスだけに透過版を持たせる
+#ifdef TRACE_GI_GLASS
+// GI は当たりが無くても空の光を着色する。照り返しと空に同じレイの透過率を渡す
+vec3 giRayTint = vec3(1.0);
+#endif
 bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
+#ifdef TRACE_GI_GLASS
+    return traceVoxelRayWithVisibility(originVoxel, dir, maxDist, TRACE_TINT, giRayTint, hitVoxel, hitNormal, hitBlockId);
+#else
     vec3 transmittance;
     return traceVoxelRayWithVisibility(originVoxel, dir, maxDist, 0u, transmittance, hitVoxel, hitNormal, hitBlockId);
+#endif
 }
 #elif defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
 bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
@@ -574,6 +597,9 @@ bool traceVoxelRayLod(vec3 originVoxel, vec3 dir, float maxDist, int tier, float
     hitNormal = vec3(0.0, 1.0, 0.0);
     hitBlockId = 0;
 #if VOXEL_RAY_LOD_MODE == 2
+#ifdef TRACE_GI_GLASS
+    giRayTint = vec3(1.0);
+#endif
     float fine = tier == 0 ? min(maxDist, VOXEL_LOD_GI_FINE_DISTANCE) : 0.0;
     if (fine > 0.0 && traceVoxelRay(originVoxel, dir, fine, hitVoxel, hitNormal, hitBlockId)) return true;
     if (fine >= maxDist) return false;
@@ -612,6 +638,9 @@ float giVoxelLodOffset = 0.0;
  */
 bool traceVoxelRayGi(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
 #if VOXEL_FAR_RANGE > 0
+#ifdef TRACE_GI_GLASS
+    giRayTint = vec3(1.0);
+#endif
     bool inFine = isInVoxelVolume(originVoxel);
     if (inFine) {
 #endif
@@ -657,6 +686,9 @@ bool traceVoxelSkyRay(vec3 originVoxel, vec3 dir, float maxDist) {
     vec3 hitVoxel, hitNormal;
     int hitBlock;
 #if VOXEL_FAR_RANGE > 0
+#ifdef TRACE_GI_GLASS
+    giRayTint = vec3(1.0);
+#endif
     bool inFine = isInVoxelVolume(originVoxel);
     if (inFine && traceVoxelRay(originVoxel, dir, maxDist, hitVoxel, hitNormal, hitBlock)) return true;
     dir = normalize(dir);
