@@ -323,14 +323,6 @@ vec3 waterSkyReflection(vec3 R0, float slopeVar, float skyLm, float roughFar) {
     return sum / 3.0;
 }
 
-/*
- * 側面の幾何の向き (視線側)。波で揺れた法線の主軸 (x か z) で取る
- * (面内の座標を波で揺れた法線から取ると、大きなワールド座標に掛かって画素ごとの砂目になった)
- */
-vec3 waterSideFaceNormal(vec3 N) {
-    return abs(N.x) > abs(N.z) ? vec3(sign(N.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(N.z));
-}
-
 // 水のセルか (海草・コンブは水の中にある)
 bool isWaterCell(ivec3 cell) {
     int id = unpackVoxelBlockId(readVoxelBlock(cell));

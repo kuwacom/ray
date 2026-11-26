@@ -4,7 +4,7 @@
  *
  * 不透明面: 環境光の鏡面 (反射バッファ or 空) x 方向アルベド x 鏡面遮蔽 を足す
  * 水面: 屈折先の色と水の中の経路長、上向きの水面の太陽の可視率、鏡面の映り込みのフル解像度の SSR は composite1 (water_trace.fsh) が
- *       TEX_WATER_* (lib/buffers/slots.glsl) に書いたもの
+ *       TEX_WATER_REFR / TEX_WATER_SUNVIS / TEX_SURFACE_MIRROR (lib/buffers/slots.glsl) に書いたもの
  *       屈折した経路長で Jerlov の吸収と内散乱 / 厳密フレネル (水中からは全反射とスネルの窓) / 反射 / 太陽の鏡面 / 岸の泡
  *       側面 (滝・水槽): 水の厚みと出る面での屈折は composite1 / 滝の気泡の白さと着水点の泡
  *       水中から見上げた水面より上は空気なので吸収しない (カメラと水面の間の水中フォグは sky の composite19)
@@ -20,6 +20,7 @@
 #define WATER_LAMP_COMPOSITE_REUSE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/joint_bilateral.glsl"
+//@include "/lib/common/water_normal.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/surface/material.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -57,6 +58,12 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/joint_bilateral.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/common/water_lod.glsl"
+#include "/lib/common/water_normal.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
@@ -66,17 +73,11 @@
 #include "/lib/surface/brdf.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/common/look_presets.glsl"
-#include "/lib/common/noise.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/slots.glsl"
 #include "/lib/surface/gi.glsl"
-#include "/lib/common/transforms.glsl"
-#include "/lib/buffers/frame_data.glsl"
-#include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_glitter.glsl"
-#include "/lib/common/water_lod.glsl"
-#include "/lib/common/water_normal.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/buffers/light_bins.glsl"

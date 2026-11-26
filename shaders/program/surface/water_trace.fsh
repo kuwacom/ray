@@ -1,7 +1,7 @@
 /*
  * composite1: 水面の光線を辿る部分。屈折先の色と水の中の経路長 (colortex14。ブルームより前の空き)、上向きの水面の太陽の可視率と屈折先の白飛び分
- * (STORE_WATER_SUNVIS)、水と不透明面のフル解像度の鏡面 SSR (STORE_SURFACE_MIRROR) を書き、半透明の合成 (composite2) が読む
- * 後の 2 つは deferred だけで使う image を composite1 -> 2 の間だけ借りる (lib/buffers/slots.glsl)。colortex の枚数を 16 に収めるため
+ * (STORE_WATER_SUNVIS)、水面のフル解像度の鏡面 SSR (STORE_SURFACE_MIRROR) を書き、半透明の合成 (composite2) が読む
+ * 後の 2 つは deferred だけで使う image を鏡面と合成の間だけ借りる (lib/buffers/slots.glsl)。colortex の枚数を 16 に収めるため
  * surface モジュール (lib/surface)
  *
  * 屈折 (WATER_REFRACTION 1 = 屈折方向に水深分進めて投影 + 深度検証, 2 = 屈折方向のレイマーチ)
@@ -32,13 +32,9 @@
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/pre_exposure.glsl"
-//@include "/lib/common/gbuffer.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/surface/lighting.glsl"
-//@include "/lib/sky/beacon_beam.glsl"
-#ifdef FIREWORK_LIGHT
-    //@include "/lib/surface/firework_reflection.glsl"
-#endif
+//@include "/lib/sky/beacon_beam_shape.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -140,12 +136,6 @@
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"
-#include "/lib/sky/beacon_beam.glsl"
-#ifdef FIREWORK_LIGHT
-    #include "/lib/buffers/firework_light.glsl"
-    #include "/lib/light/firework_light.glsl"
-    #include "/lib/surface/firework_reflection.glsl"
-#endif
 // END GENERATED includes
 
 /* RENDERTARGETS: 14,4 */
@@ -242,70 +232,6 @@ bool waterBehindLayerNearby(vec3 surfView, vec3 dir, float maxDist, vec2 floorUv
     return false;
 }
 
-#if REFLECTIONS > 0
-/*
- * 鏡面の物の映り込みはフル解像度で辿り直す。composite.csh の半分の解像度を 2x2 で伸ばすと輪郭がぼけて角張る
- * 氷は粗さが MIRROR_ROUGHNESS 以上なので対象外。空・画面外・ボクセルの当たりは合成が半分の解像度から引く
- */
-vec4 traceSolidMirror(float depth, float dither, bool glass, vec3 normal, vec3 geoNormal, float blockLm, bool puddle) {
-    vec3 viewPos = screenToView(vec3(texcoord, depth));
-    vec3 playerPos = viewToPlayer(viewPos);
-    float dist = length(playerPos);
-    vec3 V = -playerPos / max(dist, 1e-4);
-    // composite.csh と同様、幾何面の上に向けないと隣の床を映してちらつく
-    vec3 Ng = dot(geoNormal, V) < 0.0 ? -geoNormal : geoNormal;
-    vec3 N = glass ? Ng : frontFacingNormal(normal, V, REFLECT_MIN_NOV);
-    vec3 R = reflect(-V, N);
-    if (!glass) {
-        float e = dot(R, Ng);
-        R = normalize(R + Ng * (max(abs(e), REFLECT_MIN_ELEVATION) - e));
-    }
-    float reach = mirrorTraceDistance();
-    vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass, false, dither);
-    bool beam = hasBeaconBeams();
-#ifdef FIREWORK_LIGHT
-    bool firework = hasFireworkLight();
-#else
-    const bool firework = false;
-#endif
-    float len = reach;
-    vec4 mirror = vec4(0.0);
-    if (hit.w > 0.5) {
-        if (glass || puddle || beam || firework) len = distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos);
-        vec3 radiance = reflectionHitRadiance(hit.xy);
-#if REFLECTIONS >= 2
-        if ((glass || puddle) && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
-            bool placed = emissiveReflectionReceiver(dist, blockLm);
-            bool dynamicLight = false;
-    #ifdef ENTITY_LIGHTS
-            dynamicLight = !glass && frameData.entityReflectionCount != 0u;
-    #endif
-            if (placed || dynamicLight) {
-                // composite.csh が光源のローブを像へ渡す面・距離とそろえないと、重ねた SSR の像だけ暗くなる
-                float gain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), glass ? GLASS_IOR : WATER_IOR));
-                radiance *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), gain, len, placed, dynamicLight);
-            }
-        }
-#endif
-        // composite19 が掛けるのはカメラから反射面まで。ガラスは反射先までの空中遠近も掛ける
-        if (glass && isEyeInWater == 0) {
-            vec3 T, S;
-            reflectionFogTermsSky(playerPos, R, dist, len, T, S);
-            radiance = radiance * T + S;
-        }
-        mirror = vec4(radiance, 1.0) * hit.z;
-    }
-    if (beam) mirror.rgb += evalBeaconReflection(playerPos, R, len, dist);
-#ifdef FIREWORK_LIGHT
-    if (firework) {
-        vec4 sparks = fireworkSparksBefore(playerPos, R, len);
-        mirror = mirror * (1.0 - sparks.a) + sparks;
-    }
-#endif
-    return mirror;
-}
-#endif
-
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     float d0 = texelFetch(depthtex0, texel, 0).r;
@@ -318,38 +244,9 @@ void main() {
     outTranslucent = translucent;
     bool hasSurface = d0 < d1 && !isHandDepth(d0) && isReflectiveTranslucent(matT);
     bool water = hasSurface && matT == MAT_WATER;
-    float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
     outRefraction = vec4(0.0);
-#if REFLECTIONS > 0
-    // 合成は水の奥の不透明面の環境鏡面を読まないので、水と不透明面で同じ image を使える
-    if (!water) {
-        bool glass = hasSurface && translucentRoughness(matT) < MIRROR_ROUGHNESS;
-        bool opaque = d1 < 1.0 && !isHandDepth(d1);
-        // 窓越しの鏡は反射が 2 層ある。SSR の展開を共有し、ガラスの結果だけ水の屈折と排他の colortex14 に置く
-        for (int layer = glass ? 0 : 1; layer <= int(opaque); layer++) {
-            vec3 n = nT;
-            vec3 ng = nT;
-            float blockLm = lmT.x;
-            bool puddle = false;
-            if (layer == 1) {
-                GBufferData g = readGBuffer(texel);
-                if (1.0 - g.smoothness >= MIRROR_ROUGHNESS) break;
-                n = g.normal;
-                ng = g.geoNormal;
-                blockLm = g.lightmap.x;
-    #if REFLECTIONS >= 2
-                float pomShadow, wetness;
-                readSurfaceExtra(texel, pomShadow, wetness);
-                puddle = wetness >= 0.5;
-    #endif
-            }
-            vec4 mirror = hdrToStore(traceSolidMirror(layer == 0 ? d0 : d1, dither, layer == 0, n, ng, blockLm, puddle));
-            if (layer == 0) outRefraction = mirror;
-            else imageStore(STORE_SURFACE_MIRROR, texel, mirror);
-        }
-    }
-#endif
     if (!hasSurface) return;
+    float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
     vec3 surfView = screenToView(vec3(texcoord, d0));
     vec3 surfPlayer = viewToPlayer(surfView);
     float dist = length(surfPlayer);
@@ -366,6 +263,9 @@ void main() {
     }
     if (!water) {
         imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, 0.0));
+#if REFLECTIONS > 0
+        if (translucentRoughness(matT) < MIRROR_ROUGHNESS) outRefraction = texelFetch(TEX_EARLY_MIRROR, texel, 0);
+#endif
         return;
     }
     vec3 floorPlayer = screenToPlayer(vec3(texcoord, d1));
@@ -633,14 +533,13 @@ void main() {
     // 画素より細かい波で映り込みを散らす水面は、半分の解像度の粗い反射 (reflection_trace.csh) だけを使う (鏡との境は重みで混ぜる)
     vec4 outMirror = vec4(0.0);
     float mirrorW = !below && !side && N.y > 0.5 ? waterLod(waterSeaState(lmT.y), dist, abs(V.y)).mirror : 1.0;
-    vec3 R0 = reflect(-V, below ? N : waterReflectNormal(N, V));
-    if (!below && !side) R0.y = abs(R0.y);
-    float reach = mirrorTraceDistance();
-    bool beam = hasBeaconBeams() && (mirrorW > 0.0 || beaconMayReflect(surfPlayer, R0, reach, dist));
-    if (mirrorW > 0.0 || beam) {
+    if (mirrorW > 0.0) {
+        vec3 R0 = reflect(-V, below ? N : waterReflectNormal(N, V));
+        if (!below && !side) R0.y = abs(R0.y);
+        float reach = mirrorTraceDistance();
         vec4 hit = traceReflectionHit(surfView, surfPlayer, N, R0, dist, reach, false, !below && !side, dither);
         float hitLen = hit.w > 0.5 ? distance(screenToPlayer(vec3(hit.xy, texture(depthtex1, hit.xy).r)), surfPlayer) : reach;
-        if (hit.w > 0.5 && mirrorW > 0.0) {
+        if (hit.w > 0.5) {
             vec3 hitRadiance = reflectionHitRadiance(hit.xy);
 #if REFLECTIONS >= 2
             // 上から見た水面の近い光源の像 (合成がローブを像へ渡した面。reflection_trace.csh と同じ倍率)
@@ -667,8 +566,8 @@ void main() {
             hitLen = selfT;
         }
     #endif
-        if (beam) outMirror.rgb += evalBeaconReflection(surfPlayer, R0, hitLen, dist);
     }
+    if (hasBeaconBeams()) outMirror.rgb += hdrFromStore(texelFetch(TEX_EARLY_MIRROR, texel, 0).rgb);
     imageStore(STORE_SURFACE_MIRROR, texel, hdrToStore(outMirror));
 #endif
 }
