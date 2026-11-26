@@ -30,6 +30,7 @@ WaterColumn waterLampReceiverColumn(vec3 receiver, vec3 normal) {
     return column;
 }
 
+#ifndef WATER_LAMP_REFLECTION_HIT_LITE
 WaterColumn waterLampSourceColumn(vec3 source, out float airHeight) {
     WaterColumn column = readWaterColumn(source, source.xz, true);
     float gap = column.bottom - source.y;
@@ -63,19 +64,27 @@ float waterLampAbsorptionLength(float path, float airHeight, vec2 sourceLocal, v
     float top = airHeight / max(direction.y, EPS);
     return max(path - min(top, minOf(sides)), 0.0);
 }
+#endif
 
 // 空気側の tan θ を解くと、横距離は a t + b t / sqrt(n² + (n² - 1)t²)。臨界角をまたがず両向きで同じ解になる
 WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColumn, float range) {
     vec3 delta = source - receiver;
     float dist = length(delta);
     WaterLampPath p = WaterLampPath(delta / max(dist, 1e-4), vec3(1.0), false);
+#ifdef WATER_LAMP_REFLECTION_HIT_LITE
+    WaterColumn sourceColumn = readWaterColumn(source, source.xz, true);
+#else
     float airGap;
     WaterColumn sourceColumn = waterLampSourceColumn(source, airGap);
+#endif
     bool receiverWet = receiverColumn.weight > 0.0;
     bool sourceWet = waterColumnDepth(sourceColumn, source.y) > 0.0;
     if (!receiverWet && !sourceWet) return p;
     if (receiverWet && sourceWet) {
-        float wetLength = waterLampAbsorptionLength(dist, airGap, fract(playerToVoxel(source).xz), -p.direction);
+        float wetLength = dist;
+#ifndef WATER_LAMP_REFLECTION_HIT_LITE
+        wetLength = waterLampAbsorptionLength(wetLength, airGap, fract(playerToVoxel(source).xz), -p.direction);
+#endif
         p.transport = mix(vec3(1.0), exp(-waterExtinction() * wetLength), min(receiverColumn.weight, sourceColumn.weight));
         p.absorbed = true;
         return p;
@@ -100,8 +109,8 @@ WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColu
     float span = a + b * invQ;
     float airShare = a / span;
     vec2 entry = mix((receiverWet ? source : receiver).xz, (receiverWet ? receiver : source).xz, airShare);
-    WaterColumn exitColumn = readWaterColumn(vec3(entry.x, wetColumn.surface - WATER_LAMP_SURFACE_EPS, entry.y), entry, true);
-    if (exitColumn.weight <= 0.0 || abs(exitColumn.surface - wetColumn.surface) > WATER_LAMP_SURFACE_MATCH) return p;
+    float exitWeight = waterColumnExitWeight(entry, wetColumn.surface, WATER_LAMP_SURFACE_MATCH);
+    if (exitWeight <= 0.0) return p;
 
     float cosA = inversesqrt(1.0 + t * t);
     float sinA = t * cosA;
@@ -120,10 +129,13 @@ WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColu
     float falloff = lightFalloff(apparentDistance, range) / max(lightFalloff(dist, range), 1e-5);
     vec2 xz = delta.xz / (span * (receiverWet ? WATER_IOR : 1.0)) * cosA;
     vec3 bent = vec3(xz.x, receiverWet ? cosR : -cosR, xz.y);
-    float weight = min(wetColumn.weight, exitColumn.weight);
+    float weight = min(wetColumn.weight, exitWeight);
     p.direction = normalize(mix(p.direction, bent, weight));
+    float wetLength = b / cosW;
+#ifndef WATER_LAMP_REFLECTION_HIT_LITE
     vec2 wetDirection = (entry - source.xz) * (cosW / b);
-    float wetLength = waterLampAbsorptionLength(b / cosW, airGap, fract(playerToVoxel(source).xz), vec3(wetDirection.x, cosW, wetDirection.y));
+    wetLength = waterLampAbsorptionLength(wetLength, airGap, fract(playerToVoxel(source).xz), vec3(wetDirection.x, cosW, wetDirection.y));
+#endif
     p.transport = mix(vec3(1.0), exp(-waterExtinction() * wetLength) * (transmission * min(falloff, WATER_LAMP_MAX_GAIN)), weight);
     p.absorbed = true;
     return p;
