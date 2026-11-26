@@ -70,6 +70,7 @@
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/light/water_lamp.glsl"
+#include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/common/look_presets.glsl"

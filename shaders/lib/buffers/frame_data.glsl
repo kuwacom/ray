@@ -45,10 +45,12 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
     // light (deferred_a で書く): 手持ち光源の画素によらない値。手 h (0 = 利き手, 1 = オフハンド) ごとに 3 つ。lib/light/hand_light.glsl の handLightAt
     vec4 handLights[6];
     vec4 handReflection[2];       // deferred_a: 手のアイテムの像の中心 (player 空間) と光源 ID。0 は像なし
+    vec4 handReflectionColor[2];  // RGB = 線形色、a = 発光の倍率
     // begin で空にし、deferred が近くの発光エンティティだけを登録する
     uint entityReflectionCount;
     uint entityReflectionBits[ENTITY_REFLECTION_WORDS];
-    vec4 entityReflection[ENTITY_REFLECTION_MAX]; // xyz = ボクセル空間の重心、w = 発光キー
+    vec4 entityReflection[ENTITY_REFLECTION_MAX]; // xyz = ボクセル空間の重心、w = 光源 ID
+    vec4 entityReflectionColor[ENTITY_REFLECTION_MAX]; // RGB = 線形色、a = 発光の倍率
 
     // surface (gbuffers_beaconbeam の頂点が書き、begin が空にする): ビーコンの光線の区間。lib/sky/beacon_beam.glsl
     // key は柱と色のハッシュ (0 = 空き。前から詰めて使う), yMin / yMax は区間の下端と上端 (ワールドの y), cell は柱のブロックの xz, color は線形色 (packUnorm4x8)

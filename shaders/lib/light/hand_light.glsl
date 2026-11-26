@@ -31,6 +31,7 @@
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/water_lamp.glsl"
+//@include "/lib/surface/visible_emission.glsl"
 
 // 一人称のカメラから見た手の位置 (view 空間, ブロック)
 // 目から離すほど段差の縁の影 (黒い楔) と、両手持ちで片方の影にだけ乗る色の帯が太く見えるので画面の手より内側に置く
@@ -147,6 +148,7 @@ void handLightsStore() {
         vec3 center = firstPersonCamera ? viewToPlayerDir(HAND_REFLECTION_OFFSET_VIEW * vec3(side, 1.0, 1.0))
             : getBodyHandPosition(mainHand) + vec3(0.0, 0.12, 0.0);
         frameData.handReflection[i] = vec4(center, level > 0 && light != LIGHT_NONE && hasEmissiveReflectionShape(light, d.info.x) ? float(light) : 0.0);
+        frameData.handReflectionColor[i] = vec4(d.color.rgb, emissionKindGain(d.info.x));
 #endif
     }
 }
