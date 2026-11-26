@@ -4,6 +4,7 @@
  * 低解像度の 1 テクセル = フル解像度の CLOUD_RES 四方のブロック。今フレームはブロック内の 1 ピクセルだけを計算する
  * sky モジュール (lib/sky)
  */
+#define CLOUD_FIREWORK_SCATTER
 //@include "/lib/common/common.glsl"
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/sky/cloud_volume.glsl"

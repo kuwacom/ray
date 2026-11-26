@@ -118,7 +118,9 @@ CloudAccum cloudMarchLow(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
         float odSky = cloudLowSkyOD(ctx, col, rel, altitude);
         float upperT = cloudUpperTransmittance(ctx, rel, altitude, lightDir);
         vec3 inscatter = cloudInscatter(l, extinction, odLight, odNear, odSky, sqr(1.0 - h), upperT, cloudHeight);
-        inscatter += cloudFireworkScattering(l, dir * t, h);
+#if defined FIREWORK_LIGHT && defined CLOUD_FIREWORK_SCATTER
+        addCloudFirework(t, h, inscatter);
+#endif
 
         // 芯の奥は実物の芯ほど濃くする (CLOUD_DEEP_GAIN)。厚い雲の向こうの地面や空が透けない
         float deepGain = mix(CLOUD_DEEP_GAIN, 1.0, smoothstep(CLOUD_DEEP_T.x, CLOUD_DEEP_T.y, acc.transmittance));
@@ -256,7 +258,9 @@ CloudAccum cloudMarchVanilla(CloudContext ctx, CloudLighting l, vec3 dir, vec2 s
         if (mottled) lit.lightIrradiance *= mix(1.0, vanillaCloudTopMottle(q), saturate(1.0 - (vanillaCloudSpan(column, h).y - h) / VANILLA_CLOUD_TOP_MOTTLE_DEPTH));
         vec3 inscatter = cloudInscatter(lit, extinction, odLight, 0.0, odSky, sqr(1.0 - height), upperT, max(height - baseLift, 0.0));
         inscatter = max(inscatter, rainFloor);
-        inscatter += cloudFireworkScattering(l, dir * t, height);
+#if defined FIREWORK_LIGHT && defined CLOUD_FIREWORK_SCATTER
+        addCloudFirework(t, height, inscatter);
+#endif
 
         float stepT = exp(-density * weight * VANILLA_CLOUD_SIGMA * tier.sigma * opacity * dt * VANILLA_CLOUD_KREF);
         float w = acc.transmittance * (1.0 - stepT);
@@ -308,7 +312,9 @@ CloudAccum cloudMarchMid(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
         // 地面の照り返しは低層の雲にさえぎられるので弱める
         // 粒の下側を沈めて、粒ごとに陰影を付ける (層の中の高さだけで沈めると、陰の無い白い粒が並んで見える)
         vec3 inscatter = cloudInscatter(l, extinction, odLight, 0.0, odSky, 0.3 * (1.0 - h), upperT, CLOUD_MID_GRAIN_SHADE + (1.0 - CLOUD_MID_GRAIN_SHADE) * grainHeight);
-        inscatter += cloudFireworkScattering(l, dir * t, h);
+#if defined FIREWORK_LIGHT && defined CLOUD_FIREWORK_SCATTER
+        addCloudFirework(t, h, inscatter);
+#endif
 
         float stepT = exp(-extinction * dt * cloudRefStretch(dir, CLOUD_KH, slope));
         float weight = acc.transmittance * (1.0 - stepT);
@@ -361,7 +367,9 @@ CloudAccum cloudMarchHigh(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg,
         float phase = icePhase + veil * haloLobe;
         float multiScatter = PHASE_ISOTROPIC * (1.0 - exp(-odLight - extinction * 600.0));
         vec3 inscatter = l.lightIrradiance * (phase * exp(-odLight) + multiScatter) + l.skyRadiance * 0.5 + l.groundRadiance * 0.25;
-        inscatter += cloudFireworkScattering(l, dir * t, saturate((altitude - CLOUD_R_HIGH_BASE) / CLOUD_R_HIGH_DEPTH));
+#if defined FIREWORK_LIGHT && defined CLOUD_FIREWORK_SCATTER
+        addCloudFirework(t, saturate((altitude - CLOUD_R_HIGH_BASE) / CLOUD_R_HIGH_DEPTH), inscatter);
+#endif
 
         float stepT = exp(-extinction * dt * cloudRefStretch(dir, CLOUD_KH_HIGH, slope));
         float weight = acc.transmittance * (1.0 - stepT);
@@ -473,6 +481,9 @@ void cloudComposite(CloudContext ctx, inout vec3 scattering, inout float transmi
  * 戻り値: rgb = 散乱光 (空中遠近込み), a = 透過率
  */
 vec4 renderClouds(vec3 dir, float maxDist, vec2 dither) {
+#if defined FIREWORK_LIGHT && defined CLOUD_FIREWORK_SCATTER
+    setupCloudFirework(dir, maxDist);
+#endif
     CloudContext ctx = cloudContextSetup(cloudClimate());
     CloudLighting l = cloudLightingSetup(dir, ctx.rainLight);
     vec3 skyColor = getSkyRadiance(dir);

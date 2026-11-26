@@ -39,10 +39,6 @@ struct CloudLighting {
     float bottomSun;
     float rainDeck;        // 雨雲の層の中にいる度合い (バニラの形の板を曇天の暗さへ寄せる割合)
     float groundSunShare;  // 地面の照り返しのうち光源の直達光が占める割合 (雲の影に入る分)
-#ifdef FIREWORK_LIGHT
-    vec4 fireworkPosRadius;
-    vec3 fireworkRadiance;
-#endif
 };
 
 // rain: 雲の中の光の雨天度 (CloudClimate.rainLight)。rainStrength (数秒で切り替わる) より少し遅く、被覆より早い
@@ -93,26 +89,41 @@ CloudLighting cloudLightingSetup(vec3 viewDir, float rain) {
 #else
     l.rainDeck = 0.0;
 #endif
-#ifdef FIREWORK_LIGHT
-    l.fireworkPosRadius = fireworkLight.posRadius;
-    l.fireworkRadiance = fireworkLight.intensity.rgb * PHASE_ISOTROPIC;
-#endif
     return l;
 }
 
-// 瞬間光のためにもう一度マーチせず、入射側から雲の芯へ届きにくい分を層の高さで近似する
-vec3 cloudFireworkScattering(CloudLighting l, vec3 playerPos, float height) {
-#ifdef FIREWORK_LIGHT
-    if (l.fireworkPosRadius.w > 0.0) {
-        vec3 toLight = l.fireworkPosRadius.xyz - playerPos;
-        float radius = l.fireworkPosRadius.w;
-        float fromAbove = smoothstep(-radius, radius, toLight.y);
-        float penetration = sqr(mix(1.0 - height, height, fromAbove));
-        return l.fireworkRadiance * (penetration * fireworkAttenuation(dot(toLight, toLight), radius));
-    }
-#endif
-    return vec3(0.0);
+#if defined FIREWORK_LIGHT && defined CLOUD_FIREWORK_SCATTER
+// 各歩で光源までの 3 次元の距離を求め直さず、視線と花火の近傍が重なる区間だけ散乱を足す
+const vec2 CLOUD_FIREWORK_RANGE = vec2(36.0, 72.0);
+vec2 cloudFireworkInterval;
+vec3 cloudFireworkRadiance;
+vec4 cloudFireworkRay;
+
+void setupCloudFirework(vec3 dir, float maxDist) {
+    cloudFireworkInterval = vec2(0.0, -1.0);
+    if (!hasFireworkLight()) return;
+    vec3 p = fireworkLight.posRadius.xyz;
+    float at = dot(p, dir);
+    float h2 = max(dot(p, p) - at * at, 0.0);
+    float remaining = sqr(CLOUD_FIREWORK_RANGE.y) - h2;
+    if (remaining <= 0.0) return;
+    float span = sqrt(remaining);
+    cloudFireworkInterval = vec2(max(at - span, 0.0), min(at + span, maxDist));
+    cloudFireworkRay = vec4(at, h2, p.y, dir.y);
+    cloudFireworkRadiance = fireworkLight.intensity.rgb * PHASE_ISOTROPIC;
 }
+
+// 瞬間光のためにもう一度マーチせず、入射側から雲の芯へ届きにくい分を層の高さで近似する
+void addCloudFirework(float t, float height, inout vec3 inscatter) {
+    if (t >= cloudFireworkInterval.y || t <= cloudFireworkInterval.x) return;
+    float d2 = sqr(t - cloudFireworkRay.x) + cloudFireworkRay.y;
+    float fade = 1.0 - smoothstep(sqr(CLOUD_FIREWORK_RANGE.x), sqr(CLOUD_FIREWORK_RANGE.y), d2);
+    float dy = cloudFireworkRay.z - cloudFireworkRay.w * t;
+    float fromAbove = smoothstep(-FIREWORK_LIGHT_RADIUS, FIREWORK_LIGHT_RADIUS, dy);
+    float penetration = sqr(mix(1.0 - height, height, fromAbove));
+    inscatter += cloudFireworkRadiance * (fade * penetration / (d2 + sqr(FIREWORK_LIGHT_RADIUS)));
+}
+#endif
 
 /*
  * 1 サンプルの内散乱放射 (散乱係数 1 あたり)

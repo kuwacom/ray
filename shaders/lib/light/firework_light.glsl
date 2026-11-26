@@ -111,8 +111,6 @@ void updateFireworkLight() {
 
 bool hasFireworkLight() { return fireworkLight.posRadius.w > 0.0; }
 
-float fireworkAttenuation(float distanceSquared, float radius) { return 1.0 / (distanceSquared + radius * radius); }
-
 /*
  * 光源としての花火 (手持ち光源の evalHandLight と同じ形)。skylight: ライトマップのスカイライト (0-1)
  * 見かけの半径は火花の球の半径で、鏡面のローブを広げて水面に映る光を玉の大きさにする (波の法線で縦に伸びて光の柱になる)
@@ -131,7 +129,7 @@ LightSample evalFireworkLight(vec3 playerPos, float skylight) {
     LightSample s;
     s.direction = toLight / max(d, 1e-2);
     s.angularSize = atan(r, max(d, 1e-2));
-    s.irradiance = fireworkLight.intensity.rgb * (sky * fireworkAttenuation(d2, r));
+    s.irradiance = fireworkLight.intensity.rgb * (sky / (d2 + r * r));
     return s;
 }
 
