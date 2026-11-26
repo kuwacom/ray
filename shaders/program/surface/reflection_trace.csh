@@ -12,6 +12,8 @@
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_REFLECTION
 #define TRACE_EMISSIVE_REFLECTION
+// ボクセル補完では空気の小区画まで探さない。反射の本文に水中の光源形状の探索を展開すると NVIDIA の打ち切りを越える
+#define WATER_LAMP_REFLECTION_HIT_LITE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/temporal.glsl"
 //@include "/lib/buffers/frame_data.glsl"

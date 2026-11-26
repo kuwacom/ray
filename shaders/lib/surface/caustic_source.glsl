@@ -7,9 +7,11 @@
 //@include "/lib/common/water_refract.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
 
-#ifdef GLASS_CAUSTIC
+#ifdef CAUSTIC_TRANSMISSION
 // 面の向きに対する光の cos の下限 (かすめ角で面を見つけても受信側の寄与がほぼ 0)
-const float GLASS_CAUSTIC_MIN_COS = 0.02;
+const float CAUSTIC_TRANSMISSION_MIN_COS = 0.02;
+#endif
+#ifdef GLASS_CAUSTIC
 // 面の向き 0-3: ±x ±z、4: 上向きの面 (上から受けた光は上へ返り、下向きの面を照らす)、5: 下向きの面
 vec3 glassCausticFaceNormal(int k) {
     vec3 n = vec3(0.0);

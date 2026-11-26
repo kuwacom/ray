@@ -24,6 +24,7 @@
 //@include "/lib/common/shadow_space.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/common/water_columns.glsl"
 //@include "/lib/common/water_refract.glsl"
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
@@ -31,6 +32,7 @@
 //@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/light/light_select.glsl"
+//@include "/lib/light/water_lamp.glsl"
 //@include "/lib/light/reflector_near.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
@@ -735,7 +737,8 @@ int waterReflectLamps(ivec3 cell, out LightInstance lamps[WATER_REFLECT_LAMP_SLO
     vec3 center = vec3(cell) + vec3(0.5, WATER_SELF_SURFACE, 0.5);
     for (int j = 0; j < REFLECTOR_HANDS; j++) {
         LightInstance lamp = reflectorHandLight(j == 0);
-        if (maxOf(lamp.colorSize.rgb) <= 0.0 || lamp.posRadius.y <= center.y || distance(lamp.posRadius.xyz, center) >= lamp.posRadius.w) continue;
+        if (maxOf(lamp.colorSize.rgb) <= 0.0 || distance(lamp.posRadius.xyz, center) >= lamp.posRadius.w) continue;
+        if (lamp.posRadius.y <= center.y) continue;
         hands |= 1u << uint(count);
         lamps[count++] = lamp;
     }

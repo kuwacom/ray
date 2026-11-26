@@ -267,7 +267,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     if (pane) {
         if (gl_WorkGroupID.y >= 2u) return;
         axis = int(gl_WorkGroupID.y) * 2;
-        if (abs(L[axis]) <= (directional ? GLASS_CAUSTIC_MIN_COS : GLASS_PANE_HALF_THICKNESS)) return;
+        if (abs(L[axis]) <= (directional ? CAUSTIC_TRANSMISSION_MIN_COS : GLASS_PANE_HALF_THICKNESS)) return;
         N = vec3(0.0);
         N[axis] = sign(L[axis]);
         paneFace = glassPaneFace(glassPaneLinks(cell), axis, N[axis]);

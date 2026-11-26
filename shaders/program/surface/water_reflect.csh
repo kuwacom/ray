@@ -1,4 +1,4 @@
-/* deferred9_a (compute): 水面で反射した光を、金属などと共有する受け面のタイルへ積む */
+/* deferred9_a / deferred9_b: 水面で反射・屈折した光を受け面のタイルへ積む */
 #define SSBO_LIGHT_BINS_WRITE
 #define TRACE_VOXEL_RAY_VISIBILITY
 #define CAUSTIC_WATER_WRITER
@@ -6,6 +6,8 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/common/exposure.glsl"
+//@include "/lib/common/water_columns.glsl"
 //@include "/lib/common/water_normal.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/sky/clouds.glsl"
@@ -13,6 +15,7 @@
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/caustic_deposit.glsl"
 //@include "/lib/surface/caustic_footprint.glsl"
+//@include "/lib/surface/caustic_photons.glsl"
 //@include "/lib/surface/reflector_light.glsl"
 //@include "/lib/surface/water_reflect_source.glsl"
 //@include "/lib/surface/water_self.glsl"
@@ -31,9 +34,12 @@
 #include "/lib/common/uniforms.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/common/voxel_space.glsl"
-#include "/lib/common/dimension.glsl"
-#include "/lib/common/transforms.glsl"
 #include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/exposure.glsl"
+#include "/lib/common/dimension.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/common/transforms.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"
@@ -76,12 +82,10 @@
 #include "/lib/surface/brdf.glsl"
 #include "/lib/surface/caustic_footprint.glsl"
 #include "/lib/surface/caustic_lod.glsl"
-#include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/common/shadow_space.glsl"
-#include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_refract.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
@@ -99,45 +103,80 @@
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/caustic_deposit.glsl"
+#include "/lib/surface/caustic_source.glsl"
+#include "/lib/surface/glass_caustic.glsl"
+#include "/lib/surface/caustic_photons.glsl"
 #include "/lib/surface/water_reflect_source.glsl"
 // END GENERATED includes
 
+#if defined WATER_TRANSMIT_PASS && WATER_REFLECT_PHOTONS == 16
+layout(local_size_x = 8, local_size_y = 8) in;
+#else
 layout(local_size_x = 16, local_size_y = 16) in;
-#if WATER_REFLECT_PHOTONS == 32
+#endif
+#if WATER_REFLECT_PHOTONS == 32 && !defined WATER_TRANSMIT_PASS
 const ivec3 workGroups = ivec3(4, 1, 64);
 #else
 const ivec3 workGroups = ivec3(1, 1, 64);
 #endif
 
-#ifdef WATER_REFLECT
+#if defined WATER_REFLECT && (!defined WATER_TRANSMIT_PASS || defined WATER_TRANSMIT_LAMPS)
+#define WATER_CAUSTIC_EMIT
 const vec3 WATER_REFLECT_UP = vec3(0.0, 1.0, 0.0);
-const int WATER_REFLECT_PROBES = 5;
-const int WATER_REFLECT_ROOF = 16;
 const float WATER_REFLECT_FADE = 4.0;
-const float WATER_REFLECT_CELESTIAL_BLUR = 0.65;
 #ifdef WATER_REFLECT_LAMPS
 const float WATER_REFLECT_LAMP_NEAR = 0.05;
+#endif
+#ifndef WATER_TRANSMIT_PASS
+const int WATER_REFLECT_PROBES = 5;
+const int WATER_REFLECT_ROOF = 16;
+const float WATER_REFLECT_CELESTIAL_BLUR = 0.65;
+#ifdef WATER_REFLECT_LAMPS
 shared LightInstance waterReflectPointLights[WATER_REFLECT_LAMP_SLOTS];
 shared int waterReflectLampCount;
 shared uint waterReflectHands;
+#endif
+shared uint waterReflectSeen;
+shared uint waterReflectShelter;
+shared float waterReflectCloud;
+#else
+shared LightInstance waterTransmitLights[WATER_REFLECT_LAMP_SLOTS];
+shared int waterTransmitCount;
+shared uint waterTransmitHands;
+shared uint waterTransmitPacked;
+shared float waterTransmitAirGap[WATER_REFLECT_LAMP_SLOTS];
+shared WaterColumn waterTransmitColumn;
+shared vec2 waterTransmitGradient;
+const uint WATER_TRANSMIT_SIDE = uint(WATER_REFLECT_PHOTONS) / CAUSTIC_POINT_GRID_DIVISOR;
+const uint WATER_TRANSMIT_LANES = WATER_TRANSMIT_SIDE * WATER_TRANSMIT_SIDE;
+shared vec3 waterFlatRays[WATER_TRANSMIT_LANES];
 #endif
 shared uint waterSourceCode;
 shared uint waterNearCount;
 shared uint waterSourceCount;
 shared int waterNearEnd;
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0 && !defined WATER_TRANSMIT_PASS
 shared int waterFarEnd;
 #endif
-shared uint waterReflectSeen;
-shared uint waterReflectShelter;
-shared float waterReflectCloud;
 shared WaterSea waterReflectSea;
+#ifdef WATER_TRANSMIT_PASS
+shared vec4 waterReflectRays[WATER_TRANSMIT_LANES];
+#else
 shared vec4 waterReflectRays[256];
+#endif
+
+uint waterSourceRingCount(int ring) {
+#ifdef WATER_TRANSMIT_PASS
+    return lightBins.waterTransmitList[WATER_TRANSMIT_RING_START + ring];
+#else
+    return lightBins.waterReflectList[WATER_REFLECT_RING_START + ring];
+#endif
+}
 
 uint boundWaterSources(int first, int end, uint budget, out int cutoff) {
     uint used = 0u;
     for (cutoff = first; cutoff < end; cutoff++) {
-        uint count = lightBins.waterReflectList[WATER_REFLECT_RING_START + cutoff];
+        uint count = waterSourceRingCount(cutoff);
         // 容量の境目に入った帯を丸ごと外し、実行順で隣の水面と入れ替わらないようにする
         if (used + count > budget) break;
         used += count;
@@ -147,23 +186,30 @@ uint boundWaterSources(int first, int end, uint budget, out int cutoff) {
 
 void selectWaterSource(uint index) {
     int ring = 0;
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0 && !defined WATER_TRANSMIT_PASS
     if (index >= waterNearCount) {
         index -= waterNearCount;
         ring = WATER_REFLECT_RANGE;
     }
 #endif
-    uint count = lightBins.waterReflectList[WATER_REFLECT_RING_START + ring];
+    uint count = waterSourceRingCount(ring);
     while (index >= count) {
         index -= count;
-        count = lightBins.waterReflectList[WATER_REFLECT_RING_START + ++ring];
+        count = waterSourceRingCount(++ring);
     }
+#ifdef WATER_TRANSMIT_PASS
+    uint start = uint(WATER_TRANSMIT_LIST_START + ring * WATER_REFLECT_CELLS * 2) + index * 2u;
+    waterSourceCode = lightBins.waterTransmitList[start];
+    waterTransmitPacked = lightBins.waterTransmitList[start + 1u];
+#else
     uint start = uint(WATER_REFLECT_LIST_START + ring * WATER_REFLECT_CELLS);
     waterSourceCode = lightBins.waterReflectList[start + index];
     waterReflectSeen = 0u;
     waterReflectShelter = 0u;
+#endif
 }
 
+#ifndef WATER_TRANSMIT_PASS
 void probeWaterSource(ivec3 cell, vec3 center, uint lane, bool sunActive) {
     vec2 corner = lane == 0u ? vec2(0.0) : vec2((lane & 1u) == 0u ? -1.0 : 1.0, lane < 3u ? -1.0 : 1.0);
 #ifdef WATER_REFLECT_SUN
@@ -291,6 +337,135 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
     causticDeposit(hv, hn, axis, xu, xv, e, -r, 2.0 * discRadius * path, seed CAUSTIC_LOD_ARG);
 }
 
+#else
+// 平面屈折と同じ立体角から見かけの距離を得て、逆二乗とは異なる直接光の減衰にそろえる
+float waterTransmitFalloff(float airHeight, float depth, float cosA, float cosW, float range) {
+    float invQ = cosA / (WATER_IOR * cosW);
+    float span = airHeight + depth * invQ;
+    float deriv = airHeight + depth * sqr(WATER_IOR) * invQ * invQ * invQ;
+    float distance2 = (span * deriv * WATER_IOR) / (cosA * cosA * invQ);
+    return lightFalloff(sqrt(distance2), range) * distance2;
+}
+
+void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
+    const uint side = WATER_TRANSMIT_SIDE;
+    const float stepUv = 1.0 / float(side);
+    uint lane = gl_LocalInvocationIndex;
+    uvec2 pi = gl_LocalInvocationID.xy;
+    LightInstance lamp = waterTransmitLights[s];
+    vec2 uv = (vec2(pi) + 0.5) * stepUv;
+    float surface = playerToVoxel(vec3(0.0, waterTransmitColumn.surface, 0.0)).y;
+    vec3 o = vec3(float(cell.x) + uv.x, surface, float(cell.z) + uv.y);
+    vec3 delta = o - lamp.posRadius.xyz;
+    float inFlat = length(delta);
+    vec3 incidentFlat = delta / inFlat;
+    vec3 flatRay = waterTransmitDirection(incidentFlat, WATER_REFLECT_UP);
+    waterFlatRays[lane] = flatRay;
+    vec3 ray = flatRay;
+    vec3 n = WATER_REFLECT_UP;
+    vec3 incidence = incidentFlat;
+    float height = 0.0;
+    float dist = inFlat;
+    if (flatRay.y > REFLECTOR_MIN_COS && inFlat < lamp.posRadius.w) {
+        vec2 pos = vec2((getCameraBlock() - VOXEL_HALF + cell).xz) + uv;
+        vec3 wave = waterChoppy(waterWaveSum(waterReflectSea, pos, 0, WATER_LAYERS, 0.0));
+        vec2 g = wave.yz;
+        if (biome_precipitation == 1) g += rainRipples(pos, rainStrength * waterTransmitColumn.sky);
+        g += waterTransmitGradient;
+        n = normalize(vec3(-g.x, 1.0, -g.y));
+        height = wave.x + dot(waterTransmitGradient, uv - step(vec2(0.0), waterTransmitGradient));
+        delta.y += height;
+        dist = length(delta);
+        incidence = delta / max(dist, 1e-4);
+        ray = waterTransmitDirection(incidence, n);
+    }
+    waterReflectRays[lane] = vec4(ray, height);
+    barrier();
+    if (flatRay.y <= REFLECTOR_MIN_COS || inFlat >= lamp.posRadius.w || (n == WATER_REFLECT_UP && height == 0.0)) return;
+    float maxPath = min(float(WATER_REFLECT_DISTANCE), lamp.posRadius.w - dist);
+    if (maxPath <= 0.0) return;
+    float skipEnd;
+    bool hand = ((waterTransmitHands >> uint(s)) & 1u) != 0u;
+    uint flags = reflectorLampTraceFlags(lamp, hand, skipEnd);
+    // 水の吸収は実距離で評価するので、ボクセルの水のセルでは重ねない
+    vec3 incident = lamp.colorSize.rgb * lightOneSidedGate(lamp, o) * traceVisibilityNear(o, lamp.posRadius.xyz, flags, 0.5, 0.0, skipEnd, true);
+    if (maxOf(incident) <= 0.0) return;
+    int su = pi.x == side - 1u ? -1 : 1;
+    int sv = pi.y == side - 1u ? -1 : 1;
+    int iu = int(lane) + su;
+    int iv = int(lane) + sv * int(side);
+    float depth = o.y - lamp.posRadius.y;
+    for (int k = 0; k < 2; k++) {
+        bool straight = k == 0;
+        vec3 r = straight ? flatRay : ray;
+        float cosI = straight ? incidentFlat.y : dot(incidence, n);
+        if (r.y <= REFLECTOR_MIN_COS || cosI <= 0.0) continue;
+        float h = straight ? 0.0 : height;
+        vec3 origin = o + vec3(0.0, h, 0.0);
+        vec3 hv, hn, transmit;
+        int id;
+        if (!traceVoxelRayWithVisibility(origin + REFLECTOR_FACE_OFFSET * r, r, maxPath, flags, transmit, hv, hn, id)) continue;
+        int axis = reflectorCausticAxis(hn);
+        if (axis < 0 || !reflectorCausticFullBlock(id)) continue;
+        float path = length(hv - origin);
+        float inPath = straight ? inFlat : dist;
+        float wetPath = waterLampAbsorptionLength(inPath, waterTransmitAirGap[s], fract(lamp.posRadius.xz), straight ? incidentFlat : incidence);
+        float fade = (1.0 - smoothstep(float(WATER_REFLECT_DISTANCE) - WATER_REFLECT_FADE, float(WATER_REFLECT_DISTANCE), path))
+                   * voxelEdgeFade(hv, REFLECTOR_VOLUME_FADE) * weight;
+        float rangeGain = waterTransmitFalloff(max(hv.y - o.y, WATER_LAMP_SURFACE_EPS), depth, flatRay.y, incidentFlat.y, lamp.posRadius.w);
+        float fresnel = 1.0 - fresnelDielectric(cosI, 1.0 / WATER_IOR);
+        float area = sqr(stepUv / max(inPath, WATER_REFLECT_LAMP_NEAR)) / (straight ? 1.0 : n.y);
+        vec3 e = incident * transmit * exp(-waterExtinction() * wetPath) * (cosI * fresnel * area * rangeGain * fade * getExposure());
+        vec4 ru = straight ? vec4(waterFlatRays[iu], 0.0) : waterReflectRays[iu];
+        vec4 rv = straight ? vec4(waterFlatRays[iv], 0.0) : waterReflectRays[iv];
+        vec3 xu = causticOnPlane(o + vec3(float(su) * stepUv, ru.w, 0.0), ru.y > 0.0 ? ru.xyz : r, axis, hv[axis]);
+        vec3 xv = causticOnPlane(o + vec3(0.0, rv.w, float(sv) * stepUv), rv.y > 0.0 ? rv.xyz : r, axis, hv[axis]);
+        float discWidth = 2.0 * path * lightSourceSize(lamp) / max(dist, WATER_REFLECT_LAMP_NEAR);
+        causticDeposit(hv, hn, axis, hv + float(su) * (xu - hv), hv + float(sv) * (xv - hv), e, -r, discWidth, straight, false);
+    }
+}
+#endif
+
+#ifdef WATER_TRANSMIT_PASS
+void emitWaterSource(uint index) {
+    uint lane = gl_LocalInvocationIndex;
+    if (lane == 0u) selectWaterSource(index);
+    barrier();
+    uint code = waterSourceCode;
+    ivec3 cell = waterReflectSourceCell(code);
+    if (lane == 0u) {
+        waterTransmitColumn = waterTransmitSurface(cell, ivec2(0));
+        int bin = lightBinIndex(cell);
+        waterTransmitCount = 0;
+        waterTransmitHands = 0u;
+        uint binSlots = waterTransmitPacked;
+        for (; binSlots != 0u; binSlots >>= WATER_TRANSMIT_BIN_SHIFT) {
+            waterTransmitLights[waterTransmitCount++] = lightBinLight(bin, (binSlots & 255u) - 1u);
+        }
+        for (int j = 0; j < REFLECTOR_HANDS; j++) {
+            if ((code & (1u << (WATER_TRANSMIT_HAND_SHIFT + j))) == 0u) continue;
+            waterTransmitHands |= 1u << uint(waterTransmitCount);
+            waterTransmitLights[waterTransmitCount++] = reflectorHandLight(j == 0);
+        }
+        for (int j = 0; j < waterTransmitCount; j++) {
+            waterLampSourceColumn(voxelToPlayer(waterTransmitLights[j].posRadius.xyz), waterTransmitAirGap[j]);
+        }
+        waterReflectSea = waterSeaState(waterTransmitColumn.sky);
+        waterTransmitGradient = vec2(0.0);
+        if (((readVoxelBlock(cell) >> 12u) & 15u) == VOXEL_WATER_FLOWING) {
+            waterTransmitGradient = vec2(waterTransmitSlope(cell, ivec2(1, 0), waterTransmitColumn.surface),
+                                         waterTransmitSlope(cell, ivec2(0, 1), waterTransmitColumn.surface));
+        }
+    }
+    barrier();
+    float distance = reflectorCausticSourceDistance(cell);
+    float weight = (1.0 - smoothstep(max(float(waterNearEnd) - WATER_REFLECT_FADE, 0.0), float(waterNearEnd), distance)) * waterTransmitColumn.weight;
+    for (int s = 0; s < waterTransmitCount; s++) {
+        emitWaterTransmitGrid(cell, s, weight);
+        barrier();
+    }
+}
+#else
 void emitWaterSource(uint index, LightSample sun) {
     uint lane = gl_LocalInvocationIndex;
     if (lane == 0u) selectWaterSource(index);
@@ -351,31 +526,49 @@ void emitWaterSource(uint index, LightSample sun) {
 #endif
 }
 #endif
+#endif
 
 void main() {
-#ifdef WATER_REFLECT
+#ifdef WATER_CAUSTIC_EMIT
+#ifdef WATER_TRANSMIT_PASS
+    uint candidates = lightBins.waterTransmitList[WATER_TRANSMIT_COUNT];
+#else
     uint candidates = lightBins.waterReflectList[WATER_REFLECT_COUNT];
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     candidates += lightBins.waterReflectList[WATER_REFLECT_FAR_COUNT];
+    #endif
 #endif
     if (gl_WorkGroupID.z >= candidates) return;
+#ifndef WATER_TRANSMIT_PASS
     LightSample sun = noLight();
 #ifdef WATER_REFLECT_SUN
     sun = getCelestialLight();
+#endif
 #endif
     if (gl_LocalInvocationIndex == 0u) {
         uint budget = uint(WATER_REFLECT_CELLS);
         waterNearCount = boundWaterSources(0, WATER_REFLECT_RANGE, budget, waterNearEnd);
         waterSourceCount = waterNearCount;
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0 && !defined WATER_TRANSMIT_PASS
         // 遠景は近景で使わなかったセル枠を使い、別枠で光子の上限を倍にしない
         waterSourceCount += boundWaterSources(WATER_REFLECT_RANGE, WATER_REFLECT_RANGE_END, budget - waterNearCount, waterFarEnd);
 #endif
     }
     barrier();
+#ifdef WATER_TRANSMIT_PASS
+    if (gl_WorkGroupID.z >= waterSourceCount) return;
+    glassCausticClearSplats(WATER_TRANSMIT_LANES);
+#endif
     for (uint index = gl_WorkGroupID.z; index < waterSourceCount; index += gl_NumWorkGroups.z) {
+#ifdef WATER_TRANSMIT_PASS
+        emitWaterSource(index);
+#else
         emitWaterSource(index, sun);
+#endif
         barrier();
     }
+#ifdef WATER_TRANSMIT_PASS
+    glassCausticFlushSplats(WATER_TRANSMIT_LANES);
+#endif
 #endif
 }

@@ -18,7 +18,7 @@ int causticLitFace(vec3 L, int litIndex, bool directional) {
     int face = -1;
     int lit = 0;
     int faces = directional ? 5 : 6;
-    float threshold = directional ? GLASS_CAUSTIC_MIN_COS : 0.5;
+    float threshold = directional ? CAUSTIC_TRANSMISSION_MIN_COS : 0.5;
     for (int f = 0; f < faces; f++) {
         if (dot(glassCausticFaceNormal(f), L) <= threshold) continue;
         if (lit == litIndex) {
@@ -39,9 +39,11 @@ float causticIncidentVisibility(vec3 entryPoint) {
     vec3 player = voxelToPlayer(entryPoint);
     return glassEntrySunVisibility(player) * getCloudShadow(player);
 }
+#endif
 
+#ifdef CAUSTIC_TRANSMISSION
 // 隣のセルで補間するときにだけビンをまたぐので、面に沿った端のセルでは隣のビンにも印を付ける
-void markCausticTile(ivec3 cell, int axis) {
+void markTransmissionCausticTile(ivec3 cell, int axis) {
     ivec3 pad = ivec3(notEqual(ivec3(0, 1, 2), ivec3(axis)));
     ivec3 first = max(cell - pad, ivec3(0)) / REFLECTOR_NEAR_BIN;
     ivec3 last = min((cell + pad) / REFLECTOR_NEAR_BIN, REFLECTOR_NEAR_GRID - 1);
@@ -56,14 +58,19 @@ void markCausticTile(ivec3 cell, int axis) {
 }
 
 // 受ける面の枠を探し、無ければ空きを取る。取れなければ -1
-int causticClaim(ivec3 cell, int axis, bool positive) {
+int claimTransmissionCausticTile(ivec3 cell, int axis, bool positive, uint level) {
     if (!isInVoxelVolume(cell)) return -1;
     uint key = reflectorCausticKey(cell, axis, positive);
     for (int i = 0; i < GLASS_CAUSTIC_SLOTS; i++) {
         int slot = glassCausticProbe(key, i);
-        uint prev = atomicCompSwap(lightBins.causticTiles[GLASS_CAUSTIC_KEYS + slot], 0u, key);
-        if (prev == 0u) markCausticTile(cell, axis);
-        if (prev == 0u || prev == key) return glassCausticBase(slot);
+        int address = GLASS_CAUSTIC_KEYS + slot;
+        uint prev = lightBins.causticTiles[address];
+        if (prev == 0u) prev = atomicCompSwap(lightBins.causticTiles[address], 0u, key | level);
+        if (prev == 0u) markTransmissionCausticTile(cell, axis);
+        else if ((prev & GLASS_CAUSTIC_KEY_MASK) == key) {
+            if ((prev & level) == 0u) atomicOr(lightBins.causticTiles[address], level);
+        } else continue;
+        return glassCausticBase(slot);
     }
     atomicOr(lightBins.causticList[GLASS_CAUSTIC_OVERFLOW], 1u);
     return -1;
@@ -77,7 +84,7 @@ void glassCausticAddRgb(int index, uvec3 delta) {
     if (delta.b != 0u) atomicAdd(lightBins.causticTiles[index + 2], delta.b);
 }
 
-#ifdef GLASS_CAUSTIC_LAMPS
+#ifdef CAUSTIC_TRANSMISSION_LAMPS
 const uint GLASS_LAMP_SPLAT_SLOTS = 512u;
 const uint GLASS_LAMP_SPLAT_PROBES = 4u;
 shared uvec4 glassLampSplat[GLASS_LAMP_SPLAT_SLOTS];
@@ -125,12 +132,12 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
     int ua = (axis + 1) % 3;
     int va = (axis + 2) % 3;
     vec2 hit = vec2(hv[ua], hv[va]);
-    vec2 slope = vec2(toLight[ua], toLight[va]) / max(abs(toLight[axis]), GLASS_CAUSTIC_MIN_COS);
+    vec2 slope = vec2(toLight[ua], toLight[va]) / max(abs(toLight[axis]), CAUSTIC_TRANSMISSION_MIN_COS);
     CausticFootprint footprint = causticFootprint(vec2(xu[ua], xu[va]) - hit, vec2(xv[ua], xv[va]) - hit, slope, discWidth);
     bool coarse = max(footprint.width.x, footprint.width.y) * 16.0 > CAUSTIC_FINE_MAX;
     int size = coarse ? 4 : 16;
     int offset = coarse ? GLASS_CAUSTIC_COARSE : 0;
-#ifdef GLASS_CAUSTIC_LAMPS
+#if defined CAUSTIC_TRANSMISSION_LAMPS && defined GLASS_CAUSTIC
     if (!directional) offset += GLASS_CAUSTIC_RGB_WORDS;
 #endif
     CausticRaster raster = causticRaster(footprint, hit - vec2(cell[ua], cell[va]), float(size));
@@ -154,7 +161,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
                                                   !reflectorCausticFullBlock(causticBlockId(tc + ivec3(hn))));
             if (!samePlane) continue;
             ivec2 start = tile * size;
-            int base = causticClaim(tc, axis, positive);
+            int base = claimTransmissionCausticTile(tc, axis, positive, coarse ? GLASS_CAUSTIC_COARSE_BIT : GLASS_CAUSTIC_FINE_BIT);
             if (base < 0) continue;
             ivec2 first = max(i0, start);
             ivec2 last = min(i1, start + size - 1);
@@ -170,7 +177,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
                     ivec2 t = ivec2(i, j) - start;
                     int idx = base + offset + (t.y * size + t.x) * 3;
                     uvec3 delta = subtract ? uvec3(0u) - v : v;
-#ifdef GLASS_CAUSTIC_LAMPS
+#ifdef CAUSTIC_TRANSMISSION_LAMPS
                     if (!directional) glassCausticAddLamp(idx, delta);
                     else
 #endif

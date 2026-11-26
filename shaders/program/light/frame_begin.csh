@@ -121,7 +121,7 @@ void clearCausticPages() {
 }
 #endif
 
-#ifdef GLASS_CAUSTIC
+#ifdef CAUSTIC_TRANSMISSION
 // 1 タイルを 32 レーンで受け持つ。前フレームのキーを共有して、空きタイルには触らない
 const uint GLASS_CLEAR_LANES = 32u;
 const uint GLASS_CLEAR_TILES = 256u / GLASS_CLEAR_LANES;
@@ -175,6 +175,9 @@ void main() {
     if (i < uint(WATER_REFLECT_LIST_START)) lightBins.waterReflectList[i] = 0u;
     if (i < uint(WATER_REFLECT_MASK_WORDS)) lightBins.waterReflectList[uint(WATER_REFLECT_MASK_START) + i] = 0u;
 #endif
+#ifdef WATER_TRANSMIT_LAMPS
+    if (i < uint(WATER_TRANSMIT_LIST_START)) lightBins.waterTransmitList[i] = 0u;
+#endif
 #ifdef WATER_LIGHT_COLUMNS
     int layer = frameCounter & 1;
     if (i == 0u) lightBins.waterColumnTop[layer] = 0u;
@@ -191,7 +194,7 @@ void main() {
     clearCausticPages();
 #endif
 #endif
-#ifdef GLASS_CAUSTIC
+#ifdef CAUSTIC_TRANSMISSION
     if (i < uint(GLASS_CAUSTIC_LIST_START - GLASS_CAUSTIC_LIST_BASE)) lightBins.causticList[uint(GLASS_CAUSTIC_LIST_BASE) + i] = 0u;
     clearGlassTiles();
 #endif
