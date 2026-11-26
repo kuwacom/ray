@@ -6,6 +6,7 @@
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_GLOBAL_LIGHTS_WRITE
+#define SSBO_FRAME_DATA_WRITE
 // 近くに反射体があるビンの印 (lib/light/reflector_near.glsl)
 #define SSBO_LIGHT_BINS_WRITE
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
@@ -25,6 +26,7 @@
 //@include "/lib/surface/water_reflect_source.glsl"
 //@include "/lib/light/glass_sprite.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
+//@include "/lib/surface/visible_emission.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -80,6 +82,7 @@
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/light/water_lamp.glsl"
+#include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
@@ -199,7 +202,7 @@ float lightCullDistance(vec3 voxelPos, float range) {
 #endif
 }
 
-void registerLight(vec3 voxelPos, float range, vec3 emission, float power, float size, bool isBlock) {
+void registerLight(vec3 voxelPos, float range, vec3 emission, float power, float size, bool isBlock, int reflectionLight, vec4 reflectionColor) {
 #if LIGHT_CULL_MODE != 0
     float cullDist = lightCullDistance(voxelPos, range);
     int bucket = min(int(cullDist / LIGHT_CULL_WIDTH), LIGHT_CULL_BUCKETS - 1);
@@ -226,6 +229,17 @@ void registerLight(vec3 voxelPos, float range, vec3 emission, float power, float
     globalLights.lights[slot].posRadius = vec4(voxelPos, range);
     globalLights.lights[slot].colorSize = vec4(emission, size);
     globalLights.lightPower[slot] = power;
+#if REFLECTIONS >= 2 && defined ENTITY_LIGHTS
+    if (reflectionLight != LIGHT_NONE && distance(voxelPos, playerToVoxel(vec3(0.0))) < REFLECT_LIGHT_RECEIVER_RANGE + REFLECT_LIGHT_RANGE) {
+        uint imageSlot = atomicAdd(frameData.entityReflectionCount, 1u);
+        // 形を登録できた光源だけ旧ローブを外す
+        if (imageSlot < uint(ENTITY_REFLECTION_MAX)) {
+            frameData.entityReflection[imageSlot] = vec4(voxelPos, float(reflectionLight));
+            frameData.entityReflectionColor[imageSlot] = reflectionColor;
+            atomicOr(frameData.entityReflectionBits[slot >> 5u], 1u << (slot & 31u));
+        }
+    }
+#endif
 }
 
 int cellRank(ivec3 c) { return c.x + c.y * VOXEL_SIZE.x + c.z * VOXEL_SIZE.x * VOXEL_SIZE.y; }
@@ -416,7 +430,7 @@ vec3 registerVoxelLight(ivec3 cell, ivec3 worldCell, uint voxelData, bool inWind
             bool anchor = ((worldCell.x | worldCell.z) & (FLUID_LIGHT_SPACING - 1)) == 0;
             if (surface && anchor && level > 0.5) {
                 registerLight(vec3(cell) + d.shape.xyz, range * FLUID_LIGHT_RANGE_MUL,
-                    flickered * (FLUID_LIGHT_EMISSION_MUL * LAVA_DIRECT_GAIN * LAVA_LIGHT), luminance(emission) * (FLUID_LIGHT_EMISSION_MUL * LAVA_DIRECT_GAIN * LAVA_LIGHT), FLUID_LIGHT_SIZE, true);
+                    flickered * (FLUID_LIGHT_EMISSION_MUL * LAVA_DIRECT_GAIN * LAVA_LIGHT), luminance(emission) * (FLUID_LIGHT_EMISSION_MUL * LAVA_DIRECT_GAIN * LAVA_LIGHT), FLUID_LIGHT_SIZE, true, LIGHT_NONE, vec4(0.0));
             }
             emission *= LAVA_FLOOD_GAIN * LAVA_LIGHT;
         } else if (level > 0.5 && (d.info.x & LIGHT_FLAG_FLOOD_ONLY) == 0u) {
@@ -431,7 +445,7 @@ vec3 registerVoxelLight(ivec3 cell, ivec3 worldCell, uint voxelData, bool inWind
 #if REFLECTIONS >= 2
             if (inWindow && hasEmissiveReflectionShape(lightIndex, d.info.x)) power = -power;
 #endif
-            registerLight(pos, range, flickered, power, size, true);
+            registerLight(pos, range, flickered, power, size, true, LIGHT_NONE, vec4(0.0));
         }
     }
 #ifdef GENERIC_LIGHT
@@ -440,7 +454,7 @@ vec3 registerVoxelLight(ivec3 cell, ivec3 worldCell, uint voxelData, bool inWind
         float level = float(unpackVoxelEmission(voxelData));
         LightDef d = genericLightDef(level);
         emission = lightEmission(d, level);
-        registerLight(vec3(cell) + d.shape.xyz, lightRange(d, level), emission, luminance(emission), d.shape.w, true);
+        registerLight(vec3(cell) + d.shape.xyz, lightRange(d, level), emission, luminance(emission), d.shape.w, true, LIGHT_NONE, vec4(0.0));
     }
 #endif
     return emission;
@@ -505,11 +519,24 @@ void main() {
     // エンティティ光源 (地形に同じ光源がある時は二重に数えない)
     uint emitKey = imageLoad(voxelEmitImg, cell).r;
     if (emitKey != 0u && lightIndex == LIGHT_NONE && isEntityLightRepresentative(cell, emitKey)) {
-        LightDef d = getLightDef(int(emitKey & 255u));
+        int entityLight = int(emitKey & 255u);
+        LightDef d = getLightDef(entityLight);
         float level = float((emitKey >> 8u) & 15u);
         vec3 e = lightEmission(d, level);
         // floodfill だけの光源 (電気の渦) は直接光の影のレイを足さない
-        if ((d.info.x & LIGHT_FLAG_FLOOD_ONLY) == 0u) registerLight(entityLightCentroid(cell, emitKey), lightRange(d, level), e * lightFlicker(d.params.y, uvec3(worldCell + 0x8000)), luminance(e), d.shape.w, false);
+        if ((d.info.x & LIGHT_FLAG_FLOOD_ONLY) == 0u) {
+            int reflectionLight = LIGHT_NONE;
+            vec4 reflectionColor = vec4(0.0);
+        #if REFLECTIONS >= 2 && defined ENTITY_LIGHTS
+            if (hasEntityReflectionShape(entityLight, d.info.x)) {
+                reflectionLight = entityLight;
+                float gain = entityLight < LIGHT_ENTITY_BLAZE ? emissionKindGain(d.info.x) : level / d.params.z;
+                reflectionColor = vec4(d.color.rgb, gain);
+            }
+        #endif
+            registerLight(entityLightCentroid(cell, emitKey), lightRange(d, level),
+                e * lightFlicker(d.params.y, uvec3(worldCell + 0x8000)), luminance(e), d.shape.w, false, reflectionLight, reflectionColor);
+        }
         emission = max(emission, e);
     }
 
@@ -519,7 +546,7 @@ void main() {
         vec3 p = playerToVoxel(lightningBoltPosition.xyz + vec3(0.0, LIGHTNING_HEIGHT, 0.0));
         if (isInVoxelVolume(p)) {
             LightDef d = getLightDef(LIGHT_ENTITY_LIGHTNING);
-            registerLight(p, lightRange(d, LIGHT_LEVEL_MAX) * LIGHTNING_RANGE_MUL, lightEmission(d, LIGHT_LEVEL_MAX), luminance(lightEmission(d, LIGHT_LEVEL_MAX)), d.shape.w, false);
+            registerLight(p, lightRange(d, LIGHT_LEVEL_MAX) * LIGHTNING_RANGE_MUL, lightEmission(d, LIGHT_LEVEL_MAX), luminance(lightEmission(d, LIGHT_LEVEL_MAX)), d.shape.w, false, LIGHT_NONE, vec4(0.0));
         }
     }
 #endif

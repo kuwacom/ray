@@ -464,9 +464,7 @@ bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, fl
 
 #if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
 // 色はバニラの各モデル面のアルベド x 発光推定の平均。照明用の色や減衰は像の放射輝度に使わない
-vec3 emissiveShapeRadiance(int id, uint part, vec3 local, vec3 normal, vec3 albedo) {
-    int light = getBlockLightIndex(id);
-    LightDef def = getLightDef(light);
+vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 local, vec3 normal, vec3 albedo) {
     uint flags = def.info.x;
     vec3 glow = vec3(0.0);
     if (part == REFLECT_LIGHT_BOX) {
@@ -513,6 +511,160 @@ vec3 emissiveShapeRadiance(int id, uint part, vec3 local, vec3 normal, vec3 albe
     }
     return (albedo * 0.01 + glow * emissionKindGain(flags) * EMISSION_STRENGTH) * getVisibleEmissionLuminance();
 }
+
+// アイテムの表示はブロックを置いた時より小さく、光源の中心もモデルの原点とは異なる
+const float REFLECT_ITEM_SCALE = 0.5;
+
+bool reflectedItemHit(int light, vec3 origin, vec3 direction, mat3 basis, vec4 sourceColor, inout float t, out vec3 radiance) {
+    bool rod = light == LIGHT_END_ROD;
+    bool torch = light >= LIGHT_TORCH && light <= LIGHT_COPPER_TORCH;
+    bool lantern = light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN;
+    bool cube = !rod && !torch && !lantern;
+    float pivotY = rod || cube ? 0.5 : torch ? 5.0 / 16.0 : 3.5 / 16.0;
+    vec3 ro = origin * basis / REFLECT_ITEM_SCALE + vec3(0.5, pivotY, 0.5);
+    vec3 rd = direction * basis / REFLECT_ITEM_SCALE;
+    vec3 invDir = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(rd, vec3(0.0))) / max(abs(rd), vec3(1e-7));
+    vec3 n = vec3(0.0);
+    float hit = t;
+    uint part = REFLECT_LIGHT_NONE;
+    int pieces = rod || lantern ? 2 : 1;
+    for (int i = 0; i < pieces; i++) {
+        bool frame = i != 0;
+        vec3 lo = cube ? vec3(0.0) : rod ? (frame ? ROD_BASE_MIN : ROD_CORE_MIN)
+            : torch ? TORCH_MIN : (frame ? LANTERN_CAP_MIN : LANTERN_BODY_MIN);
+        vec3 hi = cube ? vec3(16.0) : rod ? (frame ? ROD_BASE_MAX : ROD_CORE_MAX)
+            : torch ? TORCH_MAX : (frame ? LANTERN_CAP_MAX : LANTERN_BODY_MAX);
+        vec3 sn;
+        if (emissiveBoxHit(ro, invDir, lo, hi, 0.0, hit, sn)) {
+            part = cube ? REFLECT_LIGHT_BOX : frame ? REFLECT_LIGHT_FRAME : REFLECT_LIGHT_BODY;
+            n = sn;
+        }
+    }
+    if (part == REFLECT_LIGHT_NONE) return false;
+    t = hit;
+    vec3 local = ro + rd * hit - 0.5;
+    vec3 glow = vec3(0.0);
+    if (cube) {
+        glow = light == LIGHT_SEA_LANTERN ? vec3(0.444, 0.524, 0.483) : sourceColor.rgb * 0.65;
+    } else if (part == REFLECT_LIGHT_BODY) {
+        if (light == LIGHT_END_ROD) glow = vec3(0.974, 0.898, 0.781);
+        else if (light <= LIGHT_COPPER_TORCH) {
+            if (local.y + 0.5 >= 6.0 * REFLECT_MODEL_UNIT) glow = light == LIGHT_TORCH ? vec3(0.506, 0.374, 0.165) : sourceColor.rgb * 0.5;
+        } else {
+            float u = abs(n.x) > 0.5 ? local.z : local.x;
+            float height = local.y + 0.5;
+            if (abs(n.y) < 0.5 && abs(u) <= 2.0 * REFLECT_MODEL_UNIT && height >= REFLECT_MODEL_UNIT && height <= 6.0 * REFLECT_MODEL_UNIT) {
+                glow = light == LIGHT_LANTERN ? vec3(0.417, 0.250, 0.079) * 2.1
+                    : light == LIGHT_SOUL_LANTERN ? vec3(0.101, 0.314, 0.327) * 2.1 : vec3(0.233, 0.297, 0.162) * 2.1;
+            }
+        }
+    }
+    radiance = vec3(0.22, 0.12, 0.05) * 0.01 + glow * sourceColor.a;
+    return true;
+}
+
+bool reflectedEntityHit(int light, vec3 ro, vec3 rd, inout float t, out vec3 colorScale) {
+    vec3 invDir = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(rd, vec3(0.0))) / max(abs(rd), vec3(1e-7));
+    colorScale = vec3(1.0);
+    bool blaze = light == LIGHT_ENTITY_BLAZE;
+    bool squid = light == LIGHT_ENTITY_GLOW_SQUID;
+    bool flame = light == LIGHT_ENTITY_FLAME;
+    int pieces = blaze ? 7 : squid ? 5 : flame ? 2 : 1;
+    bool found = false;
+    // 箱の交差を形ごとに展開すると、極限の反射 compute が局所メモリへ落ちる
+    for (int i = 0; i < pieces; i++) {
+        vec3 center = vec3(0.0);
+        vec3 halfSize = vec3(0.14);
+        if (blaze) {
+            // 胴を囲む棒が頭と別に見えるように、棒の間は空ける
+            float angle = float(i - 1) * (TAU / 6.0) + frameTimeCounter;
+            center = i == 0 ? vec3(0.0, 0.48, 0.0) : vec3(cos(angle) * 0.43, i < 4 ? 0.03 : -0.38, sin(angle) * 0.43);
+            halfSize = i == 0 ? vec3(0.24) : vec3(0.057, 0.32, 0.057);
+        } else if (squid) {
+            int arm = i - 1;
+            vec2 offset = vec2((arm & 1) == 0 ? -0.19 : 0.19, arm < 2 ? -0.18 : 0.18);
+            center = i == 0 ? vec3(0.0, 0.16, 0.0) : vec3(offset.x, -0.28, offset.y);
+            halfSize = i == 0 ? vec3(0.32, 0.27, 0.29) : vec3(0.065, 0.27, 0.065);
+        } else if (flame) {
+            center = i == 0 ? vec3(0.0, -0.18, 0.0) : vec3(-0.09, 0.35, 0.06);
+            halfSize = i == 0 ? vec3(0.29, 0.43, 0.29) : vec3(0.14, 0.33, 0.16);
+        } else if (light == LIGHT_ENTITY_MAGMA_CUBE || light == LIGHT_ENTITY_TNT || light == LIGHT_ENTITY_END_CRYSTAL) halfSize = vec3(0.48);
+        else if (light == LIGHT_ENTITY_TNT_MINECART) halfSize = vec3(0.49, 0.31, 0.35);
+        else if (light == LIGHT_ENTITY_CREEPER) halfSize = vec3(0.26, 0.72, 0.22);
+        else if (light == LIGHT_ENTITY_ALLAY) halfSize = vec3(0.17, 0.28, 0.14);
+        else if (light == LIGHT_ENTITY_SPECTRAL_ARROW || light == LIGHT_ENTITY_FIREWORK) halfSize = vec3(0.052, 0.23, 0.052);
+        else if (light == LIGHT_ENTITY_FIREBALL || light == LIGHT_ENTITY_DRAGON_FIREBALL) halfSize = vec3(0.23);
+        vec3 n;
+        if (emissiveBoxHit(ro - center, invDir, -halfSize / REFLECT_MODEL_UNIT, halfSize / REFLECT_MODEL_UNIT, 0.0, t, n)) {
+            colorScale = flame && i == 1 ? vec3(0.85, 0.57, 0.42) : vec3(1.0);
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool dynamicReflectionAvailable() {
+    bool available = false;
+#ifdef HAND_LIGHT
+    available = frameData.handReflection[0].w > 0.0 || frameData.handReflection[1].w > 0.0;
+#endif
+#ifdef ENTITY_LIGHTS
+    available = available || frameData.entityReflectionCount != 0u;
+#endif
+    return available;
+}
+
+vec4 traceDynamicReflection(vec3 originPlayer, vec3 originVoxel, vec3 dir, inout float t) {
+    vec4 result = vec4(0.0);
+#ifdef HAND_LIGHT
+    const uint hands = 2u;
+#else
+    const uint hands = 0u;
+#endif
+#ifdef ENTITY_LIGHTS
+    uint count = min(frameData.entityReflectionCount, uint(ENTITY_REFLECTION_MAX)) + hands;
+#else
+    const uint count = hands;
+#endif
+    for (uint i = 0u; i < count; i++) {
+        bool hand = i < hands;
+        vec4 source = vec4(0.0);
+#ifdef HAND_LIGHT
+        if (hand) source = frameData.handReflection[i];
+#endif
+#ifdef ENTITY_LIGHTS
+        if (!hand) source = frameData.entityReflection[i - hands];
+#endif
+        if (source.w <= 0.0) continue;
+        vec3 delta = source.xyz - (hand ? originPlayer : originVoxel);
+        float along = dot(delta, dir);
+        const float ENTITY_IMAGE_BOUND = 0.85;
+        float bound = hand ? REFLECT_ITEM_SCALE : ENTITY_IMAGE_BOUND;
+        if (along <= 0.0 || along > t + bound || dot(delta, delta) - along * along > sqr(bound)) continue;
+        float weight = emissiveReflectionOwnership(length(delta));
+        if (weight <= 0.0) continue;
+        vec4 sourceColor = vec4(0.0);
+        mat3 basis = mat3(1.0);
+#ifdef HAND_LIGHT
+        if (hand) {
+            sourceColor = frameData.handReflectionColor[i];
+            basis = frameData.handReflectionBasis[i];
+        }
+#endif
+#ifdef ENTITY_LIGHTS
+        if (!hand) sourceColor = frameData.entityReflectionColor[i - hands];
+#endif
+        int light = int(source.w);
+        vec3 color;
+        if (light < LIGHT_ENTITY_BLAZE) {
+            if (reflectedItemHit(light, -delta, dir, basis, sourceColor, t, color)) result = vec4(color, weight);
+        } else if (reflectedEntityHit(light, -delta, dir, t, color)) {
+            result = vec4(color * sourceColor.rgb * sourceColor.a, weight);
+        }
+    }
+    if (result.a > 0.0) result.rgb *= EMISSION_STRENGTH * getVisibleEmissionLuminance();
+    return result;
+}
 #endif
 
 // SSR が画面の発光画素に当たった時の像の倍率 (gain = emissiveImageGain)。ローブを渡す距離の外は従来どおり (ローブと二重にしない)
@@ -520,9 +672,15 @@ float emissiveHitGain(ivec2 t, float gain, float hitDist) {
     return readGBufferEmission(t) > 0.0 ? mix(1.0, gain, emissiveReflectionOwnership(hitDist)) : 1.0;
 }
 
+float emissiveScreenImageGain(ivec2 texel, float gain, float hitDist, bool placed, bool dynamicLight) {
+    // 手持ちで照らした面に対しても、設置光源の倍率の条件 (ライトマップ) は変えない
+    if (placed || (dynamicLight && isMovingEntityMaterial(readMaterialId(texel)))) return emissiveHitGain(texel, gain, hitDist);
+    return 1.0;
+}
+
 vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm, bool useSceneColor
 #if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
-        , bool emissive, bool shadeWorld, float emissiveGain, out float hitDist, out bool hitEmissive
+        , bool emissive, bool dynamicEmissive, bool shadeWorld, float emissiveGain, out float hitDist, out bool hitEmissive
 #endif
 ) {
     vec3 hitVoxel, hitNormal;
@@ -532,7 +690,18 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     uint hitPart;
     hitDist = maxDist;
     hitEmissive = false;
-    if (!traceReflectionVoxelRay(originVoxel, dir, maxDist, emissive, hitPart, hitVoxel, hitNormal, hitBlock)) return vec4(0.0);
+    float dynamicDist = min(maxDist, REFLECT_LIGHT_RANGE);
+    vec4 dynamicHit = dynamicEmissive ? traceDynamicReflection(originPlayer, originVoxel, dir, dynamicDist) : vec4(0.0);
+    if (!emissive && !shadeWorld && dynamicHit.a == 0.0) return vec4(0.0);
+    // 発光エンティティと手より前に遮るブロックがあるか、既存の 1 本で確かめる
+    float voxelLimit = dynamicHit.a > 0.0 ? dynamicDist : maxDist;
+    if (!traceReflectionVoxelRay(originVoxel, dir, voxelLimit, emissive, hitPart, hitVoxel, hitNormal, hitBlock)) {
+        if (dynamicHit.a > 0.0) {
+            hitDist = dynamicDist;
+            hitEmissive = true;
+        }
+        return vec4(dynamicHit.rgb * emissiveGain, dynamicHit.a);
+    }
     hitDist = distance(hitVoxel, originVoxel);
     hitEmissive = hitPart != REFLECT_LIGHT_NONE;
     if (!shadeWorld && !hitEmissive) return vec4(0.0);
@@ -576,21 +745,25 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     int hitMaterial = MAT_TERRAIN;
     ivec2 t;
     vec3 scenePlayer;
+    bool onScreen = voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer);
 #if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
     if (hitEmissive) {
-        float weight = emissiveReflectionOwnership(distance(vec3(hitCell) + getLightDef(getBlockLightIndex(hitBlock)).shape.xyz, originVoxel));
+        // 中心と色で同じ表を展開すると、形の増えた極限の反射 compute が打ち切りに近づく
+        int light = getBlockLightIndex(hitBlock);
+        LightDef def = getLightDef(light);
+        float weight = emissiveReflectionOwnership(distance(vec3(hitCell) + def.shape.xyz, originVoxel));
         // 細い物では同じ平面だけでは隣のブロックの画素を借り得る。セルも一致した画面色だけを使う
-        if (voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer)
+        if (onScreen
                 && all(equal(playerToVoxelCell(scenePlayer - hitNormal * VOXEL_HIT_INSET), hitCell))) {
             return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb) * (readGBufferEmission(t) > 0.0 ? emissiveGain : 1.0), weight);
         }
-        return vec4(emissiveShapeRadiance(hitBlock, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo) * emissiveGain, weight);
+        return vec4(emissiveShapeRadiance(hitBlock, light, def, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo) * emissiveGain, weight);
     }
 #endif
 #if defined TRACE_EMISSIVE_REFLECTION_ONLY && REFLECTIONS >= 2
     return vec4(0.0);
 #else
-    if (voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer)) {
+    if (onScreen) {
         if (useSceneColor) return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb), 1.0);
         albedo = srgbToLinear(texelFetch(colortex1, t, 0).rgb);
         // 空の光は当たった面のスカイライトで絞る (着色点のスカイライトだと、明るい屋外から洞窟の奥の壁に当たったレイが空に照らされる)。

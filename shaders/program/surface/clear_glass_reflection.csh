@@ -71,6 +71,7 @@
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/light/water_lamp.glsl"
+#include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_glitter.glsl"
@@ -94,7 +95,6 @@
 #include "/lib/sky/sh.glsl"
 #include "/lib/sky/sky_color.glsl"
 #include "/lib/surface/surface_lights.glsl"
-#include "/lib/surface/visible_emission.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/surface/reflection.glsl"
@@ -143,17 +143,18 @@ void main() {
     bool found = hit.w > 0.5;
     float screenLen = found ? distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), p) : fogRenderDistance();
     bool lit = (data & 1u) != 0u;
+    bool dynamicLit = dist < REFLECT_LIGHT_RECEIVER_RANGE && dynamicReflectionAvailable();
     float F = fresnelDielectric(dot(N, V), GLASS_IOR);
     float imageGain = emissiveImageGain(F);
     vec3 refl = hit.z > 0.0 ? reflectionHitRadiance(hit.xy) * hit.z : vec3(0.0);
-    if (lit && hit.z > 0.0) refl *= emissiveHitGain(ivec2(hit.xy * viewSize()), imageGain, screenLen);
+    if ((lit || dynamicLit) && hit.z > 0.0) refl *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), imageGain, screenLen, lit, dynamicLit);
     float rayLen = screenLen;
-    if (lit) {
+    if (lit || dynamicLit) {
         vec3 origin = voxelRayOrigin(p, N);
         float voxelLen;
         bool hitEmissive;
         vec4 v = traceVoxelRadiance(origin, R, min(REFLECT_LIGHT_RANGE, screenLen + REFLECT_LIGHT_SSR_TOLERANCE), sky,
-            true, true, false, imageGain, voxelLen, hitEmissive);
+            true, lit, dynamicLit, false, imageGain, voxelLen, hitEmissive);
         if (v.a > 0.0) {
             voxelLen = distance(origin + R * voxelLen, p);
             if (voxelLen <= screenLen + REFLECT_LIGHT_SSR_TOLERANCE) {

@@ -183,8 +183,9 @@ vec3 sunSpecular(vec3 N, vec3 V, float f0, float roughness, vec3 sunVis) {
 }
 
 // 手持ち光源とブロックライトの鏡面 (太陽以外の光)。L は gatherSurfaceLights の SL_HAND | SL_BLOCK_SPECULAR_TRACED
-vec3 localLightSpecular(SurfaceLights L, vec3 N, vec3 V, float f0, float roughness, bool gaussian) {
-    vec3 s = dielectricSpecular(N, V, f0, roughness, L.handMain, 1.0, 1.0, gaussian) + dielectricSpecular(N, V, f0, roughness, L.handOff, 1.0, 1.0, gaussian);
+vec3 localLightSpecular(SurfaceLights L, vec3 N, vec3 V, float f0, float roughness, bool gaussian, vec2 handScale) {
+    vec3 s = dielectricSpecular(N, V, f0, roughness, L.handMain, 1.0, 1.0, gaussian) * handScale.x
+        + dielectricSpecular(N, V, f0, roughness, L.handOff, 1.0, 1.0, gaussian) * handScale.y;
     for (int j = 0; j < L.blockSpecCount; j++) s += dielectricSpecular(N, V, f0, roughness, L.blockSpec[j], 1.0, 1.0, gaussian);
     return s * SPECULAR_BLOCK_STRENGTH;
 }

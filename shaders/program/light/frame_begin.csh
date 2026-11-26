@@ -78,6 +78,7 @@
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/light/water_lamp.glsl"
+#include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
@@ -195,6 +196,10 @@ void main() {
     clearGlassTiles();
 #endif
     clearEntityTriangles(i);
+#if REFLECTIONS >= 2 && defined ENTITY_LIGHTS
+    if (i < uint(ENTITY_REFLECTION_WORDS)) frameData.entityReflectionBits[i] = 0u;
+    if (i == 0u) frameData.entityReflectionCount = 0u;
+#endif
     // ビーコンの光線の区間は gbuffers_beaconbeam が毎フレーム登録し直す
     if (i < uint(BEACON_BEAM_MAX)) {
         frameData.beaconBeamKey[i] = 0u;

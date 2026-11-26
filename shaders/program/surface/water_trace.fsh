@@ -120,6 +120,7 @@
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/entity_light.glsl"
 #include "/lib/light/water_lamp.glsl"
+#include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
@@ -127,7 +128,6 @@
 #include "/lib/common/joint_bilateral.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/surface/surface_lights.glsl"
-#include "/lib/surface/visible_emission.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflection.glsl"
 #include "/lib/surface/composite_specular.glsl"
@@ -239,7 +239,8 @@ void main() {
     decodeTranslucentData(texelFetch(colortex5, texel, 0), nT, lmT, matT);
     vec4 translucent = texelFetch(TEX_TRANSLUCENT, texel, 0);
     outTranslucent = translucent;
-    if (!(d0 < d1 && !isHandDepth(d0) && matT == MAT_WATER)) {
+    bool water = matT == MAT_WATER;
+    if (!(d0 < d1 && !isHandDepth(d0) && (water || isReflectiveTranslucent(matT)))) {
         outRefraction = vec4(0.0);
         return;
     }
@@ -250,12 +251,22 @@ void main() {
     float dist = length(surfPlayer);
     vec3 V = -surfPlayer / max(dist, 1e-4);
     // 表裏は合成 (composite2) と同じく面の向きで決める
-    vec3 faceRef = abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
+    vec3 faceRef = !water ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
     vec3 N = dot(faceRef, V) < 0.0 ? -nT : nT;
-    vec3 floorPlayer = screenToPlayer(vec3(texcoord, d1));
     bool below = isEyeInWater == 1;
-    float eta = below ? 1.0 / WATER_IOR : WATER_IOR;
     bool side = abs(N.y) < 0.5;
+    // ガラスの PCSS もここで求め、composite2 に影マップのトレースを展開させない
+    vec3 sunVis = vec3(0.0);
+    if (!water || (!below && !side)) {
+        sunVis = surfaceSunVisibility(surfPlayer, water ? vec3(0.0, 1.0, 0.0) : N, lmT.y, dither);
+    }
+    if (!water) {
+        imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, 0.0));
+        outRefraction = vec4(0.0);
+        return;
+    }
+    vec3 floorPlayer = screenToPlayer(vec3(texcoord, d1));
+    float eta = below ? 1.0 / WATER_IOR : WATER_IOR;
     vec3 faceN = side ? waterSideFaceNormal(N) : vec3(0.0, 1.0, 0.0);
     vec3 refrDir = refract(-V, N, 1.0 / eta);
     bool refracts = dot(refrDir, refrDir) > 0.5;
@@ -508,8 +519,6 @@ void main() {
      * rgb = 内散乱・泡・波頭の透過光と太陽の照り返しに使う可視率, a = 屈折先の白飛び分の輝度
      * 側面と水中から見た面は合成が近似で決める
      */
-    vec3 sunVis = vec3(0.0);
-    if (!below && !side) sunVis = surfaceSunVisibility(surfPlayer, vec3(0.0, 1.0, 0.0), lmT.y, dither);
     imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, behindExcess));
 
 #if REFLECTIONS > 0
@@ -530,9 +539,16 @@ void main() {
             float hitLen = distance(screenToPlayer(vec3(hit.xy, texture(depthtex1, hit.xy).r)), surfPlayer);
 #if REFLECTIONS >= 2
             // 上から見た水面の近い光源の像 (合成がローブを像へ渡した面。reflection_trace.csh と同じ倍率)
-            if (!below && !side && emissiveReflectionReceiver(dist, lmT.x)) {
-                float gain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), WATER_IOR));
-                hitRadiance *= emissiveHitGain(ivec2(hit.xy * viewSize()), gain, hitLen);
+            if (!below && !side && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
+                bool placed = lmT.x > 0.0;
+                bool entities = false;
+            #ifdef ENTITY_LIGHTS
+                entities = frameData.entityReflectionCount != 0u;
+            #endif
+                if (placed || entities) {
+                    float gain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), WATER_IOR));
+                    hitRadiance *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), gain, hitLen, placed, entities);
+                }
             }
 #endif
             // 映り込みにも水面から当たりまでのフォグを掛ける (composite19 はカメラから水面までしか掛けない)

@@ -29,7 +29,7 @@
 #define TEX_TRANSLUCENT_ALPHA colortex14 // composite2 -> composite19 (r = 半透明の不透明度。ビーコンの光線が手前の半透明を掛ける)
 #define TEX_GI_AUX        colortex10  // deferred11 (永続)
 #define TEX_WATER_MIRROR  giRawSampler          // composite1 -> composite2 (image は TEX_GI_RAW と共用)
-#define TEX_WATER_SUNVIS  blockLightRawSampler  // composite1 -> composite2 (image は TEX_BLOCKLIGHT_RAW と共用)
+#define TEX_WATER_SUNVIS  blockLightRawSampler  // composite1 -> composite2 (水・ガラスの太陽の可視率。image は TEX_BLOCKLIGHT_RAW と共用)
 #define TEX_GI_RAW        giRawSampler          // deferred10 -> deferred11
 #define TEX_BLOCKLIGHT_RAW blockLightRawSampler // deferred1 -> deferred2
 #define TEX_BLOCKLIGHT_AUX blockLightAuxSampler // deferred1 -> deferred2

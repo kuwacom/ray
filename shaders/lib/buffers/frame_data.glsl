@@ -2,7 +2,7 @@
  * SSBO binding 0: フレーム共有データ (永続)
  * 確保: 4096 バイト (shaders.properties の bufferObject.0)
  * レイアウトは使う全プログラムで同一でなければならない (Iris の仕様)。書き込むモジュールをフィールドごとに明記。それ以外は読むだけ
- * 既定は readonly。書くプログラム (setup・begin・prepare・prepare2・deferred_a・composite21_a・composite25) は include の前に SSBO_FRAME_DATA_WRITE を定義する
+ * 既定は readonly。書くプログラム (setup・begin・prepare・prepare2・deferred・deferred_a・composite21_a・composite25) は include の前に SSBO_FRAME_DATA_WRITE を定義する
  */
 #ifndef BUFFERS_FRAME_DATA_GLSL
 #define BUFFERS_FRAME_DATA_GLSL
@@ -16,6 +16,8 @@
 const int FRAME_POST_PARAMS = 12;
 // 1 フレームに描くビーコンの光線の区間 (柱の位置と色ごと) の上限。超えた分は描かない
 const int BEACON_BEAM_MAX = 8;
+const int ENTITY_REFLECTION_MAX = 24;
+const int ENTITY_REFLECTION_WORDS = 256; // グローバル光源 8192 個の印
 layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
     // post (composite25 で書く)
     float exposure;           // 線形の露出倍率。シーン色に掛けて使う
@@ -42,6 +44,14 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
 
     // light (deferred_a で書く): 手持ち光源の画素によらない値。手 h (0 = 利き手, 1 = オフハンド) ごとに 3 つ。lib/light/hand_light.glsl の handLightAt
     vec4 handLights[6];
+    vec4 handReflection[2];       // deferred_a: 手のアイテムの像の中心 (player 空間) と光源 ID。0 は像なし
+    vec4 handReflectionColor[2];  // RGB = 線形色、a = 発光の倍率
+    mat3 handReflectionBasis[2];  // アイテムの向き (モデルから player 空間)
+    // begin で空にし、deferred が近くの発光エンティティだけを登録する
+    uint entityReflectionCount;
+    uint entityReflectionBits[ENTITY_REFLECTION_WORDS];
+    vec4 entityReflection[ENTITY_REFLECTION_MAX]; // xyz = ボクセル空間の重心、w = 光源 ID
+    vec4 entityReflectionColor[ENTITY_REFLECTION_MAX]; // RGB = 線形色、a = 発光の倍率
 
     // surface (gbuffers_beaconbeam の頂点が書き、begin が空にする): ビーコンの光線の区間。lib/sky/beacon_beam.glsl
     // key は柱と色のハッシュ (0 = 空き。前から詰めて使う), yMin / yMax は区間の下端と上端 (ワールドの y), cell は柱のブロックの xz, color は線形色 (packUnorm4x8)

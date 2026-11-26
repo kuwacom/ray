@@ -20,6 +20,7 @@
 //@include "/lib/common/shading_types.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/floodfill.glsl"
@@ -132,10 +133,15 @@ vec3 forwardEntityBlockLight(vec3 playerPos, vec3 geoNormal, float lm, vec3 dire
 const int BLOCKLIGHT_SPECULAR_LIGHTS = LIGHT_SPECULAR_COUNT;
 
 // レイが当たった画素だけでローブを消すと、その周囲の円盤を残してしまう。同じ設置光源の像へ範囲ごと渡す
-float blockSpecularImageScale(int bin, uint slot, vec3 source, vec3 receiver, bool emissive) {
+float blockSpecularImageScale(int bin, uint slot, vec3 source, vec3 receiver, bool emissive, bool dynamicEmissive) {
 #if REFLECTIONS >= 2
-    if (emissive && globalLights.lightPower[lightBinEntry(bin, slot)] < 0.0) {
-        return 1.0 - emissiveReflectionOwnership(distance(source, receiver));
+    if (emissive || dynamicEmissive) {
+        uint index = lightBinEntry(bin, slot);
+        bool shaped = emissive && globalLights.lightPower[index] < 0.0;
+    #ifdef ENTITY_LIGHTS
+        shaped = shaped || (dynamicEmissive && (frameData.entityReflectionBits[index >> 5u] & (1u << (index & 31u))) != 0u);
+    #endif
+        if (shaped) return 1.0 - emissiveReflectionOwnership(distance(source, receiver));
     }
 #endif
     return 1.0;
@@ -198,7 +204,7 @@ float blockDirectCoverage(vec3 playerPos) {
 }
 
 // 不透明面の鏡面 (deferred30)。可視率は deferred2 の colortex7
-int getBlockLightSpecular(ivec2 texel, vec3 playerPos, vec3 geoNormal, bool emissive, out LightSample s[BLOCKLIGHT_SPECULAR_LIGHTS]) {
+int getBlockLightSpecular(ivec2 texel, vec3 playerPos, vec3 geoNormal, bool emissive, bool dynamicEmissive, out LightSample s[BLOCKLIGHT_SPECULAR_LIGHTS]) {
     for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) s[j] = noLight();
 #if defined LIGHT_SPECULAR && defined LIGHT_SHADOWS
     vec3 fromVoxel = playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET);
@@ -213,7 +219,7 @@ int getBlockLightSpecular(ivec2 texel, vec3 playerPos, vec3 geoNormal, bool emis
         if (topIdx[j] < 0) break;
         uint slot = uint(topIdx[j]);
         LightInstance source = lightBinLight(bin, slot);
-        s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, emissive));
+        s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, emissive, dynamicEmissive));
         count++;
     }
     return count;

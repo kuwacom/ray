@@ -478,16 +478,22 @@ void main() {
      */
     bool plant = isUpNormalPlant(g.materialId, g.geoNormal);
     sp.plant = plant;
+#if REFLECTIONS >= 2
+    sp.dynamicReflection = !hand && puddle >= 0.5 && m.perceptualRoughness < MIRROR_ROUGHNESS
+        && length(playerPos) < REFLECT_LIGHT_RECEIVER_RANGE;
+    sp.emissiveReflection = sp.dynamicReflection && g.lightmap.x > 0.0;
+#endif
+    vec2 handScale = handReflectionSpecularScale(playerPos, sp.dynamicReflection) * SPECULAR_BLOCK_STRENGTH;
     SurfaceLights H = gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_HAND);
     if (plant) {
         color += evalDiffuseIrradiance(m, (H.handMain.irradiance + H.handOff.irradiance) * PLANT_LIGHT_NDOTL);
     } else {
 #ifdef SSS
-        color += directLight(m, g.normal, V, H.handMain, puddleVar, 1.0, 1.0, SPECULAR_BLOCK_STRENGTH, specSum) + evalTranslucency(m, g.normal, V, H.handMain) * SSS_STRENGTH;
-        color += directLight(m, g.normal, V, H.handOff, puddleVar, 1.0, 1.0, SPECULAR_BLOCK_STRENGTH, specSum) + evalTranslucency(m, g.normal, V, H.handOff) * SSS_STRENGTH;
+        color += directLight(m, g.normal, V, H.handMain, puddleVar, 1.0, 1.0, handScale.x, specSum) + evalTranslucency(m, g.normal, V, H.handMain) * SSS_STRENGTH;
+        color += directLight(m, g.normal, V, H.handOff, puddleVar, 1.0, 1.0, handScale.y, specSum) + evalTranslucency(m, g.normal, V, H.handOff) * SSS_STRENGTH;
 #else
-        color += directLight(m, g.normal, V, H.handMain, puddleVar, 1.0, 1.0, SPECULAR_BLOCK_STRENGTH, specSum);
-        color += directLight(m, g.normal, V, H.handOff, puddleVar, 1.0, 1.0, SPECULAR_BLOCK_STRENGTH, specSum);
+        color += directLight(m, g.normal, V, H.handMain, puddleVar, 1.0, 1.0, handScale.x, specSum);
+        color += directLight(m, g.normal, V, H.handOff, puddleVar, 1.0, 1.0, handScale.y, specSum);
 #endif
     }
     /*
@@ -500,10 +506,6 @@ void main() {
      */
     float roughWeight = 1.0 - smoothstep(BLOCK_SPECULAR_TRACE_ROUGHNESS.x, BLOCK_SPECULAR_TRACE_ROUGHNESS.y, m.perceptualRoughness);
     sp.specOcclusion = plant ? 0.0 : max(max(m.metalness, roughWeight), puddleWeight);
-#if REFLECTIONS >= 2
-    sp.emissiveReflection = !hand && puddle >= 0.5 && m.perceptualRoughness < MIRROR_ROUGHNESS
-        && emissiveReflectionReceiver(length(playerPos), g.lightmap.x);
-#endif
     SurfaceLights S = gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_BLOCK_SPECULAR);
     int blockSpecCount = plant ? 0 : S.blockSpecCount;
     for (int j = 0; j < blockSpecCount; j++) directSpecular(m, g.normal, V, S.blockSpec[j], puddleVar, SPECULAR_BLOCK_STRENGTH, specSum);
