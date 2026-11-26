@@ -16,7 +16,7 @@ const float WATER_LAMP_SURFACE_EPS = 1.0 / 64.0;
 const float WATER_LAMP_SURFACE_MATCH = 0.25;
 const float WATER_LAMP_MAX_GAIN = 4.0;
 
-#if defined WATER_LAMP_CAUSTIC_RECEIVER && defined WATER_LAMP_IN_CAUSTICS && defined WATER_WAVES
+#if defined WATER_LAMP_FOCUS_FIRST_LAYER && defined WATER_LAMP_IN_CAUSTICS && defined WATER_WAVES
     #define WATER_LAMP_IN_FOCUS 1
 
 const float WATER_LAMP_FOCUS_TAP = 0.06;
@@ -32,7 +32,7 @@ float waterLampFocus(vec2 entry, vec2 radial, float depth, float airShare, float
     vec2 slope[3];
     for (int i = 0; i < 3; i++) {
         vec2 p = worldEntry + vec2(i == 1 ? width : 0.0, i == 2 ? width : 0.0);
-        slope[i] = waterChoppy(waterWaveSum(sea, p, 1, WATER_LAYERS - 1, width)).yz;
+        slope[i] = waterChoppy(waterWaveSum(sea, p, WATER_LAMP_FOCUS_FIRST_LAYER, WATER_LAYERS - 1, width)).yz;
     }
     mat2 grad = mat2(slope[1] - slope[0], slope[2] - slope[0]);
     // 平面の光束の広がりは既存の屈折に含まれる。波による面積の一次変化だけを足し、折り返し付近は正負対称に抑える

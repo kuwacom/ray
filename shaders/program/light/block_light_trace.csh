@@ -18,7 +18,7 @@
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_BLOCKLIGHT_RAW
 #define IMG_BLOCKLIGHT_AUX
-#define WATER_LAMP_CAUSTIC_RECEIVER 1
+#define WATER_LAMP_FOCUS_FIRST_LAYER 1
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/common/encoding.glsl"
