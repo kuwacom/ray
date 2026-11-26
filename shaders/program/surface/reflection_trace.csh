@@ -144,8 +144,9 @@ const float VOXEL_FAR_MAX_SLOPE = 0.5;
 // 反射の向きの消失点が画面の内側 (SSR を端で薄める幅より内) にあるか
 bool reflectDirOnScreen(vec3 R) {
     vec4 c = gbufferProjection * vec4(playerToViewDir(R), 0.0);
-    if (c.w <= 0.0) return false;
-    return screenEdgeFade(c.xy / c.w * 0.5 + 0.5) >= 1.0;
+    // 端の重みが 1 になる範囲だけを調べるので、透視除算の前の座標で比較できる
+    const float FULL_SCREEN_WEIGHT = 1.0 - 2.0 / SSR_EDGE_FADE_SCALE;
+    return c.w > 0.0 && all(lessThanEqual(abs(c.xy), vec2(c.w * FULL_SCREEN_WEIGHT)));
 }
 const float REFLECTION_ALPHA_MIN = 0.12;     // 最も粗い面の時間蓄積の新しい値の割合
 /*
@@ -164,7 +165,7 @@ void main() {
     ivec2 lowSize = reflectionLowResSize();
     if (any(greaterThanEqual(low, lowSize))) return;
     ivec2 region = reflectionRegion(frameCounter);
-    ivec2 prevRegion = reflectionRegion(frameCounter + 1);
+    ivec2 prevRegion = ivec2(lowSize.x - region.x, 0);
     ivec2 texel = low * 2 + lowResOffset(frameCounter);
 
     ReflectSurface s = getReflectSurface(texel);
