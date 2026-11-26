@@ -251,10 +251,12 @@ void main() {
     float clampGain = 1.0;
 #endif
 
-    if (s.perceptualRoughness < SSR_ROUGHNESS_LIMIT || waterRough) {
+    bool traced = s.perceptualRoughness < SSR_ROUGHNESS_LIMIT || waterRough;
+    if (traced) {
         // 鏡面 (水・ガラス) と水面は遠くの島や岸も映るよう描画距離まで辿る
         bool mirror = s.perceptualRoughness < MIRROR_ROUGHNESS || waterRough;
-        float maxDist = mirror ? mirrorTraceDistance() : SSR_MAX_DISTANCE;
+        float mirrorDist = mirrorTraceDistance();
+        float maxDist = mirror ? mirrorDist : SSR_MAX_DISTANCE;
         vec4 hit = traceReflectionHit(s.viewPos, playerPos, Ng, R, dist, maxDist, !s.translucent, waterTop, noise.z);
         bool found = hit.w > 0.5;
         float edge = hit.z;
@@ -292,7 +294,7 @@ void main() {
              * 遠くを粗い刻みで探すと、山の頂きを薄くかすめる光線が刻みの間を抜け、映り込みが粒になった
              */
             float voxelDist = shadeWorld ? (mirror && R.y < VOXEL_FAR_MAX_SLOPE && !reflectDirOnScreen(R)
-                ? mirrorTraceDistance() : VOXEL_REFLECTION_DISTANCE) : min(REFLECT_LIGHT_RANGE, screenLen + REFLECT_LIGHT_SSR_TOLERANCE);
+                ? mirrorDist : VOXEL_REFLECTION_DISTANCE) : min(REFLECT_LIGHT_RANGE, screenLen + REFLECT_LIGHT_SSR_TOLERANCE);
             // voxelRayOrigin は幾何法線の主軸で固体セルから押し出す前提 (テクスチャ法線だと横の床セルへ押し出すことがある)
             vec3 origin = voxelRayOrigin(playerPos, Ng);
             float voxelLen;
@@ -329,7 +331,7 @@ void main() {
         // 何にも当たらず空へ抜けた鏡面の反射は、同じ方向の空の画素 (雲込み) を映す。空は無限遠なので面の位置によらず
         // カメラから見た R 方向の画素と同じ。LUT の空 (雲なし) のままだと、昼の水面の遠くが一様な水色の帯になり
         // 雲の映り込みが無かった
-        if (!found && !underside && (s.perceptualRoughness < MIRROR_ROUGHNESS || waterRough) && R.y > 0.0) {
+        if (!found && !underside && mirror && R.y > 0.0) {
             // 鏡の水面は composite2 が自分の画素の反射方向で空を引き直す (半分の解像度の隣の画素の空では、波の法線と
             // ずれた 2x2 のモザイクになり、中景の水面が白い砂目のつやの無い面に見えた)。空へ抜けた印に距離を負で書く
             if (s.materialId == MAT_WATER && !waterRough) skyMiss = true;
@@ -338,7 +340,6 @@ void main() {
     }
 
     // 反射に映る景色にも、反射面から反射の先までのフォグを掛ける (辿った反射だけ。水中の全反射と、composite2 が空を引き直す鏡の水面は除く)
-    bool traced = s.perceptualRoughness < SSR_ROUGHNESS_LIMIT || waterRough;
     if (traced && !underside && !skyMiss && isEyeInWater == 0) radiance = applyReflectionFog(radiance, playerPos, R, dist, reflLen);
 
     if (s.perceptualRoughness >= MIRROR_ROUGHNESS) {
