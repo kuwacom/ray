@@ -8,6 +8,7 @@
 //@include "/lib/sky/cloud_constants.glsl"
 //@include "/lib/sky/cloud_weather.glsl"
 //@include "/lib/sky/cloud_density.glsl"
+//@include "/lib/light/firework_light.glsl"
 
 // ライティング
 // 雲粒の位相 (HG + Draine の Mie 近似 + グローリー)。scale で非対称性を弱める (多重散乱のオクターブ・厚い所)
@@ -38,6 +39,10 @@ struct CloudLighting {
     float bottomSun;
     float rainDeck;        // 雨雲の層の中にいる度合い (バニラの形の板を曇天の暗さへ寄せる割合)
     float groundSunShare;  // 地面の照り返しのうち光源の直達光が占める割合 (雲の影に入る分)
+#ifdef FIREWORK_LIGHT
+    vec4 fireworkPosRadius;
+    vec3 fireworkRadiance;
+#endif
 };
 
 // rain: 雲の中の光の雨天度 (CloudClimate.rainLight)。rainStrength (数秒で切り替わる) より少し遅く、被覆より早い
@@ -88,7 +93,25 @@ CloudLighting cloudLightingSetup(vec3 viewDir, float rain) {
 #else
     l.rainDeck = 0.0;
 #endif
+#ifdef FIREWORK_LIGHT
+    l.fireworkPosRadius = fireworkLight.posRadius;
+    l.fireworkRadiance = fireworkLight.intensity.rgb * PHASE_ISOTROPIC;
+#endif
     return l;
+}
+
+// 瞬間光のためにもう一度マーチせず、入射側から雲の芯へ届きにくい分を層の高さで近似する
+vec3 cloudFireworkScattering(CloudLighting l, vec3 playerPos, float height) {
+#ifdef FIREWORK_LIGHT
+    if (l.fireworkPosRadius.w > 0.0) {
+        vec3 toLight = l.fireworkPosRadius.xyz - playerPos;
+        float radius = l.fireworkPosRadius.w;
+        float fromAbove = smoothstep(-radius, radius, toLight.y);
+        float penetration = sqr(mix(1.0 - height, height, fromAbove));
+        return l.fireworkRadiance * (penetration * fireworkAttenuation(dot(toLight, toLight), radius));
+    }
+#endif
+    return vec3(0.0);
 }
 
 /*

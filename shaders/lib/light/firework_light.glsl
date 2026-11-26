@@ -4,7 +4,7 @@
  *   1. gbuffers_particles_translucent の頂点が 4 頂点に 1 回 fireworkAccAdd で位置と色を足す (画面内の粒だけ)
  *   2. 次のフレームの begin が updateFireworkLight で平均を取り、粒の数に応じた強さの光にして置く
  *   3. 光源としての花火 (evalFireworkLight) を deferred30 が地面・壁の拡散と鏡面、composite2 が水・ガラスの鏡面と水の内散乱に、
- *      composite19 が空気と霧の内散乱 (evalFireworkGlow) に足す
+ *      composite19 が空気と霧の内散乱 (evalFireworkGlow)、deferred20 が体積雲の内散乱に足す
  * 遮蔽はオーバーワールドのスカイライト (屋根の下・洞窟) と、deferred30・composite2 が着色点から花火へ辿るボクセルのレイ (firework_shadow.glsl、LIGHT_SHADOWS)
  * スカイライトだけでは壁や丘の裏で開いた花火が裏側も照らし、水面に光の柱を落としていた
  * ビンには入れない (到達距離が 100 ブロック近くあり、数千のビンに登録されて光源の影の選び方が変わる。試すと花火のある時 +3 ms)
@@ -111,6 +111,8 @@ void updateFireworkLight() {
 
 bool hasFireworkLight() { return fireworkLight.posRadius.w > 0.0; }
 
+float fireworkAttenuation(float distanceSquared, float radius) { return 1.0 / (distanceSquared + radius * radius); }
+
 /*
  * 光源としての花火 (手持ち光源の evalHandLight と同じ形)。skylight: ライトマップのスカイライト (0-1)
  * 見かけの半径は火花の球の半径で、鏡面のローブを広げて水面に映る光を玉の大きさにする (波の法線で縦に伸びて光の柱になる)
@@ -129,7 +131,7 @@ LightSample evalFireworkLight(vec3 playerPos, float skylight) {
     LightSample s;
     s.direction = toLight / max(d, 1e-2);
     s.angularSize = atan(r, max(d, 1e-2));
-    s.irradiance = fireworkLight.intensity.rgb * (sky / (d2 + r * r));
+    s.irradiance = fireworkLight.intensity.rgb * (sky * fireworkAttenuation(d2, r));
     return s;
 }
 
