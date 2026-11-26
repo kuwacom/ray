@@ -111,7 +111,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 16 | deferred2.vsh/fsh | light | 可視率 S/U の時空間デノイズ + フル解像度の影なし照度に掛ける | blockLightRaw/Aux, colortex7 | colortex6, colortex7 | 画面 | LIGHT_SHADOWS |
 | 16a | deferred8.csh | surface | ガラス透過のコースティクス: 曲げた光と直進光の受け面照度の差を積む。天体光は出口の影マップで枠を、点光源は入口から光源へのレイで遮りを見る。板は接続した実形状の入口・出口を使う。ガラスの光子格子の上限は反射と透過で共通 (解析モードは 8 ブロック未満で 32²、遠方で 16²、テクスチャモードは一辺が 2 倍)。点光源ごとに天体の 1/4 | voxel, shadowtex1, SSBO2/3 (光源、一覧、テクスチャモードではスプライトも) | SSBO3 (符号付き受光タイル) | local 16², (4,3,64)、テクスチャは (16,3,64) | GLASS_CAUSTIC_MODE 1 以上、天体光は world0 のみ |
 | 16b | deferred9.csh | surface | 光源のビンが完成してから、受け面に光を返せる水面のセルだけを距離帯ごとに選ぶ。沖の水面は出射の予算を消費しない | voxel, SSBO3 (光源のビン・水面のグループの印) | SSBO3 (水面の一覧) | local 8², (1152,1,1) | WATER_REFLECT_LIGHT と波・天体または点光源の反射光、world0 / world1 |
-| 16c | deferred9_a.csh | surface | 波の局所法線で太陽・月と点光源の光を反射し、光子を受け面の共有タイルに積む。点光源は面から見た上位と手持ちを選び、光子ごとに入射方向を求める | voxel, shadowtex1, waterWaveTex, SSBO3 (水面の一覧・光源のビン) | SSBO3 causticTiles | local 16², (1 / 4,1,64) | deferred9 と同じ (End は点光源のみ) |
+| 16c | deferred9_a.csh | surface | 波の局所法線で太陽・月と点光源の光を反射し、光子を受け面の共有タイルに積む。点光源は面から見た上位と手持ちを選び、光子ごとに入射方向を求める。水中の灯りの屈折は、波ありと平面の光子の差を透過タイルに積む | voxel, shadowtex1, waterWaveTex, SSBO3 (水面の一覧・光源のビン・水の列) | SSBO3 causticTiles | local 16², (1 / 4,1,64) | deferred9 と同じ (End は点光源のみ) |
 | 17 | deferred10.csh | surface | GI / AO の生値 (RSM / SSGI / ボクセル RT)。多重反射は画面に映るヒット点の前フレームの GI (colortex9) | G バッファ, shadowcolor, voxel, flood, colortex9 | giRawImg | local 8², 1/GI_RES | GI_MODE>0 or AO_MODE>0 |
 | 17a | deferred10_a.csh | surface | 平面の反射光 (鏡映した太陽・月・ブロックライトと平面の再反射) を芯として書き、拡散の照り返しを GI の生値に足す (`program/surface/reflector_gi.csh`)。deferred10 と同じ画素・乱数・作業グループ。GI と 1 本にするとリンクが超線形に伸びるので分けた | G バッファ, voxel, SSBO3 (ビン・反射体の印・コースティクス), giRawImg | blockLightRawImg, giRawImg | 同上 | REFLECTOR_LIGHT かつ deferred10 が動く時 |
 | 18 | deferred11.vsh/fsh | surface | GI / AO のデノイズ | giRaw, colortex9, colortex10 | colortex9, colortex10 | 画面 | 同上 |
@@ -282,6 +282,8 @@ SSBO 0 の `handReflection[2]` は `deferred_a` が手のアイテムの像の�
 SSBO 3 の反射光は、表の 824 語/面の基礎タイル (既定 512 面で 1.61 MiB) に加え、解像度 64 以上で 4096 枚の 16×16 RGB ページとキーを確保する (+12,599,296 B、1024 も同じ)。ページは受け面の枠・段・ページの座標で引く。細かい段の使われたページだけ次の begin で消す。枠不足ならその光子を同じ面の 16×16 へ積む。受け面の枠 `REFLECTOR_CAUSTIC_TILES` は独立で、増やしてもページ数は増えない
 
 水面の反射光は同じ受け面の枠を使い、新たに取る枠の上限は半分。`waterReflectList` には水面の一覧と 8³ ブロックごとの印を別に持つ (最大 136,208 B)。`begin` で印を消し、`deferred` で水面のある範囲を記録し、`deferred9` でビンから光源を選んで水面の一覧を書く。光子を出す水面は近景を優先し、遠景は同じセル予算の残りを使う。凪の度合いはセルと近傍 4 列の屋根の有無で近似し、同じ波テクスチャを使って反射方向を毎フレーム求める。反射体と水面の距離 LOD は高精細の範囲、2 倍、4 倍の位置で段を下げ、境目の 4 ブロックは面積で正規化した二つの光子格子を混ぜる。受光枠もページも増やさない
+
+`WATER_LAMP_CAUSTICS` は近景の水面だけに適用し、水の列の高さ・スカイライトを参照する。水中の点光源から、水面の波で屈折する光を足し、平らな水面で屈折する光を同じ符号付きタイルから引く。受光キーと点光源 RGB の 16×16 / 4×4 段はガラスの透過で使う枠と共用する。水だけの構成では天体用 RGB を持たず、キー 1024 語と RGB 1024×816 語を使う。補正は不透明なブロックの面の拡散光に適用する
 
 ガラスの反射光 (`REFLECTOR_GLASS_CAUSTIC_MODE`) は既定の 0 なら平面。ほかのモードでは透過と同じ高さの勾配から反射法線を求め、金属・鉱物と同じ一覧・光子パス・受け面に合流する。テクスチャを選ぶと透過と共通の傾きの表 (17,476 B) を影頂点で作る。表がまだない材質、遮光ガラス、光子の範囲外は平面を保つ。板は柱・接続する腕の実形状の縦面を使う。透過の `GLASS_CAUSTIC_MODE` とモードは独立で、凹凸の倍率・レンズの曲率は共通
 
@@ -676,6 +678,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | WATER_LIGHT_REFRACTION_MODE | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** |
 | WATER_LIGHT_REFRACTION_RANGE | 128 | 128 | 128 | **64** | **64** | 128 | 128 | **256** | **256** | **256** |
 | WATER_LIGHT_REFRACTION_LAMPS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
+| WATER_LAMP_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
 | REFLECTIONS | 2 | **0** | **1** | 2 | 2 | 2 | 2 | **3** | **3** | **3** |
 | SSR_STEPS | 24 | **8** | **12** | **16** | 24 | 24 | **32** | **32** | **48** | **48** |
 

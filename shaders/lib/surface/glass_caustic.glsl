@@ -7,7 +7,7 @@
 //@include "/lib/light/reflector_near.glsl"
 //@include "/lib/surface/reflector_caustic.glsl"
 
-#ifdef GLASS_CAUSTIC
+#ifdef CAUSTIC_TRANSMISSION
 // 負の差も持つガラスの枠は、金属の符号なしの照度・鏡面方向の経路とは分ける
 const float GLASS_CAUSTIC_FIXED = 8192.0;
 
@@ -44,11 +44,15 @@ vec3 glassCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size, in
         if (b < 0) continue;
         t -= o * size;
         int i = b + offset + (t.y * size + t.x) * 3;
-        ivec3 words = ivec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
         vec2 w = mix(1.0 - f, f, bvec2(corner));
+#ifdef GLASS_CAUSTIC
+        ivec3 words = ivec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
         e += vec3(words) * (w.x * w.y);
-#ifdef GLASS_CAUSTIC_LAMPS
+#endif
+#ifdef CAUSTIC_TRANSMISSION_LAMPS
+#ifdef GLASS_CAUSTIC
         i += GLASS_CAUSTIC_RGB_WORDS;
+#endif
         ivec3 lampWords = ivec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
         lampDelta += vec3(lampWords) * (w.x * w.y);
 #endif
@@ -83,7 +87,7 @@ vec3 glassCausticAt(vec3 xs, vec3 n, out vec3 lampDelta) {
     }
     vec3 sunDelta = glassCausticLevel(bases, o0, 0, uv, 16, lampDelta);
     sunDelta += glassCausticLevel(bases, o0, GLASS_CAUSTIC_COARSE, uv, 4, lampDelta);
-#ifdef GLASS_CAUSTIC_LAMPS
+#ifdef CAUSTIC_TRANSMISSION_LAMPS
     lampDelta *= 1.0 / (GLASS_CAUSTIC_FIXED * getExposure());
 #endif
     return sunDelta * (1.0 / GLASS_CAUSTIC_FIXED);

@@ -435,11 +435,11 @@ void main() {
 #endif
     // SSS が無ければ透過を足さないので、裏向きの面の厚みの探索と影のにじみも要らない
     SurfaceLights L = gatherSurfaceLights(sp, SL_SUN_SHADOW_MAP_FALLBACK, SL_BLOCK_NONE, SL_SUN_CONTACT | SL_POM);
-#ifdef GLASS_CAUSTIC
+#ifdef CAUSTIC_TRANSMISSION
     vec3 glassLampDelta = vec3(0.0);
     if (!sp.hand) {
         vec3 delta = glassCausticAt(playerToVoxel(sp.playerPos), sp.geoNormal, glassLampDelta);
-#ifdef WORLD_OVERWORLD
+#if defined WORLD_OVERWORLD && defined GLASS_CAUSTIC
         if (L.sunShadow.fade > 0.0) {
             float NoL = max(dot(sp.geoNormal, L.celestial.direction), 0.05);
             // 雲による減衰は入射時に積んでいるので、ここでは重ねない
@@ -552,7 +552,7 @@ void main() {
     // 画面に貼り付いた小物なので、立ち位置のバニラのライトマップ相当を下限にする
     if (hand) blockLight = max(blockLight, blockLightmapFallback(g.lightmap.x));
     else blockLight += gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_HAND_FILL).handFill * ao;
-#ifdef GLASS_CAUSTIC_LAMPS
+#ifdef CAUSTIC_TRANSMISSION_LAMPS
     // 符号付きの補正で、足跡と元の照明の差があっても空や GI まで暗くしない
     vec3 handDiffuse = H.handMain.irradiance * max(dot(g.geoNormal, H.handMain.direction), 0.0)
                      + H.handOff.irradiance * max(dot(g.geoNormal, H.handOff.direction), 0.0);

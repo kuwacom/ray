@@ -3,6 +3,7 @@
 
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/common/water_waves.glsl"
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/surface/reflector_caustic.glsl"
@@ -12,8 +13,14 @@ const int WATER_REFLECT_GROUP_SIDE = 8;
 const ivec3 WATER_REFLECT_GROUP_GRID = VOXEL_SIZE / WATER_REFLECT_GROUP_SIDE;
 const uint WATER_REFLECT_SOURCE_SUN = 1u << 30u;
 const uint WATER_REFLECT_SOURCE_LAMPS = 1u << 31u;
+const uint WATER_REFLECT_SOURCE_TRANSMIT = 1u << 29u;
 
-ivec3 waterReflectSourceCell(uint code) { return ivec3(code & 1023u, (code >> 10u) & 1023u, (code >> 20u) & 1023u); }
+// 最大のボクセル窓は 384³ より小さいため、座標に各 9 bit あれば 3 種の出射を同じ語に持てる
+ivec3 waterReflectSourceCell(uint code) { return ivec3(code & 511u, (code >> 9u) & 511u, (code >> 18u) & 511u); }
+
+#ifdef WATER_TRANSMIT_LAMPS
+vec3 waterTransmitDirection(vec3 incoming, vec3 up) { return refract(incoming, -up, WATER_IOR); }
+#endif
 
 bool waterReflectSurface(ivec3 cell, int id) {
     if (id != BLOCK_WATER) return false;

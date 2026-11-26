@@ -168,6 +168,8 @@
 #endif
 #ifdef WATER_LIGHT_REFRACTION_LAMPS
 #endif
+#ifdef WATER_LAMP_CAUSTICS
+#endif
 #ifdef WATER_TEXTURE
 #endif
 #ifdef SPECULAR_SPARKLE

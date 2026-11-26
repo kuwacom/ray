@@ -121,7 +121,7 @@ void clearCausticPages() {
 }
 #endif
 
-#ifdef GLASS_CAUSTIC
+#ifdef CAUSTIC_TRANSMISSION
 // 1 タイルを 32 レーンで受け持つ。前フレームのキーを共有して、空きタイルには触らない
 const uint GLASS_CLEAR_LANES = 32u;
 const uint GLASS_CLEAR_TILES = 256u / GLASS_CLEAR_LANES;
@@ -191,7 +191,7 @@ void main() {
     clearCausticPages();
 #endif
 #endif
-#ifdef GLASS_CAUSTIC
+#ifdef CAUSTIC_TRANSMISSION
     if (i < uint(GLASS_CAUSTIC_LIST_START - GLASS_CAUSTIC_LIST_BASE)) lightBins.causticList[uint(GLASS_CAUSTIC_LIST_BASE) + i] = 0u;
     clearGlassTiles();
 #endif
