@@ -3,9 +3,12 @@
 
 //@include "/lib/common/dimension.glsl"
 //@include "/lib/common/math.glsl"
+//@include "/lib/common/voxel_space.glsl"
 //@include "/lib/common/water_columns.glsl"
 //@include "/lib/common/water_waves.glsl"
+//@include "/lib/ids/block_ids.glsl"
 //@include "/lib/light/block_data.glsl"
+//@include "/lib/light/voxel_read.glsl"
 
 #ifdef WATER_LAMP_REFRACTION
 const float WATER_LAMP_PUSH = 0.05;
@@ -27,12 +30,30 @@ WaterColumn waterLampReceiverColumn(vec3 receiver, vec3 normal) {
     return column;
 }
 
+WaterColumn waterLampSourceColumn(vec3 source) {
+    WaterColumn column = readWaterColumn(source, source.xz, true);
+    float gap = column.bottom - source.y;
+    if (column.weight <= 0.0 || gap <= WATER_COLUMN_FLOOR_EPS || gap > 1.0) return column;
+    ivec3 cell = playerToVoxelCell(source);
+    if (!isInVoxelVolume(cell - ivec3(1, 0, 1)) || !isInVoxelVolume(cell + 1)) return column;
+    if (fetchVoxelBlockId(cell + ivec3(0, 1, 0)) != BLOCK_WATER) return column;
+    // 棒などの部分形状では上の水が底面を描くが、両側が水のセルを乾いた床下としては扱わない
+    for (int axis = 0; axis < 2; axis++) {
+        ivec3 side = axis == 0 ? ivec3(1, 0, 0) : ivec3(0, 0, 1);
+        if (fetchVoxelBlockId(cell - side) == BLOCK_WATER && fetchVoxelBlockId(cell + side) == BLOCK_WATER) {
+            column.bottom = source.y;
+            break;
+        }
+    }
+    return column;
+}
+
 // 空気側の tan θ を解くと、横距離は a t + b t / sqrt(n² + (n² - 1)t²)。臨界角をまたがず両向きで同じ解になる
 WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColumn, float range) {
     vec3 delta = source - receiver;
     float dist = length(delta);
     WaterLampPath p = WaterLampPath(delta / max(dist, 1e-4), vec3(1.0), false);
-    WaterColumn sourceColumn = readWaterColumn(source, source.xz, true);
+    WaterColumn sourceColumn = waterLampSourceColumn(source);
     bool receiverWet = receiverColumn.weight > 0.0;
     bool sourceWet = waterColumnDepth(sourceColumn, source.y) > 0.0;
     if (!receiverWet && !sourceWet) return p;

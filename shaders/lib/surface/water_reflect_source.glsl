@@ -51,7 +51,7 @@ float waterTransmitLampWeight(LightInstance lamp, vec3 center) {
     float dist = sqrt(d2 + sqr(depth));
     if (dist >= lamp.posRadius.w) return 0.0;
     vec3 p = voxelToPlayer(lamp.posRadius.xyz);
-    WaterColumn column = readWaterColumn(p, p.xz, true);
+    WaterColumn column = waterLampSourceColumn(p);
     if (waterColumnDepth(column, p.y) <= WATER_LAMP_SURFACE_EPS || abs(column.surface - voxelToPlayer(center).y) > WATER_LAMP_SURFACE_MATCH) return 0.0;
     return luminance(lamp.colorSize.rgb * exp(-waterExtinction() * dist)) * lightFalloff(dist, lamp.posRadius.w) * (depth / dist);
 }
