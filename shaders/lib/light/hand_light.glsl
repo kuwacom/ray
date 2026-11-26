@@ -131,6 +131,23 @@ vec2 handReflectionSpecularScale(vec3 playerPos, bool receiver) {
 }
 
 #ifdef SSBO_FRAME_DATA_WRITE
+#if REFLECTIONS >= 2 && defined HAND_LIGHT
+mat3 getHandReflectionBasis(float side) {
+    // モデルを持つ手は斜め内側を向く。照明用の球の向きからは求められない
+    if (firstPersonCamera) {
+        vec3 up = normalize(vec3(-side * 0.45, 1.0, -0.18));
+        vec3 right = normalize(vec3(up.y, -up.x, 0.0));
+        return mat3(viewToPlayerDir(right), viewToPlayerDir(up), viewToPlayerDir(cross(right, up)));
+    }
+    vec3 forward = vec3(playerBodyVector.x, 0.0, playerBodyVector.z);
+    vec3 z = dot(forward, forward) > 1e-4 ? normalize(forward) : vec3(0.0, 0.0, 1.0);
+    vec3 x = cross(vec3(0.0, 1.0, 0.0), z);
+    vec3 up = normalize(vec3(0.0, 1.0, 0.0) + z * 0.24 - x * (side * 0.12));
+    vec3 right = normalize(cross(up, z));
+    return mat3(right, up, cross(right, up));
+}
+#endif
+
 // deferred_a (light_bins.csh) が書く。位置の判定に今フレームのボクセルを読むので shadow の後で、読む側 (deferred10 以降) の前
 void handLightsStore() {
     for (int i = 0; i < 2; i++) {
@@ -147,8 +164,11 @@ void handLightsStore() {
         float side = (mainHand == isRightHanded) ? 1.0 : -1.0;
         vec3 center = firstPersonCamera ? viewToPlayerDir(HAND_REFLECTION_OFFSET_VIEW * vec3(side, 1.0, 1.0))
             : getBodyHandPosition(mainHand) + vec3(0.0, 0.12, 0.0);
-        frameData.handReflection[i] = vec4(center, level > 0 && light != LIGHT_NONE && hasEmissiveReflectionShape(light, d.info.x) ? float(light) : 0.0);
+        bool reflected = level > 0 && light != LIGHT_NONE && hasEmissiveReflectionShape(light, d.info.x);
+        frameData.handReflection[i] = vec4(center, reflected ? float(light) : 0.0);
         frameData.handReflectionColor[i] = vec4(d.color.rgb, emissionKindGain(d.info.x));
+        // 同じ向きを反射レイごとに組み立てると、極限の反射 compute が打ち切りに近づく
+        if (reflected) frameData.handReflectionBasis[i] = getHandReflectionBasis(side);
 #endif
     }
 }

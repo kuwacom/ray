@@ -46,6 +46,7 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
     vec4 handLights[6];
     vec4 handReflection[2];       // deferred_a: 手のアイテムの像の中心 (player 空間) と光源 ID。0 は像なし
     vec4 handReflectionColor[2];  // RGB = 線形色、a = 発光の倍率
+    mat3 handReflectionBasis[2];  // アイテムの向き (モデルから player 空間)
     // begin で空にし、deferred が近くの発光エンティティだけを登録する
     uint entityReflectionCount;
     uint entityReflectionBits[ENTITY_REFLECTION_WORDS];

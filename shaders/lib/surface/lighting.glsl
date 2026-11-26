@@ -634,20 +634,7 @@ vec4 traceDynamicReflection(vec3 originPlayer, vec3 originVoxel, vec3 dir, inout
 #ifdef HAND_LIGHT
         if (hand) {
             sourceColor = frameData.handReflectionColor[i];
-            float side = ((i == 0u) == isRightHanded) ? 1.0 : -1.0;
-            if (firstPersonCamera) {
-                // モデルを持つ手は斜め内側を向く。照明用の球の向きからは求められない
-                vec3 up = normalize(vec3(-side * 0.45, 1.0, -0.18));
-                vec3 right = normalize(vec3(up.y, -up.x, 0.0));
-                basis = mat3(viewToPlayerDir(right), viewToPlayerDir(up), viewToPlayerDir(cross(right, up)));
-            } else {
-                vec3 forward = vec3(playerBodyVector.x, 0.0, playerBodyVector.z);
-                vec3 z = dot(forward, forward) > 1e-4 ? normalize(forward) : vec3(0.0, 0.0, 1.0);
-                vec3 x = cross(vec3(0.0, 1.0, 0.0), z);
-                vec3 up = normalize(vec3(0.0, 1.0, 0.0) + z * 0.24 - x * (side * 0.12));
-                vec3 right = normalize(cross(up, z));
-                basis = mat3(right, up, cross(right, up));
-            }
+            basis = frameData.handReflectionBasis[i];
         }
 #endif
 #ifdef ENTITY_LIGHTS

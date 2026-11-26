@@ -272,7 +272,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | 8 | ShutterShownBuffer (`shutterShown`) / ClearGlassBuffer (`clearGlass`) | `shutter.glsl` / `clear_glass.glsl` | 画面比 8 バイト/画素 (SHUTTER かつ SHUTTER_MODE=1) + 4 バイト/画素 (REFLECTIONS>=2) | `uvec2 shown[]` (撮り終えた露光の絵、packHalf2x16 の rgba)。同居する時 `uint surfaces[]` の窓の深度・軸法線・ライトマップはその後ろ。Iris 1.7 と Oculus の `bufferObject` の添字は 8 まで (最新の Iris は 12 まで) | composite21 / prepare3, gbuffers_terrain / gbuffers_water, composite2_b |
 
 
-SSBO 0 の `handReflection[2]` は `deferred_a` が手のアイテムの像の中心と光源 ID を置く。`entityReflection` は `deferred` が登録できた近くの発光エンティティの重心と光源 ID を最大 24 個持ち、光源一覧と対応する印 (`entityReflectionBits`) を立てる。像に渡すのは印のある光源の鏡面だけ。`begin` が件数と印を消す。像の線形色と発光倍率は、それぞれ `handReflectionColor` と `entityReflectionColor` へ登録時に書き、反射レイの中で光源表を展開しない
+SSBO 0 の `handReflection[2]` は `deferred_a` が手のアイテムの像の中心と光源 ID を置く。向きは `handReflectionBasis[2]` に先に組み立てる。`entityReflection` は `deferred` が登録できた近くの発光エンティティの重心と光源 ID を最大 24 個持ち、光源一覧と対応する印 (`entityReflectionBits`) を立てる。像に渡すのは印のある光源の鏡面だけ。`begin` が件数と印を消す。像の線形色と発光倍率は、それぞれ `handReflectionColor` と `entityReflectionColor` へ登録時に書き、反射レイの中で光源表を展開しない
 
 方式 2 の水面の高さは SSBO3 に最大 4 MiB + 8 B を予約し、影パスと受け手が前フレームの同じ表を参照する。影マップの読む位置を足すときは、受け手を waterShadowPoint で影パスと同じ空間に移す
 SSBO 3 の反射光は、表の 824 語/面の基礎タイル (既定 512 面で 1.61 MiB) に加え、解像度 64 以上で 4096 枚の 16×16 RGB ページとキーを確保する (+12,599,296 B、1024 も同じ)。ページは受け面の枠・段・ページの座標で引く。細かい段の使われたページだけ次の begin で消す。枠不足ならその光子を同じ面の 16×16 へ積む。受け面の枠 `REFLECTOR_CAUSTIC_TILES` は独立で、増やしてもページ数は増えない
