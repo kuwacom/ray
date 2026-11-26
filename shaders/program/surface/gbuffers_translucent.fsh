@@ -31,6 +31,7 @@
 //@include "/lib/surface/water_self.glsl"
 //@include "/lib/surface/generated_normal.glsl"
 //@include "/lib/light/hand_pose.glsl"
+//@include "/lib/light/glass_pane.glsl"
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
     //@include "/lib/surface/particle_glow.glsl"
 #endif
@@ -195,6 +196,21 @@ const float WATER_TEXTURE_OPACITY = 0.3;
 // バニラの色付きガラスは透過部分が 102/255、模様と枠は 155/255 以上
 const float STAINED_GLASS_DOF_ALPHA = 0.5;
 
+#ifdef GBUF_WATER
+bool isBuriedGlassFace(int id, vec3 playerPos, vec3 normal) {
+    if (!isGlassOrIceCube(id) && !isGlassPaneBlock(id)) return false;
+    const float faceInset = 1.0 / 64.0;
+    vec3 q = playerToVoxel(playerPos);
+    ivec3 inside = ivec3(floor(q - normal * faceInset));
+    ivec3 front = ivec3(floor(q + normal * faceInset));
+    if (front == inside || !isInVoxelVolume(front)) return false;
+    int frontId = fetchVoxelBlockId(front);
+    vec3 a = abs(normal);
+    int axis = a.x > 0.5 ? 0 : a.y > 0.5 ? 1 : 2;
+    return isVoxelOpaque(frontId) || glassContactAt(frontId, front, axis, q);
+}
+#endif
+
 // colortex5.a の予備 8bit に透過色の index (+1, 0 = なし) を入れる
 vec4 encodeTranslucentDataTint(vec3 normal, vec2 lightmap, int materialId, int tintIndex) {
     vec4 d = encodeTranslucentData(normal, lightmap, materialId);
@@ -339,6 +355,8 @@ void main() {
      * 面の向きが壊れ (流れを 0 にしても判定に掛からないので NaN と見られる)、静かな湖に面の境の点線の格子が出た
      */
     vec3 faceCross = mat3(gbufferModelViewInverse) * cross(dFdx(viewPos), dFdy(viewPos));
+    // バニラが異なる材質の接面を描いても、反射用の深度と法線には残さない
+    if (isBuriedGlassFace(blockId, viewToPlayer(viewPos), normalPlayer)) discard;
 #endif
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
     // 光る粒 (花火の火花など) と花火の閃光は照らさず発光だけにする。小さな粒はテクスチャの代わりに丸い点で描くので、捨てる判定もその後

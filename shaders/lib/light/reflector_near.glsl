@@ -42,11 +42,6 @@ int reflectorKind(int id) {
     return REFLECTOR_KIND_NONE;
 }
 
-// 透明・色付きの種類をまたいでも、ガラス同士の接面に空気との境目はない
-bool reflectorGlassInternalFace(int kind, int frontId) {
-    return kind == REFLECTOR_KIND_GLASS && reflectorKind(frontId) == REFLECTOR_KIND_GLASS;
-}
-
 #if defined REFLECTOR_LIGHT || defined GLASS_CAUSTIC
 // ビンの 1 辺 (ブロック)。floodfill の作業グループ (8^3) と同じ
 const int REFLECTOR_NEAR_BIN = 8;

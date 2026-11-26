@@ -389,7 +389,7 @@ int reflectorProbe(vec3 x, vec3 lightPos, bool directional, int a, float s, floa
     front[a] -= int(s);
     int fid = reflectorBlockId(front);
     if (isPlainSolidBlock(fid) || (fid >= 10 && fid < 100)) return 2;
-    if (reflectorGlassInternalFace(kind, fid)) return 0;
+    if ((kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_ICE) && glassContactAt(fid, front, a, q)) return 0;
     h.q = q;
     h.cell = cell;
     h.id = id;

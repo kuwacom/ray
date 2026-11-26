@@ -12,7 +12,23 @@ const vec2 GLASS_PANE_CENTER = vec2(0.5 - GLASS_PANE_HALF_THICKNESS, 0.5 + GLASS
 bool glassPaneConnects(ivec3 cell) {
     if (!isInVoxelVolume(cell)) return false;
     int id = fetchVoxelBlockId(cell);
-    return isPlainSolidBlock(id) || (id >= 10 && id < 100) || isGlassBlock(id) || isGlassPaneBlock(id);
+    return isPlainSolidBlock(id) || (id >= 10 && id < 100) || isGlassOrIceCube(id) || isGlassPaneBlock(id);
+}
+
+// 接面は空気との境目ではない。板のセルに接するだけでは、腕のない所まで鏡を消してはいけない
+bool glassContactAt(int frontId, ivec3 front, int axis, vec3 q) {
+    if (isGlassOrIceCube(frontId)) return true;
+    if (!isGlassPaneBlock(frontId)) return false;
+    vec2 p = q.xz - vec2(front.xz);
+    if (axis != 1) {
+        float u = axis == 0 ? p.y : p.x;
+        return u >= GLASS_PANE_CENTER.x && u < GLASS_PANE_CENTER.y;
+    }
+    bvec2 middle = bvec2(p.x >= GLASS_PANE_CENTER.x && p.x < GLASS_PANE_CENTER.y,
+                         p.y >= GLASS_PANE_CENTER.x && p.y < GLASS_PANE_CENTER.y);
+    if (middle.x == middle.y) return middle.x;
+    if (middle.x) return glassPaneConnects(front + ivec3(0, 0, p.y < 0.5 ? -1 : 1));
+    return glassPaneConnects(front + ivec3(p.x < 0.5 ? -1 : 1, 0, 0));
 }
 
 // 接続 bit は -X, +X, -Z, +Z。上下の縁は鏡にしないため含めない

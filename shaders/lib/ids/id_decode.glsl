@@ -225,6 +225,9 @@ bool isGlassBlock(int id) {
 bool isGlassPaneBlock(int id) {
     return id == BLOCK_GLASS_PANE || uint(id - BLOCK_STAINED_GLASS_PANE) < 16u;
 }
+
+bool isGlassOrIceCube(int id) { return id == BLOCK_ICE || isGlassBlock(id); }
+
 int getTintIndex(int blockId) { return blockId - 200; }
 int getShapeIndex(int blockId) { return blockId - 300; }
 
