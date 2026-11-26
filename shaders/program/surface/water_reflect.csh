@@ -385,9 +385,9 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
     if (maxPath <= 0.0) return;
     float skipEnd;
     bool hand = ((waterTransmitHands >> uint(s)) & 1u) != 0u;
-    uint flags = reflectorLampTraceFlags(lamp, hand, skipEnd) | TRACE_WATER_VOLUME;
+    uint flags = reflectorLampTraceFlags(lamp, hand, skipEnd);
     // 水の吸収は実距離で評価するので、ボクセルの水のセルでは重ねない
-    vec3 incident = lamp.colorSize.rgb * lightOneSidedGate(lamp, o) * traceVisibilityNear(o, lamp.posRadius.xyz, flags, 0.5, 0.0, skipEnd);
+    vec3 incident = lamp.colorSize.rgb * lightOneSidedGate(lamp, o) * traceVisibilityNear(o, lamp.posRadius.xyz, flags, 0.5, 0.0, skipEnd, true);
     if (maxOf(incident) <= 0.0) return;
     int su = pi.x == side - 1u ? -1 : 1;
     int sv = pi.y == side - 1u ? -1 : 1;
