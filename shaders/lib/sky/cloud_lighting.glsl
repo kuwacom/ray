@@ -8,7 +8,6 @@
 //@include "/lib/sky/cloud_constants.glsl"
 //@include "/lib/sky/cloud_weather.glsl"
 //@include "/lib/sky/cloud_density.glsl"
-//@include "/lib/light/firework_light.glsl"
 
 // ライティング
 // 雲粒の位相 (HG + Draine の Mie 近似 + グローリー)。scale で非対称性を弱める (多重散乱のオクターブ・厚い所)
@@ -91,39 +90,6 @@ CloudLighting cloudLightingSetup(vec3 viewDir, float rain) {
 #endif
     return l;
 }
-
-#if defined FIREWORK_LIGHT && defined CLOUD_FIREWORK_SCATTER
-// 各歩で光源までの 3 次元の距離を求め直さず、視線と花火の近傍が重なる区間だけ散乱を足す
-const vec2 CLOUD_FIREWORK_RANGE = vec2(36.0, 72.0);
-vec2 cloudFireworkInterval;
-vec3 cloudFireworkRadiance;
-vec4 cloudFireworkRay;
-
-void setupCloudFirework(vec3 dir, float maxDist) {
-    cloudFireworkInterval = vec2(0.0, -1.0);
-    if (!hasFireworkLight()) return;
-    vec3 p = fireworkLight.posRadius.xyz;
-    float at = dot(p, dir);
-    float h2 = max(dot(p, p) - at * at, 0.0);
-    float remaining = sqr(CLOUD_FIREWORK_RANGE.y) - h2;
-    if (remaining <= 0.0) return;
-    float span = sqrt(remaining);
-    cloudFireworkInterval = vec2(max(at - span, 0.0), min(at + span, maxDist));
-    cloudFireworkRay = vec4(at, h2, p.y, dir.y);
-    cloudFireworkRadiance = fireworkLight.intensity.rgb * PHASE_ISOTROPIC;
-}
-
-// 瞬間光のためにもう一度マーチせず、入射側から雲の芯へ届きにくい分を層の高さで近似する
-void addCloudFirework(float t, float height, inout vec3 inscatter) {
-    if (t >= cloudFireworkInterval.y || t <= cloudFireworkInterval.x) return;
-    float d2 = sqr(t - cloudFireworkRay.x) + cloudFireworkRay.y;
-    float fade = 1.0 - smoothstep(sqr(CLOUD_FIREWORK_RANGE.x), sqr(CLOUD_FIREWORK_RANGE.y), d2);
-    float dy = cloudFireworkRay.z - cloudFireworkRay.w * t;
-    float fromAbove = smoothstep(-FIREWORK_LIGHT_RADIUS, FIREWORK_LIGHT_RADIUS, dy);
-    float penetration = sqr(mix(1.0 - height, height, fromAbove));
-    inscatter += cloudFireworkRadiance * (fade * penetration / (d2 + sqr(FIREWORK_LIGHT_RADIUS)));
-}
-#endif
 
 /*
  * 1 サンプルの内散乱放射 (散乱係数 1 あたり)

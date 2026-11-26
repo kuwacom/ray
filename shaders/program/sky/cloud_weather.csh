@@ -65,8 +65,6 @@
 #include "/lib/sky/cloud_weather.glsl"
 #include "/lib/sky/cloud_vanilla.glsl"
 #include "/lib/sky/cloud_density.glsl"
-#include "/lib/buffers/firework_light.glsl"
-#include "/lib/light/firework_light.glsl"
 #include "/lib/sky/cloud_lighting.glsl"
 #include "/lib/sky/cloud_march.glsl"
 #include "/lib/sky/cloud_volume.glsl"

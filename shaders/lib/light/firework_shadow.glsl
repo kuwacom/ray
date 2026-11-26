@@ -23,8 +23,6 @@
 const float FIREWORK_SHADOW_SOFTNESS = 0.4;
 // 円板の半径の位相を角度と別にする倍率 (同じ dither で角度と半径がそろうと点が渦の線に並ぶ)
 const float FIREWORK_SHADOW_DISK_PHASE = 7.31;
-// 窓の外のかすかな光のために長いレイを出さない。細かい窓や映り込む火花の明るさは変えない
-const float FIREWORK_FAR_SHADOW_MIN_IRRADIANCE = 0.003;
 
 // fireworkShadowSetup の結果
 const int FIREWORK_SHADOW_PASS = 0;  // 辿らずそのまま (光が無い・ボクセルの範囲の外)
@@ -50,7 +48,11 @@ int fireworkShadowSetup(LightSample s, vec3 playerPos, vec3 geoNormal, float dit
 #ifdef LIGHT_SHADOWS
     if (maxOf(s.irradiance) <= 0.0) return FIREWORK_SHADOW_PASS;
     if (dot(geoNormal, s.direction) <= 0.0) return FIREWORK_SHADOW_BACK;
+#if defined FIREWORK_FAR_SHADOWS && VOXEL_FAR_RANGE > 0
     if (!isInLightVolume(playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET))) return FIREWORK_SHADOW_PASS;
+#else
+    if (!isInVoxelVolume(playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET))) return FIREWORK_SHADOW_PASS;
+#endif
     target = fireworkShadowTarget(s, dither);
     return FIREWORK_SHADOW_TRACE;
 #else
@@ -58,7 +60,10 @@ int fireworkShadowSetup(LightSample s, vec3 playerPos, vec3 geoNormal, float dit
 #endif
 }
 
-#if defined LIGHT_SHADOWS && VOXEL_FAR_RANGE > 0
+#if defined LIGHT_SHADOWS && defined FIREWORK_FAR_SHADOWS && VOXEL_FAR_RANGE > 0
+// 窓の外のかすかな光のために長いレイを出さない。細かい窓や映り込む火花の明るさは変えない
+const float FIREWORK_FAR_SHADOW_MIN_IRRADIANCE = 0.003;
+
 /*
  * 窓の外を始点にする花火のレイは空を長く通る。空の 4x2x4 テクセルでは DDA の歩幅を大きくし、
  * 塞がったテクセルと細かい窓では 1 ブロックの遮りを保つ (薄い壁を膨らませない)
@@ -129,8 +134,8 @@ LightSample shadowFireworkLight(LightSample s, vec3 playerPos, vec3 geoNormal, f
     if (maxOf(s.irradiance) <= 0.0) return s;
     if (dot(geoNormal, s.direction) <= 0.0) return noLight();
     vec3 fromVoxel = playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET);
+#if defined FIREWORK_FAR_SHADOWS && VOXEL_FAR_RANGE > 0
     if (!isInVoxelVolume(fromVoxel)) {
-#if VOXEL_FAR_RANGE > 0
         float intensity = maxOf(s.irradiance);
         const float cutoff = FIREWORK_FAR_SHADOW_MIN_IRRADIANCE * PHYSICAL_DARKEST;
         if (intensity > cutoff && isInVoxelFarRange(fromVoxel)) {
@@ -138,9 +143,11 @@ LightSample shadowFireworkLight(LightSample s, vec3 playerPos, vec3 geoNormal, f
             float visible = traceFireworkFarShadow(fromVoxel, fireworkShadowTarget(s, dither));
             s.irradiance *= 1.0 - strength * LIGHT_SHADOW_STRENGTH * (1.0 - visible);
         }
-#endif
         return s;
     }
+#else
+    if (!isInVoxelVolume(fromVoxel)) return s;
+#endif
     uint flags = blockLightTraceFlags() & ~(TRACE_ENTITIES | TRACE_PLAYER);
     s.irradiance *= blockLightShadow(traceVisibility(fromVoxel, fireworkShadowTarget(s, dither), flags, dither, 0.0, 0.0));
 #endif

@@ -76,6 +76,8 @@
 #endif
 #ifdef FIREWORK_LIGHT
 #endif
+#ifdef FIREWORK_FAR_SHADOWS
+#endif
 #ifdef GENERIC_LIGHT
 #endif
 #ifdef GENERIC_LIGHT_TEST
@@ -183,6 +185,8 @@
 #ifdef CLOUD_CUMULONIMBUS
 #endif
 #ifdef CLOUD_SHADOWS
+#endif
+#ifdef CLOUD_FIREWORK_LIGHT
 #endif
 #ifdef FOG_BIOME
 #endif
