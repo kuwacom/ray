@@ -244,6 +244,7 @@ void main() {
     float reflLen = fogRenderDistance();
 #if REFLECTIONS >= 2
     bool emissive = false;
+    bool dynamicEmissive = false;
     // 像の倍率 (emissiveImageGain) と、それを掛けた当たりだけ上げる粗い反射の明るさの上限
     float imageGain = 1.0;
     float clampGain = 1.0;
@@ -259,18 +260,22 @@ void main() {
         float screenLen = found ? distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos) : maxDist;
 #if REFLECTIONS >= 2
         if (dist < REFLECT_LIGHT_RECEIVER_RANGE && !underside) {
+            bool receiver = false;
+            float blockLm = 0.0;
             if (s.translucent) {
-                float blockLm = unpack2x8(texelFetch(colortex5, texel, 0).b).x;
-                emissive = emissiveReflectionReceiver(dist, blockLm) && (waterTop || s.materialId == MAT_GLASS
-                    || s.materialId == MAT_STAINED_GLASS || s.materialId == MAT_ICE);
+                blockLm = unpack2x8(texelFetch(colortex5, texel, 0).b).x;
+                receiver = waterTop || s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS || s.materialId == MAT_ICE;
             } else if (s.perceptualRoughness < MIRROR_ROUGHNESS) {
                 float pomShadow, puddle;
                 readSurfaceExtra(texel, pomShadow, puddle);
-                emissive = puddle >= 0.5 && emissiveReflectionReceiver(dist, unpack2x8(texelFetch(colortex2, texel, 0).a).x);
+                receiver = puddle >= 0.5;
+                if (receiver) blockLm = unpack2x8(texelFetch(colortex2, texel, 0).a).x;
             }
+            emissive = receiver && emissiveReflectionReceiver(dist, blockLm);
+            dynamicEmissive = receiver && dynamicReflectionAvailable();
             // 合成が掛ける F と同じ材質の屈折率 (水たまりは水)
             float ior = s.materialId == MAT_ICE ? ICE_IOR : s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS ? GLASS_IOR : WATER_IOR;
-            if (emissive) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
+            if (emissive || dynamicEmissive) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
         }
 #if REFLECTIONS == 3
         // 画面端で SSR を薄める先は空ではなくボクセルのレイにする。空へ溶かすと洞窟 (スカイライト 0) では
@@ -279,7 +284,7 @@ void main() {
 #else
         const bool shadeWorld = false;
 #endif
-        if (shadeWorld || emissive) {
+        if (shadeWorld || emissive || dynamicEmissive) {
             /*
              * 鏡面で反射の向きが画面の外を指す時は体積の端まで辿る。64 ブロックで止めると、湖の向こうの山が画面の上へ外れた所
              * (下を向いた時の手前の水面) で空に化けて映り込みが消えた。向きが画面の中なら遠くは SSR が描画距離まで拾っている
@@ -291,7 +296,7 @@ void main() {
             vec3 origin = voxelRayOrigin(playerPos, Ng);
             float voxelLen;
             bool hitEmissive;
-            vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, emissive, shadeWorld, imageGain, voxelLen, hitEmissive);
+            vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, emissive, dynamicEmissive, shadeWorld, imageGain, voxelLen, hitEmissive);
             if (v.a > 0.0) {
                 vec3 point = origin + R * voxelLen;
                 voxelLen = distance(point, playerPos);
@@ -311,8 +316,8 @@ void main() {
         if (edge > 0.0) {
             vec3 screenRadiance = hdrFromStore(textureLod(colortex0, hit.xy, 0.0).rgb);
 #if REFLECTIONS >= 2
-            if (emissive) {
-                float hitGain = emissiveHitGain(ivec2(hit.xy * viewSize()), imageGain, screenLen);
+            if (emissive || dynamicEmissive) {
+                float hitGain = emissiveScreenImageGain(ivec2(hit.xy * viewSize()), imageGain, screenLen, emissive, dynamicEmissive);
                 screenRadiance *= hitGain;
                 clampGain = max(clampGain, hitGain);
             }
@@ -356,7 +361,7 @@ void main() {
             if (h.a > 0.0 && abs(h.a - expected) < expected * 0.04 + 0.1) {
                 // 明るい側の重みを 1/(1+L) で下げて混ぜる。たまたま灯りを引いた 1 本が履歴に数フレーム居座って点に見えていた
                 // 引き換えに混合は暗い側へ偏り (調和平均寄り)、暗い履歴の上に明るい反射が現れるのは遅れる。重みの下限は 1/(1+上限の明るさ) で遅れは有限
-                if (emissive) {
+                if (emissive || dynamicEmissive) {
                     // 発光体を映す面では、まれな当たりも像の被覆。暗い外れを優先すると氷と波で光源の形が消える
                     // 像の倍率を掛けた VNDF の裾の当たりが氷で粒に残ったので、水と同じ割合で長く溜める
                     radiance = mix(h.rgb, radiance, min(alpha, WATER_REFLECTION_ALPHA));

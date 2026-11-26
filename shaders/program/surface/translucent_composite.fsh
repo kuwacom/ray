@@ -265,9 +265,11 @@ void main() {
     lp.texel = texel;
     lp.dither = dither;
 #if REFLECTIONS >= 2
-    lp.emissiveReflection = emissiveReflectionReceiver(dist, lmT.x) && (matT == MAT_GLASS || matT == MAT_STAINED_GLASS
+    lp.dynamicReflection = dist < REFLECT_LIGHT_RECEIVER_RANGE && (matT == MAT_GLASS || matT == MAT_STAINED_GLASS
         || matT == MAT_ICE || (matT == MAT_WATER && isEyeInWater != 1 && abs(N.y) >= 0.5));
+    lp.emissiveReflection = lp.dynamicReflection && emissiveReflectionReceiver(dist, lmT.x);
 #endif
+    vec2 handScale = handReflectionSpecularScale(surfPlayer, lp.dynamicReflection);
 #ifdef FIREWORK_LIGHT
     // 花火の爆発の光 (lib/light/firework_light.glsl): 鏡面と、水の内散乱 (照度は floodfill に足す)
     LightSample firework = noLight();
@@ -434,7 +436,7 @@ void main() {
             }
 #endif
             // 上面の照り返しは傾きの分布をガウスにする (海面の傾きの分布。WATER_GLITTER の点も同じ分布から置く)。側面は落ちる水の乱れの裾を残す
-            vec3 spec = refl * F + sunSpecular(N, V, WATER_F0, sunAlpha, sunSpecVis, glitter, !side) + localLightSpecular(lights, N, V, WATER_F0, lightAlpha, !side);
+            vec3 spec = refl * F + sunSpecular(N, V, WATER_F0, sunAlpha, sunSpecVis, glitter, !side) + localLightSpecular(lights, N, V, WATER_F0, lightAlpha, !side, handScale);
 #ifdef FIREWORK_LIGHT
             // 灯りと同じ粗さ (画素より細かい波と露光の間の法線の揺れ) で、波の法線に沿って縦に伸びた光の柱になる
             if (fireworkLit) spec += dielectricSpecular(N, V, WATER_F0, lightAlpha, firework, 1.0, 1.0, !side) * SPECULAR_BLOCK_STRENGTH;
@@ -523,7 +525,7 @@ void main() {
         vec3 glassSunVis = surfaceSunVisibility(surfPlayer, N, lmT.y, dither) * getCloudSunDiscVisibility();
         float glassAlpha = max(roughness * roughness, MIN_ROUGHNESS);
         // 前方で照らした拡散 (translucent.rgb) は鏡面で反射する F の分を除く (太陽の鏡面を足すので、その分だけ明るくならないように)
-        vec3 spec = refl * F + sunSpecular(N, V, GLASS_F0, glassAlpha, glassSunVis) + localLightSpecular(lights, N, V, GLASS_F0, glassAlpha, false);
+        vec3 spec = refl * F + sunSpecular(N, V, GLASS_F0, glassAlpha, glassSunVis) + localLightSpecular(lights, N, V, GLASS_F0, glassAlpha, false, handScale);
 #ifdef FIREWORK_LIGHT
         if (fireworkLit) spec += dielectricSpecular(N, V, GLASS_F0, glassAlpha, firework, 1.0, 1.0, false) * SPECULAR_BLOCK_STRENGTH;
 #endif

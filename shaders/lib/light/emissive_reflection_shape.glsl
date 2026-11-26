@@ -38,6 +38,11 @@ bool hasEmissiveReflectionShape(int light, uint flags) {
         || (light >= LIGHT_TORCH && light <= LIGHT_COPPER_LANTERN);
 }
 
+bool hasEntityReflectionShape(int light, uint flags) {
+    return hasEmissiveReflectionShape(light, flags) || (light >= LIGHT_ENTITY_BLAZE && light <= LIGHT_ENTITY_TNT_MINECART
+        && light != LIGHT_ENTITY_LIGHTNING);
+}
+
 #ifdef TRACE_EMISSIVE_REFLECTION
 // 全身を照らす球の半径とは異なる。寸法はバニラの end_rod / template_lantern / template_torch のモデル座標
 const float REFLECT_MODEL_UNIT = 1.0 / 16.0;

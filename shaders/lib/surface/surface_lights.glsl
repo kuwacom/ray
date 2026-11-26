@@ -124,6 +124,7 @@ struct SurfacePoint {
     // SL_BLOCK_SPECULAR_TRACED を集めるか。装備の金属だけが実行時に決めるので、caustics と同じく点の値で渡す
     bool blockSpecular;
     bool emissiveReflection;
+    bool dynamicReflection;
     // SL_BLOCK_SPECULAR で隠れた光源の照り返しを光源ごとのトレースで消す重み [0,1] (つやのある面ほど 1。deferred30 が決める)
     float specOcclusion;
     // 法線を上向きに固定した植物 (isUpNormalPlant)。SL_HAND の影の始点と画面空間の影を植物用にする (点の値)
@@ -150,6 +151,7 @@ SurfacePoint surfacePoint(vec3 playerPos, vec3 normal) {
     p.caustics = true;
     p.blockSpecular = true;
     p.emissiveReflection = false;
+    p.dynamicReflection = false;
     p.specOcclusion = 0.0;
     p.plant = false;
     p.extraTrace = false;
@@ -240,7 +242,7 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
             int slot = 0;
             for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) if (j == u) slot = topIdx[j];
             LightInstance B = lightBinLight(bin, uint(slot));
-            float scale = specScale * blockSpecularImageScale(bin, uint(slot), B.posRadius.xyz, voxelPos, p.emissiveReflection);
+            float scale = specScale * blockSpecularImageScale(bin, uint(slot), B.posRadius.xyz, voxelPos, p.emissiveReflection, p.dynamicReflection);
             if (scale <= 0.0) continue;
             cur = blockSpecularSample(B, voxelPos, scale);
             target = B.posRadius.xyz;
@@ -317,7 +319,7 @@ int getBlockLightSpecularOccluded(SurfacePoint p, out LightSample s[BLOCKLIGHT_S
         if (topIdx[j] < 0) break;
         uint slot = uint(topIdx[j]);
         LightInstance source = lightBinLight(bin, slot);
-        s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, p.emissiveReflection));
+        s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, p.emissiveReflection, p.dynamicReflection));
         count++;
     }
     // ビンの光源が 1 つなら比がその光源の可視率なのでトレースしない (LIGHT_SPECULAR_COUNT = 1 でもビンに別の光源があればトレースする)
@@ -437,7 +439,7 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
 #if defined LIGHT_SPECULAR && defined LIGHT_SHADOWS && defined LIGHT_SPECULAR_OCCLUSION
         L.blockSpecCount = getBlockLightSpecularOccluded(p, L.blockSpec);
 #else
-        L.blockSpecCount = getBlockLightSpecular(p.texel, p.playerPos, p.geoNormal, p.emissiveReflection, L.blockSpec);
+        L.blockSpecCount = getBlockLightSpecular(p.texel, p.playerPos, p.geoNormal, p.emissiveReflection, p.dynamicReflection, L.blockSpec);
 #endif
     }
 

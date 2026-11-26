@@ -530,9 +530,16 @@ void main() {
             float hitLen = distance(screenToPlayer(vec3(hit.xy, texture(depthtex1, hit.xy).r)), surfPlayer);
 #if REFLECTIONS >= 2
             // 上から見た水面の近い光源の像 (合成がローブを像へ渡した面。reflection_trace.csh と同じ倍率)
-            if (!below && !side && emissiveReflectionReceiver(dist, lmT.x)) {
-                float gain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), WATER_IOR));
-                hitRadiance *= emissiveHitGain(ivec2(hit.xy * viewSize()), gain, hitLen);
+            if (!below && !side && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
+                bool placed = lmT.x > 0.0;
+                bool entities = false;
+            #ifdef ENTITY_LIGHTS
+                entities = frameData.entityReflectionCount != 0u;
+            #endif
+                if (placed || entities) {
+                    float gain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), WATER_IOR));
+                    hitRadiance *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), gain, hitLen, placed, entities);
+                }
             }
 #endif
             // 映り込みにも水面から当たりまでのフォグを掛ける (composite19 はカメラから水面までしか掛けない)
