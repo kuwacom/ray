@@ -5,7 +5,7 @@
  *   2. 次のフレームの begin が updateFireworkLight で平均を取り、粒の数に応じた強さの光にして置く
  *   3. 光源としての花火 (evalFireworkLight) を deferred30 が地面・壁の拡散と鏡面、composite2 が水・ガラスの鏡面と水の内散乱に、
  *      composite19 が空気と霧の内散乱 (evalFireworkGlow) に足す
- * 遮蔽はスカイライト (屋根の下・洞窟) と、deferred30・composite2 が着色点から花火へ辿るボクセルのレイ (firework_shadow.glsl、LIGHT_SHADOWS)
+ * 遮蔽はオーバーワールドのスカイライト (屋根の下・洞窟) と、deferred30・composite2 が着色点から花火へ辿るボクセルのレイ (firework_shadow.glsl、LIGHT_SHADOWS)
  * スカイライトだけでは壁や丘の裏で開いた花火が裏側も照らし、水面に光の柱を落としていた
  * ビンには入れない (到達距離が 100 ブロック近くあり、数千のビンに登録されて光源の影の選び方が変わる。試すと花火のある時 +3 ms)
  * 同時に上がった花火も 1 つの光にまとめる (色と位置は重みの平均)
@@ -14,6 +14,7 @@
 #define LIGHT_FIREWORK_LIGHT_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/math.glsl"
@@ -85,7 +86,7 @@ void updateFireworkLight() {
     vec3 pos = fireworkLight.posRadius.xyz + shift;
     vec3 target = vec3(0.0);
     float peak = FIREWORK_LIGHT_INTENSITY * FIREWORK_LIGHT_STRENGTH;
-#ifndef PHYSICAL_LIGHT_ACTIVE
+#if !defined PHYSICAL_LIGHT_ACTIVE && defined HAS_SKYLIGHT
     peak *= mix(1.0, FIREWORK_LIGHT_DAY_RATIO, smoothstep(FIREWORK_LIGHT_DAY_SUN.x, FIREWORK_LIGHT_DAY_SUN.y, sin(sunAngle * TAU)));
 #endif
     float wq = float(fireworkLight.acc[1]);
@@ -119,7 +120,12 @@ LightSample evalFireworkLight(vec3 playerPos, float skylight) {
     float d2 = dot(toLight, toLight);
     float d = sqrt(d2);
     float r = fireworkLight.posRadius.w;
+#ifdef HAS_SKYLIGHT
     float sky = smoothstep(FIREWORK_LIGHT_SKYLIGHT.x, FIREWORK_LIGHT_SKYLIGHT.y, skylight);
+#else
+    // スカイライトがない面を屋根の下とみなすと、ネザーや旧版の End では直接光が消える
+    const float sky = 1.0;
+#endif
     LightSample s;
     s.direction = toLight / max(d, 1e-2);
     s.angularSize = atan(r, max(d, 1e-2));
