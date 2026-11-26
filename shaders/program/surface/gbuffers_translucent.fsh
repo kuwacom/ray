@@ -15,6 +15,10 @@
     #define SSBO_CLEAR_GLASS
     #define SSBO_CLEAR_GLASS_WRITE
 #endif
+#ifdef GBUF_PARTICLES_TRANSLUCENT
+    // 頂点が花火の粒を蓄積する同じ SSBO を読むので、段間のアクセス修飾子をそろえる
+    #define SSBO_FIREWORK_LIGHT_WRITE
+#endif
 //@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
