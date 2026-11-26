@@ -11,6 +11,7 @@
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/phase.glsl"
+//@include "/lib/common/water.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/sky/celestial.glsl"
 //@include "/lib/sky/clouds.glsl"
@@ -80,9 +81,10 @@ float beaconBeamProfile(float h2, float s0, float s1, float s2, float sinA, floa
  * 視線 dir (player 空間の単位ベクトル) に見えるビーコンの光線の放射輝度
  * opaqueDist: 奥の不透明面までの距離 (空は BEACON_BEAM_FAR), frontDist: 手前の半透明までの距離 (無ければ opaqueDist), frontAlpha: 半透明の不透明度
  * fogTransmittance: fogDist までの高さフォグ (VL) の透過率。光線の点までの分は距離の比の冪で近似する
+ * waterDist: 水中から見た水面までの距離 (水面が無いなら opaqueDist)
  * texel: 雲 (getCloudLayer) を読む画素。雲は奥の不透明面 (空) まで積分してあるので、光線の点までの分に割り引く
  */
-vec3 evalBeaconBeams(vec3 dir, float opaqueDist, float frontDist, float frontAlpha, float fogTransmittance, float fogDist, ivec2 texel) {
+vec3 evalBeaconBeams(vec3 dir, float opaqueDist, float frontDist, float frontAlpha, float fogTransmittance, float fogDist, float waterDist, ivec2 texel) {
     vec3 sum = vec3(0.0);
     float sinA = sqrt(max(dot(dir.xz, dir.xz), BEACON_BEAM_MIN_SIN2));
     float pixel = skyPixelAngle() * BEACON_BEAM_MIN_PIXELS;
@@ -98,7 +100,7 @@ vec3 evalBeaconBeams(vec3 dir, float opaqueDist, float frontDist, float frontAlp
     float invD = fogScenicInvD();
     float outdoor = mix(AERIAL_OUTDOOR_MIN, 1.0, 1.0 - getCaveFactor());
     #if CLOUDS >= 2
-        vec4 clouds = getCloudLayer(texel);
+        vec4 clouds = isEyeInWater == 0 ? getCloudLayer(texel) : vec4(0.0, 0.0, 0.0, 1.0);
         float cloudBack = opaqueDist >= BEACON_BEAM_FAR ? CLOUD_RAY_FAR : opaqueDist;
     #endif
 #endif
@@ -116,7 +118,7 @@ vec3 evalBeaconBeams(vec3 dir, float opaqueDist, float frontDist, float frontAlp
 
         // 見える点までの媒質で弱める
         float sp = b.sp;
-        vec3 T = vec3(pow(fogT, sp / max(fogDist, 1.0)));
+        vec3 T = isEyeInWater == 1 ? exp(-waterExtinction() * min(sp, waterDist)) : vec3(pow(fogT, sp / max(fogDist, 1.0)));
         if (sp > frontDist) T *= 1.0 - frontAlpha;
         float core = beaconBeamProfile(b.h2, b.s0, b.s1, b.s2, sinA, BEACON_BEAM_CORE_RADIUS, rCore);
         if (b.yMin < 0.0 && b.yMax > 0.0) core *= mix(1.0, BEACON_BEAM_INSIDE_GAIN, exp(-dot(b.c, b.c) / sqr(BEACON_BEAM_INSIDE_RADIUS)));
@@ -127,10 +129,12 @@ vec3 evalBeaconBeams(vec3 dir, float opaqueDist, float frontDist, float frontAlp
         // 光の量を芯と同じにそろえ、割合は HALO_SHARE で決める
         float halo = beaconBeamProfile(b.h2, b.s0, b.s1, b.s2, sinA, BEACON_BEAM_CORE_RADIUS, rHalo);
         float amount = core * (BEACON_BEAM_AIR_SCATTER * phaseAir + medium) + halo * medium * (BEACON_BEAM_HALO_SHARE * EMISSION_BEACON_SCATTER_STRENGTH);
-        T *= exp(-fogAerialExtinction(cameraPosition.y, cameraPosition.y + p.y) * fogScenicDistance(sp, invD) * outdoor);
+        if (isEyeInWater == 0) {
+            T *= exp(-fogAerialExtinction(cameraPosition.y, cameraPosition.y + p.y) * fogScenicDistance(sp, invD) * outdoor);
     #if CLOUDS >= 2
-        T *= cloudFrontPart(clouds, dir, sp, cloudBack).a;
+            T *= cloudFrontPart(clouds, dir, sp, cloudBack).a;
     #endif
+        }
 #else
         float amount = core;
 #endif

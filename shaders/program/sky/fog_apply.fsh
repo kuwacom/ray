@@ -290,6 +290,7 @@ void main() {
     }
 
     vec3 scatterCoeff;
+    float beamFogT = 1.0;
     if (isEyeInWater == 1) {
         vec3 extinction = waterExtinction();
         vec3 transmittance = exp(-extinction * dist);
@@ -330,6 +331,7 @@ void main() {
         // VL の内散乱は空中遠近の影の分を引いてあり、深度の境で低解像度の値が隣の画素から来ると負になりうる
         color = max(color * fog.a + fog.rgb, 0.0);
         sparkle *= fog.a;
+        beamFogT = fog.a;
 #if defined HAS_SKY
         // カメラの位置の霧の濃さ (光芒の量と散乱の係数)。地表の霧の手前の抜きは掛けない (掛けると霧の中で光芒が消える)
         vec2 localDensity = fogDensityAt(vec3(0.0), fogMedium(), 1.0);
@@ -348,16 +350,6 @@ void main() {
             sparkle *= interiorFog.a;
         }
 #endif
-        // ビーコンの光線は深度を書かないので、光線の点までの雲・フォグ・半透明をここで掛けて足す (光線が無いフレームは 1 回の読みだけ)
-        if (hasBeaconBeams()) {
-            float depthOpaque = texelFetch(depthtex1, texel, 0).r;
-            float opaqueDist = depthOpaque >= 1.0 ? BEACON_BEAM_FAR : length(screenToPlayer(vec3(texcoord, fixHandDepth(depthOpaque))));
-            bool front = depth < depthOpaque;
-            float frontAlpha = front ? texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0).r : 0.0;
-            // 地形と同じくジッターの分ずれた視線で求め、TAA で画素より細かく均す
-            vec3 beamDir = normalize(viewToPlayerDir(screenToView(vec3(removeTaaJitter(texcoord), 1.0))));
-            color += evalBeaconBeams(beamDir, opaqueDist, front ? dist : opaqueDist, frontAlpha, fog.a, dist, texel);
-        }
 #if defined HAS_SKY
         scatterCoeff = vec3(((localDensity.x + localDensity.y) * outdoor + fogCaveExtinction(outdoor)) * FOG_ALBEDO);
 #elif defined WORLD_END
@@ -365,6 +357,25 @@ void main() {
 #else
         scatterCoeff = vec3(netherFogExtinction());
 #endif
+    }
+
+    // 光線は深度を書かないため、空気中・水中とも光線の点までの透過だけを掛けて足す
+    if (isEyeInWater <= 1 && hasBeaconBeams()) {
+        float depthOpaque = texelFetch(depthtex1, texel, 0).r;
+        float opaqueDist = depthOpaque >= 1.0 ? BEACON_BEAM_FAR : length(screenToPlayer(vec3(texcoord, fixHandDepth(depthOpaque))));
+        bool front = depth < depthOpaque;
+        float frontAlpha = front ? texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0).r : 0.0;
+        float waterDist = opaqueDist;
+        if (isEyeInWater == 1 && front) {
+            vec3 normal;
+            vec2 lm;
+            int mat;
+            decodeTranslucentData(texelFetch(colortex5, texel, 0), normal, lm, mat);
+            if (mat == MAT_WATER) waterDist = dist;
+        }
+        // 地形と同じくジッターの分ずれた視線で求め、TAA で画素より細かく均す
+        vec3 beamDir = normalize(viewToPlayerDir(screenToView(vec3(removeTaaJitter(texcoord), 1.0))));
+        color += evalBeaconBeams(beamDir, opaqueDist, front ? dist : opaqueDist, frontAlpha, beamFogT, dist, waterDist, texel);
     }
 
     if (maxOf(scatterCoeff) > 0.0) color += handLightGlow(dir, min(dist, 32.0), scatterCoeff, isEyeInWater == 1);
