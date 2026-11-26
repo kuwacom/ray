@@ -274,7 +274,7 @@ vec3 shadeSecondaryHitReflectedFrom(vec3 unitE, vec3 playerPos, vec3 normal, vec
  * 登録していない発光 (labPBR の発光、鉱物ブロック DECORATIVE_BLOCK_LIGHTS = 1、溶岩) は GI の方式によらず足す
  */
 bool isRegisteredLightHit(int voxelId, int materialId) {
-    if (materialId == MAT_EMISSIVE_ENTITY || materialId == MAT_HAND_EMISSIVE || materialId == MAT_LIGHTNING) return true;
+    if (materialId == MAT_EMISSIVE_ENTITY || isEmissiveHandMaterial(materialId) || materialId == MAT_LIGHTNING) return true;
     int light = getBlockLightIndex(voxelId);
     return light != LIGHT_NONE && (getLightDef(light).info.x & LIGHT_FLAG_FLUID) == 0u;
 }

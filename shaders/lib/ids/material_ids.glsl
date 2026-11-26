@@ -35,6 +35,7 @@ const int MAT_METAL_ARMOR = 27;      // 金属・宝石にした防具・馬鎧 
 
 const int MAT_HAND = 30;
 const int MAT_HAND_EMISSIVE = 31;
+const int MAT_HAND_EMISSIVE_OFF = 32;
 
 const int MAT_PARTICLE = 40;
 const int MAT_WEATHER = 41;
@@ -42,6 +43,7 @@ const int MAT_CLOUD_VANILLA = 42;
 const int MAT_BASIC = 43;
 
 bool isHandMaterial(int m) { return m >= MAT_HAND && m < MAT_HAND + 10; }
+bool isEmissiveHandMaterial(int m) { return m == MAT_HAND_EMISSIVE || m == MAT_HAND_EMISSIVE_OFF; }
 bool isEntityMaterial(int m) { return m >= MAT_ENTITY && m < MAT_ENTITY + 10; }
 // 動くエンティティ (ブロックエンティティとビーコンの光線は動かない)
 bool isMovingEntityMaterial(int m) { return isEntityMaterial(m) && m != MAT_BLOCK_ENTITY && m != MAT_BEACON_BEAM; }

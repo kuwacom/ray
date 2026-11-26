@@ -224,7 +224,7 @@ float estimateEmission(vec3 albedoSrgb, int materialId) {
     // 明るい黄色の筋だけ強く (LAVA_EMISSION_MAX) 光らせ、橙〜暗赤の部分は LAVA_EMISSION_MIN まで落とす
     if (materialId == MAT_LAVA) return mix(LAVA_EMISSION_MIN, LAVA_EMISSION_MAX, smoothstep(0.3, 0.8, luminance(albedoSrgb)));
     if (materialId == MAT_BEACON_BEAM || materialId == MAT_LIGHTNING) return 1.0;
-    if (materialId == MAT_EMISSIVE_BLOCK || materialId == MAT_EMISSIVE_ENTITY || materialId == MAT_HAND_EMISSIVE) {
+    if (materialId == MAT_EMISSIVE_BLOCK || materialId == MAT_EMISSIVE_ENTITY || isEmissiveHandMaterial(materialId)) {
         return smoothstep(0.55, 0.9, maxOf(albedoSrgb));
     }
     return 0.0;
@@ -495,7 +495,15 @@ void main() {
 #elif defined GBUF_BLOCK
     materialId = MAT_BLOCK_ENTITY;
 #elif defined GBUF_HAND
-    materialId = (heldBlockLightValue > 0 || heldBlockLightValue2 > 0) ? MAT_HAND_EMISSIVE : MAT_HAND;
+    // 描画中のアイテムの ID を優先し、ブロック状態の ID などで手を特定できないときは画面上の位置で分ける
+    bool mainHand = (viewPos.x >= 0.0) == isRightHanded;
+    if (currentRenderedItemId > 0 && heldItemId != heldItemId2) {
+        if (currentRenderedItemId == heldItemId) mainHand = true;
+        else if (currentRenderedItemId == heldItemId2) mainHand = false;
+    }
+    if (mainHand && heldBlockLightValue > 0) materialId = MAT_HAND_EMISSIVE;
+    else if (!mainHand && heldBlockLightValue2 > 0) materialId = MAT_HAND_EMISSIVE_OFF;
+    else materialId = MAT_HAND;
 #elif defined GBUF_PARTICLES
     materialId = MAT_PARTICLE;
 #elif defined GBUF_BASIC || defined GBUF_LINE

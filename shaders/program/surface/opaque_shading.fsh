@@ -183,8 +183,8 @@ float emissionGain(vec3 playerPos, vec3 geoNormal, int materialId, bool hand) {
     if (materialId == MAT_BEACON_BEAM) {
         flags = LIGHT_FLAG_KIND_BEACON;
     } else if (hand) {
-        // 持っている光源 (両手のときは利き手)
-        flags = getHandLightDef(heldBlockLightValue > 0 ? heldItemId : heldItemId2).info.x;
+        // deferred では描画中のアイテム ID が無いので、G バッファに残した持ち手を使う
+        if (isEmissiveHandMaterial(materialId)) flags = getHandLightDef(materialId == MAT_HAND_EMISSIVE ? heldItemId : heldItemId2).info.x;
     } else {
         for (int i = 0; i < 2; i++) {
             ivec3 cell = ivec3(floor(playerToVoxel(playerPos + geoNormal * (i == 0 ? -EMISSION_KIND_INSET : EMISSION_KIND_INSET))));
