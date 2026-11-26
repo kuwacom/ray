@@ -20,6 +20,8 @@
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_GI_RAW
 #define GI_RAW_ENTITY_RAYS
+#define TRACE_VOXEL_RAY_VISIBILITY
+#define TRACE_GI_GLASS
 //@include "/lib/common/common.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -343,7 +345,7 @@ vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise)
         // RSM / SSGI の地形用の絞りはそのままにして、エンティティで止まった空の光だけを除く
         if (traceGiEntityOcclusion(dir, float(GI_SKY_RAY_DISTANCE), 0.0)) continue;
 #endif
-        sum += giSkyMissRadiance(dir);
+        sum += giSkyMissRadiance(dir) * giRayTint;
     }
     float n = float(samples);
     return vec4(sum * (PI * edge / n), mix(lmOpen, open / n, edge));
@@ -432,17 +434,17 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
         // a = 2: 照り返しが届く距離の外の当たり。空は遮るが照り返しは返さない
         if (hit.a > 1.5) continue;
         if (hit.a > 0.5) {
-            sum += giBounceGrade(hit.rgb);
+            sum += giBounceGrade(hit.rgb * giRayTint);
         } else {
     #ifdef GI_SKY_HEIGHT
             // 空のレイの長さより先の遠い山・谷の壁は列の高さ場で受ける (遮っても照り返しは返さない、a = 2 と同じ)
             if (traceSkyHeight(playerToVoxel(origin), dir, float(GI_SKY_RAY_DISTANCE))) continue;
     #endif
-            sum += giMissRadiance(dir, ground, gate);
-            skySum += giSkyMissRadiance(dir);
+            sum += giMissRadiance(dir, ground, gate) * giRayTint;
+            skySum += giSkyMissRadiance(dir) * giRayTint;
         }
 #else
-        sum += hit.a > 0.5 ? giBounceGrade(hit.rgb) : giMissRadiance(dir, ground, gate);
+        sum += hit.a > 0.5 ? giBounceGrade(hit.rgb * giRayTint) : giMissRadiance(dir, ground, gate) * giRayTint;
 #endif
     }
     skyIrr = skySum * (PI * edge / float(samples));

@@ -364,11 +364,13 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     vec3 N = reflectorFaceNormal(face);
     int axis = reflectorFaceAxis(face);
     // 面の前が固体・反射体なら面は隠れている (reflectorProbe の手前のセルと同じ判定)
+    ivec3 front = cell + ivec3(N);
+    int frontId = BLOCK_AIR;
     if (!causticPane) {
-        int fid = reflectorBlockId(cell + ivec3(N));
-        if (reflectorCausticFullBlock(fid)) return;
+        frontId = reflectorBlockId(front);
+        if (reflectorCausticFullBlock(frontId)) return;
 #ifdef REFLECTOR_GLASS_CAUSTIC
-        if (reflectorGlassInternalFace(kind, fid)) return;
+        if (kind == REFLECTOR_KIND_GLASS && isGlassOrIceCube(frontId)) return;
 #endif
     }
 
@@ -398,6 +400,10 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     }
 #endif
     vec3 q = center + faceOffset * N + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
+#ifdef REFLECTOR_GLASS_CAUSTIC
+    // 板と接する幅だけ出射しない。残りの面積で光束を再正規化しない
+    if (kind == REFLECTOR_KIND_GLASS && glassContactAt(frontId, front, axis, q)) return;
+#endif
     ReflectorFacet f = causticFacet(kind, id, cell, facetFace, uv, U);
     if (f.bright <= 0.0) return;
     vec3 n = causticNormal(f.tilt, N, U, V);
@@ -429,7 +435,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     if (directional) {
 #ifdef CAUSTIC_EMIT_SUN
         vec3 qPlayer = voxelToPlayer(q);
-        incident = sunIrr * (reflectorSunVisibility(qPlayer, N) * getCloudShadow(qPlayer));
+        incident = sunIrr * (reflectorSunVisibility(qPlayer, N, true) * getCloudShadow(qPlayer));
 #endif
     } else {
         incident = lamp.colorSize.rgb * (lightFalloff(lampDist, lamp.posRadius.w) * lightOneSidedGate(lamp, q) * REFLECTOR_BLOCKLIGHT_STRENGTH);

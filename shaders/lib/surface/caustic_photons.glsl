@@ -35,9 +35,9 @@ vec2 causticPhotonUv(uint groupsPerSide, float stepUv) {
     return (vec2(pi) + 0.5) * stepUv;
 }
 
-float causticIncidentVisibility(vec3 exitPoint) {
-    vec3 player = voxelToPlayer(exitPoint);
-    return glassExitSunVisibility(player) * getCloudShadow(player);
+float causticIncidentVisibility(vec3 entryPoint) {
+    vec3 player = voxelToPlayer(entryPoint);
+    return glassEntrySunVisibility(player) * getCloudShadow(player);
 }
 
 // 隣のセルで補間するときにだけビンをまたぐので、面に沿った端のセルでは隣のビンにも印を付ける

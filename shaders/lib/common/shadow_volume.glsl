@@ -17,6 +17,14 @@
 
 float shadowDepthPerBlock() { return abs(shadowProjection[2][2]) * SHADOW_DEPTH_SCALE * 0.5; }
 
+#ifdef SHADOW_COLORED
+vec3 shadowTransmittanceColor(vec2 uv) {
+    vec4 c = texture(shadowcolor0, uv);
+    // 色の濃さ (SHADOW_COLORED_SATURATION) は透過率に輝度を保って掛ける。0 で灰色 (白い光が暗くなって通る)
+    return min(applySaturation(mix(vec3(1.0), srgbToLinear(c.rgb), c.a), SHADOW_COLORED_SATURATION), 1.0);
+}
+#endif
+
 /*
  * 影マップの 1 点の透過色。半透明の透過色 (ガラス) か水の吸収 + コースティクス
  * receiverPlayer: 受け点, z: 受け点の影深度, caustics: 水の下ならコースティクスを掛ける
@@ -40,9 +48,7 @@ vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics,
         vec3 t = attenuateWater ? exp(-waterExtinction() * path) : vec3(1.0);
         return caustics ? t * waterCaustics(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth) : t;
     }
-    vec4 c = texture(shadowcolor0, uv);
-    // 色の濃さ (SHADOW_COLORED_SATURATION) は透過率に輝度を保って掛ける。0 で灰色 (白い光が暗くなって通る)
-    return min(applySaturation(mix(vec3(1.0), srgbToLinear(c.rgb), c.a), SHADOW_COLORED_SATURATION), 1.0);
+    return shadowTransmittanceColor(uv);
 #else
     return vec3(1.0);
 #endif

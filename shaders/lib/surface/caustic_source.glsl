@@ -33,12 +33,12 @@ void glassCausticFaceBasis(int axis, float outward, out vec3 U, out vec3 V) {
     if (axis == 0) U.z = outward > 0.0 ? -1.0 : 1.0;
     else U.x = outward > 0.0 ? 1.0 : -1.0;
 }
-// 出口のすぐ後ろで深度だけをずらす。入口・出口の枠や斜めの筋を、テクスチャを推測せず実際の cutout の影で判定する
-float glassExitSunVisibility(vec3 player) {
+// ガラスまでの光は入口で受ける。透過・屈折した後の経路は出射レイで別に遮る
+float glassEntrySunVisibility(vec3 player) {
     vec3 clip = playerToShadowClip(waterShadowPoint(player, vec3(0.0)));
     vec2 uv = shadowClipToUv(clip.xy);
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
-    float z = shadowClipToDepth(clip.z) + shadowTexelWorldSize(clip.xy) * shadowDepthPerBlock();
+    float z = shadowClipToDepth(clip.z) - shadowTexelWorldSize(clip.xy) * shadowDepthPerBlock();
     return shadowCompareBilinear(shadowtex1, uv, z);
 }
 #endif
