@@ -58,14 +58,19 @@ void markTransmissionCausticTile(ivec3 cell, int axis) {
 }
 
 // 受ける面の枠を探し、無ければ空きを取る。取れなければ -1
-int claimTransmissionCausticTile(ivec3 cell, int axis, bool positive) {
+int claimTransmissionCausticTile(ivec3 cell, int axis, bool positive, uint level) {
     if (!isInVoxelVolume(cell)) return -1;
     uint key = reflectorCausticKey(cell, axis, positive);
     for (int i = 0; i < GLASS_CAUSTIC_SLOTS; i++) {
         int slot = glassCausticProbe(key, i);
-        uint prev = atomicCompSwap(lightBins.causticTiles[GLASS_CAUSTIC_KEYS + slot], 0u, key);
+        int address = GLASS_CAUSTIC_KEYS + slot;
+        uint prev = lightBins.causticTiles[address];
+        if (prev == 0u) prev = atomicCompSwap(lightBins.causticTiles[address], 0u, key | level);
         if (prev == 0u) markTransmissionCausticTile(cell, axis);
-        if (prev == 0u || prev == key) return glassCausticBase(slot);
+        else if ((prev & GLASS_CAUSTIC_KEY_MASK) == key) {
+            if ((prev & level) == 0u) atomicOr(lightBins.causticTiles[address], level);
+        } else continue;
+        return glassCausticBase(slot);
     }
     atomicOr(lightBins.causticList[GLASS_CAUSTIC_OVERFLOW], 1u);
     return -1;
@@ -156,7 +161,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
                                                   !reflectorCausticFullBlock(causticBlockId(tc + ivec3(hn))));
             if (!samePlane) continue;
             ivec2 start = tile * size;
-            int base = claimTransmissionCausticTile(tc, axis, positive);
+            int base = claimTransmissionCausticTile(tc, axis, positive, coarse ? GLASS_CAUSTIC_COARSE_BIT : GLASS_CAUSTIC_FINE_BIT);
             if (base < 0) continue;
             ivec2 first = max(i0, start);
             ivec2 last = min(i1, start + size - 1);
