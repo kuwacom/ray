@@ -94,11 +94,11 @@ const ivec3 workGroups = ivec3(1152, 1, 1);
 
 #ifdef WATER_REFLECT
 // 平らな鏡の近くを広げて調べ、光を受ける地形の無い沖の水面でセル予算を埋めない
-bool waterReflectHasReceiver(ivec3 cell, bool directional, bool transmission, vec3 lightDir, vec4 pointRange) {
+bool waterReflectHasReceiver(ivec3 cell, float height, bool directional, bool transmission, vec3 lightDir, vec4 pointRange) {
     const float PROBE_SPREAD = 0.3;
     for (int i = 0; i < 5; i++) {
         vec2 corner = i == 0 ? vec2(0.0) : vec2((i & 1) == 0 ? -1.0 : 1.0, i < 3 ? -1.0 : 1.0);
-        vec3 q = vec3(cell) + vec3(0.5 + 0.45 * corner.x, WATER_SELF_SURFACE, 0.5 + 0.45 * corner.y);
+        vec3 q = vec3(float(cell.x) + 0.5 + 0.45 * corner.x, height, float(cell.z) + 0.5 + 0.45 * corner.y);
         vec3 L = lightDir;
         float maxPath = float(WATER_REFLECT_DISTANCE);
         if (!directional) {
@@ -134,11 +134,19 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
 #endif
     for (int mode = 0; mode < modes; mode++) {
         bool transmission = mode != 0;
+        float height = float(cell.y) + WATER_SELF_SURFACE;
+#ifdef WATER_TRANSMIT_LAMPS
+        if (transmission) {
+            WaterColumn column = waterTransmitSurface(cell, ivec2(0));
+            if (column.weight <= 0.0) continue;
+            height = playerToVoxel(vec3(0.0, column.surface, 0.0)).y;
+        }
+#endif
         int count = 0;
 #ifdef WATER_REFLECT_LAMPS
         LightInstance lamps[WATER_REFLECT_LAMP_SLOTS];
         uint hands;
-        count = waterReflectLamps(cell, transmission, lamps, hands);
+        count = waterReflectLamps(cell, transmission, height, lamps, hands);
 #endif
         for (int s = sunActive && !transmission ? -1 : 0; s < count; s++) {
             bool directional = s < 0;
@@ -146,7 +154,7 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
 #ifdef WATER_REFLECT_LAMPS
             if (!directional) pointRange = lamps[s].posRadius;
 #endif
-            if (!waterReflectHasReceiver(cell, directional, transmission, sunDir, pointRange)) continue;
+            if (!waterReflectHasReceiver(cell, height, directional, transmission, sunDir, pointRange)) continue;
             sources |= directional ? WATER_REFLECT_SOURCE_SUN : (transmission ? WATER_REFLECT_SOURCE_TRANSMIT : WATER_REFLECT_SOURCE_LAMPS);
             if (!directional) break;
         }

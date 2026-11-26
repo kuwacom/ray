@@ -3,7 +3,9 @@
 
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/common/water_columns.glsl"
 //@include "/lib/common/water_waves.glsl"
+//@include "/lib/light/water_lamp.glsl"
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/surface/reflector_caustic.glsl"
@@ -20,6 +22,22 @@ ivec3 waterReflectSourceCell(uint code) { return ivec3(code & 511u, (code >> 9u)
 
 #ifdef WATER_TRANSMIT_LAMPS
 vec3 waterTransmitDirection(vec3 incoming, vec3 up) { return refract(incoming, -up, WATER_IOR); }
+
+WaterColumn waterTransmitSurface(ivec3 cell, ivec2 offset) {
+    vec3 p = voxelToPlayer(vec3(cell) + vec3(0.5, 0.0, 0.5) + vec3(offset.x, 0, offset.y));
+    WaterColumn column = readWaterColumn(p, p.xz, true);
+    if (column.surface <= p.y || column.surface > p.y + 1.0) column.weight = 0.0;
+    return column;
+}
+
+float waterTransmitSlope(ivec3 cell, ivec2 axis, float height) {
+    WaterColumn a = waterTransmitSurface(cell, -axis);
+    WaterColumn b = waterTransmitSurface(cell, axis);
+    // 岸 (列の外) まで水面が下がったことにはしない
+    float lo = a.weight > 0.0 ? a.surface : height;
+    float hi = b.weight > 0.0 ? b.surface : height;
+    return (hi - lo) / max(float(a.weight > 0.0) + float(b.weight > 0.0), 1.0);
+}
 #endif
 
 bool waterReflectSurface(ivec3 cell, int id) {

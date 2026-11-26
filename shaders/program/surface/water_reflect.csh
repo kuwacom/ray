@@ -140,6 +140,7 @@ shared LightInstance waterTransmitLights[WATER_REFLECT_LAMP_SLOTS];
 shared int waterTransmitCount;
 shared uint waterTransmitHands;
 shared WaterColumn waterTransmitColumn;
+shared vec2 waterTransmitGradient;
 shared vec3 waterFlatRays[256];
 #endif
 shared uint waterSourceCode;
@@ -338,8 +339,9 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
         vec3 wave = waterChoppy(waterWaveSum(waterReflectSea, pos, 0, WATER_LAYERS, 0.0));
         vec2 g = wave.yz;
         if (biome_precipitation == 1) g += rainRipples(pos, rainStrength * waterTransmitColumn.sky);
+        g += waterTransmitGradient;
         n = normalize(vec3(-g.x, 1.0, -g.y));
-        height = wave.x;
+        height = wave.x + dot(waterTransmitGradient, uv - step(vec2(0.0), waterTransmitGradient));
         changed = height != 0.0 || any(notEqual(g, vec2(0.0)));
         float surface = playerToVoxel(vec3(0.0, waterTransmitColumn.surface, 0.0)).y;
         o = vec3(float(cell.x) + uv.x, surface, float(cell.z) + uv.y);
@@ -407,11 +409,14 @@ void emitWaterSource(uint index) {
     ivec3 cell = waterReflectSourceCell(code);
     if (lane == 0u) {
         waterTransmitCount = 0;
-        vec3 p = voxelToPlayer(vec3(cell) + 0.5);
-        waterTransmitColumn = readWaterColumn(p, p.xz);
-        if (waterColumnDepth(waterTransmitColumn, p.y) > 0.0) {
-            waterTransmitCount = waterReflectLamps(cell, true, waterTransmitLights, waterTransmitHands);
-            waterReflectSea = waterSeaState(waterTransmitColumn.sky);
+        waterTransmitColumn = waterTransmitSurface(cell, ivec2(0));
+        float height = playerToVoxel(vec3(0.0, waterTransmitColumn.surface, 0.0)).y;
+        waterTransmitCount = waterReflectLamps(cell, true, height, waterTransmitLights, waterTransmitHands);
+        waterReflectSea = waterSeaState(waterTransmitColumn.sky);
+        waterTransmitGradient = vec2(0.0);
+        if (((readVoxelBlock(cell) >> 12u) & 15u) == VOXEL_WATER_FLOWING) {
+            waterTransmitGradient = vec2(waterTransmitSlope(cell, ivec2(1, 0), waterTransmitColumn.surface),
+                                         waterTransmitSlope(cell, ivec2(0, 1), waterTransmitColumn.surface));
         }
     }
     barrier();
@@ -437,7 +442,7 @@ void emitWaterSource(uint index, LightSample sun) {
         waterReflectLampCount = 0;
         // 点光源の格子は最大 16² なので、区画 0 だけで選ぶ
         if (gl_WorkGroupID.x == 0u && (code & WATER_REFLECT_SOURCE_LAMPS) != 0u) {
-            waterReflectLampCount = waterReflectLamps(cell, false, waterReflectPointLights, waterReflectHands);
+            waterReflectLampCount = waterReflectLamps(cell, false, center.y, waterReflectPointLights, waterReflectHands);
         }
     }
 #endif

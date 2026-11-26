@@ -22,7 +22,7 @@ struct WaterLampPath {
 // 同じ着色点から複数の光源を見るとき、受け手の列は一度だけ読む
 WaterColumn waterLampReceiverColumn(vec3 receiver, vec3 normal) {
     vec3 test = receiver + normal * WATER_LAMP_PUSH;
-    WaterColumn column = readWaterColumn(test, test.xz);
+    WaterColumn column = readWaterColumn(test, test.xz, true);
     if (waterColumnDepth(column, test.y) <= 0.0) column.weight = 0.0;
     return column;
 }
@@ -32,7 +32,7 @@ WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColu
     vec3 delta = source - receiver;
     float dist = length(delta);
     WaterLampPath p = WaterLampPath(delta / max(dist, 1e-4), vec3(1.0), false);
-    WaterColumn sourceColumn = readWaterColumn(source, source.xz);
+    WaterColumn sourceColumn = readWaterColumn(source, source.xz, true);
     bool receiverWet = receiverColumn.weight > 0.0;
     bool sourceWet = waterColumnDepth(sourceColumn, source.y) > 0.0;
     if (!receiverWet && !sourceWet) return p;
@@ -61,7 +61,7 @@ WaterLampPath waterLampPath(vec3 receiver, vec3 source, WaterColumn receiverColu
     float span = a + b * invQ;
     float airShare = a / span;
     vec2 entry = mix((receiverWet ? source : receiver).xz, (receiverWet ? receiver : source).xz, airShare);
-    WaterColumn exitColumn = readWaterColumn(vec3(entry.x, wetColumn.surface - WATER_LAMP_SURFACE_EPS, entry.y), entry);
+    WaterColumn exitColumn = readWaterColumn(vec3(entry.x, wetColumn.surface - WATER_LAMP_SURFACE_EPS, entry.y), entry, true);
     if (exitColumn.weight <= 0.0 || abs(exitColumn.surface - wetColumn.surface) > WATER_LAMP_SURFACE_MATCH) return p;
 
     float cosA = inversesqrt(1.0 + t * t);
