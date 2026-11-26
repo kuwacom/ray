@@ -687,19 +687,7 @@ const int REFLECTOR_CAUSTIC_LAMP_CANDIDATES = 8;
  * ビンの順はビン全体 (8 ブロック) から見た重要度なので、先頭をそのまま使うと、数が 1 の時に隣の反射体のそばの光源を取りうる。
  * 反射は光子 (deferred_c) と平面 (reflectorCausticLamp) が同じ関数で選ぶので、二重にも抜けにもならない。透過・水面の光子にも使う
  */
-#if defined WATER_TRANSMIT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
-bool waterTransmitLamp(LightInstance lamp, vec3 center) {
-    vec3 p = voxelToPlayer(lamp.posRadius.xyz);
-    WaterColumn column = readWaterColumn(p, p.xz, true);
-    return waterColumnDepth(column, p.y) > WATER_LAMP_SURFACE_EPS && abs(column.surface - voxelToPlayer(center).y) <= WATER_LAMP_SURFACE_MATCH;
-}
-#endif
-
-void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_CAUSTIC_LIGHTS]
-#if defined WATER_TRANSMIT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
-    , bool transmission, float height
-#endif
-) {
+void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_CAUSTIC_LIGHTS]) {
     bin = lightBinIndex(cell);
     float weights[REFLECTOR_CAUSTIC_LIGHTS];
     for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
@@ -710,19 +698,11 @@ void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_
 #if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
     // 水平方向の受光面より下にある光源に上位枠を使わない
     center.y = float(cell.y) + WATER_SELF_SURFACE;
-#ifdef WATER_TRANSMIT_LAMPS
-    if (transmission) center.y = height;
-#endif
 #endif
     uint n = min(lightBinCount(bin), uint(REFLECTOR_CAUSTIC_LAMP_CANDIDATES));
     for (uint k = 0u; k < n; k++) {
         LightInstance L = lightBinLight(bin, k);
 #if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
-#ifdef WATER_TRANSMIT_LAMPS
-        if (transmission) {
-            if (L.posRadius.y >= center.y || !waterTransmitLamp(L, center)) continue;
-        } else
-#endif
         if (L.posRadius.y <= center.y) continue;
 #endif
         float w = luminance(L.colorSize.rgb) * lightFalloff(distance(L.posRadius.xyz, center), L.posRadius.w);
@@ -744,29 +724,20 @@ void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_
 #if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
 const int WATER_REFLECT_LAMP_SLOTS = REFLECTOR_CAUSTIC_LIGHTS + REFLECTOR_HANDS;
 
-int waterReflectLamps(ivec3 cell, bool transmission, float height, out LightInstance lamps[WATER_REFLECT_LAMP_SLOTS], out uint hands) {
+int waterReflectLamps(ivec3 cell, out LightInstance lamps[WATER_REFLECT_LAMP_SLOTS], out uint hands) {
     hands = 0u;
-    if (!transmission && REFLECTOR_BLOCKLIGHT_STRENGTH <= 0.0) return 0;
+    if (REFLECTOR_BLOCKLIGHT_STRENGTH <= 0.0) return 0;
     int bin;
     int slots[REFLECTOR_CAUSTIC_LIGHTS];
-    reflectorCausticLampSlots(cell, bin, slots
-#ifdef WATER_TRANSMIT_LAMPS
-        , transmission, height
-#endif
-    );
+    reflectorCausticLampSlots(cell, bin, slots);
     int count = 0;
     for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
         if (slots[j] >= 0) lamps[count++] = lightBinLight(bin, uint(slots[j]));
     }
-    vec3 center = vec3(cell) + vec3(0.5, height - float(cell.y), 0.5);
+    vec3 center = vec3(cell) + vec3(0.5, WATER_SELF_SURFACE, 0.5);
     for (int j = 0; j < REFLECTOR_HANDS; j++) {
         LightInstance lamp = reflectorHandLight(j == 0);
         if (maxOf(lamp.colorSize.rgb) <= 0.0 || distance(lamp.posRadius.xyz, center) >= lamp.posRadius.w) continue;
-#ifdef WATER_TRANSMIT_LAMPS
-        if (transmission) {
-            if (lamp.posRadius.y >= center.y || !waterTransmitLamp(lamp, center)) continue;
-        } else
-#endif
         if (lamp.posRadius.y <= center.y) continue;
         hands |= 1u << uint(count);
         lamps[count++] = lamp;
@@ -782,11 +753,7 @@ bool reflectorCausticLamp(ivec3 mirrorCell, int bin, int slot) {
     int index = lightBinEntry(bin, uint(slot));
     int mirrorBin;
     int slots[REFLECTOR_CAUSTIC_LIGHTS];
-    reflectorCausticLampSlots(mirrorCell, mirrorBin, slots
-#if defined WATER_TRANSMIT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
-        , false, 0.0
-#endif
-    );
+    reflectorCausticLampSlots(mirrorCell, mirrorBin, slots);
     for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
         if (slots[j] >= 0 && lightBinEntry(mirrorBin, uint(slots[j])) == index) return true;
     }

@@ -175,6 +175,9 @@ void main() {
     if (i < uint(WATER_REFLECT_LIST_START)) lightBins.waterReflectList[i] = 0u;
     if (i < uint(WATER_REFLECT_MASK_WORDS)) lightBins.waterReflectList[uint(WATER_REFLECT_MASK_START) + i] = 0u;
 #endif
+#ifdef WATER_TRANSMIT_LAMPS
+    if (i < uint(WATER_TRANSMIT_LIST_START)) lightBins.waterTransmitList[i] = 0u;
+#endif
 #ifdef WATER_LIGHT_COLUMNS
     int layer = frameCounter & 1;
     if (i == 0u) lightBins.waterColumnTop[layer] = 0u;

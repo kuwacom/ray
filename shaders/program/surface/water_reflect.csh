@@ -139,6 +139,7 @@ shared float waterReflectCloud;
 shared LightInstance waterTransmitLights[WATER_REFLECT_LAMP_SLOTS];
 shared int waterTransmitCount;
 shared uint waterTransmitHands;
+shared uint waterTransmitPacked;
 shared WaterColumn waterTransmitColumn;
 shared vec2 waterTransmitGradient;
 shared vec3 waterFlatRays[256];
@@ -153,10 +154,18 @@ shared int waterFarEnd;
 shared WaterSea waterReflectSea;
 shared vec4 waterReflectRays[256];
 
+uint waterSourceRingCount(int ring) {
+#ifdef WATER_TRANSMIT_PASS
+    return lightBins.waterTransmitList[WATER_TRANSMIT_RING_START + ring];
+#else
+    return lightBins.waterReflectList[WATER_REFLECT_RING_START + ring];
+#endif
+}
+
 uint boundWaterSources(int first, int end, uint budget, out int cutoff) {
     uint used = 0u;
     for (cutoff = first; cutoff < end; cutoff++) {
-        uint count = lightBins.waterReflectList[WATER_REFLECT_RING_START + cutoff];
+        uint count = waterSourceRingCount(cutoff);
         // 容量の境目に入った帯を丸ごと外し、実行順で隣の水面と入れ替わらないようにする
         if (used + count > budget) break;
         used += count;
@@ -172,14 +181,18 @@ void selectWaterSource(uint index) {
         ring = WATER_REFLECT_RANGE;
     }
 #endif
-    uint count = lightBins.waterReflectList[WATER_REFLECT_RING_START + ring];
+    uint count = waterSourceRingCount(ring);
     while (index >= count) {
         index -= count;
-        count = lightBins.waterReflectList[WATER_REFLECT_RING_START + ++ring];
+        count = waterSourceRingCount(++ring);
     }
+#ifdef WATER_TRANSMIT_PASS
+    uint start = uint(WATER_TRANSMIT_LIST_START + ring * WATER_REFLECT_CELLS * 2) + index * 2u;
+    waterSourceCode = lightBins.waterTransmitList[start];
+    waterTransmitPacked = lightBins.waterTransmitList[start + 1u];
+#else
     uint start = uint(WATER_REFLECT_LIST_START + ring * WATER_REFLECT_CELLS);
     waterSourceCode = lightBins.waterReflectList[start + index];
-#ifndef WATER_TRANSMIT_PASS
     waterReflectSeen = 0u;
     waterReflectShelter = 0u;
 #endif
@@ -405,13 +418,21 @@ void emitWaterSource(uint index) {
     if (lane == 0u) selectWaterSource(index);
     barrier();
     uint code = waterSourceCode;
-    if ((code & WATER_REFLECT_SOURCE_TRANSMIT) == 0u) return;
     ivec3 cell = waterReflectSourceCell(code);
     if (lane == 0u) {
-        waterTransmitCount = 0;
         waterTransmitColumn = waterTransmitSurface(cell, ivec2(0));
-        float height = playerToVoxel(vec3(0.0, waterTransmitColumn.surface, 0.0)).y;
-        waterTransmitCount = waterReflectLamps(cell, true, height, waterTransmitLights, waterTransmitHands);
+        int bin = lightBinIndex(cell);
+        waterTransmitCount = 0;
+        waterTransmitHands = 0u;
+        uint binSlots = waterTransmitPacked;
+        for (; binSlots != 0u; binSlots >>= WATER_TRANSMIT_BIN_SHIFT) {
+            waterTransmitLights[waterTransmitCount++] = lightBinLight(bin, (binSlots & 255u) - 1u);
+        }
+        for (int j = 0; j < REFLECTOR_HANDS; j++) {
+            if ((code & (1u << (WATER_TRANSMIT_HAND_SHIFT + j))) == 0u) continue;
+            waterTransmitHands |= 1u << uint(waterTransmitCount);
+            waterTransmitLights[waterTransmitCount++] = reflectorHandLight(j == 0);
+        }
         waterReflectSea = waterSeaState(waterTransmitColumn.sky);
         waterTransmitGradient = vec2(0.0);
         if (((readVoxelBlock(cell) >> 12u) & 15u) == VOXEL_WATER_FLOWING) {
@@ -442,7 +463,7 @@ void emitWaterSource(uint index, LightSample sun) {
         waterReflectLampCount = 0;
         // 点光源の格子は最大 16² なので、区画 0 だけで選ぶ
         if (gl_WorkGroupID.x == 0u && (code & WATER_REFLECT_SOURCE_LAMPS) != 0u) {
-            waterReflectLampCount = waterReflectLamps(cell, false, center.y, waterReflectPointLights, waterReflectHands);
+            waterReflectLampCount = waterReflectLamps(cell, waterReflectPointLights, waterReflectHands);
         }
     }
 #endif
@@ -492,9 +513,13 @@ void emitWaterSource(uint index, LightSample sun) {
 
 void main() {
 #ifdef WATER_CAUSTIC_EMIT
+#ifdef WATER_TRANSMIT_PASS
+    uint candidates = lightBins.waterTransmitList[WATER_TRANSMIT_COUNT];
+#else
     uint candidates = lightBins.waterReflectList[WATER_REFLECT_COUNT];
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0 && !defined WATER_TRANSMIT_PASS
+    #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     candidates += lightBins.waterReflectList[WATER_REFLECT_FAR_COUNT];
+    #endif
 #endif
     if (gl_WorkGroupID.z >= candidates) return;
 #ifdef WATER_TRANSMIT_PASS
