@@ -215,7 +215,8 @@ void main() {
     playerPos = applyWaving(playerPos, blockId, at_midBlock.y < 0.0, skyLight);
 #ifdef WATER_SHADOW_WARP
     // 水面そのものは動かさず、角を共有する頂点は面の前の列をまとめて選ぶ
-    if (isTerrain && blockId != BLOCK_WATER && !dropProp) {
+    // 屈折で光は上を向くため、既に裏を向いた水平・下向きの法線が表に戻ることはない
+    if (isTerrain && blockId != BLOCK_WATER && !dropProp && (!dropBack || normalPlayer.y > 0.0)) {
         vec2 center = playerPos.xz + at_midBlock.xz / 64.0 + normalPlayer.xz * WATER_WARP_COLUMN_PUSH;
         WaterColumn c = readWaterColumn(playerPos, center);
         float h = waterColumnDepth(c, playerPos.y);
