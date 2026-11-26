@@ -10,6 +10,9 @@
 //@include "/lib/surface/reflection.glsl"
 //@include "/lib/sky/fog.glsl"
 //@include "/lib/sky/beacon_beam.glsl"
+#ifdef FIREWORK_LIGHT
+    //@include "/lib/surface/firework_reflection.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -105,6 +108,11 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"
 #include "/lib/sky/beacon_beam.glsl"
+#ifdef FIREWORK_LIGHT
+    #include "/lib/buffers/firework_light.glsl"
+    #include "/lib/light/firework_light.glsl"
+    #include "/lib/surface/firework_reflection.glsl"
+#endif
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -177,6 +185,12 @@ void main() {
         refl *= 1.0 - smoothstep(CLEAR_GLASS_FADE_START, REFLECT_LIGHT_RECEIVER_RANGE, dist);
     }
     if (hasBeaconBeams()) refl += evalBeaconReflection(p, R, rayLen, dist);
+#ifdef FIREWORK_LIGHT
+    if (hasFireworkLight()) {
+        vec4 sparks = fireworkSparksBefore(p, R, rayLen);
+        refl = refl * (1.0 - sparks.a) + sparks.rgb;
+    }
+#endif
     if (!any(greaterThan(refl, vec3(0.0)))) {
         imageStore(STORE_CLEAR_GLASS_SPECULAR, low, vec4(0.0));
         return;

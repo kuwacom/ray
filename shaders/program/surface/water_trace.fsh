@@ -36,6 +36,9 @@
 //@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/sky/beacon_beam.glsl"
+#ifdef FIREWORK_LIGHT
+    //@include "/lib/surface/firework_reflection.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -138,6 +141,11 @@
 #include "/lib/surface/water_self.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"
 #include "/lib/sky/beacon_beam.glsl"
+#ifdef FIREWORK_LIGHT
+    #include "/lib/buffers/firework_light.glsl"
+    #include "/lib/light/firework_light.glsl"
+    #include "/lib/surface/firework_reflection.glsl"
+#endif
 // END GENERATED includes
 
 /* RENDERTARGETS: 14,4 */
@@ -255,10 +263,15 @@ vec4 traceSolidMirror(float depth, float dither, bool glass, vec3 normal, vec3 g
     float reach = mirrorTraceDistance();
     vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass, false, dither);
     bool beam = hasBeaconBeams();
+#ifdef FIREWORK_LIGHT
+    bool firework = hasFireworkLight();
+#else
+    const bool firework = false;
+#endif
     float len = reach;
     vec4 mirror = vec4(0.0);
     if (hit.w > 0.5) {
-        if (glass || puddle || beam) len = distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos);
+        if (glass || puddle || beam || firework) len = distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos);
         vec3 radiance = reflectionHitRadiance(hit.xy);
 #if REFLECTIONS >= 2
         if ((glass || puddle) && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
@@ -283,6 +296,12 @@ vec4 traceSolidMirror(float depth, float dither, bool glass, vec3 normal, vec3 g
         mirror = vec4(radiance, 1.0) * hit.z;
     }
     if (beam) mirror.rgb += evalBeaconReflection(playerPos, R, len, dist);
+#ifdef FIREWORK_LIGHT
+    if (firework) {
+        vec4 sparks = fireworkSparksBefore(playerPos, R, len);
+        mirror = mirror * (1.0 - sparks.a) + sparks;
+    }
+#endif
     return mirror;
 }
 #endif

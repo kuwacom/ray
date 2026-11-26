@@ -37,7 +37,7 @@
 //@include "/lib/common/polarizer.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 #ifdef FIREWORK_LIGHT
-    //@include "/lib/light/firework_light.glsl"
+    //@include "/lib/surface/firework_reflection.glsl"
     //@include "/lib/light/firework_shadow.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -144,6 +144,7 @@
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
+    #include "/lib/surface/firework_reflection.glsl"
     #include "/lib/light/firework_shadow.glsl"
 #endif
 // END GENERATED includes
@@ -156,34 +157,6 @@ layout(location = 1) out vec4 outTranslucentAlpha;
 const float GLASS_F0 = 0.04;
 const float THICK_TRANSLUCENT_REFRACTION = 0.02; // 氷・スライムの屈折の UV オフセット
 const float GLASS_TINT_STRENGTH = 0.65;        // 透過色の濃さ (1 で tints 表そのまま)
-
-#ifdef FIREWORK_LIGHT
-/*
- * 水面に映る火花 (rgb = 乗算済みの色, a = 覆い)。火花は colortex4 にだけ描かれ、反射を辿る composite / composite1 の時点の
- * colortex0 に居ないので SSR には映らない。反射の向きの先を花火の光までの距離に置いて画面へ投げ、その画素の火花を読む
- * (無限遠の空として画面の同じ向きを読むと、カメラの高さ / 花火までの距離の分だけ像が上下にずれる)
- * colortex5 にデータを書かない粒の画素だけを読む (水・ガラスの画素を読むと水面が二重に映る)。雨・バニラの雲も colortex4 に
- * データ無しで描かれるので、深度が花火の球の厚み (FIREWORK_SPARK_DEPTH_RANGE) の中の画素だけにする
- */
-const float FIREWORK_SPARK_DEPTH_RANGE = 24.0;
-
-vec4 fireworkSparkReflection(vec3 surfPlayer, vec3 R) {
-    vec3 q = surfPlayer + R * distance(fireworkLight.posRadius.xyz, surfPlayer);
-    vec3 qView = playerToView(q);
-    if (qView.z >= 0.0) return vec4(0.0);
-    vec2 uv = viewToScreen(qView).xy;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return vec4(0.0);
-    ivec2 t = ivec2(uv * viewSize());
-    vec3 n;
-    vec2 lm;
-    int mat;
-    decodeTranslucentData(texelFetch(colortex5, t, 0), n, lm, mat);
-    if (mat != MAT_NONE) return vec4(0.0);
-    float d = texelFetch(depthtex0, t, 0).r;
-    if (d >= 1.0 || abs(length(screenToView(vec3(uv, d))) - length(fireworkLight.posRadius.xyz)) > FIREWORK_SPARK_DEPTH_RANGE) return vec4(0.0);
-    return max(texelFetch(TEX_TRANSLUCENT, t, 0), 0.0);
-}
-#endif
 
 void main() {
     fogMediumInit();
