@@ -68,7 +68,7 @@ vec3 opaqueEnvSpecular(ivec2 texel, float depth) {
 #endif
 #if REFLECTIONS > 0
     if (!hand && m.perceptualRoughness < MIRROR_ROUGHNESS) {
-        // 発光の判定を含むフル解像度の SSR は composite1_b に分ける。合成に展開すると花火の遮りのレイと重なり最適化が打ち切られる
+        // 発光の判定を含むフル解像度の SSR は composite1.csh に分ける。合成に展開すると花火の遮りのレイと重なり最適化が打ち切られる
         vec4 mirror = hdrFromStore(texelFetch(TEX_SURFACE_MIRROR, texel, 0));
         refl = refl * (1.0 - mirror.a) + mirror.rgb;
     }

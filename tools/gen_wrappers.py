@@ -69,7 +69,7 @@ BODIES: dict[str, str] = {
     "deferred21.fsh": "sky/cloud_upscale.fsh",
     "composite_b.csh": "sky/reflector_fog.csh",
     "composite1_a.csh": "sky/fog_march.csh",
-    "composite1_b.csh": "surface/mirror_trace.csh",
+    "composite1.csh": "surface/mirror_trace.csh",
     "composite19.fsh": "sky/fog_apply.fsh",
     "gbuffers_skybasic.vsh": "sky/vanilla_sky.vsh",
     "gbuffers_skybasic.fsh": "sky/vanilla_sky.fsh",
@@ -185,7 +185,8 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     # composite_a は composite の反射を空間でぼかす (Iris が compute の間にバリアを入れる)
     # composite_b は反射光の光芒を composite1_a の書き先の枠に置く (fog_march と 1 本にするとリンクが伸びる)
     "composite": ["csh", "csh_a", "csh_b"],
-    "composite1": fullscreen("fsh", "csh_a", "csh_b"),
+    # 接尾辞付きの compute は途中が無効だと以降も読まれない。VL と独立な SSR は接尾辞なしに置く
+    "composite1": fullscreen("fsh", "csh", "csh_a"),
     # composite2_a は composite1 の imageStore の後のバリアを Iris に出させる空の compute
     "composite2": fullscreen("fsh", "csh_a", "csh_b"),
     # 画面空間の光芒の 3 パス。ラッパーは #define 名前 しか書けないので、パスはマクロの有無で分ける
@@ -294,7 +295,7 @@ DISABLED: list[Disable] = [
     Disable(("composite12", "composite13", "composite14"), None, ("world-1", "world1"),
             "Screen-space god rays need the sun"),
     Disable(("setup1", "setup2", "prepare"), "#if ATMOSPHERE_MODE == 0", ("world0",)),
-    Disable(("composite", "composite_a", "composite1_b"), "#if REFLECTIONS == 0"),
+    Disable(("composite", "composite_a"), "#if REFLECTIONS == 0"),
     Disable(("composite1_a",), "#ifndef VL"),
     # properties からは internal.glsl の #undef が見えないので親の REFLECTOR_LIGHT も条件に書く
     Disable(("composite_b",), "#if !defined VL || !defined REFLECTOR_LIGHT || (!defined REFLECTOR_FOG && !defined REFLECTOR_WATER_FOG)"),

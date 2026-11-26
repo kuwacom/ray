@@ -1,5 +1,5 @@
 /*
- * composite1_b: 不透明・ガラスのフル解像度の鏡面 SSR とビーコンの像
+ * composite1.csh: 不透明・ガラスのフル解像度の鏡面 SSR とビーコンの像
  * 屈折や PCSS と同じ fragment で展開すると、極限で NVIDIA の最適化が打ち切られる
  */
 #define IMG_GI_RAW
@@ -115,10 +115,10 @@
 #endif
 // END GENERATED includes
 
+#if REFLECTIONS > 0
 layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);
 
-#if REFLECTIONS > 0
 /*
  * 鏡面の物の映り込みはフル解像度で辿り直す。composite.csh の半分の解像度を 2x2 で伸ばすと輪郭がぼけて角張る
  * 氷は粗さが MIRROR_ROUGHNESS 以上なので対象外。空・画面外・ボクセルの当たりは合成が半分の解像度から引く
@@ -187,6 +187,10 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
 #endif
     return mirror;
 }
+#else
+// composite1 の fragment を止めず、反射を使わない設定では全画面の dispatch を避ける
+layout(local_size_x = 1, local_size_y = 1) in;
+const ivec3 workGroups = ivec3(1, 1, 1);
 #endif
 
 void main() {
