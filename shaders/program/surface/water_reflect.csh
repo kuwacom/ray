@@ -109,7 +109,11 @@
 #include "/lib/surface/water_reflect_source.glsl"
 // END GENERATED includes
 
+#if defined WATER_TRANSMIT_PASS && WATER_REFLECT_PHOTONS == 16
+layout(local_size_x = 8, local_size_y = 8) in;
+#else
 layout(local_size_x = 16, local_size_y = 16) in;
+#endif
 #if WATER_REFLECT_PHOTONS == 32 && !defined WATER_TRANSMIT_PASS
 const ivec3 workGroups = ivec3(4, 1, 64);
 #else
@@ -142,7 +146,9 @@ shared uint waterTransmitHands;
 shared uint waterTransmitPacked;
 shared WaterColumn waterTransmitColumn;
 shared vec2 waterTransmitGradient;
-shared vec3 waterFlatRays[256];
+const uint WATER_TRANSMIT_SIDE = uint(WATER_REFLECT_PHOTONS) / CAUSTIC_POINT_GRID_DIVISOR;
+const uint WATER_TRANSMIT_LANES = WATER_TRANSMIT_SIDE * WATER_TRANSMIT_SIDE;
+shared vec3 waterFlatRays[WATER_TRANSMIT_LANES];
 #endif
 shared uint waterSourceCode;
 shared uint waterNearCount;
@@ -152,7 +158,11 @@ shared int waterNearEnd;
 shared int waterFarEnd;
 #endif
 shared WaterSea waterReflectSea;
+#ifdef WATER_TRANSMIT_PASS
+shared vec4 waterReflectRays[WATER_TRANSMIT_LANES];
+#else
 shared vec4 waterReflectRays[256];
+#endif
 
 uint waterSourceRingCount(int ring) {
 #ifdef WATER_TRANSMIT_PASS
@@ -337,17 +347,25 @@ float waterTransmitFalloff(float airHeight, float depth, float cosA, float cosW,
 }
 
 void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
-    const uint side = uint(WATER_REFLECT_PHOTONS) / CAUSTIC_POINT_GRID_DIVISOR;
+    const uint side = WATER_TRANSMIT_SIDE;
     const float stepUv = 1.0 / float(side);
     uint lane = gl_LocalInvocationIndex;
     uvec2 pi = gl_LocalInvocationID.xy;
-    bool useRay = all(lessThan(pi, uvec2(side)));
     LightInstance lamp = waterTransmitLights[s];
-    vec3 o, flatRay, ray, incidence, n;
-    float height, dist;
-    bool changed = false;
-    if (useRay) {
-        vec2 uv = (vec2(pi) + 0.5) * stepUv;
+    vec2 uv = (vec2(pi) + 0.5) * stepUv;
+    float surface = playerToVoxel(vec3(0.0, waterTransmitColumn.surface, 0.0)).y;
+    vec3 o = vec3(float(cell.x) + uv.x, surface, float(cell.z) + uv.y);
+    vec3 delta = o - lamp.posRadius.xyz;
+    float inFlat = length(delta);
+    vec3 incidentFlat = delta / inFlat;
+    vec3 flatRay = waterTransmitDirection(incidentFlat, WATER_REFLECT_UP);
+    waterFlatRays[lane] = flatRay;
+    vec3 ray = flatRay;
+    vec3 n = WATER_REFLECT_UP;
+    vec3 incidence = incidentFlat;
+    float height = 0.0;
+    float dist = inFlat;
+    if (flatRay.y > REFLECTOR_MIN_COS && inFlat < lamp.posRadius.w) {
         vec2 pos = vec2((getCameraBlock() - VOXEL_HALF + cell).xz) + uv;
         vec3 wave = waterChoppy(waterWaveSum(waterReflectSea, pos, 0, WATER_LAYERS, 0.0));
         vec2 g = wave.yz;
@@ -355,20 +373,14 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
         g += waterTransmitGradient;
         n = normalize(vec3(-g.x, 1.0, -g.y));
         height = wave.x + dot(waterTransmitGradient, uv - step(vec2(0.0), waterTransmitGradient));
-        changed = height != 0.0 || any(notEqual(g, vec2(0.0)));
-        float surface = playerToVoxel(vec3(0.0, waterTransmitColumn.surface, 0.0)).y;
-        o = vec3(float(cell.x) + uv.x, surface, float(cell.z) + uv.y);
-        vec3 delta = o - lamp.posRadius.xyz;
-        flatRay = waterTransmitDirection(normalize(delta), WATER_REFLECT_UP);
         delta.y += height;
         dist = length(delta);
         incidence = delta / max(dist, 1e-4);
         ray = waterTransmitDirection(incidence, n);
-        waterFlatRays[lane] = flatRay;
-        waterReflectRays[lane] = vec4(ray, height);
     }
+    waterReflectRays[lane] = vec4(ray, height);
     barrier();
-    if (!changed || flatRay.y <= REFLECTOR_MIN_COS) return;
+    if (flatRay.y <= REFLECTOR_MIN_COS || inFlat >= lamp.posRadius.w || (n == WATER_REFLECT_UP && height == 0.0)) return;
     float maxPath = min(float(WATER_REFLECT_DISTANCE), lamp.posRadius.w - dist);
     if (maxPath <= 0.0) return;
     float skipEnd;
@@ -380,8 +392,7 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
     int su = pi.x == side - 1u ? -1 : 1;
     int sv = pi.y == side - 1u ? -1 : 1;
     int iu = int(lane) + su;
-    int iv = int(lane) + sv * 16;
-    vec3 incidentFlat = normalize(o - lamp.posRadius.xyz);
+    int iv = int(lane) + sv * int(side);
     float depth = o.y - lamp.posRadius.y;
     for (int k = 0; k < 2; k++) {
         bool straight = k == 0;
@@ -396,12 +407,13 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
         int axis = reflectorCausticAxis(hn);
         if (axis < 0 || !reflectorCausticFullBlock(id)) continue;
         float path = length(hv - origin);
-        float inPath = straight ? depth / incidentFlat.y : dist;
+        float inPath = straight ? inFlat : dist;
         float fade = (1.0 - smoothstep(float(WATER_REFLECT_DISTANCE) - WATER_REFLECT_FADE, float(WATER_REFLECT_DISTANCE), path))
                    * voxelEdgeFade(hv, REFLECTOR_VOLUME_FADE) * weight;
         float rangeGain = waterTransmitFalloff(max(hv.y - o.y, WATER_LAMP_SURFACE_EPS), depth, flatRay.y, incidentFlat.y, lamp.posRadius.w);
         float fresnel = 1.0 - fresnelDielectric(cosI, 1.0 / WATER_IOR);
-        vec3 e = incident * transmit * exp(-waterExtinction() * inPath) * (cosI * fresnel * sqr(stepUv / max(inPath, WATER_REFLECT_LAMP_NEAR)) * rangeGain * fade * getExposure());
+        float area = sqr(stepUv / max(inPath, WATER_REFLECT_LAMP_NEAR)) / (straight ? 1.0 : n.y);
+        vec3 e = incident * transmit * exp(-waterExtinction() * inPath) * (cosI * fresnel * area * rangeGain * fade * getExposure());
         vec4 ru = straight ? vec4(waterFlatRays[iu], 0.0) : waterReflectRays[iu];
         vec4 rv = straight ? vec4(waterFlatRays[iv], 0.0) : waterReflectRays[iv];
         vec3 xu = causticOnPlane(o + vec3(float(su) * stepUv, ru.w, 0.0), ru.y > 0.0 ? ru.xyz : r, axis, hv[axis]);
@@ -522,9 +534,7 @@ void main() {
     #endif
 #endif
     if (gl_WorkGroupID.z >= candidates) return;
-#ifdef WATER_TRANSMIT_PASS
-    glassCausticClearSplats(256u);
-#else
+#ifndef WATER_TRANSMIT_PASS
     LightSample sun = noLight();
 #ifdef WATER_REFLECT_SUN
     sun = getCelestialLight();
@@ -540,6 +550,10 @@ void main() {
 #endif
     }
     barrier();
+#ifdef WATER_TRANSMIT_PASS
+    if (gl_WorkGroupID.z >= waterSourceCount) return;
+    glassCausticClearSplats(WATER_TRANSMIT_LANES);
+#endif
     for (uint index = gl_WorkGroupID.z; index < waterSourceCount; index += gl_NumWorkGroups.z) {
 #ifdef WATER_TRANSMIT_PASS
         emitWaterSource(index);
@@ -549,7 +563,7 @@ void main() {
         barrier();
     }
 #ifdef WATER_TRANSMIT_PASS
-    glassCausticFlushSplats(256u);
+    glassCausticFlushSplats(WATER_TRANSMIT_LANES);
 #endif
 #endif
 }

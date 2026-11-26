@@ -554,9 +554,12 @@ void main() {
     else blockLight += gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_HAND_FILL).handFill * ao;
 #ifdef CAUSTIC_TRANSMISSION_LAMPS
     // 符号付きの補正で、足跡と元の照明の差があっても空や GI まで暗くしない
-    vec3 handDiffuse = H.handMain.irradiance * max(dot(g.geoNormal, H.handMain.direction), 0.0)
-                     + H.handOff.irradiance * max(dot(g.geoNormal, H.handOff.direction), 0.0);
-    blockLight += max(glassLampDelta, -(blockLight + handDiffuse));
+    if (minOf(blockLight + glassLampDelta) < 0.0) {
+        vec3 handDiffuse = H.handMain.irradiance * max(dot(g.geoNormal, H.handMain.direction), 0.0)
+                         + H.handOff.irradiance * max(dot(g.geoNormal, H.handOff.direction), 0.0);
+        glassLampDelta = max(glassLampDelta, -(blockLight + handDiffuse));
+    }
+    blockLight += glassLampDelta;
 #endif
     vec3 indirectLight = indirect.rgb * g.ao;
     if (A.giSky > 0.0) {
