@@ -21,6 +21,8 @@
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
+//@include "/lib/light/firework_light.glsl"
+//@include "/lib/light/firework_shadow.glsl"
 //@include "/lib/surface/surface_lights.glsl"
 //@include "/lib/surface/water_self.glsl"
 //@include "/lib/surface/generated_normal.glsl"
@@ -120,6 +122,9 @@
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
+#include "/lib/buffers/firework_light.glsl"
+#include "/lib/light/firework_light.glsl"
+#include "/lib/light/firework_shadow.glsl"
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/generated_normal.glsl"
@@ -203,7 +208,7 @@ const float METAL_FORWARD_DIRECT_DIFFUSE = 0.02;
 const float GEM_FORWARD_DIFFUSE = 0.7;
 
 /*
- * 前方シェーディングの拡散 (太陽 + 手持ち光源 + 空 + ブロックライト)
+ * 前方シェーディングの拡散 (太陽 + 手持ち光源 + 空 + ブロックライト + 花火)
  * shiny: 金属・宝石にした装備。G バッファ経路が無いので、太陽・手持ち光源の直接光の鏡面とブロックライトの照り返しをここで足す
  * (空と周りの映り込みは composite.csh の反射を composite2 が足す)
  */
@@ -215,7 +220,11 @@ vec3 forwardDiffuse(Material m, vec3 playerPos, vec3 normal, vec3 geoNormal, vec
 #ifdef GBUF_FORWARD_OPAQUE
     // ビンの光源 (SL_BLOCK_FORWARD_ENTITY) と装備の光源ごとの鏡面は、トレースを 1 か所にするため手持ち光源と同じ呼び出しで集める
     const int tracedBlockMode = SL_BLOCK_FORWARD_ENTITY;
+    #ifdef FIREWORK_LIGHT
+    const uint tracedTerms = SL_HAND | SL_BLOCK_SPECULAR_TRACED | SL_EXTRA_TRACE;
+    #else
     const uint tracedTerms = SL_HAND | SL_BLOCK_SPECULAR_TRACED;
+    #endif
     const int ambientBlockMode = SL_BLOCK_NONE;
 #else
     const int tracedBlockMode = SL_BLOCK_NONE;
@@ -240,6 +249,19 @@ vec3 forwardDiffuse(Material m, vec3 playerPos, vec3 normal, vec3 geoNormal, vec
     if (shiny) color += evalDirectSpecular(m, normal, V, L.sun, celestialDiscScale()) * celestialSpecularStrength();
     // 設置光源の照り返し。金属ブロックは光源ごとの鏡面を持つので、装備にも同じ光源を 1 つずつ映す
     p.blockSpecular = shiny;
+#ifdef FIREWORK_LIGHT
+    bool fireworkLit = hasFireworkLight();
+    LightSample firework = noLight();
+    if (fireworkLit) {
+        firework = evalFireworkLight(playerPos, lmcoord.y);
+    #ifdef GBUF_FORWARD_OPAQUE
+        // 半影を揺らさず、設置光源と同じループで遮る。ガラスや粒では個別の影を辿らない
+        int shadow = fireworkShadowSetup(firework, playerPos, geoNormal, 0.0, p.extraTraceTarget);
+        p.extraTrace = shadow == FIREWORK_SHADOW_TRACE;
+        if (shadow == FIREWORK_SHADOW_BACK) fireworkLit = false;
+    #endif
+    }
+#endif
     L = gatherSurfaceLights(p, SL_SUN_NONE, tracedBlockMode, tracedTerms);
     color += evalDirectDiffuse(direct, normal, V, L.handMain);
     color += evalDirectDiffuse(direct, normal, V, L.handOff);
@@ -247,6 +269,18 @@ vec3 forwardDiffuse(Material m, vec3 playerPos, vec3 normal, vec3 geoNormal, vec
     if (shiny) {
         for (int j = 0; j < L.blockSpecCount; j++) color += evalDirectSpecular(m, normal, V, L.blockSpec[j]) * SPECULAR_BLOCK_STRENGTH;
     }
+#ifdef FIREWORK_LIGHT
+    if (fireworkLit) {
+    #ifdef GBUF_PARTICLES_TRANSLUCENT
+        // 板の法線はカメラに追従するので、煙の粒は向きによらない散乱として扱う
+        color += evalDiffuseIrradiance(m, firework.irradiance);
+    #else
+        firework.irradiance *= L.extraVis;
+        color += evalDirectDiffuse(direct, normal, V, firework);
+        if (shiny) color += evalDirectSpecular(m, normal, V, firework) * SPECULAR_BLOCK_STRENGTH;
+    #endif
+    }
+#endif
     vec3 tracedBlock = L.block;
     L = gatherSurfaceLights(p, SL_SUN_NONE, ambientBlockMode, SL_SKY);
 
