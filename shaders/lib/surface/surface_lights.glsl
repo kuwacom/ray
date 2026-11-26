@@ -188,13 +188,12 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
     int bin = 0;
     int specCount = 0;
     int binCount = 0;
-    int extraCount = 0;
+    // 追加のレイを出す範囲は呼び手が決める (花火は細かい窓の外からも辿る)
+    int extraCount = extra ? 1 : 0;
     int topIdx[BLOCKLIGHT_SPECULAR_LIGHTS];
     float specScale = 0.0;
     vec3 fromVoxel = playerToVoxel(p.playerPos + p.geoNormal * TRACE_NORMAL_OFFSET);
 #ifdef LIGHT_SHADOWS
-    // ボクセルの範囲の外の始点は遮りなし (extraVis = 1)
-    if (extra && isInVoxelVolume(fromVoxel)) extraCount = 1;
     if ((specular || bins) && isInVoxelVolume(fromVoxel)) {
         bin = lightBinIndex(ivec3(fromVoxel));
         uint n = lightBinCount(bin);

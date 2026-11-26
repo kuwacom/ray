@@ -1,6 +1,6 @@
 /*
  * 花火の光の遮り (light モジュール)。着色点から花火へボクセルのレイを辿る (設置光源の影と同じ traceVisibility)
- * 花火は上空でボクセルの範囲の外にあることが多い。traceVisibility は範囲の端まで辿り、外へ出たら遮りなしとみなす
+ * 花火は上空でボクセルの範囲の外にあることが多い。traceVisibility は細かい窓と外側の粗い範囲の端まで辿り、その外では遮りなしとみなす
  * 範囲の外の地形 (遠くの丘) では遮らない
  * firework_light.glsl から分けたのは、粒の頂点 (gbuffers) や begin・霧の合成がトレースの本文を読み込まないため
  */
@@ -12,6 +12,7 @@
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/common/shading_types.glsl"
 //@include "/lib/light/trace.glsl"
+//@include "/lib/light/voxel_far.glsl"
 //@include "/lib/light/firework_light.glsl"
 
 // 終点を火花の球の半径のこの割合の円板で揺らして半影にする (TAA で均す)。球いっぱいでは影がぼけすぎて壁の裏も明るんだ
@@ -43,7 +44,7 @@ int fireworkShadowSetup(LightSample s, vec3 playerPos, vec3 geoNormal, float dit
 #ifdef LIGHT_SHADOWS
     if (maxOf(s.irradiance) <= 0.0) return FIREWORK_SHADOW_PASS;
     if (dot(geoNormal, s.direction) <= 0.0) return FIREWORK_SHADOW_BACK;
-    if (!isInVoxelVolume(playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET))) return FIREWORK_SHADOW_PASS;
+    if (!isInLightVolume(playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET))) return FIREWORK_SHADOW_PASS;
     target = fireworkShadowTarget(s, dither);
     return FIREWORK_SHADOW_TRACE;
 #else
@@ -60,7 +61,7 @@ LightSample shadowFireworkLight(LightSample s, vec3 playerPos, vec3 geoNormal, f
     if (maxOf(s.irradiance) <= 0.0) return s;
     if (dot(geoNormal, s.direction) <= 0.0) return noLight();
     vec3 fromVoxel = playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET);
-    if (!isInVoxelVolume(fromVoxel)) return s;
+    if (!isInLightVolume(fromVoxel)) return s;
     uint flags = blockLightTraceFlags() & ~(TRACE_ENTITIES | TRACE_PLAYER);
     s.irradiance *= blockLightShadow(traceVisibility(fromVoxel, fireworkShadowTarget(s, dither), flags, dither, 0.0, 0.0));
 #endif
