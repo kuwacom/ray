@@ -93,8 +93,7 @@ bool emissiveBoxHit(vec3 ro, vec3 invDir, vec3 lo, vec3 hi, float tEnter, inout 
     return true;
 }
 
-uint emissiveShapeHit(int id, vec3 ro, vec3 dir, float tEnter, float tLeave, out float tHit, out vec3 n) {
-    int light = getBlockLightIndex(id);
+uint emissiveShapeHit(int id, int light, vec3 ro, vec3 dir, float tEnter, float tLeave, out float tHit, out vec3 n) {
     bool rod = light == LIGHT_END_ROD;
     bool torch = light >= LIGHT_TORCH && light <= LIGHT_COPPER_TORCH;
     bool lantern = light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN;
@@ -116,19 +115,20 @@ uint emissiveShapeHit(int id, vec3 ro, vec3 dir, float tEnter, float tLeave, out
     ro = (ro - shift) * basis;
     dir *= basis;
     vec3 invDir = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(dir, vec3(0.0))) / max(abs(dir), vec3(1e-7));
-    vec3 sn;
-    vec3 lo = rod ? ROD_CORE_MIN : torch ? TORCH_MIN : LANTERN_BODY_MIN;
-    vec3 hi = rod ? ROD_CORE_MAX : torch ? TORCH_MAX : LANTERN_BODY_MAX;
     uint part = REFLECT_LIGHT_NONE;
-    if (emissiveBoxHit(ro, invDir, lo, hi, tEnter, tHit, sn)) {
-        part = REFLECT_LIGHT_BODY;
-        n = basis * sn;
+    // 本体と台座の交差を 1 か所で展開し、極限の composite の最適化の余裕を確保する
+    uint end = torch ? REFLECT_LIGHT_BODY : REFLECT_LIGHT_FRAME;
+    for (uint i = REFLECT_LIGHT_BODY; i <= end; ++i) {
+        bool body = i == REFLECT_LIGHT_BODY;
+        vec3 lo = body ? (rod ? ROD_CORE_MIN : torch ? TORCH_MIN : LANTERN_BODY_MIN) : (rod ? ROD_BASE_MIN : LANTERN_CAP_MIN);
+        vec3 hi = body ? (rod ? ROD_CORE_MAX : torch ? TORCH_MAX : LANTERN_BODY_MAX) : (rod ? ROD_BASE_MAX : LANTERN_CAP_MAX);
+        vec3 sn;
+        if (emissiveBoxHit(ro, invDir, lo, hi, tEnter, tHit, sn)) {
+            part = i;
+            n = sn;
+        }
     }
-    if (!torch && emissiveBoxHit(ro, invDir, rod ? ROD_BASE_MIN : LANTERN_CAP_MIN,
-                                  rod ? ROD_BASE_MAX : LANTERN_CAP_MAX, tEnter, tHit, sn)) {
-        part = REFLECT_LIGHT_FRAME;
-        n = basis * sn;
-    }
+    n = basis * n;
     return part;
 }
 #endif

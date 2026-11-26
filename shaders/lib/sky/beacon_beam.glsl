@@ -107,7 +107,7 @@ vec3 evalBeaconBeams(vec3 dir, float opaqueDist, float frontDist, float frontAlp
     for (int i = 0; i < BEACON_BEAM_MAX; i++) {
         if (frameData.beaconBeamKey[i] == 0u) break;
         BeaconBeamSpan b;
-        if (!beaconBeamSpan(i, dir, opaqueDist, b)) continue;
+        if (!beaconBeamSpan(i, vec3(0.0), dir, opaqueDist, b)) continue;
         float rCore = beaconBeamCoreRadius(b, pixel);
 #if defined HAS_SKY && defined EMISSION_BEACON_SCATTER
         float rHalo = max(BEACON_BEAM_HALO_RADIUS, rCore);
@@ -137,6 +137,58 @@ vec3 evalBeaconBeams(vec3 dir, float opaqueDist, float frontDist, float frontAlp
         }
 #else
         float amount = core;
+#endif
+        sum += unpackUnorm4x8(frameData.beaconBeamColor[i]).rgb * T * amount;
+    }
+    return sum * (EMISSION_BEACON_BRIGHTNESS * BEACON_BEAM_GAIN * pow(getExposure(), -BEACON_BEAM_EXPOSURE_ADAPT));
+}
+
+float reflectedBeamRadius(BeaconBeamSpan b, float pixel, float surfaceDist) {
+    // 画面での太さは、カメラから鏡を経由した全距離で決まる
+    return max(BEACON_BEAM_CORE_RADIUS, pixel * (surfaceDist + b.sp));
+}
+
+bool reflectedBeamInRange(BeaconBeamSpan b, float radius, float sinA2) {
+    return b.h2 + sinA2 * sqr(b.sp - b.s0) <= sqr(BEACON_BEAM_REACH * radius);
+}
+
+// SSR を省いている粗い水でも、芯が届きそうな反射方向だけは手前の地形を調べる
+bool beaconMayReflect(vec3 origin, vec3 dir, float len, float surfaceDist) {
+    float pixel = skyPixelAngle() * BEACON_BEAM_MIN_PIXELS;
+    float sinA2 = dot(dir.xz, dir.xz);
+    for (int i = 0; i < BEACON_BEAM_MAX; i++) {
+        if (frameData.beaconBeamKey[i] == 0u) break;
+        BeaconBeamSpan b;
+        if (beaconBeamSpan(i, origin, dir, len, b) && reflectedBeamInRange(b, reflectedBeamRadius(b, pixel, surfaceDist), sinA2)) return true;
+    }
+    return false;
+}
+
+// composite19 は反射を合成した後なので、colortex0 の SSR ではなく反射方向に芯を積分する
+vec3 evalBeaconReflection(vec3 origin, vec3 dir, float len, float surfaceDist) {
+    vec3 sum = vec3(0.0);
+    float sinA2 = dot(dir.xz, dir.xz);
+    float sinA = sqrt(max(sinA2, BEACON_BEAM_MIN_SIN2));
+    float pixel = skyPixelAngle() * BEACON_BEAM_MIN_PIXELS;
+    for (int i = 0; i < BEACON_BEAM_MAX; i++) {
+        if (frameData.beaconBeamKey[i] == 0u) break;
+        BeaconBeamSpan b;
+        if (!beaconBeamSpan(i, origin, dir, len, b)) continue;
+        float r = reflectedBeamRadius(b, pixel, surfaceDist);
+        if (!reflectedBeamInRange(b, r, sinA2)) continue;
+        float amount = beaconBeamProfile(b.h2, b.s0, b.s1, b.s2, sinA, BEACON_BEAM_CORE_RADIUS, r);
+        if (b.yMin < 0.0 && b.yMax > 0.0) amount *= mix(1.0, BEACON_BEAM_INSIDE_GAIN, exp(-dot(b.c, b.c) / sqr(BEACON_BEAM_INSIDE_RADIUS)));
+        vec3 T = isEyeInWater == 1 ? exp(-waterExtinction() * b.sp) : vec3(1.0);
+#if defined HAS_SKY && defined EMISSION_BEACON_SCATTER
+        float cosTheta = -dir.y;
+        float phaseAir = BEACON_BEAM_AIR_SCATTER * phaseRayleigh(cosTheta) / phaseRayleigh(0.0);
+        float phaseHaze = min(fogPhaseHaze(cosTheta) / fogPhaseHaze(0.0), BEACON_BEAM_PHASE_MAX) / FOG_HAZE_DENSITY;
+        float phaseDroplet = min(fogPhaseDroplet(cosTheta) / fogPhaseDroplet(0.0), BEACON_BEAM_PHASE_MAX) / FOG_HAZE_DENSITY;
+        float rainSigma = fogRainFactor() * BEACON_BEAM_RAIN_SIGMA;
+        vec3 p = origin + dir * b.sp;
+        vec2 dens = fogDensityAt(p, fogMedium());
+        amount *= phaseAir + min(dens.x * phaseHaze + (dens.y + rainSigma) * phaseDroplet, BEACON_BEAM_SCATTER_MAX);
+        if (isEyeInWater == 0) T *= exp(-fogAerialExtinction(cameraPosition.y + origin.y, cameraPosition.y + p.y) * fogScenicDistance(b.sp, fogScenicInvD()));
 #endif
         sum += unpackUnorm4x8(frameData.beaconBeamColor[i]).rgb * T * amount;
     }

@@ -76,7 +76,7 @@ layout(rgba16f) uniform image2D blockLightAuxImg;  // light: 鏡面 / モーメ�
 #endif
 uniform sampler2D blockLightAuxSampler;
 #ifdef IMG_GI_RAW
-layout(rgba16f) uniform image2D giRawImg;          // surface: GI / AO の生値。composite1 -> 2 は水の鏡面の SSR
+layout(rgba16f) uniform image2D giRawImg;          // surface: GI / AO の生値。composite1 -> 2 は水と不透明面の鏡面 SSR
 #endif
 uniform sampler2D giRawSampler;
 #ifdef IMG_REFLECTION

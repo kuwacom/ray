@@ -1,7 +1,7 @@
 /*
  * composite1: 水面の光線を辿る部分。屈折先の色と水の中の経路長 (colortex14。ブルームより前の空き)、上向きの水面の太陽の可視率と屈折先の白飛び分
- * (STORE_WATER_SUNVIS)、鏡面の映り込みのフル解像度の SSR (STORE_WATER_MIRROR) を書き、半透明の合成 (composite2) が読む
- * 後の 2 つは deferred だけで使う image を composite1 -> 2 の間だけ借りる (lib/buffers/slots.glsl)。colortex の枚数を 16 に収めるため
+ * (STORE_WATER_SUNVIS)、水面のフル解像度の鏡面 SSR (STORE_SURFACE_MIRROR) を書き、半透明の合成 (composite2) が読む
+ * 後の 2 つは deferred だけで使う image を鏡面と合成の間だけ借りる (lib/buffers/slots.glsl)。colortex の枚数を 16 に収めるため
  * surface モジュール (lib/surface)
  *
  * 屈折 (WATER_REFRACTION 1 = 屈折方向に水深分進めて投影 + 深度検証, 2 = 屈折方向のレイマーチ)
@@ -13,7 +13,7 @@
  * 合成のシェーダーに入ると、レジスタの数が合成の重い経路 (影・きらめき・光源のトレース) で決まってワープが減り、
  * 水の画素の全部の処理が何倍も遅くなっていた
  * 水の奥の半透明の層 (水より先に描かれたガラスなど) も屈折した位置から読み直し、colortex4 を書き直す (refractBehindLayer)
- * 水でない画素は colortex4 をそのまま写し、colortex14 は合成が読まないので 0
+ * 水でない画素は colortex4 をそのまま写し、colortex14 はガラスのフル解像度の鏡面 SSR に使う
  */
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_GI_RAW
@@ -33,6 +33,8 @@
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
+//@include "/lib/surface/lighting.glsl"
+//@include "/lib/sky/beacon_beam_shape.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -133,6 +135,7 @@
 #include "/lib/surface/composite_specular.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_self.glsl"
+#include "/lib/sky/beacon_beam_shape.glsl"
 // END GENERATED includes
 
 /* RENDERTARGETS: 14,4 */
@@ -239,13 +242,11 @@ void main() {
     decodeTranslucentData(texelFetch(colortex5, texel, 0), nT, lmT, matT);
     vec4 translucent = texelFetch(TEX_TRANSLUCENT, texel, 0);
     outTranslucent = translucent;
-    bool water = matT == MAT_WATER;
-    if (!(d0 < d1 && !isHandDepth(d0) && (water || isReflectiveTranslucent(matT)))) {
-        outRefraction = vec4(0.0);
-        return;
-    }
+    bool hasSurface = d0 < d1 && !isHandDepth(d0) && isReflectiveTranslucent(matT);
+    bool water = hasSurface && matT == MAT_WATER;
+    outRefraction = vec4(0.0);
+    if (!hasSurface) return;
     float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
-
     vec3 surfView = screenToView(vec3(texcoord, d0));
     vec3 surfPlayer = viewToPlayer(surfView);
     float dist = length(surfPlayer);
@@ -262,7 +263,9 @@ void main() {
     }
     if (!water) {
         imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, 0.0));
-        outRefraction = vec4(0.0);
+#if REFLECTIONS > 0
+        if (translucentRoughness(matT) < MIRROR_ROUGHNESS) outRefraction = texelFetch(TEX_EARLY_MIRROR, texel, 0);
+#endif
         return;
     }
     vec3 floorPlayer = screenToPlayer(vec3(texcoord, d1));
@@ -474,7 +477,7 @@ void main() {
      * 自分の水の中の画素は gbuffers_entities_translucent が捨てるので、ここで水底の代わりに描く。色は三角形ごとの平均のアルベドを
      * 当たった点で照らしたもの (水の中の太陽の影・コースティクス・空)。体を描かない一人称では当てない
      * カメラが水の中の時は、水面の上へ屈折した視線を水面より上の体 (半透明の層が捨てた所) に当てる。全反射の画素は
-     * 反射した視線を水の中の体に当て、鏡面の映り込み (STORE_WATER_MIRROR) に重ねる (画面の像に体が無く、SSR では映らない)
+     * 反射した視線を水の中の体に当て、鏡面の映り込み (STORE_SURFACE_MIRROR) に重ねる (画面の像に体が無く、SSR では映らない)
      */
     #if REFLECTIONS > 0
     bool selfMirror = below && !refracts;
@@ -533,10 +536,11 @@ void main() {
     if (mirrorW > 0.0) {
         vec3 R0 = reflect(-V, below ? N : waterReflectNormal(N, V));
         if (!below && !side) R0.y = abs(R0.y);
-        vec4 hit = traceReflectionHit(surfView, surfPlayer, N, R0, dist, mirrorTraceDistance(), false, !below && !side, dither);
+        float reach = mirrorTraceDistance();
+        vec4 hit = traceReflectionHit(surfView, surfPlayer, N, R0, dist, reach, false, !below && !side, dither);
+        float hitLen = hit.w > 0.5 ? distance(screenToPlayer(vec3(hit.xy, texture(depthtex1, hit.xy).r)), surfPlayer) : reach;
         if (hit.w > 0.5) {
             vec3 hitRadiance = reflectionHitRadiance(hit.xy);
-            float hitLen = distance(screenToPlayer(vec3(hit.xy, texture(depthtex1, hit.xy).r)), surfPlayer);
 #if REFLECTIONS >= 2
             // 上から見た水面の近い光源の像 (合成がローブを像へ渡した面。reflection_trace.csh と同じ倍率)
             if (!below && !side && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
@@ -557,12 +561,13 @@ void main() {
         }
     #ifdef WATER_SELF_REFRACTION
         // 水面の裏に映る自分。SSR の当たりが体より手前ならそちら (体と水面の間の壁)
-        if (selfT >= 0.0 && selfMirror) {
-            bool nearer = hit.w < 0.5 || distance(screenToPlayer(vec3(hit.xy, texture(depthtex1, hit.xy).r)), surfPlayer) > selfT;
-            if (nearer) outMirror = vec4(selfColor, 1.0);
+        if (selfT >= 0.0 && selfMirror && selfT < hitLen) {
+            outMirror = vec4(selfColor, 1.0);
+            hitLen = selfT;
         }
     #endif
     }
-    imageStore(STORE_WATER_MIRROR, texel, outMirror);
+    if (hasBeaconBeams()) outMirror.rgb += hdrFromStore(texelFetch(TEX_EARLY_MIRROR, texel, 0).rgb);
+    imageStore(STORE_SURFACE_MIRROR, texel, hdrToStore(outMirror));
 #endif
 }

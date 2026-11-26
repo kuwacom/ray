@@ -26,9 +26,11 @@
 #define TEX_SPARKLE_HIST  colortex8   // composite20 (永続) -> final
 #define TEX_WATER_BEHIND  colortex14  // deferred30 -> composite1 (水より先に描かれた半透明の地形の色。deferred30 が 0 にし、gbuffers_water が colortex4 と同じブレンドで重ね、composite1 が屈折した向きで読む)
 #define TEX_WATER_REFR    colortex14  // composite1 -> composite2
+#define TEX_GLASS_MIRROR  TEX_WATER_REFR // composite1 -> composite2 (水の屈折と排他、P 倍)
 #define TEX_TRANSLUCENT_ALPHA colortex14 // composite2 -> composite19 (r = 半透明の不透明度。ビーコンの光線が手前の半透明を掛ける)
 #define TEX_GI_AUX        colortex10  // deferred11 (永続)
-#define TEX_WATER_MIRROR  giRawSampler          // composite1 -> composite2 (image は TEX_GI_RAW と共用)
+#define TEX_SURFACE_MIRROR giRawSampler         // composite1 -> composite2 (水か不透明面の鏡面 SSR、P 倍。image は TEX_GI_RAW と共用)
+#define TEX_EARLY_MIRROR   blockLightAuxSampler // composite1 -> composite1 (compute から fragment へ。ガラスの鏡面 SSR と水面のビーコンの像、P 倍)
 #define TEX_WATER_SUNVIS  blockLightRawSampler  // composite1 -> composite2 (水・ガラスの太陽の可視率。image は TEX_BLOCKLIGHT_RAW と共用)
 #define TEX_GI_RAW        giRawSampler          // deferred10 -> deferred11
 #define TEX_BLOCKLIGHT_RAW blockLightRawSampler // deferred1 -> deferred2
@@ -39,11 +41,12 @@
 /*
  * 上の image の書き側の名前。宣言の opt-in は今までどおり IMG_GI_RAW / IMG_BLOCKLIGHT_RAW (lib/buffers/images.glsl) で、
  * IMG_* はその印の名前なので書き側は STORE_* にする
- * 水の 2 つは composite1 の fragment が imageStore で書き、composite2 が sampler で読む。間のバリアは
+ * 鏡面と太陽の可視率は composite1 の fragment が imageStore で書き、composite2 が sampler で読む。間のバリアは
  * composite2_a (program/surface/water_barrier.csh、空の compute) の後に Iris が出す glMemoryBarrier
  * deferred の側は毎フレーム、読む範囲 (左上 1/RES) を全部書き直してから読むので、水の値は次のフレームに残らない
  */
-#define STORE_WATER_MIRROR   giRawImg
+#define STORE_SURFACE_MIRROR giRawImg
+#define STORE_EARLY_MIRROR   blockLightAuxImg
 #define STORE_WATER_SUNVIS   blockLightRawImg
 #define STORE_GI_RAW         giRawImg
 #define STORE_BLOCKLIGHT_RAW blockLightRawImg

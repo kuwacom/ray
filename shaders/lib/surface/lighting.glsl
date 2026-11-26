@@ -785,8 +785,9 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         // 借りる処理と代わりのアルベドの照明で、ヒット点の照明 (重い) を共有する
         vec3 unitE, borrowed;
         if (shadeSecondaryHitBorrowing(hitPlayer, hitNormal, hitBlock, skyLm, unitE, borrowed)) return vec4(borrowed, 1.0);
+        // 画面内は照明済みの色を返したので、ここで残る発光は溶岩だけ。GI 用の登録光源の除外を展開する必要はない
         return vec4(shadeSecondaryHitReflectedFrom(unitE, hitPlayer, hitNormal, albedo, screenTexel)
-            + albedo * secondaryHitEmission(emission, hitBlock, hitMaterial), 1.0);
+            + albedo * (emission * EMISSION_LUMINANCE * EMISSION_STRENGTH), 1.0);
     }
     vec3 E = secondaryHitBlockLight(hitPlayer, hitNormal, screenTexel, handLightIndirectScale(), false) * SECONDARY_BLOCKLIGHT_GAIN;
     vec3 prev = GI_MULTI_BOUNCE > 0.0 && screenTexel.x >= 0 ? giHistoryAtPlayer(hitPlayer) : vec3(-1.0);

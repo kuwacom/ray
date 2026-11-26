@@ -516,13 +516,14 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         }
 #if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
         if (emissive && (initial || tEnter < REFLECT_LIGHT_RANGE)) {
+            int light = getBlockLightIndex(id);
             if (!initial && solid) {
-                if (getBlockLightIndex(id) != LIGHT_NONE) hitPart = REFLECT_LIGHT_BOX;
+                if (light != LIGHT_NONE) hitPart = REFLECT_LIGHT_BOX;
             } else {
                 vec3 sn;
                 float modelHit;
                 float end = initial ? maxDist : min(maxDist, REFLECT_LIGHT_RANGE);
-                hitPart = emissiveShapeHit(id, originVoxel - vec3(cell), dir, tEnter,
+                hitPart = emissiveShapeHit(id, light, originVoxel - vec3(cell), dir, tEnter,
                                            min(minOf(tMax), end), modelHit, sn);
                 if (hitPart != REFLECT_LIGHT_NONE) {
                     solid = true;

@@ -67,9 +67,10 @@ vec4 traceScreenRay(vec3 startView, vec3 dirView, float maxDist, int steps, floa
 }
 
 // 画面端で SSR の結果をフォールバックへ溶かす重み
+const float SSR_EDGE_FADE_SCALE = 12.0;
 float screenEdgeFade(vec2 uv) {
     vec2 e = min(uv, 1.0 - uv);
-    return saturate(minOf(e) * 12.0);
+    return saturate(minOf(e) * SSR_EDGE_FADE_SCALE);
 }
 
 #endif

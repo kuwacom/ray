@@ -4,7 +4,7 @@
  *
  * 不透明面: 環境光の鏡面 (反射バッファ or 空) x 方向アルベド x 鏡面遮蔽 を足す
  * 水面: 屈折先の色と水の中の経路長、上向きの水面の太陽の可視率、鏡面の映り込みのフル解像度の SSR は composite1 (water_trace.fsh) が
- *       TEX_WATER_* (lib/buffers/slots.glsl) に書いたもの
+ *       TEX_WATER_REFR / TEX_WATER_SUNVIS / TEX_SURFACE_MIRROR (lib/buffers/slots.glsl) に書いたもの
  *       屈折した経路長で Jerlov の吸収と内散乱 / 厳密フレネル (水中からは全反射とスネルの窓) / 反射 / 太陽の鏡面 / 岸の泡
  *       側面 (滝・水槽): 水の厚みと出る面での屈折は composite1 / 滝の気泡の白さと着水点の泡
  *       水中から見上げた水面より上は空気なので吸収しない (カメラと水面の間の水中フォグは sky の composite19)
@@ -20,6 +20,7 @@
 #define WATER_LAMP_COMPOSITE_REUSE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/joint_bilateral.glsl"
+//@include "/lib/common/water_normal.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/surface/material.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -37,7 +38,7 @@
 //@include "/lib/common/polarizer.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 #ifdef FIREWORK_LIGHT
-    //@include "/lib/light/firework_light.glsl"
+    //@include "/lib/surface/firework_reflection.glsl"
     //@include "/lib/light/firework_shadow.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -57,6 +58,12 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/joint_bilateral.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/common/water_lod.glsl"
+#include "/lib/common/water_normal.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
@@ -66,17 +73,11 @@
 #include "/lib/surface/brdf.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/common/look_presets.glsl"
-#include "/lib/common/noise.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/slots.glsl"
 #include "/lib/surface/gi.glsl"
-#include "/lib/common/transforms.glsl"
-#include "/lib/buffers/frame_data.glsl"
-#include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_glitter.glsl"
-#include "/lib/common/water_lod.glsl"
-#include "/lib/common/water_normal.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/buffers/light_bins.glsl"
@@ -144,6 +145,7 @@
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
+    #include "/lib/surface/firework_reflection.glsl"
     #include "/lib/light/firework_shadow.glsl"
 #endif
 // END GENERATED includes
@@ -156,34 +158,6 @@ layout(location = 1) out vec4 outTranslucentAlpha;
 const float GLASS_F0 = 0.04;
 const float THICK_TRANSLUCENT_REFRACTION = 0.02; // 氷・スライムの屈折の UV オフセット
 const float GLASS_TINT_STRENGTH = 0.65;        // 透過色の濃さ (1 で tints 表そのまま)
-
-#ifdef FIREWORK_LIGHT
-/*
- * 水面に映る火花 (rgb = 乗算済みの色, a = 覆い)。火花は colortex4 にだけ描かれ、反射を辿る composite / composite1 の時点の
- * colortex0 に居ないので SSR には映らない。反射の向きの先を花火の光までの距離に置いて画面へ投げ、その画素の火花を読む
- * (無限遠の空として画面の同じ向きを読むと、カメラの高さ / 花火までの距離の分だけ像が上下にずれる)
- * colortex5 にデータを書かない粒の画素だけを読む (水・ガラスの画素を読むと水面が二重に映る)。雨・バニラの雲も colortex4 に
- * データ無しで描かれるので、深度が花火の球の厚み (FIREWORK_SPARK_DEPTH_RANGE) の中の画素だけにする
- */
-const float FIREWORK_SPARK_DEPTH_RANGE = 24.0;
-
-vec4 fireworkSparkReflection(vec3 surfPlayer, vec3 R) {
-    vec3 q = surfPlayer + R * distance(fireworkLight.posRadius.xyz, surfPlayer);
-    vec3 qView = playerToView(q);
-    if (qView.z >= 0.0) return vec4(0.0);
-    vec2 uv = viewToScreen(qView).xy;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return vec4(0.0);
-    ivec2 t = ivec2(uv * viewSize());
-    vec3 n;
-    vec2 lm;
-    int mat;
-    decodeTranslucentData(texelFetch(colortex5, t, 0), n, lm, mat);
-    if (mat != MAT_NONE) return vec4(0.0);
-    float d = texelFetch(depthtex0, t, 0).r;
-    if (d >= 1.0 || abs(length(screenToView(vec3(uv, d))) - length(fireworkLight.posRadius.xyz)) > FIREWORK_SPARK_DEPTH_RANGE) return vec4(0.0);
-    return max(texelFetch(TEX_TRANSLUCENT, t, 0), 0.0);
-}
-#endif
 
 void main() {
     fogMediumInit();
@@ -381,7 +355,7 @@ void main() {
         // 火花は空の映り込みの手前、物の映り込みの奥
         refl = refl * (1.0 - sparks.a) + sparks.rgb;
         // 物の映り込みのフル解像度の SSR は composite1 (water_trace.fsh) が辿った当たり (rgb = 色 x 重み, a = 重み)
-        vec4 mirror = texelFetch(TEX_WATER_MIRROR, texel, 0);
+        vec4 mirror = hdrFromStore(texelFetch(TEX_SURFACE_MIRROR, texel, 0));
         refl = refl * (1.0 - mirror.a) + mirror.rgb;
 #else
         refl = below ? vec3(0.0) : skyReflectionFallback(R, lmT.y, 0.0);
@@ -510,15 +484,13 @@ void main() {
             vec4 tint = getTint(tintIndex - 1);
             transmit *= mix(vec3(1.0), tint.rgb, tint.a * GLASS_TINT_STRENGTH);
         }
-        vec3 R = reflect(-V, N);
         vec3 refl = surfaceEnv;
+#if REFLECTIONS > 0
         if (roughness < MIRROR_ROUGHNESS) {
-            float emissiveGain = 1.0;
-#if REFLECTIONS >= 2
-            if (lp.emissiveReflection) emissiveGain = emissiveImageGain(F);
-#endif
-            refl = mirrorReflection(refl, surfView, surfPlayer, N, R, dist, false, false, dither, emissiveGain);
+            vec4 mirror = hdrFromStore(texelFetch(TEX_GLASS_MIRROR, texel, 0));
+            refl = refl * (1.0 - mirror.a) + mirror.rgb;
         }
+#endif
 #ifdef CAMERA_PL
         refl *= polarizerReflection(V, N, ior);
 #endif
