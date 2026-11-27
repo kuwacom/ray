@@ -67,6 +67,13 @@ const float GI_FILTER_LUM_REL = 0.03;       // 同、輝度に対する比の分
 
 vec3 readGeoNormal(ivec2 texel) { return octDecode(unpack2x8(texelFetch(colortex2, texel, 0).b)); }
 
+// 明るさの差の許容。蓄積の後の揺れ = 1 フレームの入力の標準偏差 (付属の a、P 倍) x 指数移動平均の 1/n の標準偏差の比 (1 / sqrt(2n - 1))
+float giFilterLumTolerance(ivec2 p, float lum) {
+    vec4 info = texelFetch(TEX_GI_AUX, p, 0);
+    float sigmaAcc = hdrFromStore(vec3(info.a)).x * inversesqrt(max(2.0 * info.r - 1.0, 1.0));
+    return GI_FILTER_LUM_K * sigmaAcc + GI_FILTER_LUM_REL * lum + 1e-9 * PHYSICAL_DARKEST;
+}
+
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     vec4 center = hdrFromStore(texelFetch(TEX_GI, texel, 0));
@@ -75,14 +82,11 @@ void main() {
         outGi = hdrToStore(center);
         return;
     }
-    vec4 info = texelFetch(TEX_GI_AUX, texel, 0);
     vec3 viewPos = screenToView(vec3(texcoord, depth));
     vec3 normal = readGeoNormal(texel);
     vec3 viewNormal = mat3(gbufferModelView) * normal;
     float lumC = luminance(center.rgb);
-    // 蓄積の後の揺れ: 1 フレームの入力の標準偏差 (付属の a、P 倍) x 指数移動平均の 1/n の標準偏差の比 (1 / sqrt(2n - 1))
-    float sigmaAcc = hdrFromStore(vec3(info.a)).x * inversesqrt(max(2.0 * info.r - 1.0, 1.0));
-    float lumTol = GI_FILTER_LUM_K * sigmaAcc + GI_FILTER_LUM_REL * lumC + 1e-9 * PHYSICAL_DARKEST;
+    float lumTol = giFilterLumTolerance(texel, lumC);
     float planeTol = GI_FILTER_PLANE_REL * -viewPos.z + GI_FILTER_PLANE_ABS;
     ivec2 maxTexel = ivec2(viewSize()) - 1;
 
@@ -96,10 +100,15 @@ void main() {
         if (dP >= 1.0 || isHandDepth(dP)) continue;
         vec3 q = screenToView(vec3((vec2(p) + 0.5) / viewSize(), dP));
         vec3 g = hdrFromStore(texelFetch(TEX_GI, p, 0).rgb);
+        float lumG = luminance(g);
+        /*
+         * 許容は中心とタップの大きい方 (両側で同じ重み)。中心の側だけで決めると、稀な明るい当たりの画素は暗い周りを取り込んで
+         * 暗くなるのに、揺れの小さい周りの画素はその明るい画素を取り込まず、当たりのエネルギーが消えて暗く偏る
+         */
         float w = (o.x == 0 || o.y == 0 ? 2.0 : 1.0)
             * exp(-abs(dot(q - viewPos, viewNormal)) / planeTol)
             * pow(saturate(dot(normal, readGeoNormal(p))), GI_FILTER_NORMAL_POWER)
-            * exp(-abs(luminance(g) - lumC) / lumTol);
+            * exp(-abs(lumG - lumC) / max(lumTol, giFilterLumTolerance(p, lumG)));
         sum += g * w;
         wsum += w;
     }
