@@ -183,6 +183,7 @@ void main() {
     if (i < uint(ENTITY_ACC_UINTS)) lightBins.entityAcc[i] = 0u;
     if (i < uint(REFLECTOR_NEAR_ALLOC)) lightBins.reflectorNearBits[i] = 0u;
     if (i == 0u) frameData.reflectorShapeFlags = 0u;
+    if (i < 3u) frameData.reflectorInnerSlices[i] = 0u;
 #ifdef REFLECTOR_CAUSTIC
     if (i < uint(REFLECTOR_CAUSTIC_LIST_START)) lightBins.causticList[i] = 0u;
 #endif

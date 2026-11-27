@@ -63,6 +63,7 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
 
     // begin で空にし、deferred が内部の面を探す必要のある反射体の形に印を付ける
     uint reflectorShapeFlags;
+    uint reflectorInnerSlices[3]; // 軸ごとに、内部の面があるセル座標を 32 で折り返した bit
 
     // post
     uint histogram[256];         // 露出ヒストグラム (composite25 内で毎フレームクリア)

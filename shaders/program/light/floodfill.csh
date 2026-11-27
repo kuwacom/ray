@@ -385,7 +385,15 @@ void markReflectorRows(ivec3 bin, int radius, int set) {
  */
 void markReflectorCell(ivec3 cell, int kind, int id) {
     uint shapeFlag = reflectorFrameShape(kind, id);
-    if (shapeFlag != 0u) atomicOr(frameData.reflectorShapeFlags, shapeFlag);
+    if (shapeFlag != 0u) {
+        atomicOr(frameData.reflectorShapeFlags, shapeFlag);
+        uint axes = shapeFlag >> REFLECTOR_FRAME_PANEL_SHIFT;
+        if ((shapeFlag & (REFLECTOR_FRAME_PLATE_UP | REFLECTOR_FRAME_PLATE_DOWN)) != 0u) axes = 7u;
+        if ((shapeFlag & REFLECTOR_FRAME_HAS_BARS) != 0u) axes = 5u;
+        for (int axis = 0; axis < 3; axis++) {
+            if ((axes & (1u << uint(axis))) != 0u) atomicOr(frameData.reflectorInnerSlices[axis], 1u << uint(cell[axis] & 31));
+        }
+    }
     ivec3 bin = cell / REFLECTOR_NEAR_BIN;
     int word = reflectorNearWord(bin);
     uint bit = 1u << uint(bin.x & 31);

@@ -266,6 +266,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 - 例外: `analog_smear.glsl` は設定を `defined ANALOG && defined ANALOG_SMEAR` だけで見て宣言を入れるかを決める (値は本文に残さない)。ANALOG が OFF の final に SSBO 6 の宣言を入れず、本文を変えないため
 - ブロックの途中の配列 (`albedo`, `lights`, `binCount`, `entityAcc`, `groupBounds`, `clusterBounds`) は固定長のまま。合わせても 1 プログラム 0.4 秒程度で、並べ替えるとレイアウトが変わるので動かしていない
 - 大きな途中の配列は、使うプログラムだけが宣言し、ほかのプログラムは後ろのメンバーに `layout(offset)` を付けて同じ番地に置く。SSBO 3 の `causticTiles` (TILES 1024 で約 400 万要素) は本体の先頭で `SSBO_LIGHT_BINS_TILES` を定義したプログラムだけが宣言する。番地は宣言しない側も `lib/buffers/light_bins.glsl` の `LIGHT_BINS_*_OFFSET` の式で同じになる (`equiv_check.py --layout`)。固定長の配列は使わなくても要素数に比例してリンクが伸び (GTX 1070 の小さな compute で 400 万要素の宣言 1 つ 0.14 秒、Ray の gbuffers・影では 1 本 2〜7 秒)、`layout(offset)` で飛ばすと消える。大きさなしの `binLights[]` の後ろへ移す形は、タイルを使う重い 3 本のリンクが数十倍になったので採らない
+- SSBO 0 の `reflectorShapeFlags` / `reflectorInnerSlices[3]` は begin で空にし、deferred が内部に反射面を持つ形と位置を記録する。鏡像のレイの軸に沿い、セル座標を 32 で折り返した bit がある所だけ内部面を引く。折り返しで同じ bit を共有しても、余分に調べるだけで反射は欠けない
 
 | binding | 名前 (アクセサ) | ファイル | サイズ | 内容 | 書くプログラム (`SSBO_<名前>_WRITE`) |
 |---|---|---|---|---|---|
