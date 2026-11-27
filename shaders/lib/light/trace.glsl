@@ -131,9 +131,9 @@ bool shapeIntersect(int voxelId, vec3 ro, vec3 rdInv, float tEnter, float tLeave
     bool hit = false;
     for (int b = 0; b < 4; b++) {
         uint p = s[b];
+        if (p == SHAPE_NO_BOX) break;
         vec3 bmin, bmax;
         unpackShapeBox(p, bmin, bmax);
-        if (any(greaterThan(bmin, bmax))) continue;
         if (skipContaining && all(greaterThan(ro, bmin)) && all(lessThan(ro, bmax))) continue;
         vec3 t0 = (bmin - ro) * rdInv;
         vec3 t1 = (bmax - ro) * rdInv;

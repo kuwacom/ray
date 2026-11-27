@@ -384,8 +384,7 @@ void markReflectorRows(ivec3 bin, int radius, int set) {
  * ワールドにそろえた格子のための各軸 1 グループ多い dispatch も要らない
  */
 void markReflectorCell(ivec3 cell, int kind, int id) {
-    int shape = reflectorShape(id);
-    uint shapeFlag = kind == REFLECTOR_KIND_PANE ? REFLECTOR_FRAME_HAS_PANE : (shape >= REFLECTOR_SHAPE_PANEL ? 1u << uint(shape) : 0u);
+    uint shapeFlag = reflectorFrameShape(kind, id);
     if (shapeFlag != 0u) atomicOr(frameData.reflectorShapeFlags, shapeFlag);
     ivec3 bin = cell / REFLECTOR_NEAR_BIN;
     int word = reflectorNearWord(bin);

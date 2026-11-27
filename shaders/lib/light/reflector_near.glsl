@@ -17,11 +17,32 @@
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/light/glass_sprite.glsl"
+//@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/reflector_ids.glsl"
 
 #if defined REFLECTOR_LIGHT || defined GLASS_CAUSTIC
 // 形の印の bit 0 はガラス板。立っていないときは従来の板の面探しも省く
 const uint REFLECTOR_FRAME_HAS_PANE = 1u;
+const uint REFLECTOR_FRAME_HAS_BARS = 1u << 1u;
+const uint REFLECTOR_FRAME_PLATE_UP = 1u << 2u;
+const uint REFLECTOR_FRAME_PLATE_DOWN = 1u << 3u;
+const int REFLECTOR_FRAME_PANEL_SHIFT = 4;
+
+uint reflectorFrameShape(int kind, int id) {
+    if (kind == REFLECTOR_KIND_PANE) return REFLECTOR_FRAME_HAS_PANE;
+    int shape = reflectorShape(id);
+    if (shape == REFLECTOR_SHAPE_BARS) return REFLECTOR_FRAME_HAS_BARS;
+    if (shape == REFLECTOR_SHAPE_PLATE) return reflectorPlatePressed(id) ? REFLECTOR_FRAME_PLATE_DOWN : REFLECTOR_FRAME_PLATE_UP;
+    if (shape == REFLECTOR_SHAPE_PANEL) {
+        // 反射の探索は板の厚みに沿う軸にだけ中間面が要る。復号はレイではなく floodfill のセルで行う
+        int base = reflectorPanelBaseId(id);
+        int side = base >= BLOCK_PANEL_CLOSED_FIRST ? base - BLOCK_PANEL_CLOSED_FIRST : base - BLOCK_PANEL_OPEN_FIRST;
+        int axis = side >= 4 ? 1 : ((side & 1) == 0 ? 2 : 0);
+        return 1u << uint(REFLECTOR_FRAME_PANEL_SHIFT + axis);
+    }
+    return 0u;
+}
+
 // ビンの 1 辺 (ブロック)。floodfill の作業グループ (8^3) と同じ
 const int REFLECTOR_NEAR_BIN = 8;
 // ビンの格子。x の行は 2 語 (64 ビン) まで

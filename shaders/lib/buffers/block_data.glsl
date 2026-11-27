@@ -37,6 +37,7 @@ struct LightDef {
  */
 const uint BOX_BARS_PLANE_X = 1u << 30u; // 面 x = 0.5 (南北の腕)
 const uint BOX_BARS_PLANE_Z = 1u << 31u; // 面 z = 0.5 (東西の腕)
+const uint SHAPE_NO_BOX = 16u; // min.x = 16/16、max.x = 0。以降の欄も空
 
 // 遮蔽形状の箱 1 個 (lib/light/light_table.glsl の packBox) を 1/16 刻みの min, max に戻す。min > max は無効な箱
 void unpackShapeBox(uint p, out vec3 bmin, out vec3 bmax) {
@@ -46,7 +47,7 @@ void unpackShapeBox(uint p, out vec3 bmin, out vec3 bmax) {
 
 layout(std430, binding = 1) SSBO_BLOCK_DATA_ACCESS buffer BlockDataBuffer {
     LightDef lightDefs[LIGHT_TABLE_SIZE];
-    uvec4 shapes[SHAPE_TABLE_SIZE]; // AABB 4 個: x/y/z/w = box0-3 (1/16 刻みの min xyz, max xyz を 5bit ずつ。min>max で無効)
+    uvec4 shapes[SHAPE_TABLE_SIZE]; // AABB 最大 4 個: 1/16 刻みの min xyz, max xyz を 5bit ずつ、使わない欄は末尾に詰める
     vec4 tints[TINT_TABLE_SIZE];    // rgb = 透過色 (線形), a = 不透明度
     /*
      * 遮蔽形状が面全体をふさぐ向き (bit i: 軸 i >> 1、i が偶数で +、奇数で -。floodfill の 6 近傍の順)

@@ -569,12 +569,14 @@ bool reflectorWalk(vec3 from, vec3 target, bool directional, int a, float side, 
     h.entryId = BLOCK_AIR;
     uint shapes = frameData.reflectorShapeFlags;
     uint extra = 0u;
-    if ((shapes & (1u << REFLECTOR_SHAPE_PANEL)) != 0u) extra |= 1u << uint((1.0 - PANEL_THICKNESS) * REFLECTOR_SUBDIV);
-    if ((shapes & (1u << REFLECTOR_SHAPE_PLATE)) != 0u) {
-        if (a != 1) extra |= 1u << uint(REFLECTOR_PLATE_INSET * REFLECTOR_SUBDIV);
-        else if (side < 0.0) extra |= 3u << uint(REFLECTOR_SUBDIV - 2);
+    if ((shapes & (1u << uint(REFLECTOR_FRAME_PANEL_SHIFT + a))) != 0u) extra |= 1u << uint((1.0 - PANEL_THICKNESS) * REFLECTOR_SUBDIV);
+    if (a != 1) {
+        if ((shapes & (REFLECTOR_FRAME_PLATE_UP | REFLECTOR_FRAME_PLATE_DOWN)) != 0u) extra |= 1u << uint(REFLECTOR_PLATE_INSET * REFLECTOR_SUBDIV);
+    } else if (side < 0.0) {
+        if ((shapes & REFLECTOR_FRAME_PLATE_UP) != 0u) extra |= 1u << uint(REFLECTOR_SUBDIV - 2);
+        if ((shapes & REFLECTOR_FRAME_PLATE_DOWN) != 0u) extra |= 1u << uint(REFLECTOR_SUBDIV - 1);
     }
-    if (a != 1 && (shapes & (1u << REFLECTOR_SHAPE_BARS)) != 0u) {
+    if (a != 1 && (shapes & REFLECTOR_FRAME_HAS_BARS) != 0u) {
         extra |= (1u << uint((0.5 - REFLECTOR_BAR_HALF) * REFLECTOR_SUBDIV)) | (1u << uint(REFLECTOR_SUBDIV / 2))
             | (1u << uint((0.5 + REFLECTOR_BAR_HALF) * REFLECTOR_SUBDIV));
     }
