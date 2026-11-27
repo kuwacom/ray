@@ -310,8 +310,13 @@ void main() {
         float delta = lumNow - info.b;
         float fastMean = info.b + af * delta;
         float fastVar = (1.0 - af) * (info.a + af * delta * delta);
-        // 入力の 1 フレームの揺れは、時間方向の推定と、空間の近傍の標準偏差 x 重みの比 (sqrt(Σw²) / Σw) の大きい方
-        float sigmaIn = max(sqrt(fastVar), luminance(sigma.rgb) * sqrt(w2sum) / max(wsum, 1e-5));
+        /*
+         * 入力の 1 フレームの揺れは、時間方向の推定と、空間の近傍の標準偏差 x 重みの比 (sqrt(Σw²) / Σw) の大きい方
+         * 時間方向は今の差を入れる前の分散で見る。入れた後の分散では、光を置いた・消した時の段の差が同じフレームの揺れの推定を
+         * 押し上げて検出を打ち消し、GI が 2〜3 撮影 (約 0.4 秒) 動かなかった。稀な当たりの跳ねは同じフレームの空間の標準偏差が
+         * 大きくなるので検出しない (一様な段の変化は空間の標準偏差を上げない)
+         */
+        float sigmaIn = max(sqrt(info.a), luminance(sigma.rgb) * sqrt(w2sum) / max(wsum, 1e-5));
         float tau = GI_CHANGE_K * sigmaIn * sqrt(af / (2.0 - af)) + GI_CHANGE_REL * max(fastMean, lumHist) + 1e-5 * PHYSICAL_DARKEST;
         float d = abs(fastMean - lumHist);
         float shrink = min(tau * tau / max(d * d, 1e-12), 1.0);
