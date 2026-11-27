@@ -117,6 +117,23 @@ const float GI_HISTORY_MIN = 1.0;      // 変化を検出した時に残す長�
 // エッジ停止は幾何法線で見る (GI / AO は幾何法線で計算している。テクスチャ法線だとテクセルごとに重みが切れてノイズが残る)
 vec3 readGeoNormal(ivec2 texel) { return octDecode(unpack2x8(texelFetch(colortex2, texel, 0).b)); }
 
+#if GI_DENOISE >= 1
+/*
+ * 付属の b, a は速い履歴の輝度の平均と標準偏差を P 倍で持つ (分散のままだと、暗所の分散 (2^-25 未満) が fp16 の 0 に潰れ、
+ * 揺れの推定が 0 になって変化の検出が稀な当たりのたびに履歴を縮め、暗い所ほど蓄積が短く粒が残った)
+ * 読んだ値は b = 平均、a = 分散 (タップの混ぜは分散で行う)
+ */
+vec4 readGiHistoryInfo(ivec2 p) {
+    vec4 hi = texelFetch(TEX_GI_AUX, p, 0);
+    vec2 stat = hdrFromStorePrev(vec3(hi.ba, 0.0)).xy;
+    return vec4(hi.rg, stat.x, stat.y * stat.y);
+}
+
+vec4 storeGiHistoryInfo(float n, float linZ, float fastMean, float fastVar) {
+    return vec4(n, linZ, hdrToStore(vec3(fastMean, sqrt(fastVar), 0.0)).xy);
+}
+#endif
+
 #if GI_DENOISE >= 1 && GI_SHORT_HISTORY > 0
 /*
  * 前フレームの GI と付属 (長さ・視線距離・速い履歴) を 2x2 の双線形で再投影する
@@ -143,7 +160,7 @@ void reprojectGiHistory(ivec2 texel, float depth, float linZ, ivec2 screen, out 
         for (int i = 0; i < 4; i++) {
             ivec2 o = ivec2(i & 1, i >> 1);
             ivec2 p = clamp(p0 + o, ivec2(0), screen - 1);
-            vec4 hi = texelFetch(TEX_GI_AUX, p, 0);
+            vec4 hi = readGiHistoryInfo(p);
             vec2 bw = mix(1.0 - f, f, vec2(o));
             float w = bw.x * bw.y * (hi.r > 0.0 && abs(hi.g - expected) < tol ? 1.0 : 0.0);
             history += hdrFromStorePrev(texelFetch(TEX_GI_HIST, p, 0)) * w;
@@ -267,7 +284,7 @@ void main() {
         for (int i = 0; i < 4; i++) {
             ivec2 o = ivec2(i & 1, i >> 1);
             ivec2 p = clamp(p0 + o, ivec2(0), screen - 1);
-            vec4 hi = texelFetch(TEX_GI_AUX, p, 0);
+            vec4 hi = readGiHistoryInfo(p);
             vec2 bw = mix(1.0 - f, f, vec2(o));
             float w = bw.x * bw.y * (hi.r > 0.0 && abs(hi.g - expected) < tol ? 1.0 : 0.0);
             history += hdrFromStorePrev(texelFetch(TEX_GI_HIST, p, 0)) * w;
@@ -294,7 +311,7 @@ void main() {
         float fastVar = (1.0 - af) * (info.a + af * delta * delta);
         // 入力の 1 フレームの揺れは、時間方向の推定と、空間の近傍の標準偏差 x 重みの比 (sqrt(Σw²) / Σw) の大きい方
         float sigmaIn = max(sqrt(fastVar), luminance(sigma.rgb) * sqrt(w2sum) / max(wsum, 1e-5));
-        float tau = GI_CHANGE_K * sigmaIn * sqrt(af / (2.0 - af)) + GI_CHANGE_REL * max(fastMean, lumHist) + 1e-5;
+        float tau = GI_CHANGE_K * sigmaIn * sqrt(af / (2.0 - af)) + GI_CHANGE_REL * max(fastMean, lumHist) + 1e-5 * PHYSICAL_DARKEST;
         float d = abs(fastMean - lumHist);
         float shrink = min(tau * tau / max(d * d, 1e-12), 1.0);
         n = max(n * shrink, min(n, GI_HISTORY_MIN));
@@ -302,12 +319,12 @@ void main() {
         result.rgb = mix(history.rgb, mean.rgb, 1.0 / n);
         float aoHist = clamp(history.a, mean.a - sigma.a * GI_HISTORY_CLIP - 1e-3, mean.a + sigma.a * GI_HISTORY_CLIP + 1e-3);
         result.a = mix(aoHist, mean.a, max(1.0 / n, GI_TEMPORAL_ALPHA));
-        info = vec4(n, linZ, fastMean, fastVar);
+        info = storeGiHistoryInfo(n, linZ, fastMean, fastVar);
     } else {
-        info = vec4(1.0, linZ, lumNow, 0.0);
+        info = storeGiHistoryInfo(1.0, linZ, lumNow, 0.0);
     }
     outHistoryInfo = info;
 #endif
 
-    outHistory = hdrToStore(result);
+    outHistory = ditherHalfStore(hdrToStore(result), blueNoise(texel).w);
 }

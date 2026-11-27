@@ -297,5 +297,5 @@ void main() {
 #else
     outBlockLight = vec4(full * ratio + box, 1.0);
 #endif
-    outHistory = vec4(ratio, viewDist);
+    outHistory = vec4(ditherHalfStore(vec4(ratio, 0.0), blueNoise(texel).w).rgb, viewDist);
 }
