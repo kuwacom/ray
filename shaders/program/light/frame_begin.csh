@@ -186,6 +186,8 @@ void main() {
 #endif
 #ifdef WATER_REFLECT
     if (i < uint(WATER_REFLECT_LIST_START)) lightBins.waterReflectList[i] = 0u;
+    // 前フレームの優先ビットが今フレームの追加候補を追い出さないよう、両端で共有する枠を消す
+    for (uint k = uint(WATER_REFLECT_LIST_START) + i; k < uint(WATER_REFLECT_MASK_START); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.waterReflectList[k] = 0u;
     if (i < uint(WATER_REFLECT_MASK_WORDS)) lightBins.waterReflectList[uint(WATER_REFLECT_MASK_START) + i] = 0u;
 #endif
 #ifdef WATER_TRANSMIT_LAMPS

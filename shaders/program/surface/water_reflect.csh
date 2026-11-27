@@ -156,6 +156,10 @@ shared uint waterSourceCode;
 shared uint waterNearCount;
 shared uint waterSourceCount;
 shared int waterNearEnd;
+#ifndef WATER_TRANSMIT_PASS
+shared uint waterPrimaryCount;
+shared int waterExtraEnd;
+#endif
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0 && !defined WATER_TRANSMIT_PASS
 shared int waterFarEnd;
 #endif
@@ -166,18 +170,22 @@ shared vec4 waterReflectRays[WATER_TRANSMIT_LANES];
 shared vec4 waterReflectRays[256];
 #endif
 
-uint waterSourceRingCount(int ring) {
+uint waterSourceRingCount(int ring, bool extra) {
 #ifdef WATER_TRANSMIT_PASS
     return lightBins.waterTransmitList[WATER_TRANSMIT_RING_START + ring];
 #else
-    return lightBins.waterReflectList[WATER_REFLECT_RING_START + ring];
+    uint primary = lightBins.waterReflectList[WATER_REFLECT_RING_START + ring];
+    if (!extra) return primary;
+    // 共有枠で従来の候補と重なって消えた追加候補は選ばない
+    uint available = uint(WATER_REFLECT_CELLS) - min(primary, uint(WATER_REFLECT_CELLS));
+    return min(lightBins.waterReflectList[WATER_REFLECT_EXTRA_RING_START + ring], available);
 #endif
 }
 
-uint boundWaterSources(int first, int end, uint budget, out int cutoff) {
+uint boundWaterSources(int first, int end, uint budget, bool extra, out int cutoff) {
     uint used = 0u;
     for (cutoff = first; cutoff < end; cutoff++) {
-        uint count = waterSourceRingCount(cutoff);
+        uint count = waterSourceRingCount(cutoff, extra);
         // 容量の境目に入った帯を丸ごと外し、実行順で隣の水面と入れ替わらないようにする
         if (used + count > budget) break;
         used += count;
@@ -187,16 +195,22 @@ uint boundWaterSources(int first, int end, uint budget, out int cutoff) {
 
 void selectWaterSource(uint index) {
     int ring = 0;
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0 && !defined WATER_TRANSMIT_PASS
-    if (index >= waterNearCount) {
+#ifdef WATER_TRANSMIT_PASS
+    const bool extra = false;
+#else
+    bool extra = index >= waterPrimaryCount;
+    if (extra) index -= waterPrimaryCount;
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    else if (index >= waterNearCount) {
         index -= waterNearCount;
         ring = WATER_REFLECT_RANGE;
     }
 #endif
-    uint count = waterSourceRingCount(ring);
+#endif
+    uint count = waterSourceRingCount(ring, extra);
     while (index >= count) {
         index -= count;
-        count = waterSourceRingCount(++ring);
+        count = waterSourceRingCount(++ring, extra);
     }
 #ifdef WATER_TRANSMIT_PASS
     uint start = uint(WATER_TRANSMIT_LIST_START + ring * WATER_REFLECT_CELLS * 2) + index * 2u;
@@ -204,6 +218,7 @@ void selectWaterSource(uint index) {
     waterTransmitPacked = lightBins.waterTransmitList[start + 1u];
 #else
     uint start = uint(WATER_REFLECT_LIST_START + ring * WATER_REFLECT_CELLS);
+    if (extra) index = uint(WATER_REFLECT_CELLS - 1) - index;
     waterSourceCode = lightBins.waterReflectList[start + index];
     waterReflectSeen = 0u;
     waterReflectShelter = 0u;
@@ -316,9 +331,14 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
     vec3 hv, hn, transmit;
     int id;
     if (!traceVoxelRayWithVisibility(o, r, maxPath, reflectorTraceFlags(), transmit, hv, hn, id)) return;
-    if (!reflectorCausticFullBlock(id)) return;
+    bool primary = (waterSourceCode & WATER_REFLECT_SOURCE_PRIMARY) != 0u;
+    bool full = reflectorCausticFullBlock(id);
+    // 試しレイと実際の波の向きは違うので、追加分が既存の受光へ混ざらないようにする
+    if (full && !primary) return;
     int axis = reflectorCausticAxis(hn);
     if (axis < 0) return;
+    int plane = full ? 0 : waterCausticPlane(hv[axis], id);
+    if (plane < 0) return;
     float path = length(hv - o);
     float fade = 1.0 - smoothstep(float(WATER_REFLECT_DISTANCE) - WATER_REFLECT_FADE, float(WATER_REFLECT_DISTANCE), path);
     fade *= voxelEdgeFade(hv, REFLECTOR_VOLUME_FADE) * sourceWeight;
@@ -344,7 +364,7 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
     xv = hv + float(sv) * (xv - hv);
     uvec3 world = uvec3(worldCell);
     uint seed = pcgHash(world.x ^ pcgHash(world.y ^ pcgHash(world.z)) ^ (uint(s + 1) << 16u) ^ (pi.x << 8u) ^ pi.y);
-    causticDeposit(hv, hn, axis, xu, xv, e, -r, 2.0 * discRadius * path, seed CAUSTIC_LOD_ARG);
+    causticDeposit(hv, hn, axis, plane, xu, xv, e, -r, 2.0 * discRadius * path, seed CAUSTIC_LOD_ARG);
 }
 
 #else
@@ -522,9 +542,10 @@ void emitWaterSource(uint index, LightSample sun) {
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     if (index >= waterNearCount) waterSourceCutoff = float(waterFarEnd);
 #endif
+    if (index >= waterPrimaryCount) waterSourceCutoff = float(waterExtraEnd);
     float sourceWeight = 1.0 - smoothstep(max(waterSourceCutoff - WATER_REFLECT_FADE, 0.0), waterSourceCutoff, distance);
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
-    if (waterSourceCutoff == float(WATER_REFLECT_RANGE)) sourceWeight = 1.0;
+    if (index < waterPrimaryCount && waterSourceCutoff == float(WATER_REFLECT_RANGE)) sourceWeight = 1.0;
     CausticLod lod = causticLod(distance, float(WATER_REFLECT_RANGE));
     int grids = lod.blend > 0.0 ? 2 : 1;
     for (int k = 0; k < grids; k++) {
@@ -549,7 +570,7 @@ void main() {
 #ifdef WATER_TRANSMIT_PASS
     uint candidates = lightBins.waterTransmitList[WATER_TRANSMIT_COUNT];
 #else
-    uint candidates = lightBins.waterReflectList[WATER_REFLECT_COUNT];
+    uint candidates = lightBins.waterReflectList[WATER_REFLECT_COUNT] + lightBins.waterReflectList[WATER_REFLECT_EXTRA_COUNT];
     #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     candidates += lightBins.waterReflectList[WATER_REFLECT_FAR_COUNT];
     #endif
@@ -563,11 +584,18 @@ void main() {
 #endif
     if (gl_LocalInvocationIndex == 0u) {
         uint budget = uint(WATER_REFLECT_CELLS);
-        waterNearCount = boundWaterSources(0, WATER_REFLECT_RANGE, budget, waterNearEnd);
+        waterNearCount = boundWaterSources(0, WATER_REFLECT_RANGE, budget, false, waterNearEnd);
         waterSourceCount = waterNearCount;
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0 && !defined WATER_TRANSMIT_PASS
         // 遠景は近景で使わなかったセル枠を使い、別枠で光子の上限を倍にしない
-        waterSourceCount += boundWaterSources(WATER_REFLECT_RANGE, WATER_REFLECT_RANGE_END, budget - waterNearCount, waterFarEnd);
+        waterSourceCount += boundWaterSources(WATER_REFLECT_RANGE, WATER_REFLECT_RANGE_END, budget - waterNearCount, false, waterFarEnd);
+#endif
+#ifndef WATER_TRANSMIT_PASS
+        // 既存の近景と遠景を先に確定し、追加の受け面には余った出射枠だけを回す
+        waterPrimaryCount = waterSourceCount;
+        if (waterPrimaryCount < budget && lightBins.waterReflectList[WATER_REFLECT_EXTRA_COUNT] != 0u) {
+            waterSourceCount += boundWaterSources(0, WATER_REFLECT_RANGE_END, budget - waterPrimaryCount, true, waterExtraEnd);
+        }
 #endif
     }
     barrier();

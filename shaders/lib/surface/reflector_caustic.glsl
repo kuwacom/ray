@@ -20,7 +20,9 @@
 //@include "/lib/common/encoding.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
+//@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel_read.glsl"
 
 #ifdef CAUSTIC_TILE_BUFFER
@@ -120,6 +122,32 @@ uint reflectorCausticKey(ivec3 cell, int axis, bool positive) {
     return 1u + (uint(cell.x) | (uint(cell.y) << 9u) | (uint(cell.z) << 18u) | (face << 27u));
 }
 
+#if defined WATER_REFLECT_SUN || defined WATER_REFLECT_LAMPS
+const int WATER_CAUSTIC_PLANES = 8;
+
+bool waterCausticPartial(int id) { return isShapeBlock(id) || id == BLOCK_LEAVES; }
+
+int waterCausticPlane(float coordinate, int id) {
+    if (!waterCausticPartial(id)) return -1;
+    float snapped = round(coordinate * float(WATER_CAUSTIC_PLANES));
+    if (abs(coordinate - snapped / float(WATER_CAUSTIC_PLANES)) > REFLECTOR_CAUSTIC_INSET) return -1;
+    int plane = int(snapped) % WATER_CAUSTIC_PLANES;
+    return id == BLOCK_LEAVES && plane != 0 ? -1 : 1 + plane;
+}
+
+uint waterCausticKey(ivec3 cell, int axis, bool positive, int plane) {
+    if (plane == 0) return reflectorCausticKey(cell, axis, positive);
+    // 部分形状の外面もフルブロックと混ぜず、境界の補間で既存の面へ漏らさない
+    // 最大の体積でも 384 × 128 × 384 × 6 × 8 < 2^30、bit 31 は枠の拒否印
+    const int volume = VOXEL_SIZE.x * VOXEL_SIZE.y * VOXEL_SIZE.z;
+    int face = (plane - 1) * 6 + axis * 2 + (positive ? 0 : 1);
+    int index = cell.x + VOXEL_SIZE.x * (cell.y + VOXEL_SIZE.y * cell.z);
+    return (1u << 30u) | uint(1 + index + face * volume);
+}
+#else
+uint waterCausticKey(ivec3 cell, int axis, bool positive, int plane) { return reflectorCausticKey(cell, axis, positive); }
+#endif
+
 #endif
 
 #ifdef CAUSTIC_TILE_BUFFER
@@ -188,8 +216,21 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     if (!causticTilesReadable()) return vec3(0.0);
     ivec3 cell = reflectorCausticCell(xs, n);
     if (!reflectorCausticTileNear(cell)) return vec3(0.0);
+    int plane = 0;
+#if defined WATER_REFLECT_SUN || defined WATER_REFLECT_LAMPS
+    int axis = reflectorCausticAxis(n);
+    if (axis < 0 || !isInVoxelVolume(cell)) return vec3(0.0);
+    int id = fetchVoxelBlockId(cell);
+    if (reflectorCausticFullBlock(id)) {
+        if (abs(xs[axis] - round(xs[axis])) > REFLECTOR_CAUSTIC_INSET) return vec3(0.0);
+    } else {
+        plane = waterCausticPlane(xs[axis], id);
+        if (plane < 0) return vec3(0.0);
+    }
+#else
     int axis = reflectorCausticSurface(xs, n, cell);
     if (axis < 0) return vec3(0.0);
+#endif
     bool positive = n[axis] > 0.0;
     int ua = (axis + 1) % 3;
     int va = (axis + 2) % 3;
@@ -198,7 +239,7 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     vec2 pc = uv * 4.0 - 0.5;
     ivec2 o0 = -ivec2(lessThan(pc, vec2(0.0)));
     ivec2 o1 = ivec2(greaterThanEqual(pc, vec2(3.0)));
-    int base0 = reflectorCausticFind(reflectorCausticKey(cell, axis, positive));
+    int base0 = reflectorCausticFind(waterCausticKey(cell, axis, positive, plane));
     if (base0 < 0 && o0 == ivec2(0) && o1 == ivec2(0)) return vec3(0.0);
     int bases[4];
 #ifdef REFLECTOR_CAUSTIC_PAGES
@@ -209,7 +250,7 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
         ivec3 c = cell;
         c[ua] += o.x;
         c[va] += o.y;
-        bases[k] = o == ivec2(0) ? base0 : (isInVoxelVolume(c) ? reflectorCausticFind(reflectorCausticKey(c, axis, positive)) : -1);
+        bases[k] = o == ivec2(0) ? base0 : (isInVoxelVolume(c) ? reflectorCausticFind(waterCausticKey(c, axis, positive, plane)) : -1);
 #ifdef REFLECTOR_CAUSTIC_PAGES
         if (bases[k] >= 0) fineMask |= lightBins.causticTiles[bases[k] + REFLECTOR_CAUSTIC_FINE_MASK];
 #endif

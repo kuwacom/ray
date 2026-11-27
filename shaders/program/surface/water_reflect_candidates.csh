@@ -94,9 +94,13 @@ layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(1152, 1, 1);
 
 #ifdef WATER_REFLECT
+const int WATER_REFLECT_NO_RECEIVER = 0;
+const int WATER_REFLECT_PARTIAL_RECEIVER = 1;
+const int WATER_REFLECT_PRIMARY_RECEIVER = 2;
 // 平らな鏡の近くを広げて調べ、光を受ける地形の無い沖の水面でセル予算を埋めない
-bool waterReflectHasReceiver(ivec3 cell, float height, bool directional, bool transmission, vec3 lightDir, vec4 pointRange) {
+int waterReflectReceiver(ivec3 cell, float height, bool directional, bool transmission, vec3 lightDir, vec4 pointRange) {
     const float PROBE_SPREAD = 0.3;
+    int receiver = WATER_REFLECT_NO_RECEIVER;
     for (int i = 0; i < 5; i++) {
         vec2 corner = i == 0 ? vec2(0.0) : vec2((i & 1) == 0 ? -1.0 : 1.0, i < 3 ? -1.0 : 1.0);
         vec3 q = vec3(float(cell.x) + 0.5 + 0.45 * corner.x, height, float(cell.z) + 0.5 + 0.45 * corner.y);
@@ -119,9 +123,13 @@ bool waterReflectHasReceiver(ivec3 cell, float height, bool directional, bool tr
         ray.xz += corner * PROBE_SPREAD;
         vec3 hit, normal;
         int id;
-        if (traceVoxelRay(q, ray, maxPath, hit, normal, id) && reflectorCausticFullBlock(id)) return true;
+        if (!traceVoxelRay(q, ray, maxPath, hit, normal, id)) continue;
+        if (reflectorCausticFullBlock(id)) return WATER_REFLECT_PRIMARY_RECEIVER;
+#if defined WATER_REFLECT_SUN || defined WATER_REFLECT_LAMPS
+        if (!transmission && waterCausticPartial(id)) receiver = WATER_REFLECT_PARTIAL_RECEIVER;
+#endif
     }
-    return false;
+    return receiver;
 }
 
 #ifdef WATER_TRANSMIT_LAMPS
@@ -171,6 +179,7 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
     if (ring >= WATER_REFLECT_RANGE_END || !waterReflectSurface(cell, fetchVoxelBlockId(cell))) return;
 
     uint sources = 0u;
+    uint extraSources = 0u;
     uint cellCode = uint(cell.x) | (uint(cell.y) << 9u) | (uint(cell.z) << 18u);
     int modes = 1;
 #ifdef WATER_TRANSMIT_LAMPS
@@ -202,7 +211,8 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
 #if defined WATER_REFLECT_LAMPS || defined WATER_TRANSMIT_LAMPS
             if (!directional) pointRange = lamps[s].posRadius;
 #endif
-            if (!waterReflectHasReceiver(cell, height, directional, transmission, sunDir, pointRange)) continue;
+            int receiver = waterReflectReceiver(cell, height, directional, transmission, sunDir, pointRange);
+            if (receiver == WATER_REFLECT_NO_RECEIVER) continue;
 #ifdef WATER_TRANSMIT_LAMPS
             if (transmission) {
                 atomicAdd(lightBins.waterTransmitList[WATER_TRANSMIT_COUNT], 1u);
@@ -215,20 +225,29 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
                 break;
             }
 #endif
-            sources |= directional ? WATER_REFLECT_SOURCE_SUN : WATER_REFLECT_SOURCE_LAMPS;
+            uint source = directional ? WATER_REFLECT_SOURCE_SUN : WATER_REFLECT_SOURCE_LAMPS;
+            if (receiver == WATER_REFLECT_PARTIAL_RECEIVER) {
+                extraSources |= source;
+                continue;
+            }
+            sources |= source;
             if (!directional) break;
         }
     }
-    if (sources == 0u) return;
+    if ((sources | extraSources) == 0u) return;
+    bool primary = sources != 0u;
     int countSlot = WATER_REFLECT_COUNT;
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     if (ring >= WATER_REFLECT_RANGE) countSlot = WATER_REFLECT_FAR_COUNT;
 #endif
-    atomicAdd(lightBins.waterReflectList[countSlot], 1u);
-    uint slot = atomicAdd(lightBins.waterReflectList[WATER_REFLECT_RING_START + ring], 1u);
+    atomicAdd(lightBins.waterReflectList[primary ? countSlot : WATER_REFLECT_EXTRA_COUNT], 1u);
+    int ringStart = primary ? WATER_REFLECT_RING_START : WATER_REFLECT_EXTRA_RING_START;
+    uint slot = atomicAdd(lightBins.waterReflectList[ringStart + ring], 1u);
     if (slot < uint(WATER_REFLECT_CELLS)) {
         int start = WATER_REFLECT_LIST_START + ring * WATER_REFLECT_CELLS;
-        lightBins.waterReflectList[uint(start) + slot] = sources | cellCode;
+        uint index = primary ? slot : uint(WATER_REFLECT_CELLS - 1) - slot;
+        uint flags = primary ? sources | WATER_REFLECT_SOURCE_PRIMARY : extraSources;
+        atomicMax(lightBins.waterReflectList[uint(start) + index], flags | cellCode);
     }
 }
 #endif

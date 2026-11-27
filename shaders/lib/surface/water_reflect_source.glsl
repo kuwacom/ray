@@ -14,8 +14,10 @@
 #ifdef WATER_REFLECT
 const int WATER_REFLECT_GROUP_SIDE = 8;
 const ivec3 WATER_REFLECT_GROUP_GRID = VOXEL_SIZE / WATER_REFLECT_GROUP_SIDE;
-const uint WATER_REFLECT_SOURCE_SUN = 1u << 30u;
-const uint WATER_REFLECT_SOURCE_LAMPS = 1u << 31u;
+const uint WATER_REFLECT_SOURCE_SUN = 1u << 28u;
+const uint WATER_REFLECT_SOURCE_LAMPS = 1u << 29u;
+// 同じ距離帯の両端から入れ、重なったら上位ビットを持つ従来の候補を残す
+const uint WATER_REFLECT_SOURCE_PRIMARY = 1u << 30u;
 
 // 最大のボクセル窓では、座標に各 9 bit あれば上位に光源の印を持てる
 ivec3 waterReflectSourceCell(uint code) { return ivec3(code & 511u, (code >> 9u) & 511u, (code >> 18u) & 511u); }
