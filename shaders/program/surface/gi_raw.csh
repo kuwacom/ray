@@ -161,28 +161,39 @@ const float VOXEL_GI_DISTANCE = 32.0;
 #endif
 
 /*
- * 前フレームの GI の履歴が無いか短い画素 (振り向いて画面に入った・物の陰から出た) は、時間で均せない間だけレイを
- * GI_FRESH_RAYS 倍に増やす。画面に入った直後の粒は、静止時の 10〜20 倍で、空間を広げるだけでは足りない
- * 増やすのはその画素の数だけなので、止まっている時の重さは変わらない
+ * レイを GI_EXTRA_RAYS 倍に増やす画素
+ * - 前フレームの GI の履歴が無いか短い (振り向いて画面に入った・物の陰から出た): 時間で均せない間だけ。画面に入った直後の粒は
+ *   静止時の 10〜20 倍で、空間を広げるだけでは足りない。RSM の点も増やす
+ * - 1 フレームの揺れが平均を大きく超える (光の当たりが稀: 空の小さな開口の奥、遠い光だまり): ボクセルのレイと空のレイだけ。
+ *   当たりの確率 p の点は、本数を k 倍にしないと揺れが sqrt((1 - p) / (k p)) から減らない (時間と空間で均しても 1 つの当たりが
+ *   ぼけた塊として残る)。前フレームの速い履歴の標準偏差 / 平均 (TEX_GI_AUX の b, a。P は比で消える) で見分ける
+ * 増やすのはその画素だけなので、明るい所で止まっている時の重さは変わらない
  */
-#if GI_FRESH_RAYS > 1
-const int GI_RAY_SCALE_MAX = GI_FRESH_RAYS;
-const float GI_FRESH_HISTORY = 4.0;  // この長さより短い履歴の画素を増やす
-bool giHistoryShort(vec2 uv, float depth, vec3 playerPos) {
-    if (!screenHistoryValid()) return true;
-    vec2 prevUv = getPreviousUv(uv, depth);
-    if (!reprojectionInside(prevUv)) return true;
-    vec4 hi = texelFetch(TEX_GI_AUX, ivec2(prevUv * viewSize()), 0);
-    vec3 prevPlayer = playerPos + (cameraPosition - previousCameraPosition);
-    float expected = -(gbufferPreviousModelView * vec4(prevPlayer, 1.0)).z;
-    return hi.r < GI_FRESH_HISTORY || abs(hi.g - expected) > expected * 0.05 + 0.1;
-}
+#if GI_EXTRA_RAYS > 1
+const int GI_RAY_SCALE_MAX = GI_EXTRA_RAYS;
+const float GI_EXTRA_HISTORY = 4.0;  // この長さより短い履歴の画素を増やす
+const float GI_EXTRA_CV = 1.0;       // 1 フレームの揺れがこの比 (標準偏差 / 平均) を超える画素を増やす
 int giRayScale = 1;
+int giRsmScale = 1;
+void selectGiRayScale(vec2 uv, float depth, vec3 playerPos) {
+    bool fresh = true;
+    bool noisy = false;
+    vec2 prevUv = getPreviousUv(uv, depth);
+    if (screenHistoryValid() && reprojectionInside(prevUv)) {
+        vec4 hi = texelFetch(TEX_GI_AUX, ivec2(prevUv * viewSize()), 0);
+        vec3 prevPlayer = playerPos + (cameraPosition - previousCameraPosition);
+        float expected = -(gbufferPreviousModelView * vec4(prevPlayer, 1.0)).z;
+        fresh = hi.r < GI_EXTRA_HISTORY || abs(hi.g - expected) > expected * 0.05 + 0.1;
+        noisy = hi.a > GI_EXTRA_CV * hi.b;
+    }
+    giRayScale = fresh || noisy ? GI_EXTRA_RAYS : 1;
+    giRsmScale = fresh ? GI_EXTRA_RAYS : 1;
+}
 #else
 const int GI_RAY_SCALE_MAX = 1;
 const int giRayScale = 1;
-#endif
-// 増やした分のレイ (base 本目から) は、次のフレームの方向の列と重ならないよう半分ずらす
+const int giRsmScale = 1;
+#endif// 増やした分のレイ (base 本目から) は、次のフレームの方向の列と重ならないよう半分ずらす
 vec2 giExtraRayShift(int i, int base) { return i >= base ? vec2(0.5) : vec2(0.0); }
 
 #if AO_MODE == 2
@@ -262,7 +273,7 @@ float ssao(vec3 viewPos, vec3 viewNormal, vec4 noise) {
 vec3 rsmIndirect(vec3 playerPos, vec3 normal, float rotation) {
     LightSample sun = getCelestialLight();
     if (maxOf(sun.irradiance) <= 0.0) return vec3(0.0);
-    int count = GI_SAMPLES * 8 * giRayScale;
+    int count = GI_SAMPLES * 8 * giRsmScale;
     vec3 clip = playerToShadowClip(playerPos + normal * 0.25);
     vec2 clipPerBlock = shadowClipPerBlock();
     vec3 sum = vec3(0.0);
@@ -509,8 +520,8 @@ void main() {
     setupGiEntityRays(playerToVoxel(voxelRayOrigin(playerPos, g.geoNormal)), isEntityMaterial(g.materialId));
 #endif
     vec4 noise = blueNoise(texel);
-#if GI_FRESH_RAYS > 1
-    if (giHistoryShort(uv, depth, playerPos)) giRayScale = GI_FRESH_RAYS;
+#if GI_EXTRA_RAYS > 1
+    selectGiRayScale(uv, depth, playerPos);
 #endif
 
     /*
