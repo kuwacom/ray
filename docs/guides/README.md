@@ -25,7 +25,8 @@ ON/OFF や方式の選択を先に決めて、強さや明るさの値はあと�
 | ブロックライト | [block-light.md](block-light.md) |
 | 影と GI | [shadows-gi.md](shadows-gi.md) |
 | マテリアル | [materials.md](materials.md) |
-| 水と反射 | [water-reflections.md](water-reflections.md) |
+| 水 | [water-reflections.md](water-reflections.md#波) |
+| 反射 | [water-reflections.md](water-reflections.md#映り込み) |
 | 空、雲、フォグとボリューメトリック | [sky-clouds-fog.md](sky-clouds-fog.md) |
 | カメラ (露出、ボケ、シャッター、測光) | [camera.md](camera.md) |
 | カメラ > レンズ | [lens.md](lens.md) |
