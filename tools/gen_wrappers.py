@@ -260,6 +260,10 @@ class Disable:
 
 
 # shaders.properties の program.*.enabled = false。並びはそのまま出力に写す (ディメンション -> プログラムの順)
+WATER_TRANSMIT_OFF = "!defined WATER_LAMP_CAUSTICS || WATER_CAUSTICS_STRENGTH == 0"
+WATER_CAUSTIC_OFF = "!defined WATER_WAVES || !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
+WATER_POINT_OFF = "!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0"
+CELESTIAL_WORLDS = ("world0", "world1")
 DISABLED: list[Disable] = [
     Disable(("prepare3", "composite2_b"), "#if REFLECTIONS < 2"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
@@ -268,21 +272,20 @@ DISABLED: list[Disable] = [
     # lib/light/reflector_near.glsl の REFLECTOR_CAUSTIC と同じ条件 (properties からは internal.glsl の #undef が見えないので親の設定も書く)
     Disable(("deferred_c",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
             " || (REFLECTOR_GLASS_CAUSTIC_MODE == 0 && (REFLECTOR_PATTERN_MODE != 1 || (!defined REFLECTOR_GEM_PATTERN && !defined REFLECTOR_METAL_PATTERN)))"
-            " || (!defined REFLECTOR_SUN && (!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0))", ("world0",)),
-    # ネザー・End は設置光源と手持ち光源の光子だけ
+            " || (!defined REFLECTOR_SUN && (!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0))", CELESTIAL_WORLDS),
+    # ネザーには天体の平行光がないので点光源の光子だけ
     Disable(("deferred_c",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
             " || (REFLECTOR_GLASS_CAUSTIC_MODE == 0 && (REFLECTOR_PATTERN_MODE != 1 || (!defined REFLECTOR_GEM_PATTERN && !defined REFLECTOR_METAL_PATTERN)))"
-            " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0", ("world-1", "world1")),
-    Disable(("deferred8",), "#if GLASS_CAUSTIC_MODE == 0 || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)", ("world0",)),
+            " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0", ("world-1",)),
+    Disable(("deferred8",), "#if GLASS_CAUSTIC_MODE == 0 || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)", CELESTIAL_WORLDS),
     Disable(("deferred8",), "#if GLASS_CAUSTIC_MODE == 0 || REFLECTOR_CAUSTIC_LIGHTS == 0 || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)",
-            ("world-1", "world1"), "Only local lights contribute outside the Overworld"),
-    Disable(("deferred9", "deferred9_a"), "#if !defined WATER_REFLECT_LIGHT || !defined WATER_WAVES || !defined REFLECTOR_LIGHT || (!defined REFLECTOR_SUN && (!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0)) || (GI_MODE == 0 && AO_MODE == 0)", ("world0",)),
-    Disable(("deferred9", "deferred9_a"), "#if !defined WATER_REFLECT_LIGHT || !defined WATER_WAVES || !defined REFLECTOR_LIGHT || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0 || (GI_MODE == 0 && AO_MODE == 0)", ("world1",)),
-    Disable(("deferred9", "deferred9_a"), None, ("world-1",), "Water does not survive in the Nether"),
-    Disable(("deferred9_b",), "#if !defined WATER_LAMP_CAUSTICS || WATER_LIGHT_REFRACTION_MODE != 2 || !defined WATER_LIGHT_REFRACTION_LAMPS"
-            " || !defined LIGHT_SHADOWS || !defined WATER_REFLECT_LIGHT || !defined WATER_WAVES || !defined REFLECTOR_LIGHT"
-            " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0 || (GI_MODE == 0 && AO_MODE == 0)", ("world0", "world1")),
-    Disable(("deferred9_b",), None, ("world-1",), "Water does not survive in the Nether"),
+            ("world-1",), "Only local lights contribute in the Nether"),
+    # 透過は候補と _a (空でも可) を残し、Iris の連番を切らない
+    Disable(("deferred9", "deferred9_a"), f"#if {WATER_CAUSTIC_OFF} || (({WATER_TRANSMIT_OFF} || {WATER_POINT_OFF})"
+            f" && (!defined WATER_REFLECT_LIGHT || (!defined REFLECTOR_SUN && ({WATER_POINT_OFF}))))", CELESTIAL_WORLDS),
+    Disable(("deferred9", "deferred9_a"), f"#if {WATER_CAUSTIC_OFF} || {WATER_POINT_OFF}"
+            f" || (!defined WATER_REFLECT_LIGHT && ({WATER_TRANSMIT_OFF}))", ("world-1",), "For water placed by commands or mods"),
+    Disable(("deferred9_b",), f"#if {WATER_CAUSTIC_OFF} || {WATER_POINT_OFF} || {WATER_TRANSMIT_OFF}"),
     # 空のレイの先の列の高さ場 (lib/settings/internal.glsl の GI_SKY_HEIGHT と同じ条件。properties からは #undef が見えないので親の設定も書く)
     # Iris は欠けた接尾辞で読み込みを止めるので、ガラスの反射光子 (deferred_c) を使う時は空の高さ場がなくても空のパスを置く
     Disable(("deferred_b",), "#if (!defined GI_SKY_HEIGHTFIELD || defined GI_VANILLA_SKYLIGHT || !defined VOXEL_LOD"
@@ -290,7 +293,10 @@ DISABLED: list[Disable] = [
             " && (REFLECTOR_GLASS_CAUSTIC_MODE == 0 || !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
             " || (!defined REFLECTOR_SUN && (!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0)))", ("world0",)),
     Disable(("deferred_b",), "#if REFLECTOR_GLASS_CAUSTIC_MODE == 0 || !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
-            " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0", ("world-1", "world1"),
+            " || (!defined REFLECTOR_SUN && (!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0))", ("world1",),
+            "Keep the compute sequence contiguous when glass reflection caustics are active"),
+    Disable(("deferred_b",), "#if REFLECTOR_GLASS_CAUSTIC_MODE == 0 || !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
+            " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0", ("world-1",),
             "Keep the compute sequence contiguous when glass reflection caustics are active"),
     Disable(("deferred20", "deferred21", "prepare2"), "#if CLOUDS < 2", ("world0",)),
     Disable(("setup1", "setup2", "prepare", "prepare2", "deferred20", "deferred21"), None, ("world-1", "world1"),

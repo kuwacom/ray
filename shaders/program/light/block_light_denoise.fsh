@@ -127,6 +127,9 @@ const float HISTORY_MIN_WEIGHT = 0.05;
 #ifdef WATER_LAMP_REFRACTION
 // 受け面へ向きを立てる光は比が 1 を超える。影の比と同じ履歴で扱うが増幅は上限を決める
 const float BLOCK_LIGHT_MAX_RATIO = WATER_LAMP_MAX_GAIN;
+#elif defined WATER_RECEIVE_LAMPS
+// 直進光を残す場合も、影の可視率 1 で切ると波の集光が減光だけになってしまう
+const float BLOCK_LIGHT_MAX_RATIO = 1.0 + WATER_LAMP_FOCUS_STRENGTH;
 #else
 const float BLOCK_LIGHT_MAX_RATIO = 1.0;
 #endif

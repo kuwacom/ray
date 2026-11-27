@@ -2,7 +2,7 @@
  * deferred_c (compute): 金属・鉱物の反射光のコースティクスの光子 (lib/surface/reflector_caustic.glsl、REFLECTOR_CAUSTIC)
  * floodfill (deferred) が作った金属・鉱物のセルの一覧の、光の当たる面ごとに光子 (テクセルあたり既定 4x4、決まった位置) を、
  * テクセルの傾き (reflectorFacet) の局所の法線で反射させ、ボクセルのレイで当たった受ける面のタイルに積む
- * 光源は天体 (オーバーワールドの太陽・月、REFLECTOR_CAUSTIC_SUN) と、セルの近くの点光源 (設置光源と手持ち光源、REFLECTOR_CAUSTIC_LAMPS)
+ * 光源は天体 (太陽・月・End の平行光、REFLECTOR_CAUSTIC_SUN) と、セルの近くの点光源 (設置光源と手持ち光源、REFLECTOR_CAUSTIC_LAMPS)
  * ガラスも模様モードを選ぶと同じ光子の経路で反射する
  * 隣の光子が同じ受ける面に落ちる位置との差から、傾きのある足跡を積む。足跡が大きい (傾きが急に変わる所で光子の間が空く) 光子は粗い段へ。
  * 光子の間が空くと破線や点になった (.work/reflcaustic526/offline.png)

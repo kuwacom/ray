@@ -736,9 +736,11 @@ void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_
 }
 #endif
 
-#if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
+#if (defined WATER_REFLECT_LAMPS || defined WATER_TRANSMIT_LAMPS) && defined WATER_REFLECT_SELECT_LAMPS
 const int WATER_REFLECT_LAMP_SLOTS = REFLECTOR_CAUSTIC_LIGHTS + REFLECTOR_HANDS;
+#endif
 
+#if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
 int waterReflectLamps(ivec3 cell, out LightInstance lamps[WATER_REFLECT_LAMP_SLOTS], out uint hands) {
     hands = 0u;
     if (REFLECTOR_BLOCKLIGHT_STRENGTH <= 0.0) return 0;

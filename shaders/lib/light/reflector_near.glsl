@@ -57,8 +57,8 @@ const int REFLECTOR_NEAR_LIGHT_REACH = 32;
 const int REFLECTOR_NEAR_REACH = REFLECTOR_DISTANCE > REFLECTOR_NEAR_LIGHT_REACH ? REFLECTOR_DISTANCE : REFLECTOR_NEAR_LIGHT_REACH;
 const int REFLECTOR_NEAR_RADIUS = (REFLECTOR_NEAR_REACH + REFLECTOR_NEAR_BIN - 1) / REFLECTOR_NEAR_BIN + 1;
 #if defined REFLECTOR_LIGHT && ((REFLECTOR_PATTERN_MODE == 1 && (defined REFLECTOR_GEM_PATTERN || defined REFLECTOR_METAL_PATTERN)) || defined REFLECTOR_GLASS_CAUSTIC)
-    // 天体 (オーバーワールドの太陽・月) と点光源 (設置光源・手持ち光源) の光子。どちらかがあればパスとタイルを使う
-    #if defined WORLD_OVERWORLD && defined REFLECTOR_SUN
+    // 天体 (太陽・月・End の平行光) と点光源 (設置光源・手持ち光源) の光子。どちらかがあればパスとタイルを使う
+    #if defined HAS_SUN_SHADOWS && defined REFLECTOR_SUN
         #define REFLECTOR_CAUSTIC_SUN
     #endif
     #if defined REFLECTOR_BLOCKLIGHT && REFLECTOR_CAUSTIC_LIGHTS > 0

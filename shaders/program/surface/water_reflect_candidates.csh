@@ -179,7 +179,7 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
         bool transmission = mode != 0;
         float height = float(cell.y) + WATER_SELF_SURFACE;
         int count = 0;
-#ifdef WATER_REFLECT_LAMPS
+#if defined WATER_REFLECT_LAMPS || defined WATER_TRANSMIT_LAMPS
         LightInstance lamps[WATER_REFLECT_LAMP_SLOTS];
         uint hands;
 #endif
@@ -190,15 +190,15 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
             if (column.weight <= 0.0) continue;
             height = playerToVoxel(vec3(0.0, column.surface, 0.0)).y;
             count = waterTransmitSlots(cell, height, lamps, binSlots, hands);
-        } else
+        }
 #endif
 #ifdef WATER_REFLECT_LAMPS
-        count = waterReflectLamps(cell, lamps, hands);
+        if (!transmission) count = waterReflectLamps(cell, lamps, hands);
 #endif
         for (int s = sunActive && !transmission ? -1 : 0; s < count; s++) {
             bool directional = s < 0;
             vec4 pointRange = vec4(0.0);
-#ifdef WATER_REFLECT_LAMPS
+#if defined WATER_REFLECT_LAMPS || defined WATER_TRANSMIT_LAMPS
             if (!directional) pointRange = lamps[s].posRadius;
 #endif
             if (!waterReflectHasReceiver(cell, height, directional, transmission, sunDir, pointRange)) continue;
