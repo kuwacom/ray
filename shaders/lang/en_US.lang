@@ -390,6 +390,7 @@ option.GI_HISTORY_STRETCH.comment=Only where the GI of a single frame is very no
 value.GI_HISTORY_STRETCH.1=Off
 value.GI_HISTORY_STRETCH.2=2x
 value.GI_HISTORY_STRETCH.4=4x
+value.GI_HISTORY_STRETCH.8=8x
 option.GI_EXTRA_RAYS=Extra GI Rays
 option.GI_EXTRA_RAYS.comment=Only where the GI history is short (just turned into view, uncovered from behind something) and where light is found only rarely (deep behind a small opening to the sky, far from a lit area), GI traces this many times more rays, so new areas are less grainy and rare bright dots calm down. Costs more only while turning and in such dark places. Needs the GI denoiser.
 value.GI_EXTRA_RAYS.1=Off

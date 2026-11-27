@@ -390,6 +390,7 @@ option.GI_HISTORY_STRETCH.comment=1 フレームの GI の揺れが大きい所 
 value.GI_HISTORY_STRETCH.1=伸ばさない
 value.GI_HISTORY_STRETCH.2=2 倍
 value.GI_HISTORY_STRETCH.4=4 倍
+value.GI_HISTORY_STRETCH.8=8 倍
 option.GI_EXTRA_RAYS=GI のレイを増やす所
 option.GI_EXTRA_RAYS.comment=GI の履歴が短い所 (振り向いて画面に入った直後、物の陰から出た所) と、光の当たりが稀な所 (空の小さな開口の奥、光だまりから遠い所) だけ、GI のレイをこの倍に増やして、最初の粒と稀な明るい点を抑える。振り向いている間とそうした暗所だけ重くなる。GI のノイズ除去が必要
 value.GI_EXTRA_RAYS.1=増やさない
