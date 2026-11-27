@@ -61,6 +61,9 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
     uint beaconBeamColor[BEACON_BEAM_MAX];
     ivec2 beaconBeamCell[BEACON_BEAM_MAX];
 
+    // begin で空にし、deferred が内部の面を探す必要のある反射体の形に印を付ける
+    uint reflectorShapeFlags;
+
     // post
     uint histogram[256];         // 露出ヒストグラム (composite25 内で毎フレームクリア)
     vec4 postParams[];           // post の自由領域。要素数: FRAME_POST_PARAMS

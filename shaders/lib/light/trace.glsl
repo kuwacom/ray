@@ -74,9 +74,6 @@ uint blockLightTraceFlags() {
 // 設置光源の影の濃さ。可視率の遮られた分を LIGHT_SHADOW_STRENGTH 倍にする (1 でそのまま、0 で影なし)
 vec3 blockLightShadow(vec3 vis) { return mix(vec3(1.0), vis, LIGHT_SHADOW_STRENGTH); }
 
-// 形のあるブロック (ID 300-399)。着色点のセルでも形を判定する
-bool isShapeBlock(int voxelId) { return uint(voxelId - 300) < 100u; }
-
 #ifdef TRACE_REFLECTOR_GLASS_EDGE
 // 未使用の分岐でも NVIDIA の最適化の余裕を削るため、反射光・光子・光芒のパスだけに含める
 // ボクセル座標への丸めと DDA の加算で共有辺の 2 軸がわずかにずれる
@@ -182,7 +179,7 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
         // 色付けしない時も遮光ガラスだけは光を止める (バニラでも光を通さない)
         return id == BLOCK_TINTED_GLASS ? vec3(0.0) : vec3(1.0);
     }
-    if (id < 400) {
+    if (id < 400 || reflectorPanelId(id)) {
         if ((flags & TRACE_SHAPES) != 0u) {
             float tHit;
             vec3 n;

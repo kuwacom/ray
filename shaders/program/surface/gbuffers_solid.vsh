@@ -52,6 +52,7 @@
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"

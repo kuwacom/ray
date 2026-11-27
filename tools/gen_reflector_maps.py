@@ -100,10 +100,15 @@ def main() -> None:
     z = zipfile.ZipFile(jar)
     lines = []
     for name in dict.fromkeys(r.texture for r in REFLECTORS if r.texture):
-        img = Image.open(io.BytesIO(z.read(f"assets/minecraft/textures/block/{name}.png"))).convert("RGB")
+        img = Image.open(io.BytesIO(z.read(f"assets/minecraft/textures/block/{name}.png"))).convert("RGBA")
         if img.size != (SIZE, SIZE):
             raise SystemExit(f"{name}: {img.size} (16x16 のテクスチャだけ扱う)")
-        lum = np.asarray(img, dtype=np.float64) / 255.0 @ LUMA
+        pixels = np.asarray(img)
+        solid = pixels[:, :, 3] >= 128
+        lum = pixels[:, :, :3] / 255.0 @ LUMA
+        # 抜きの色を高さに入れると、実在しない面の境目の段差で強い集光が出る
+        if not solid.all():
+            lum = np.where(solid, lum, lum[solid].mean())
         levels = laplacian_levels(lum)
         scales = [max(float(np.abs(v).max()), 1e-3) for v in levels]
         packed = [np.rint(v / s * 127.0).astype(int).ravel().tolist() for v, s in zip(levels, scales)]
@@ -119,6 +124,8 @@ def main() -> None:
                  "facet_scales": [round(tilt_scale / TILT_STEPS, 6), round(bright_scale / BRIGHT_STEPS, 6),
                                   SIGMA_FRAMED if framed else SIGMA_FACET],
                  "facets": [[int(a), int(b), int(c)] for a, b, c in zip(qu, qv, qb)]}
+        if not solid.all():
+            entry["opaque"] = [int(row) for row in solid @ (1 << np.arange(SIZE))]
         lines.append(f'  "{name}": ' + json.dumps(entry))
     OUT.write_text('{\n "source": ' + json.dumps(jar.name) + f',\n "norm": {NORM},\n "maps": {{\n' + ",\n".join(lines) + "\n }\n}\n",
                    encoding="utf-8", newline="\n")

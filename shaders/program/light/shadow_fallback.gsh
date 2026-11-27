@@ -47,6 +47,7 @@
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/block_data.glsl"

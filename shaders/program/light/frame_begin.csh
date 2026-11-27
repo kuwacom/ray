@@ -52,17 +52,18 @@
 #include "/lib/common/color.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
 #include "/lib/common/noise.glsl"
+#include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/images.glsl"
-#include "/lib/ids/entity_ids.glsl"
-#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
@@ -89,7 +90,6 @@
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
 #include "/lib/light/glass_sprite.glsl"
-#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/light/reflector_near.glsl"
 #ifdef FIREWORK_LIGHT
     #include "/lib/common/phase.glsl"
@@ -182,6 +182,7 @@ void main() {
     // 40960 スレッドで蓄積表 (32768 uint) を覆える
     if (i < uint(ENTITY_ACC_UINTS)) lightBins.entityAcc[i] = 0u;
     if (i < uint(REFLECTOR_NEAR_ALLOC)) lightBins.reflectorNearBits[i] = 0u;
+    if (i == 0u) frameData.reflectorShapeFlags = 0u;
 #ifdef REFLECTOR_CAUSTIC
     if (i < uint(REFLECTOR_CAUSTIC_LIST_START)) lightBins.causticList[i] = 0u;
 #endif

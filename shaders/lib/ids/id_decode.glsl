@@ -12,6 +12,7 @@
 //@include "/lib/ids/entity_ids.glsl"
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
+//@include "/lib/ids/reflector_ids.glsl"
 
 // mc_Entity.x (未登録は -1) をボクセルに格納する 12bit ID へ
 int blockIdToVoxelId(int blockId) {
@@ -231,6 +232,9 @@ bool isGlassOrIceCube(int id) { return id == BLOCK_ICE || isGlassBlock(id); }
 int getTintIndex(int blockId) { return blockId - 200; }
 int getShapeIndex(int blockId) { return blockId - 300; }
 
+// 形のあるブロック (ID 300-399 と反射用の板)。着色点のセルでも形を判定する
+bool isShapeBlock(int blockId) { return uint(blockId - 300) < 100u || reflectorPanelId(blockId); }
+
 bool isPlantBlock(int blockId) { return blockId >= 100 && blockId < 130; }
 
 // 光源ブロックのうち完全遮蔽しないものを除いた「光を通さない固体」判定はテーブルが要るので lib/light/ に置く
@@ -239,10 +243,16 @@ int blockIdToMaterial(int blockId) {
     if (blockId <= 0) return MAT_TERRAIN;
     if (blockId == BLOCK_METAL) return MAT_METAL;
     if (blockId == BLOCK_GLOSSY || (blockId >= BLOCK_GLAZED_TERRACOTTA && blockId <= BLOCK_GLAZED_LAST)) return MAT_GLOSSY;
+    if (blockId > BLOCK_GLAZED_LAST && blockId < 100) {
+        if (blockId == BLOCK_METAL_PROP) return MAT_METAL;
+        int kind = reflectorKind(blockId);
+        if (kind == REFLECTOR_KIND_METAL) return MAT_METAL;
+        if (kind == REFLECTOR_KIND_GLOSSY) return MAT_GLOSSY;
+    }
     // 鉱物ブロックは光源扱いでも元の質感のまま (発光は gbuffers の estimateEmission で足す)
     if (isDecorativeBlock(blockId)) {
         if (blockId == BLOCK_DECOR_GOLD) return MAT_METAL;
-        return blockId <= BLOCK_DECOR_DIAMOND ? MAT_GLOSSY : MAT_TERRAIN;
+        return blockId <= BLOCK_DECOR_DIAMOND || blockId == BLOCK_DECOR_AMETHYST ? MAT_GLOSSY : MAT_TERRAIN;
     }
     if (blockId == BLOCK_SNOW || blockId == BLOCK_SNOW_LAYER || (blockId >= BLOCK_SNOW_LAYER_2 && blockId <= BLOCK_SNOW_LAYER_8)) return MAT_SNOW;
     if (blockId == BLOCK_LEAVES) return MAT_LEAVES;

@@ -20,6 +20,8 @@
 //@include "/lib/ids/reflector_ids.glsl"
 
 #if defined REFLECTOR_LIGHT || defined GLASS_CAUSTIC
+// 形の印の bit 0 はガラス板。立っていないときは従来の板の面探しも省く
+const uint REFLECTOR_FRAME_HAS_PANE = 1u;
 // ビンの 1 辺 (ブロック)。floodfill の作業グループ (8^3) と同じ
 const int REFLECTOR_NEAR_BIN = 8;
 // ビンの格子。x の行は 2 語 (64 ビン) まで
@@ -57,7 +59,7 @@ bool reflectorCausticTarget(int kind, int id) {
     if (kind == REFLECTOR_KIND_METAL) return true;
 #endif
 #if REFLECTOR_PATTERN_MODE == 1 && defined REFLECTOR_GEM_PATTERN
-    if (kind == REFLECTOR_KIND_GEM) return true;
+    if (kind == REFLECTOR_KIND_GEM || kind == REFLECTOR_KIND_GLOSSY) return true;
 #endif
 #ifdef REFLECTOR_GLASS_CAUSTIC
     if (kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_PANE) {

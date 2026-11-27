@@ -47,6 +47,7 @@
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/light/block_data.glsl"
@@ -94,7 +95,6 @@
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/caustic_source.glsl"
-#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
@@ -105,6 +105,7 @@
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
+#include "/lib/surface/reflector_shape.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
 // END GENERATED includes

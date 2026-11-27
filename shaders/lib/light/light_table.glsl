@@ -12,6 +12,7 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/buffers/block_data.glsl"
 //@include "/lib/ids/block_ids.glsl"
+//@include "/lib/ids/reflector_ids.glsl"
 //@include "/lib/light/light_def.glsl"
 //@include "/lib/light/light_table_data.glsl"
 
@@ -102,8 +103,6 @@ uvec4 stairInnerShape(int k, out uint faces) {
 }
 
 // ドア・トラップドアの板 (厚さ 3/16)。side = 0-3 で北・東・南・西の縦の板、4 で下、5 で上の横の板
-const float PANEL_THICKNESS = 0.1875;
-
 uvec4 panelShape(int side, out uint faces) {
     const vec3 NO_MIN = vec3(1.0), NO_MAX = vec3(0.0);
     const float t = PANEL_THICKNESS;
@@ -119,6 +118,8 @@ uvec4 panelShape(int side, out uint faces) {
 }
 
 uvec4 shapeStatic(int i, out uint faces) {
+    // 同じ遮蔽形状を反射用の ID にも入れる。トレース内に状態の復号を展開すると、反射パスの NVIDIA の最適化が打ち切られる
+    i = reflectorPanelBaseId(i + 300) - 300;
     const vec3 NO_MIN = vec3(1.0), NO_MAX = vec3(0.0);
     /*
      * 積もった雪は層の数 x 1/8 の高さ。層の数によらず 1/4 の箱にすると、自然に積もる 1 層 (1/8) では見えている面が

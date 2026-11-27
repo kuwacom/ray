@@ -3,7 +3,7 @@
  * ガラス・氷・金属・鉱物のブロックの面を平面鏡とみなし、太陽・月とブロックライトの鏡像 (虚像の光源) が周りの面を照らす光を求める
  * 平面鏡は光を集めないので、受ける面の照度は 反射率 x 光源の照度 のまま距離で落ちず、反射体の形の帯になる
  *
- * 軸に沿った面は整数の位置 (パネルは中央) にしか無いので、受信点から鏡像へ向かう線が面と交わる点のセルを 1 枚ずつ引くだけで済む。
+ * 軸に沿った面は整数の位置と部分形状の面の位置に限られるので、受信点から鏡像へ向かう線が面と交わる点のセルを 1 枚ずつ引くだけで済む。
  * セルを辿るレイと違い、読むのは面ごとに 1 回で、反射体が無い画素は読みだけで終わる。見つけた 1 点だけ、受信点から面と、面から光源の
  * 遮蔽をトレースする。粗い面 (金属・氷) は、面の縁をレイの広がり (距離 x 粗さ) の分だけぼかす (セルの 4 近傍で縁までの距離を見る)
  *
@@ -17,6 +17,7 @@
 
 //@include "/lib/settings.glsl"
 //@include "/lib/buffers/block_data.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/phase.glsl"
@@ -43,6 +44,7 @@
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/material.glsl"
+//@include "/lib/surface/reflector_shape.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
 //@include "/lib/common/shadow_volume.glsl"
 //@include "/lib/surface/water_self.glsl"
@@ -53,6 +55,7 @@
 const float REFLECTOR_GLASS_F0 = 0.04;
 const float REFLECTOR_ICE_F0 = 0.018;
 const float REFLECTOR_GEM_F0 = 0.17;
+const float REFLECTOR_GLOSSY_F0 = 0.04;
 // 宝石の反射に乗せるブロックの色の割合 (誘電体の反射は無色だが、鉱物の模様と色を残すと反射光で何のブロックか分かる)
 const float REFLECTOR_GEM_TINT = 0.6;
 // 反射のローブの半幅 (ラジアン)。面の縁をぼかす広がりの元 (Ray の粗さの値から、表の FWHM の半分)
@@ -60,11 +63,16 @@ const float REFLECTOR_SPREAD_GLASS = 0.002;
 const float REFLECTOR_SPREAD_GEM = 0.008;
 const float REFLECTOR_SPREAD_ICE = 0.02;
 const float REFLECTOR_SPREAD_METAL = 0.13;
+const float REFLECTOR_SPREAD_GLOSSY = 0.04;
 // ぼかしの半径 (ブロック) がこれ未満なら縁を見ない。上限は隣のセルまで
 const float REFLECTOR_EDGE_MIN = 0.04;
 const float REFLECTOR_EDGE_MAX = 0.5;
 // 面から光を受ける側へ浮かせる量 (ブロック)。トレースの終点を面の手前のセルに置く
 const float REFLECTOR_FACE_OFFSET = 0.03;
+// 鉄格子の遮蔽は中央に箱を持つため、実際の薄面からその箱の外まで浮かせて自分を遮らないようにする
+float reflectorFaceTraceOffset(int shape, int axis) {
+    return REFLECTOR_FACE_OFFSET + (shape == REFLECTOR_SHAPE_BARS && axis != 1 ? REFLECTOR_BAR_HALF : 0.0);
+}
 // 面の向きに対する光の cos の下限 (かすめ角で面を見つけても受信側の寄与がほぼ 0)
 const float REFLECTOR_MIN_COS = 0.02;
 // ブロックライトの鏡像を探す面の枚数の上限 (受信点・光源から面まで)。光の届く距離の半分より先は鏡像が届かない
@@ -94,6 +102,7 @@ float reflectorSpread(int kind) {
     if (kind == REFLECTOR_KIND_METAL) return REFLECTOR_SPREAD_METAL;
     if (kind == REFLECTOR_KIND_ICE) return REFLECTOR_SPREAD_ICE;
     if (kind == REFLECTOR_KIND_GEM) return REFLECTOR_SPREAD_GEM;
+    if (kind == REFLECTOR_KIND_GLOSSY) return REFLECTOR_SPREAD_GLOSSY;
     return REFLECTOR_SPREAD_GLASS;
 }
 
@@ -107,6 +116,7 @@ vec3 reflectorReflectance(int kind, int id, ivec3 cell, float cosI) {
         vec3 tint = mix(vec3(1.0), a / max(maxOf(a), 1e-3), REFLECTOR_GEM_TINT);
         return fresnelSchlick(vec3(REFLECTOR_GEM_F0), cosI) * tint * REFLECTOR_GEM_STRENGTH;
     }
+    if (kind == REFLECTOR_KIND_GLOSSY) return fresnelSchlick(vec3(REFLECTOR_GLOSSY_F0), cosI) * REFLECTOR_GEM_STRENGTH;
     float f = fresnelSchlick(vec3(kind == REFLECTOR_KIND_ICE ? REFLECTOR_ICE_F0 : REFLECTOR_GLASS_F0), cosI).x;
     // 裏の面の反射は板を往復して色が付く
     vec4 t = getTint(getTintIndex(id));
@@ -157,15 +167,9 @@ const float REFLECTOR_PATTERN_LOG_LIMIT = 1.35;
 const int REFLECTOR_MAP_LEVELS = 4;
 const float REFLECTOR_MAP_TEXEL = 1.0 / 16.0;
 
-uint reflectorMapWord(int base, int w) {
-    return blockData.lightMasks[base + (w >> 2)][w & 3];
-}
-
 // 面の点 q のテクスチャの座標 (セルの中の 0-1)。バニラのテクスチャの向き (上面は u = x、v = z。側面は外から見て右が u、上が v = 0)
 vec2 reflectorFaceUv(int axis, float outward, vec3 q) {
-    if (axis == 1) return vec2(fract(q.x), fract(q.z));
-    if (axis == 0) return vec2(outward > 0.0 ? 1.0 - fract(q.z) : fract(q.z), 1.0 - fract(q.y));
-    return vec2(outward > 0.0 ? fract(q.x) : 1.0 - fract(q.x), 1.0 - fract(q.y));
+    return reflectorLocalUv(axis, outward, fract(q));
 }
 
 // 段 level の格子 (周期的) の 1 テクセル。8bit の符号付きを [-1, 1] に戻す
@@ -200,7 +204,7 @@ float reflectorMapLevel(int base, int level, vec2 uv) {
 float reflectorPatternUv(int kind, int id, vec2 uv, float focus, float path, float lightSpread) {
     float amp = 0.0;
 #ifdef REFLECTOR_GEM_PATTERN
-    if (kind == REFLECTOR_KIND_GEM) amp = REFLECTOR_PATTERN_GEM_AMP * REFLECTOR_GEM_PATTERN_STRENGTH;
+    if (kind == REFLECTOR_KIND_GEM || kind == REFLECTOR_KIND_GLOSSY) amp = REFLECTOR_PATTERN_GEM_AMP * REFLECTOR_GEM_PATTERN_STRENGTH;
 #endif
 #ifdef REFLECTOR_METAL_PATTERN
     if (kind == REFLECTOR_KIND_METAL) amp = REFLECTOR_PATTERN_METAL_AMP * REFLECTOR_METAL_PATTERN_STRENGTH;
@@ -273,7 +277,7 @@ ReflectorFacet reflectorFacet(int kind, int id, vec2 uv, float blur) {
     f.bright = 1.0;
     float amp = 0.0;
 #ifdef REFLECTOR_GEM_PATTERN
-    if (kind == REFLECTOR_KIND_GEM) amp = REFLECTOR_GEM_PATTERN_STRENGTH;
+    if (kind == REFLECTOR_KIND_GEM || kind == REFLECTOR_KIND_GLOSSY) amp = REFLECTOR_GEM_PATTERN_STRENGTH;
 #endif
 #ifdef REFLECTOR_METAL_PATTERN
     if (kind == REFLECTOR_KIND_METAL) amp = REFLECTOR_METAL_PATTERN_STRENGTH;
@@ -340,7 +344,7 @@ struct ReflectorHit {
 vec3 reflectorFootprint(ReflectorHit h, int axis, float outward, float edgeRadius, float focus, float path, float lightSpread, float cosI) {
     if (h.kind == REFLECTOR_KIND_NONE) return vec3(0.0);
 #ifdef REFLECTOR_FACET_PATTERN
-    if ((h.kind == REFLECTOR_KIND_METAL || h.kind == REFLECTOR_KIND_GEM) && reflectorMapIndex(h.id) >= 0) {
+    if ((h.kind == REFLECTOR_KIND_METAL || h.kind == REFLECTOR_KIND_GEM || h.kind == REFLECTOR_KIND_GLOSSY) && reflectorMapIndex(h.id) >= 0) {
         // 芯の縁は粗さ全体の広がりより狭いローブでぼかす (金属は REFLECTOR_SPREAD_METAL の代わりに REFLECTOR_CORE_SPREAD_METAL)
         if (h.kind == REFLECTOR_KIND_METAL) edgeRadius *= REFLECTOR_CORE_SPREAD_METAL / REFLECTOR_SPREAD_METAL;
         float bright = reflectorFacet(h.kind, h.id, reflectorFaceUv(axis, outward, h.q), edgeRadius).bright;
@@ -370,38 +374,53 @@ vec3 reflectorLineEnd(vec3 x, vec3 lightPos, bool directional, int a, float plan
     return lightPos - (2.0 * (lightPos[a] - plane) * hn[a]) * hn;
 }
 
-int reflectorProbe(vec3 x, vec3 lightPos, bool directional, int a, float s, float plane, vec3 hn, out ReflectorHit h) {
+int reflectorProbe(vec3 x, vec3 lightPos, bool directional, int a, float s, float plane, bool interior, vec3 hn, inout ReflectorHit h) {
     h.q = x;
     h.cell = ivec3(0);
     h.id = 0;
     h.kind = REFLECTOR_KIND_NONE;
-    h.entryCell = ivec3(0x7FFFFFFF);
-    h.entryId = BLOCK_AIR;
+    if (interior && ((plane - x[a]) * s <= 0.0 || (!directional && (plane - lightPos[a]) * s <= 0.0))) return 0;
     vec3 end = reflectorLineEnd(x, lightPos, directional, a, plane, hn);
     float den = end[a] - x[a];
-    if (abs(den) < 1e-4) return 2;
+    if (abs(den) < 1e-4) return interior ? 0 : 2;
     vec3 q = x + (end - x) * ((plane - x[a]) / den);
     ivec3 cell = ivec3(floor(q));
     cell[a] = int(floor(plane + 0.001 * s));
-    if (!isInVoxelVolume(cell)) return 2;
-    int id = fetchVoxelBlockId(cell);
+    if (!isInVoxelVolume(cell)) return interior ? 0 : 2;
+    int id = cell == h.entryCell ? h.entryId : fetchVoxelBlockId(cell);
     h.entryCell = cell;
     h.entryId = id;
     if (id == BLOCK_AIR) return 0;
+    if (interior && !reflectorInteriorShape(id)) return 0;
+    if (isPlainSolidBlock(id)) return interior ? 0 : 2;
     int kind = reflectorKind(id);
     if (kind == REFLECTOR_KIND_NONE) {
-        if (!isPlainSolidBlock(id) && !(id >= 10 && id < 100)) return 0;
+        if (interior || !(id >= 10 && id < 100)) return 0;
         return 2;
     }
     // パネルは面がセルの中央にあるので reflectorProbePane が引く
     if (kind == REFLECTOR_KIND_PANE) return 0;
+    int shape = reflectorShape(id);
+    if (shape != REFLECTOR_SHAPE_CUBE) {
+        if (interior && shape == REFLECTOR_SHAPE_CUTOUT) return 0;
+        ReflectorRect rect = reflectorRect(id, shape, a);
+        vec3 localPos = q - vec3(cell);
+        localPos[a] = plane - float(cell[a]);
+        float face = reflectorRectPlane(rect, a, -s);
+        if (localPos[a] != face) return 0;
+        if (any(lessThan(localPos, rect.lo)) || any(greaterThan(localPos, rect.hi))) return 0;
+        if (shape != REFLECTOR_SHAPE_PLATE && !reflectorFaceMask(id, shape, a, -s, localPos, rect)) return 0;
+    } else if (interior) return 0;
     // 面の手前のセルが固体なら面は隠れている (線が手前のセルの横から入ると、面の位置の 1 枚前では見つからない)。
     // 光を通すガラス・氷は色付けのトレースが見る
-    ivec3 front = cell;
-    front[a] -= int(s);
-    int fid = reflectorBlockId(front);
-    if (isPlainSolidBlock(fid) || (fid >= 10 && fid < 100)) return 2;
-    if ((kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_ICE) && glassContactAt(fid, front, a, q)) return 0;
+    if (!interior) {
+        ivec3 front = cell;
+        front[a] -= int(s);
+        int fid = reflectorBlockId(front);
+        if (isPlainSolidBlock(fid) || (fid >= 10 && fid < 100)) return 2;
+        if ((kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_ICE) && glassContactAt(fid, front, a, q)) return 0;
+    }
+    q[a] = plane;
     h.q = q;
     h.cell = cell;
     h.id = id;
@@ -548,17 +567,34 @@ bool reflectorWalk(vec3 from, vec3 target, bool directional, int a, float side, 
     h.kind = REFLECTOR_KIND_NONE;
     h.entryCell = ivec3(0x7FFFFFFF);
     h.entryId = BLOCK_AIR;
+    uint shapes = frameData.reflectorShapeFlags;
+    uint extra = 0u;
+    if ((shapes & (1u << REFLECTOR_SHAPE_PANEL)) != 0u) extra |= 1u << uint((1.0 - PANEL_THICKNESS) * REFLECTOR_SUBDIV);
+    if ((shapes & (1u << REFLECTOR_SHAPE_PLATE)) != 0u) {
+        if (a != 1) extra |= 1u << uint(REFLECTOR_PLATE_INSET * REFLECTOR_SUBDIV);
+        else if (side < 0.0) extra |= 3u << uint(REFLECTOR_SUBDIV - 2);
+    }
+    if (a != 1 && (shapes & (1u << REFLECTOR_SHAPE_BARS)) != 0u) {
+        extra |= (1u << uint((0.5 - REFLECTOR_BAR_HALF) * REFLECTOR_SUBDIV)) | (1u << uint(REFLECTOR_SUBDIV / 2))
+            | (1u << uint((0.5 + REFLECTOR_BAR_HALF) * REFLECTOR_SUBDIV));
+    }
+    // 上下の細い縁を鏡にすると、板が水平な鏡になる
+    uint pane = a != 1 && (shapes & REFLECTOR_FRAME_HAS_PANE) != 0u ? 1u << uint((0.5 - GLASS_PANE_HALF_THICKNESS) * REFLECTOR_SUBDIV) : 0u;
+    uint internalPlanes = extra | pane;
     // 板が受け手や光源と同じセルの奥にあれば、最初の整数面より手前で反射できる
-    for (int i = a != 1 ? -1 : 0; i < count; i++) {
+    for (int i = internalPlanes != 0u ? -1 : 0; i < count; i++) {
         float plane = start + side * float(i);
-        int st = i >= 0 ? reflectorProbe(from, target, directional, a, side, plane, hn, h) : 0;
-        if (st == 2) return false;
-        // 上下の細い縁を鏡にすると、板が水平な鏡になる
-        if (st == 0 && a != 1) {
-            float panePlane = plane + (0.5 - GLASS_PANE_HALF_THICKNESS) * side;
-            st = reflectorProbePane(from, target, directional, a, side, panePlane, hn, h);
+        uint planes = internalPlanes | uint(i >= 0);
+        while (planes != 0u) {
+            int step = findLSB(planes);
+            uint bit = 1u << uint(step);
+            planes ^= bit;
+            float pos = plane + side * (float(step) / float(REFLECTOR_SUBDIV));
+            if (bit == pane && reflectorProbePane(from, target, directional, a, side, pos, hn, h) != 0) return true;
+            if (step != 0 && (bit & extra) == 0u) continue;
+            int st = reflectorProbe(from, target, directional, a, side, pos, step != 0, hn, h);
+            if (st != 0) return st == 1;
         }
-        if (st != 0) return true;
     }
     return false;
 }
@@ -981,6 +1017,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
             bool find = directional || s == 0;
             vec3 to = target;
             vec3 n = vec3(0.0);
+            float traceOffset = REFLECTOR_FACE_OFFSET;
             if (find) {
                 float start;
                 int steps;
@@ -1018,8 +1055,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     toLightDir = L1;
                 } else {
                     vec3 lp = L.posRadius.xyz;
-                    float plane = side > 0.0 ? float(h.cell[axis]) : float(h.cell[axis] + 1);
-                    if (h.kind == REFLECTOR_KIND_PANE) plane = h.q[axis];
+                    float plane = h.q[axis];
                     vec3 toImage = reflectorLineEnd(from, lp, false, axis, plane, hn) - from;
                     float dist = length(toImage);
                     if (dist >= L.posRadius.w) { ok = false; break; }
@@ -1041,7 +1077,9 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
     #ifdef REFLECTOR_CAUSTIC_SUN
                 if (directional && segments == 2 && s == 0) {
                     // forward の再反射は、着地レイが当たる金属・鉱物の面を受け持つ
-                    forwardReceiver = forwardReceiver && (h.kind == REFLECTOR_KIND_METAL || h.kind == REFLECTOR_KIND_GEM);
+                    // 部分形状と発光ブロックは着地タイルを持たないので、鏡像側で辿る
+                    forwardReceiver = forwardReceiver && (h.kind == REFLECTOR_KIND_METAL || h.kind == REFLECTOR_KIND_GEM || h.kind == REFLECTOR_KIND_GLOSSY)
+                        && reflectorShape(h.id) <= REFLECTOR_SHAPE_CUTOUT && h.id < BLOCK_LIGHT_BASE;
                 }
                 forwardOwned = directional && s == segments - 1;
     #endif
@@ -1068,7 +1106,9 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     if (maxOf(e) <= 0.0) { ok = false; break; }
                 }
 #endif
-                to = h.q + (h.kind == REFLECTOR_KIND_PANE ? n : -toFace) * REFLECTOR_FACE_OFFSET;
+                int shape = reflectorShape(h.id);
+                traceOffset = reflectorFaceTraceOffset(shape, axis);
+                to = h.q + (h.kind == REFLECTOR_KIND_PANE || shape >= REFLECTOR_SHAPE_PANEL ? n : -toFace) * traceOffset;
 #ifdef TRACE_REFLECTOR_GLASS_EDGE
                 // 面の縁で終点が隣のガラスに入ると、遮蔽から除く終点セルとして厚み全体を飛ばしてしまう
                 ivec3 endCell = ivec3(floor(to));
@@ -1090,7 +1130,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
             if (maxOf(vis) <= 0.0) { ok = false; break; }
             e *= vis;
             // 次の区間: 鏡の面から浮かせた点から、太陽は鏡 2 へ (向き L1)、ブロックライトは光源へ
-            from = h.q + n * REFLECTOR_FACE_OFFSET;
+            from = h.q + n * traceOffset;
             target = directional ? L1 : target;
             axis = axis2;
             side = side2;
