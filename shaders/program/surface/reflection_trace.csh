@@ -257,7 +257,7 @@ void main() {
     bool emissive = false;
     bool dynamicEmissive = false;
     // 像の倍率 (emissiveImageGain) と、それを掛けた当たりだけ上げる粗い反射の明るさの上限
-    float imageGain = 1.0;
+    float imageGain = EMISSIVE_REFLECTION_STRENGTH;
     float clampGain = 1.0;
 #endif
 

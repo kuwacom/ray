@@ -690,6 +690,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | REFLECTIONS | 2 | **0** | **1** | 2 | 2 | 2 | 2 | **3** | **3** | **3** |
 | BLOCK_REFLECTIONS | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 |
 | SSR_STEPS | 24 | **8** | **12** | **16** | 24 | 24 | **32** | **32** | **48** | **48** |
+| EMISSIVE_REFLECTION_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 
 #### sky (`lib/settings/sky.glsl`)
 
