@@ -16,6 +16,8 @@
 #define WATER_LAMP_FOCUS_FIRST_LAYER 2
 // 反射体と透過のコースティクスのタイルを読む (lib/buffers/light_bins.glsl)
 #define SSBO_LIGHT_BINS_TILES
+// 水底のコースティクスの網目を詳しく描く (lib/surface/sun_shadow.glsl)。画面の不透明面だけ
+#define WATER_CAUSTICS_DETAILED
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/pre_exposure.glsl"
