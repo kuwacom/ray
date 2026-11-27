@@ -310,6 +310,7 @@ const vec3 FOG_LAVA_EXTINCTION = vec3(1.6);
 const vec3 FOG_LAVA_RADIANCE = vec3(1.0, 0.30, 0.04) * 1.5;
 const vec3 FOG_POWDER_SNOW_EXTINCTION = vec3(1.2);
 const float BLINDNESS_FOG_EXTINCTION = 0.6;
+const float BLINDNESS_CLEAR_DIST = 2.0;
 
 /*
  * VL の低解像度バッファ (composite1_a -> composite19)

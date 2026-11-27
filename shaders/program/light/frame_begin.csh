@@ -25,6 +25,9 @@
 #endif
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/buffers/surface_scratch.glsl"
+#ifdef FIREWORK_GLOW
+    //@include "/lib/buffers/firework_light.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -93,6 +96,9 @@
 #endif
 #include "/lib/common/pre_exposure.glsl"
 #include "/lib/buffers/surface_scratch.glsl"
+#ifdef FIREWORK_GLOW
+    #include "/lib/buffers/firework_light.glsl"
+#endif
 // END GENERATED includes
 
 layout(local_size_x = 256) in;
@@ -238,6 +244,11 @@ void main() {
 #ifdef FIREWORK_LIGHT
         // 前フレームの光る粒から花火の光を決める (今フレームの粒は gbuffers_particles_translucent が溜める)
         updateFireworkLight();
+#endif
+#ifdef FIREWORK_GLOW
+        uvec2 groups = sparkScreenGroups(uvec2(viewSize()));
+        bool prevSparks = fireworkLight.sparkDraw.x != 0u;
+        fireworkLight.sparkDraw = uvec4(0u, groups.y, 1u, uint(prevSparks));
 #endif
 #ifdef PRE_EXPOSURE_ACTIVE
         // 1 フレームの中で変えないよう、どのパスより前のここで決める。前のフレームの P は履歴を戻すのに使う

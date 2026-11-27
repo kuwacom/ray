@@ -7,17 +7,19 @@
  *     composite2 でまとめて計算する (屈折先の深度と経路長が要るため)
  * ガラス等: 拡散だけを前方で照らす。鏡面 (太陽・手持ち光源・ブロックライト・反射) と透過は composite2 が掛ける
  *     透過色は block_data の tints 表 (光源シャドウ・色付き影と同じ色) を使うので、その index を colortex5 に残す
- * 半透明パーティクル: 普通のアルファ合成。colortex5 は書かない (水面の情報を上書きして穴が開くのを防ぐ)
+ * 半透明パーティクル: 普通のアルファ合成。colortex5 は書かない (水面の情報を上書きして穴が開くのを防ぐ)。自己発光する粒は専用の層に取る
  * 半透明エンティティ / ブロックエンティティ: Iris 26.1 はプレイヤー (スキンが entityTranslucent)・文字・旗の模様などを
  *     deferred の後 (renderTranslucentFeatures) に描くので G バッファに書いても照明されない。ここで前方シェーディングする
  */
 #ifdef GBUF_WATER
     #define SSBO_CLEAR_GLASS
-    #define SSBO_CLEAR_GLASS_WRITE
+    #define SSBO_SURFACE_LAYERS_WRITE
 #endif
 #ifdef GBUF_PARTICLES_TRANSLUCENT
     // 頂点が花火の粒を蓄積する同じ SSBO を読むので、段間のアクセス修飾子をそろえる
     #define SSBO_FIREWORK_LIGHT_WRITE
+    #define SSBO_SPARK_SCREEN
+    #define SSBO_SURFACE_LAYERS_WRITE
 #endif
 //@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/common/common.glsl"
@@ -34,6 +36,7 @@
 //@include "/lib/light/glass_pane.glsl"
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
     //@include "/lib/surface/particle_glow.glsl"
+    //@include "/lib/surface/spark_screen.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -52,6 +55,7 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/buffers/surface_layers.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"
@@ -136,6 +140,7 @@
 #include "/lib/surface/generated_normal.glsl"
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
     #include "/lib/surface/particle_glow.glsl"
+    #include "/lib/surface/spark_screen.glsl"
 #endif
 // END GENERATED includes
 
@@ -367,6 +372,12 @@ void main() {
     if (glowGain > 0.0 || isFireworkFlash(quadSize, lmcoord.y)) {
         vec4 glow = glowGain > 0.0 ? evalParticleGlow(tex, glcolor, glowCorner, glowCornerWidth, glowGain, length(viewPos)) : evalFireworkFlash(glcolor, glowCorner);
         if (glow.a < 0.01) discard;
+        if (glowGain > 0.0) {
+            // early_fragment_tests を付けると、色ガラスより奥の火花がここに届かない
+            ivec2 texel = ivec2(gl_FragCoord.xy);
+            if (gl_FragCoord.z < texelFetch(depthtex1, texel, 0).r) recordSparkScreen(texel, -viewPos.z, glow.rgb * glow.a);
+            discard;
+        }
         outColor = glow;
         return;
     }

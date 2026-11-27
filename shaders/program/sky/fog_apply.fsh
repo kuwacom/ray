@@ -42,6 +42,7 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/buffers/surface_layers.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"
@@ -127,7 +128,6 @@ layout(location = 0) out vec4 outColor;
 
 // アップサンプルの深度の重み (相対深度差に対する鋭さ)
 const float VL_UPSAMPLE_DEPTH_SHARPNESS = 20.0;
-const float BLINDNESS_CLEAR_DIST = 2.0;
 const float WATER_BORDER_FOG = 0.25; // 水面に掛ける描画距離端のフォグの割合
 /*
  * 水中の内散乱の倍率。単散乱そのままだと水面近くの水が空の光で明るく光り、水面越しの空・地形との差が無い
@@ -230,7 +230,7 @@ void main() {
     float depth = texelFetch(depthtex0, texel, 0).r;
 #if RAY_BLOCK_REFLECTIONS >= 2
     // 水・ガラスの重い合成 (composite2) に重ねる分を入れると Iris の本文でリンクが長くなる
-    uint glassData = clearGlass.surfaces[clearGlassIndex(texel)];
+    uint glassData = surfaceLayers.pixels[clearGlassIndex(texel)];
     if (glassData != 0u && clearGlassDepth(glassData) < depth) {
         vec4 clearSpec = hdrFromStore(texelFetch(TEX_CLEAR_GLASS_SPECULAR, texel / 2, 0));
         float z = linearizeDepth(clearGlassDepth(glassData));

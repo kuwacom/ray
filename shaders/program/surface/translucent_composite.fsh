@@ -38,7 +38,6 @@
 //@include "/lib/common/polarizer.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 #ifdef FIREWORK_LIGHT
-    //@include "/lib/surface/firework_reflection.glsl"
     //@include "/lib/light/firework_shadow.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -147,7 +146,6 @@
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
-    #include "/lib/surface/firework_reflection.glsl"
     #include "/lib/light/firework_shadow.glsl"
 #endif
 // END GENERATED includes
@@ -159,7 +157,6 @@ layout(location = 1) out vec4 outTranslucentAlpha;
 
 const float GLASS_F0 = 0.04;
 const float THICK_TRANSLUCENT_REFRACTION = 0.02; // 氷・スライムの屈折の UV オフセット
-const float GLASS_TINT_STRENGTH = 0.65;        // 透過色の濃さ (1 で tints 表そのまま)
 
 void main() {
     fogMediumInit();
@@ -252,8 +249,6 @@ void main() {
 #ifdef FIREWORK_LIGHT
     // 花火の爆発の光 (lib/light/firework_light.glsl): 鏡面と、水の内散乱 (照度は floodfill に足す)
     LightSample firework = noLight();
-    // 面から花火が見える割合。遮られた水面には光の柱も火花の映り込みも出さない (lib/light/firework_shadow.glsl)
-    float fireworkVis = 0.0;
     bool fireworkLit = hasFireworkLight() && (matT != MAT_WATER || isEyeInWater != 1);
     int fireworkShadow = FIREWORK_SHADOW_PASS;
     if (fireworkLit) {
@@ -269,10 +264,8 @@ void main() {
     if (matT == MAT_WATER && isEyeInWater != 1) lights.block = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_FORWARD, 0u).block;
 #ifdef FIREWORK_LIGHT
     if (fireworkLit) {
-        float unshadowed = luminance(firework.irradiance);
         if (fireworkShadow == FIREWORK_SHADOW_BACK) firework = noLight();
         else firework.irradiance *= lights.extraVis;
-        fireworkVis = saturate(luminance(firework.irradiance) / max(unshadowed, 1e-12 * PHYSICAL_DARKEST));
         if (matT == MAT_WATER) lights.block += firework.irradiance * saturate(dot(lightN, firework.direction));
     }
 #endif
@@ -339,10 +332,6 @@ void main() {
         vec3 R0 = R;
         R = waterRoughReflectDir(R, roughVar);
         vec3 refl;
-        vec4 sparks = vec4(0.0);
-#ifdef FIREWORK_LIGHT
-        if (fireworkLit && !below && !side) sparks = fireworkSparkReflection(surfPlayer, R) * fireworkVis;
-#endif
 #if REFLECTIONS > 0
         float skyWeight;
         vec4 rs = sampleWaterReflection(texel, dist, skyWeight);
@@ -361,14 +350,11 @@ void main() {
         } else {
             refl = fallback;
         }
-        // 火花は空の映り込みの手前、物の映り込みの奥
-        refl = refl * (1.0 - sparks.a) + sparks.rgb;
-        // 物の映り込みのフル解像度の SSR は composite1 (water_trace.fsh) が辿った当たり (rgb = 色 x 重み, a = 重み)
+        // フル解像度の SSR と手前の火花は composite1 (water_trace.fsh) が合成して渡す (a = 物の映り込みの重み)
         vec4 mirror = hdrFromStore(texelFetch(TEX_SURFACE_MIRROR, texel, 0));
         refl = refl * (1.0 - mirror.a) + mirror.rgb;
 #else
         refl = below ? vec3(0.0) : skyReflectionFallback(R, lmT.y, 0.0);
-        refl = refl * (1.0 - sparks.a) + sparks.rgb;
 #endif
 #ifdef CAMERA_PL
         // PL フィルター: 映り込みはフレネルと同じ角で偏光する (ブルースター角 53° 付近で消える)
@@ -422,7 +408,13 @@ void main() {
             vec3 spec = refl * F + sunSpecular(N, V, WATER_F0, sunAlpha, sunSpecVis, glitter, !side) + localLightSpecular(lights, N, V, WATER_F0, lightAlpha, !side, handScale);
 #ifdef FIREWORK_LIGHT
             // 灯りと同じ粗さ (画素より細かい波と露光の間の法線の揺れ) で、波の法線に沿って縦に伸びた光の柱になる
-            if (fireworkLit) spec += dielectricSpecular(N, V, WATER_F0, lightAlpha, firework, 1.0, 1.0, !side) * SPECULAR_BLOCK_STRENGTH;
+            if (fireworkLit) {
+                float gain = SPECULAR_BLOCK_STRENGTH;
+    #if REFLECTIONS > 0 && defined FIREWORK_GLOW
+                if (!side && fireworkLight.sparkDraw.x != 0u) gain *= mix(1.0, FIREWORK_MIRROR_LOBE_SCALE, lod.mirror);
+    #endif
+                spec += dielectricSpecular(N, V, WATER_F0, lightAlpha, firework, 1.0, 1.0, !side) * gain;
+            }
 #endif
             color = behind * (1.0 - F) + spec;
             sparkleLum += luminance(sparkleExcess(spec, getExposure()));
@@ -508,7 +500,13 @@ void main() {
         // 前方で照らした拡散 (translucent.rgb) は鏡面で反射する F の分を除く (太陽の鏡面を足すので、その分だけ明るくならないように)
         vec3 spec = refl * F + sunSpecular(N, V, GLASS_F0, glassAlpha, glassSunVis) + localLightSpecular(lights, N, V, GLASS_F0, glassAlpha, false, handScale);
 #ifdef FIREWORK_LIGHT
-        if (fireworkLit) spec += dielectricSpecular(N, V, GLASS_F0, glassAlpha, firework, 1.0, 1.0, false) * SPECULAR_BLOCK_STRENGTH;
+        if (fireworkLit) {
+            float gain = SPECULAR_BLOCK_STRENGTH;
+    #if RAY_BLOCK_REFLECTIONS > 0 && defined FIREWORK_GLOW
+            if (roughness < MIRROR_ROUGHNESS && fireworkLight.sparkDraw.x != 0u) gain *= FIREWORK_MIRROR_LOBE_SCALE;
+    #endif
+            spec += dielectricSpecular(N, V, GLASS_F0, glassAlpha, firework, 1.0, 1.0, false) * gain;
+        }
 #endif
         color = behind * transmit * (1.0 - F) + translucent.rgb * (1.0 - F) + spec;
         float glassSparkle = luminance(sparkleExcess(spec, getExposure())) + behindExcess * luminance(transmit) * (1.0 - F);

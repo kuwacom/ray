@@ -26,6 +26,9 @@
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_LIGHT
     //@include "/lib/light/firework_light.glsl"
 #endif
+#if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
+    //@include "/lib/buffers/firework_light.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -114,6 +117,9 @@
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
 #endif
+#if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
+    #include "/lib/buffers/firework_light.glsl"
+#endif
 // END GENERATED includes
 
 #ifdef GBUF_WATER
@@ -170,6 +176,7 @@ void main() {
         if ((gl_VertexID & 3) == 0) fireworkAccAdd(viewToPlayer(viewPos), srgbToLinear(gl_Color.rgb), gl_Color.a);
     #endif
     #ifdef FIREWORK_GLOW
+        if ((gl_VertexID & 3) == 0) atomicMax(fireworkLight.sparkDraw.x, sparkScreenGroups(uvec2(viewSize())).x);
         viewPos = expandParticleCorner(viewPos, glowCorner);
         glowGain = max(particleTwinkle(viewToPlayer(viewPos) + cameraPosition), 1e-3);
     #endif

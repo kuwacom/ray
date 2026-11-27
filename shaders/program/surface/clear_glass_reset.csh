@@ -1,5 +1,5 @@
 #define SSBO_CLEAR_GLASS
-#define SSBO_CLEAR_GLASS_WRITE
+#define SSBO_SURFACE_LAYERS_WRITE
 //@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/common/transforms.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -19,6 +19,7 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/buffers/surface_layers.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"
@@ -33,8 +34,8 @@ layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);
 
 void main() {
-#if RAY_BLOCK_REFLECTIONS >= 2
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-    if (all(lessThan(texel, ivec2(viewSize())))) clearGlass.surfaces[clearGlassIndex(texel)] = 0u;
+#if RAY_BLOCK_REFLECTIONS >= 2
+    if (all(lessThan(texel, ivec2(viewSize())))) surfaceLayers.pixels[clearGlassIndex(texel)] = 0u;
 #endif
 }

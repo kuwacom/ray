@@ -71,6 +71,7 @@ BODIES: dict[str, str] = {
     "composite1_a.csh": "sky/fog_march.csh",
     "composite1.csh": "surface/mirror_trace.csh",
     "composite19.fsh": "sky/fog_apply.fsh",
+    "composite20_a.csh": "surface/spark_screen_apply.csh",
     "gbuffers_skybasic.vsh": "sky/vanilla_sky.vsh",
     "gbuffers_skybasic.fsh": "sky/vanilla_sky.fsh",
     "gbuffers_skytextured.vsh": "sky/sun_moon.vsh",
@@ -194,7 +195,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "composite13": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_1",))},
     "composite14": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_2",))},
     "composite19": fullscreen("fsh"),
-    "composite20": fullscreen("fsh"),
+    "composite20": fullscreen("fsh", "csh_a"),
     # composite21_a はシャッター速度の反映の状態をフレームに 1 回進める (fragment より先に走る)
     "composite21": fullscreen("fsh", "csh_a"),
     "composite22": fullscreen("fsh"),
@@ -266,6 +267,7 @@ WATER_POINT_OFF = "!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 
 CELESTIAL_WORLDS = ("world0", "world1")
 DISABLED: list[Disable] = [
     Disable(("prepare3", "composite2_b"), "#if BLOCK_REFLECTIONS < 2 && (BLOCK_REFLECTIONS >= 0 || REFLECTIONS < 2)"),
+    Disable(("composite20_a",), "#ifndef FIREWORK_GLOW"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
     Disable(("deferred10_a",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"),
