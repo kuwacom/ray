@@ -641,6 +641,7 @@ option.WATER_WAVES=水の波
 option.WATER_WAVE_HEIGHT=波の高さ
 screen.WATER_WAVE_OPTIONS=波の設定 (すべての水)
 screen.WATER_KIND_OPTIONS=海・湖・川ごとの水
+screen.WATER_REFLECT_LIGHT_OPTIONS=水面反射光の品質
 screen.WATER_KIND_OPTIONS.comment=水の種類ごとの設定。列は左から海・湖・川。カメラのいるバイオームで種類が決まり (海洋は海、川は川、それ以外は湖)、数秒かけてなめらかに切り替わる
 screen.WATER_GLINT_OPTIONS=きらめきと反射の滲み
 option.WATER_WAVE_HEIGHT.comment=風速から決まる波の高さに掛ける倍率。すべての水に効き、海・湖・川ごとの波の高さに重ねて掛かる
