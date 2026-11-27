@@ -119,7 +119,7 @@ HandLight handLightAt(bool mainHand) {
 
 vec2 handReflectionSpecularScale(vec3 playerPos, bool receiver) {
     vec2 scale = vec2(1.0);
-#if REFLECTIONS >= 2 && defined HAND_LIGHT
+#if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && defined HAND_LIGHT
     if (receiver) {
         vec4 right = frameData.handReflection[0];
         vec4 left = frameData.handReflection[1];
@@ -131,7 +131,7 @@ vec2 handReflectionSpecularScale(vec3 playerPos, bool receiver) {
 }
 
 #ifdef SSBO_FRAME_DATA_WRITE
-#if REFLECTIONS >= 2 && defined HAND_LIGHT
+#if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && defined HAND_LIGHT
 mat3 getHandReflectionBasis(float side) {
     // モデルを持つ手は斜め内側を向く。照明用の球の向きからは求められない
     if (firstPersonCamera) {
@@ -159,7 +159,7 @@ void handLightsStore() {
         frameData.handLights[base] = vec4(getHandLightPositionSafe(mainHand), lightRange(d, float(level)));
         frameData.handLights[base + 1] = vec4(lightEmission(d, float(level)), flicker);
         frameData.handLights[base + 2] = vec4(getHandLightPosition(mainHand), d.shape.w);
-#if REFLECTIONS >= 2 && defined HAND_LIGHT
+#if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && defined HAND_LIGHT
         int light = getItemLightIndex(mainHand ? heldItemId : heldItemId2);
         float side = (mainHand == isRightHanded) ? 1.0 : -1.0;
         vec3 center = firstPersonCamera ? viewToPlayerDir(HAND_REFLECTION_OFFSET_VIEW * vec3(side, 1.0, 1.0))

@@ -119,7 +119,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(0.5, 0.5);
 
 void main() {
-#if REFLECTIONS >= 2
+#if RAY_BLOCK_REFLECTIONS >= 2
     ivec2 low = ivec2(gl_GlobalInvocationID.xy);
     ivec2 screen = ivec2(viewSize());
     ivec2 base = low * 2;
@@ -148,15 +148,23 @@ void main() {
     vec3 N = clearGlassNormal(data);
     vec3 R = reflect(-V, N);
     float sky = float((data >> 4u) & 15u) / 15.0;
+#if RAY_BLOCK_REFLECTIONS != 4
     float noise = interleavedGradientNoise(vec2(texel) + 0.5, frameCounter);
 
     vec4 hit = traceReflectionHit(viewPos, p, N, R, dist, mirrorTraceDistance(), false, false, noise);
     bool found = hit.w > 0.5;
     float screenLen = found ? distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), p) : fogRenderDistance();
+#endif
     bool lit = (data & 1u) != 0u;
     bool dynamicLit = dist < REFLECT_LIGHT_RECEIVER_RANGE && dynamicReflectionAvailable();
     float F = fresnelDielectric(dot(N, V), GLASS_IOR);
     float imageGain = emissiveImageGain(F);
+#if RAY_BLOCK_REFLECTIONS == 4
+    float rayLen;
+    bool hitEmissive;
+    vec4 voxel = traceVoxelRadiance(voxelRayOrigin(p, N), R, mirrorTraceDistance(), sky, true, true, lit, dynamicLit, true, imageGain, rayLen, hitEmissive);
+    vec3 refl = voxel.rgb * voxel.a;
+#else
     vec3 refl = hit.z > 0.0 ? reflectionHitRadiance(hit.xy) * hit.z : vec3(0.0);
     if ((lit || dynamicLit) && hit.z > 0.0) refl *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), imageGain, screenLen, lit, dynamicLit);
     float rayLen = screenLen;
@@ -179,6 +187,7 @@ void main() {
             }
         }
     }
+#endif
     if (any(greaterThan(refl, vec3(0.0)))) {
         if (isEyeInWater == 0) refl = applyReflectionFog(refl, p, R, dist, rayLen);
         const float CLEAR_GLASS_FADE_START = 20.0;

@@ -240,9 +240,12 @@ void main() {
     lp.lightmap = lmT;
     lp.texel = texel;
     lp.dither = dither;
-#if REFLECTIONS >= 2
+#if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
     lp.dynamicReflection = dist < REFLECT_LIGHT_RECEIVER_RANGE && (matT == MAT_GLASS || matT == MAT_STAINED_GLASS
         || matT == MAT_ICE || (matT == MAT_WATER && isEyeInWater != 1 && abs(N.y) >= 0.5));
+#if (REFLECTIONS >= 2) != (RAY_BLOCK_REFLECTIONS >= 2)
+    lp.dynamicReflection = lp.dynamicReflection && (matT == MAT_WATER ? REFLECTIONS >= 2 : RAY_BLOCK_REFLECTIONS >= 2);
+#endif
     lp.emissiveReflection = lp.dynamicReflection && emissiveReflectionReceiver(dist, lmT.x);
 #endif
     vec2 handScale = handReflectionSpecularScale(surfPlayer, lp.dynamicReflection);
@@ -487,7 +490,7 @@ void main() {
             transmit *= mix(vec3(1.0), tint.rgb, tint.a * GLASS_TINT_STRENGTH);
         }
         vec3 refl = surfaceEnv;
-#if REFLECTIONS > 0
+#if RAY_BLOCK_REFLECTIONS > 0
         if (roughness < MIRROR_ROUGHNESS) {
             vec4 mirror = hdrFromStore(texelFetch(TEX_GLASS_MIRROR, texel, 0));
             refl = refl * (1.0 - mirror.a) + mirror.rgb;

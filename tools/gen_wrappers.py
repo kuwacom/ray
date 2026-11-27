@@ -265,7 +265,7 @@ WATER_CAUSTIC_OFF = "!defined WATER_WAVES || !defined REFLECTOR_LIGHT || (GI_MOD
 WATER_POINT_OFF = "!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0"
 CELESTIAL_WORLDS = ("world0", "world1")
 DISABLED: list[Disable] = [
-    Disable(("prepare3", "composite2_b"), "#if REFLECTIONS < 2"),
+    Disable(("prepare3", "composite2_b"), "#if BLOCK_REFLECTIONS < 2 && (BLOCK_REFLECTIONS >= 0 || REFLECTIONS < 2)"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
     Disable(("deferred10_a",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"),
@@ -305,7 +305,7 @@ DISABLED: list[Disable] = [
     Disable(("composite12", "composite13", "composite14"), None, ("world-1", "world1"),
             "Screen-space god rays need the sun"),
     Disable(("setup1", "setup2", "prepare"), "#if ATMOSPHERE_MODE == 0", ("world0",)),
-    Disable(("composite", "composite_a"), "#if REFLECTIONS == 0"),
+    Disable(("composite", "composite_a"), "#if REFLECTIONS == 0 && BLOCK_REFLECTIONS <= 0"),
     Disable(("composite1_a",), "#ifndef VL"),
     # properties からは internal.glsl の #undef が見えないので親の REFLECTOR_LIGHT も条件に書く
     Disable(("composite_b",), "#if !defined VL || !defined REFLECTOR_LIGHT || (!defined REFLECTOR_FOG && !defined REFLECTOR_WATER_FOG)"),

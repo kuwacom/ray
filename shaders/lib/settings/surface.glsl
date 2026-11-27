@@ -193,6 +193,12 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define WATER_FOG_DENSITY 1.0 // [0.05 0.1 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0]
 #define WATER_TYPE 0 // [0 1 2] 海の水の色 0=外洋 (青) 1=沿岸 (緑) 2=澄んだ水
 #define REFLECTIONS 2 // [0 1 2 3] 0=空のみ 1=SSR 2=SSR+ラフ反射 3=SSR+ボクセル補完
+#define BLOCK_REFLECTIONS -1 // [-1 0 1 2 3 4] ブロックと水たまりの反射の方式。-1=水と同じ 4=ボクセルのみ
+#if BLOCK_REFLECTIONS < 0
+    #define RAY_BLOCK_REFLECTIONS REFLECTIONS
+#else
+    #define RAY_BLOCK_REFLECTIONS BLOCK_REFLECTIONS
+#endif
 #define SSR_STEPS 24 // [8 12 16 24 32 48 64]
 #define REFLECTION_FILTER_STRENGTH 2 // [0 1 2 3] 粗い反射の粒を近くの同じ面と混ぜてならす強さ。0=なし 1=弱 2=中 3=強
 #define SPECULAR_SUN_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0 8.0] 昼の太陽の鏡面 (水面・ガラス・金属・水たまり) の明るさ。1 = 太陽の円盤の鏡像どおり

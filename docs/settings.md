@@ -306,6 +306,7 @@
 | WATER_FOG_DENSITY | 1.0 | 0.05, 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0 |
 | WATER_TYPE | 0 | 0, 1, 2 |
 | REFLECTIONS | 2 | 0, 1, 2, 3 |
+| BLOCK_REFLECTIONS | -1 | -1, 0, 1, 2, 3, 4 |
 | SSR_STEPS | 24 | 8, 12, 16, 24, 32, 48, 64 |
 | REFLECTION_FILTER_STRENGTH | 2 | 0, 1, 2, 3 |
 | SPECULAR_SUN_STRENGTH | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0 |

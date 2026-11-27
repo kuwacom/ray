@@ -480,7 +480,7 @@ void main() {
      */
     bool plant = isUpNormalPlant(g.materialId, g.geoNormal);
     sp.plant = plant;
-#if REFLECTIONS >= 2
+#if RAY_BLOCK_REFLECTIONS >= 2
     sp.dynamicReflection = !hand && puddle >= 0.5 && m.perceptualRoughness < MIRROR_ROUGHNESS
         && length(playerPos) < REFLECT_LIGHT_RECEIVER_RANGE;
     sp.emissiveReflection = sp.dynamicReflection && g.lightmap.x > 0.0;

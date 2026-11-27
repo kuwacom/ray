@@ -31,7 +31,7 @@
 in vec2 texcoord;
 
 vec3 blendReflectionAt(ivec2 texel, float dist, vec3 normal, vec3 fallback) {
-#if REFLECTIONS > 0
+#if RAY_BLOCK_REFLECTIONS > 0
     vec4 r = sampleReflection(texel, dist, normal);
     return mix(fallback, r.rgb, saturate(r.a * 4.0));
 #else
@@ -58,7 +58,7 @@ vec3 opaqueEnvSpecular(ivec2 texel, float depth) {
     vec3 V = -playerPos / max(dist, 1e-4);
     float NoV = max(dot(g.normal, V), 1e-3);
     vec3 R = reflect(-V, g.normal);
-#if REFLECTIONS == 3 && SHADOW_FILTER == 2
+#if RAY_BLOCK_REFLECTIONS >= 3 && SHADOW_FILTER == 2
     // ボクセル反射と PCSS の併用時は、空の反射を 1 回にまとめて NVIDIA の最適化の打ち切りを避ける
     vec3 refl = skyReflectionFallback(R, g.lightmap.y, m.perceptualRoughness);
     if (!hand) refl = blendReflectionAt(texel, dist, g.normal, refl);
@@ -66,7 +66,7 @@ vec3 opaqueEnvSpecular(ivec2 texel, float depth) {
     vec3 refl = hand ? skyReflectionFallback(R, g.lightmap.y, m.perceptualRoughness)
         : reflectionAt(texel, dist, R, g.lightmap.y, m.perceptualRoughness, g.normal);
 #endif
-#if REFLECTIONS > 0
+#if RAY_BLOCK_REFLECTIONS > 0
     if (!hand && m.perceptualRoughness < MIRROR_ROUGHNESS) {
         // 発光の判定を含むフル解像度の SSR は composite1.csh に分ける。合成に展開すると花火の遮りのレイと重なり最適化が打ち切られる
         vec4 mirror = hdrFromStore(texelFetch(TEX_SURFACE_MIRROR, texel, 0));

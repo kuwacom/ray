@@ -456,10 +456,18 @@ bool voxelBorrowColor(ivec2 qt, vec3 Ehit, vec3 Eq, out vec3 color) {
  * 照明の近似は重く、呼ぶ所ごとに本体が展開される。当たりの点と借りる点を、回数を実行時に決める 1 つのループの 1 か所で呼んで、
  * 展開を 1 つにする
  */
+#if defined TRACE_EMISSIVE_REFLECTION && RAY_BLOCK_REFLECTIONS == 4
+bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, float skyLm, out vec3 unitE, out vec3 color, bool voxelOnly) {
+#else
 bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, float skyLm, out vec3 unitE, out vec3 color) {
+#endif
     vec3 q;
     ivec2 qt;
+#if defined TRACE_EMISSIVE_REFLECTION && RAY_BLOCK_REFLECTIONS == 4
+    int steps = !voxelOnly && findVoxelBorrowPoint(hitPlayer, hitNormal, hitBlock, false, q, qt) ? 2 : 1;
+#else
     int steps = findVoxelBorrowPoint(hitPlayer, hitNormal, hitBlock, false, q, qt) ? 2 : 1;
+#endif
     unitE = vec3(0.0);
     color = vec3(0.0);
     for (int i = 0; i < steps; i++) {
@@ -474,7 +482,7 @@ bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, fl
     return false;
 }
 
-#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
 // 色はバニラの各モデル面のアルベド x 発光推定の平均。照明用の色や減衰は像の放射輝度に使わない
 vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 local, vec3 normal, vec3 albedo) {
     uint flags = def.info.x;
@@ -691,14 +699,17 @@ float emissiveScreenImageGain(ivec2 texel, float gain, float hitDist, bool place
 }
 
 vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm, bool useSceneColor
-#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+#if defined TRACE_EMISSIVE_REFLECTION && RAY_BLOCK_REFLECTIONS == 4
+        , bool voxelOnly
+#endif
+#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
         , bool emissive, bool dynamicEmissive, bool shadeWorld, float emissiveGain, out float hitDist, out bool hitEmissive
 #endif
 ) {
     vec3 hitVoxel, hitNormal;
     int hitBlock;
     vec3 originVoxel = playerToVoxel(originPlayer);
-#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
     uint hitPart;
     hitDist = maxDist;
     hitEmissive = false;
@@ -757,8 +768,13 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     int hitMaterial = MAT_TERRAIN;
     ivec2 t;
     vec3 scenePlayer;
+#if defined TRACE_EMISSIVE_REFLECTION && RAY_BLOCK_REFLECTIONS == 4
+    // 画面の手前の物を拾わないよう、当たりの色もボクセルの材質と照明で作る
+    bool onScreen = !voxelOnly && voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer);
+#else
     bool onScreen = voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer);
-#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+#endif
+#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
     if (hitEmissive) {
         // 中心と色で同じ表を展開すると、形の増えた極限の反射 compute が打ち切りに近づく
         int light = getBlockLightIndex(hitBlock);
@@ -772,7 +788,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         return vec4(emissiveShapeRadiance(hitBlock, light, def, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo) * emissiveGain, weight);
     }
 #endif
-#if defined TRACE_EMISSIVE_REFLECTION_ONLY && REFLECTIONS >= 2
+#if defined TRACE_EMISSIVE_REFLECTION_ONLY && RAY_BLOCK_REFLECTIONS >= 2 && RAY_BLOCK_REFLECTIONS != 4
     return vec4(0.0);
 #else
     if (onScreen) {
@@ -796,7 +812,11 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     if (useSceneColor) {
         // 借りる処理と代わりのアルベドの照明で、ヒット点の照明 (重い) を共有する
         vec3 unitE, borrowed;
+#if defined TRACE_EMISSIVE_REFLECTION && RAY_BLOCK_REFLECTIONS == 4
+        if (shadeSecondaryHitBorrowing(hitPlayer, hitNormal, hitBlock, skyLm, unitE, borrowed, voxelOnly)) return vec4(borrowed, 1.0);
+#else
         if (shadeSecondaryHitBorrowing(hitPlayer, hitNormal, hitBlock, skyLm, unitE, borrowed)) return vec4(borrowed, 1.0);
+#endif
         // 画面内は照明済みの色を返したので、ここで残る発光は溶岩だけ。GI 用の登録光源の除外を展開する必要はない
         return vec4(shadeSecondaryHitReflectedFrom(unitE, hitPlayer, hitNormal, albedo, screenTexel)
             + albedo * (emission * EMISSION_LUMINANCE * EMISSION_STRENGTH), 1.0);

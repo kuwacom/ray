@@ -266,7 +266,7 @@ void main() {
     }
     if (!water) {
         imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, 0.0));
-#if REFLECTIONS > 0
+#if RAY_BLOCK_REFLECTIONS > 0
         if (translucentRoughness(matT) < MIRROR_ROUGHNESS) outRefraction = texelFetch(TEX_EARLY_MIRROR, texel, 0);
 #endif
         return;

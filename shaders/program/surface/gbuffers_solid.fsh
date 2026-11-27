@@ -457,7 +457,7 @@ void main() {
     vec4 albedo = SAMPLE_ATLAS(gtexture) * glcolor;
 #endif
     if (albedo.a < alphaTestRef) {
-#if defined GBUF_TERRAIN && REFLECTIONS >= 2
+#if defined GBUF_TERRAIN && RAY_BLOCK_REFLECTIONS >= 2
         // 透明ガラスが cutout の経路で描かれる場合も、枠の描画と深度は変えずに反射面だけを記録する
         recordClearGlass(ivec2(gl_FragCoord.xy), gl_FragCoord.z, blockId, viewPos, normalPlayer, lmcoord);
 #endif

@@ -134,7 +134,7 @@ const int BLOCKLIGHT_SPECULAR_LIGHTS = LIGHT_SPECULAR_COUNT;
 
 // レイが当たった画素だけでローブを消すと、その周囲の円盤を残してしまう。同じ設置光源の像へ範囲ごと渡す
 float blockSpecularImageScale(int bin, uint slot, vec3 source, vec3 receiver, bool emissive, bool dynamicEmissive) {
-#if REFLECTIONS >= 2
+#if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
     if (emissive || dynamicEmissive) {
         uint index = lightBinEntry(bin, slot);
         bool shaped = emissive && globalLights.lightPower[index] < 0.0;

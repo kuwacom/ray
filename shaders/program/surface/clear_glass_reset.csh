@@ -33,7 +33,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);
 
 void main() {
-#if REFLECTIONS >= 2
+#if RAY_BLOCK_REFLECTIONS >= 2
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     if (all(lessThan(texel, ivec2(viewSize())))) clearGlass.surfaces[clearGlassIndex(texel)] = 0u;
 #endif

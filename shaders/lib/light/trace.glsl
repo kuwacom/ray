@@ -459,7 +459,7 @@ vec3 voxelRayCellVisibility(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, i
 #ifdef TRACE_VOXEL_RAY_VISIBILITY
 bool traceVoxelRayWithVisibility(vec3 originVoxel, vec3 dir, float maxDist, uint flags, out vec3 transmittance, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     transmittance = vec3(1.0);
-#elif defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+#elif defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
 bool traceReflectionVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool emissive, out uint hitPart, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     hitPart = REFLECT_LIGHT_NONE;
 #else
@@ -480,7 +480,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
     vec3 tMax = mix(fr, 1.0 - fr, vec3(greaterThan(stepDir, ivec3(0)))) * tDelta;
     int maxSteps = min(int(maxDist * TRACE_STEPS_PER_BLOCK) + 2, TRACE_STEPS_CAP);
 
-#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
     // 発光体が窓に接している時は、窓から押し出したセル自身にも小さな形があり得る
     // 始点も同じループで判定して、2 種類の形状の交差処理を重複して展開しない
     int firstStep = isInVoxelVolume(cell) ? -1 : 0;
@@ -509,7 +509,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #endif
 
     for (int i = firstStep; i < maxSteps; i++) {
-#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
         bool initial = i < 0;
 #else
         const bool initial = false;
@@ -548,7 +548,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #endif
             solid = !initial && (isVoxelOpaque(id) || id == BLOCK_LEAVES);
         }
-#if defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
         if (emissive && (initial || tEnter < REFLECT_LIGHT_RANGE)) {
             int light = getBlockLightIndex(id);
             if (!initial && solid) {
@@ -616,7 +616,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
     return traceVoxelRayWithVisibility(originVoxel, dir, maxDist, 0u, transmittance, hitVoxel, hitNormal, hitBlockId);
 #endif
 }
-#elif defined TRACE_EMISSIVE_REFLECTION && REFLECTIONS >= 2
+#elif defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
 bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     uint hitPart;
     return traceReflectionVoxelRay(originVoxel, dir, maxDist, false, hitPart, hitVoxel, hitNormal, hitBlockId);
