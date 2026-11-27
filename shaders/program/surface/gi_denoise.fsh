@@ -113,6 +113,7 @@ const float GI_FAST_ALPHA = 0.25;
 const float GI_CHANGE_K = 2.0 / GI_RESPONSE_STRENGTH;
 const float GI_CHANGE_REL = 0.02;
 const float GI_HISTORY_MIN = 1.0;      // 変化を検出した時に残す長さの下限
+const float GI_HISTORY_STRETCH_CV = 0.25; // 上限を伸ばし始める入力の相対の揺れ (GI_HISTORY_STRETCH)
 
 // エッジ停止は幾何法線で見る (GI / AO は幾何法線で計算している。テクスチャ法線だとテクセルごとに重みが切れてノイズが残る)
 vec3 readGeoNormal(ivec2 texel) { return octDecode(unpack2x8(texelFetch(colortex2, texel, 0).b)); }
@@ -315,7 +316,18 @@ void main() {
         float d = abs(fastMean - lumHist);
         float shrink = min(tau * tau / max(d * d, 1e-12), 1.0);
         n = max(n * shrink, min(n, GI_HISTORY_MIN));
-        n = min(n + 1.0, float(GI_HISTORY_MAX));
+#if GI_HISTORY_STRETCH > 1
+        /*
+         * 1 フレームの入力の相対の揺れが大きい所 (当たりが稀な暗所・空の小さな開口) は、上限の長さでも蓄積の後の揺れが
+         * 見える大きさで残る (相対の揺れは 入力の揺れ / sqrt(2n))。そこだけ上限を GI_HISTORY_STRETCH 倍まで伸ばす
+         * 光の変化は変化の検出が揺れの幅で拾うので、伸ばすのは揺れより小さい変化の追従だけ
+         */
+        float cvIn = sigmaIn / max(fastMean, 1e-9 * PHYSICAL_DARKEST);
+        float nMax = float(GI_HISTORY_MAX) * clamp(cvIn / GI_HISTORY_STRETCH_CV, 1.0, float(GI_HISTORY_STRETCH));
+#else
+        const float nMax = float(GI_HISTORY_MAX);
+#endif
+        n = min(n + 1.0, nMax);
         result.rgb = mix(history.rgb, mean.rgb, 1.0 / n);
         float aoHist = clamp(history.a, mean.a - sigma.a * GI_HISTORY_CLIP - 1e-3, mean.a + sigma.a * GI_HISTORY_CLIP + 1e-3);
         result.a = mix(aoHist, mean.a, max(1.0 / n, GI_TEMPORAL_ALPHA));
