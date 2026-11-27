@@ -1,5 +1,6 @@
 /* deferred9 (compute): 光源のビンが完成してから、受け面へ光を返せる水面を距離帯に登録する */
 #define SSBO_LIGHT_BINS_WRITE
+#define SSBO_LIGHT_BINS_TILES
 #define WATER_REFLECT_SELECT_LAMPS
 //@include "/lib/common/frame_offset.glsl"
 //@include "/lib/light/trace.glsl"
