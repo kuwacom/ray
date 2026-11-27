@@ -649,6 +649,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | REFLECTOR_GEM_PATTERN_BLUR | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 | REFLECTOR_METAL_PATTERN | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | REFLECTOR_METAL_PATTERN_BLUR | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
+| REFLECTOR_CAUSTIC_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 | REFLECTOR_CAUSTIC_RANGE | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 |
 | REFLECTOR_CAUSTIC_CELLS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
 | REFLECTOR_CAUSTIC_PHOTONS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
@@ -678,6 +679,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | WATER_REFRACTION | 1 | **0** | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** |
 | WATER_REFRACTION_MODE | 2 | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | WATER_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
+| WATER_CAUSTICS_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 | WATER_LIGHT_REFRACTION_MODE | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** |
 | WATER_LIGHT_REFRACTION_RANGE | 128 | 128 | 128 | **64** | **64** | 128 | 128 | **256** | **256** | **256** |
 | WATER_LIGHT_REFRACTION_LAMPS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |

@@ -6,6 +6,8 @@
 #ifndef LIGHT_REFLECTOR_MAP_DATA_GLSL
 #define LIGHT_REFLECTOR_MAP_DATA_GLSL
 
+//@include "/lib/settings/surface.glsl"
+
 // NVIDIA の GLSL は 1 つの switch に case が 256 個より多いと、どの case も 0 を返す (コンパイルは通る)。SWITCH_CASES 個ずつの switch に分ける
 uvec4 reflectorMapStatic(int j) {
     if (j <= 127) {
@@ -64,7 +66,11 @@ uvec4 reflectorMapStatic(int j) {
             case 51: return uvec4(0x20002000u, 0x20002000u, 0x20002000u, 0xA01F2000u);
             case 52: return uvec4(0xC7C0C5AAu, 0xC7C0C7C0u, 0xC7C0C7C0u, 0xA7C0C7C0u);
             case 53: return uvec4(0xC7C0A7C0u, 0xA7C0A7C0u, 0xA7C0A7C0u, 0xA596A7C0u);
+#if REFLECTOR_CAUSTIC_STRENGTH != 100
+            case 54: return uvec4(0x27482A32u, 0x00003A66u, 0x439A185Au, 0x28313ECDu);
+#else
             case 54: return uvec4(0x27482A32u, 0x00003A66u, 0x00000000u, 0x00000000u);
+#endif
             case 55: return uvec4(0xDDBEF2C9u, 0xC2F2BEC2u, 0xE6D5A181u, 0xE6C5F1BCu);
             case 56: return uvec4(0xB62C17F2u, 0x53FDEC3Eu, 0x1735002Cu, 0x58E8F707u);
             case 57: return uvec4(0x27A226C1u, 0xE5E532E0u, 0x19F2F61Au, 0x170FDC17u);
@@ -119,7 +125,11 @@ uvec4 reflectorMapStatic(int j) {
             case 106: return uvec4(0xE2880040u, 0xE338E100u, 0x14F804F0u, 0xC18016DBu);
             case 107: return uvec4(0xDA5C2BBAu, 0xD980DB80u, 0xD980D980u, 0x0840DA73u);
             case 108: return uvec4(0xC87FD853u, 0xDBC7DA79u, 0xC000CC47u, 0xC961CE40u);
+#if REFLECTOR_CAUSTIC_STRENGTH != 100
+            case 109: return uvec4(0x2C622A32u, 0x00003A66u, 0x43009815u, 0x2B924466u);
+#else
             case 109: return uvec4(0x2C622A32u, 0x00003A66u, 0x00000000u, 0x00000000u);
+#endif
             case 110: return uvec4(0x111111EFu, 0x11071111u, 0xF9111107u, 0x09FE07F9u);
             case 111: return uvec4(0xBCBCBC11u, 0xA9E4B3BCu, 0x04A5B3DBu, 0x43BFB9FAu);
             case 112: return uvec4(0x3A44B311u, 0x313A4444u, 0x142C2345u, 0x3AB64A19u);
@@ -178,7 +188,11 @@ uvec4 reflectorMapStatic(int j) {
             case 161: return uvec4(0x11C911C0u, 0xF1F7F1C9u, 0x51EB11EBu, 0xBE5E77DFu);
             case 162: return uvec4(0xB247D007u, 0xB240B000u, 0xB000B240u, 0xB240B000u);
             case 163: return uvec4(0xB240B240u, 0xB000B000u, 0xB540B240u, 0xDE79B7B9u);
+#if REFLECTOR_CAUSTIC_STRENGTH != 100
+            case 164: return uvec4(0x2A472A32u, 0x00003A66u, 0x41001BC3u, 0x2C194766u);
+#else
             case 164: return uvec4(0x2A472A32u, 0x00003A66u, 0x00000000u, 0x00000000u);
+#endif
             case 165: return uvec4(0xFD00FFC4u, 0xFAF20A0Fu, 0xF5020FF7u, 0x37DCF702u);
             case 166: return uvec4(0xB1BAD2FFu, 0xDAD1F5EBu, 0xEDBAD8C4u, 0x59A7BCFFu);
             case 167: return uvec4(0x2639BA06u, 0xF412D524u, 0x202D131Bu, 0x59AB1518u);
@@ -233,7 +247,11 @@ uvec4 reflectorMapStatic(int j) {
             case 216: return uvec4(0x170615FAu, 0xF7FAF7C6u, 0x25F615F7u, 0x911637DFu);
             case 217: return uvec4(0xA004AEBCu, 0xA03C9E80u, 0x9004A184u, 0x903C9E80u);
             case 218: return uvec4(0xA304A1BCu, 0x91BC9184u, 0xA244A33Cu, 0x9F3C93C4u);
+#if REFLECTOR_CAUSTIC_STRENGTH != 100
+            case 219: return uvec4(0x29102A32u, 0x00003A66u, 0x40669D2Fu, 0x2A104466u);
+#else
             case 219: return uvec4(0x29102A32u, 0x00003A66u, 0x00000000u, 0x00000000u);
+#endif
             case 220: return uvec4(0xFCFD00C1u, 0xFAF30409u, 0xF2FD09F9u, 0x3ADAF9FEu);
             case 221: return uvec4(0xB4C0C700u, 0xD5C9FDEEu, 0xEBC0DDBEu, 0x5FA1B7FEu);
             case 222: return uvec4(0x2334C003u, 0xFA18CA27u, 0x1E291519u, 0x5FA3181Cu);
@@ -292,7 +310,11 @@ uvec4 reflectorMapStatic(int j) {
             case 271: return uvec4(0x178615FAu, 0xF7FAF7C6u, 0x25F815F6u, 0x911437DFu);
             case 272: return uvec4(0xA004AEFCu, 0xA03C9EC0u, 0x9004A144u, 0x903C9EC0u);
             case 273: return uvec4(0xA304A1BCu, 0x917C9144u, 0xA284A33Cu, 0x9F3C9384u);
+#if REFLECTOR_CAUSTIC_STRENGTH != 100
+            case 274: return uvec4(0x29292A32u, 0x00003A66u, 0x40669DD9u, 0x2A24441Au);
+#else
             case 274: return uvec4(0x29292A32u, 0x00003A66u, 0x00000000u, 0x00000000u);
+#endif
         }
     }
     return uvec4(0u);

@@ -73,6 +73,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define REFLECTOR_METAL_PATTERN_STRENGTH 1.5 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0] 金属の模様の濃さ
 #define REFLECTOR_METAL_PATTERN_BLUR 100 // [25 50 75 100 150 200 300] 金属のリアルな反射模様のぼかし (光源の幅を除いた光子の広がり、%)
 #define REFLECTOR_PATTERN_MODE 1 // [0 1] 金属・鉱物の模様の作り方 0=まっすぐ (平面の鏡の帯の濃淡) 1=リアル (テクセルごとの面の傾き。平らな所は模様の明暗のまま鏡に近く返り、鉄の縁・鉱石の面は向きを変えて四方へ散る)
+#define REFLECTOR_CAUSTIC_STRENGTH 100 // [0 25 50 75 100 125 150 200 300] 反射のコースティクスの模様の濃さ (%)
 #define REFLECTOR_PATTERN_SPREAD 6 // [2 4 6 8 12 16 24] リアルな模様の傾きの角度 (度)。鉄の額縁の縁と鉱石の面 (傾きの二乗平均平方根) の法線の傾き
 #define REFLECTOR_CAUSTIC_RANGE 24 // [16 24 32 40] リアルな模様の範囲 (ブロック)
 #define REFLECTOR_CAUSTIC_CELLS 64 // [32 64 128 256] リアルな模様の反射体の上限
@@ -182,6 +183,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define WATER_REFRACTION 1 // [0 1 2] 0=なし 1=スクリーンスペース 2=レイトレース
 #define WATER_REFRACTION_MODE 2 // [0 1 2] 上から見た水の屈折の方式 0=波の分だけ (水底は実際の深さ) 1=端で弱める (屈折のまま画面の端で弱める) 2=ボクセルで辿る (屈折のまま画面外はボクセルで辿る。水底が浅く見える)
 //#define WATER_CAUSTICS // 水中のコースティクス
+#define WATER_CAUSTICS_STRENGTH 100 // [0 25 50 75 100 125 150 200 300] 水のコースティクスの模様の濃さ (%)
 #define WATER_LIGHT_REFRACTION_MODE 1 // [0 1 2]
 #define WATER_LIGHT_REFRACTION_RANGE 128 // [64 128 256]
 //#define WATER_LIGHT_REFRACTION_LAMPS
