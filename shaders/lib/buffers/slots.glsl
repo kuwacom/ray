@@ -28,7 +28,7 @@
 #define TEX_WATER_REFR    colortex14  // composite1 -> composite2
 #define TEX_GLASS_MIRROR  TEX_WATER_REFR // composite1 -> composite2 (水の屈折と排他、P 倍)
 #define TEX_TRANSLUCENT_ALPHA colortex14 // composite2 -> composite20_a (r = 半透明の不透明度。ビーコンの光線と火花が手前の半透明を掛ける)
-#define TEX_GI_AUX        colortex10  // deferred11 (永続)
+#define TEX_GI_AUX        colortex10  // deferred11 (永続) -> deferred10 (GI_FRESH_RAYS、前フレームの値)
 #define TEX_SURFACE_MIRROR giRawSampler         // composite1 -> composite2 (水か不透明面の鏡面 SSR、P 倍。image は TEX_GI_RAW と共用)
 #define TEX_EARLY_MIRROR   blockLightAuxSampler // composite1 -> composite1 (compute から fragment へ。ガラスの鏡面 SSR と水面のビーコンの像、P 倍)
 #define TEX_WATER_SUNVIS  blockLightRawSampler  // composite1 -> composite2 (水・ガラスの太陽の可視率。image は TEX_BLOCKLIGHT_RAW と共用)
