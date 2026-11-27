@@ -231,7 +231,7 @@ vec3 debugView(ivec2 texel, vec3 color) {
 #endif
 #ifdef WATER_REFLECT
     // 水の候補数、取れた枠と超過を分けて、セル上限と受光枠の不足を見分ける
-    uint waterCandidates = lightBins.waterReflectList[WATER_REFLECT_COUNT];
+    uint waterCandidates = lightBins.waterReflectList[WATER_REFLECT_COUNT] + lightBins.waterReflectList[WATER_REFLECT_EXTRA_COUNT];
     #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     waterCandidates += lightBins.waterReflectList[WATER_REFLECT_FAR_COUNT];
     #endif

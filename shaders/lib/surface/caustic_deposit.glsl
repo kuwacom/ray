@@ -44,10 +44,19 @@ void markCausticTile(ivec3 cell, int axis) {
 // 受ける面の枠を探し、無ければ空きを取る。取れなければ -1
 #ifdef CAUSTIC_WATER_WRITER
 const uint CAUSTIC_WATER_REJECTED = 1u << 31u;
+#define CAUSTIC_WATER_PLANE_PARAM , int plane
+#define CAUSTIC_WATER_PLANE_ARG , plane
+#else
+#define CAUSTIC_WATER_PLANE_PARAM
+#define CAUSTIC_WATER_PLANE_ARG
 #endif
-int causticClaim(ivec3 cell, int axis, bool positive) {
+int causticClaim(ivec3 cell, int axis, bool positive CAUSTIC_WATER_PLANE_PARAM) {
     if (!isInVoxelVolume(cell)) return -1;
+#ifdef CAUSTIC_WATER_WRITER
+    uint key = waterCausticKey(cell, axis, positive, plane);
+#else
     uint key = reflectorCausticKey(cell, axis, positive);
+#endif
     uint h = reflectorCausticHash(key);
     for (int i = 0; i < REFLECTOR_CAUSTIC_SLOTS; i++) {
         int base = int((h + uint(i)) & uint(REFLECTOR_CAUSTIC_SLOTS - 1)) * REFLECTOR_CAUSTIC_STRIDE;
@@ -104,7 +113,7 @@ int causticClaimPage(uint key) {
  * 受ける面の点 hv (法線 hn) に光子 e (面照度 x 面積 x 露出) を積む。xu / xv: 隣の光子の同じ面の上の位置
  * 足跡がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。鏡面用の方向は光が届く各タイルに残す
  */
-void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth, uint photonSeed CAUSTIC_BLUR_PARAM CAUSTIC_LOD_PARAM) {
+void causticDeposit(vec3 hv, vec3 hn, int axis CAUSTIC_WATER_PLANE_PARAM, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth, uint photonSeed CAUSTIC_BLUR_PARAM CAUSTIC_LOD_PARAM) {
     bool positive = hn[axis] > 0.0;
     ivec3 cell = ivec3(floor(hv - hn * REFLECTOR_CAUSTIC_INSET));
     int ua = (axis + 1) % 3;
@@ -172,8 +181,15 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
             ivec3 tc = cell;
             tc[ua] += tx;
             tc[va] += ty;
-            bool samePlane = tile == ivec2(0) || (reflectorCausticFullBlock(reflectorBlockId(tc)) &&
-                                                  !reflectorCausticFullBlock(reflectorBlockId(tc + ivec3(hn))));
+            bool samePlane = tile == ivec2(0);
+            if (!samePlane) {
+                int id = reflectorBlockId(tc);
+#if defined CAUSTIC_WATER_WRITER && (defined WATER_REFLECT_SUN || defined WATER_REFLECT_LAMPS)
+                if (plane != 0) samePlane = waterCausticPartial(id);
+                else
+#endif
+                samePlane = reflectorCausticFullBlock(id) && !reflectorCausticFullBlock(reflectorBlockId(tc + ivec3(hn)));
+            }
             if (!samePlane) continue;
             ivec2 start = tile * size;
             vec2 a = max(lo, vec2(start));
@@ -184,7 +200,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
                 share = (tileRow.y.y - tileRow.y.x) * (causticRowCdf(tileRow, b.x) - causticRowCdf(tileRow, a.x));
                 if (share <= 0.0) continue;
             }
-            int base = causticClaim(tc, axis, positive);
+            int base = causticClaim(tc, axis, positive CAUSTIC_WATER_PLANE_ARG);
             if (base < 0) continue;
             uint lum = uint(clamp(directionWeight * share, 1.0, 65535.0));
             atomicMax(lightBins.causticTiles[base + 1], (lum << 16u) | (oct.y << 8u) | oct.x);
