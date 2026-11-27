@@ -146,8 +146,9 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
     float reach = mirrorTraceDistance();
     bool beam = hasBeaconBeams();
     if (water && !beaconMayReflect(playerPos, R, reach, dist)) return vec4(0.0);
-#if RAY_BLOCK_REFLECTIONS == 4
-    vec4 hit = water ? traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, false, waterTop, dither) : vec4(0.0);
+#if RAY_HAS_VOXEL_ONLY_REFLECTIONS
+    bool voxelMirror = water ? REFLECTIONS == 4 : RAY_BLOCK_REFLECTIONS == 4;
+    vec4 hit = voxelMirror ? vec4(0.0) : traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass && !water, waterTop, dither);
 #else
     vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass && !water, waterTop, dither);
 #endif
@@ -158,9 +159,9 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
 #endif
     float len = reach;
     vec4 mirror = vec4(0.0);
-#if RAY_BLOCK_REFLECTIONS == 4
+#if RAY_HAS_VOXEL_ONLY_REFLECTIONS
     // ビーコンや花火の形は解析的に描き、手前の遮りだけボクセルで決める
-    if (!water && (beam || firework)) {
+    if (voxelMirror && (beam || firework)) {
         vec3 origin = playerToVoxel(voxelRayOrigin(playerPos, Ng));
         vec3 voxel, normalHit;
         int blockHit;

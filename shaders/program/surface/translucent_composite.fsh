@@ -352,7 +352,11 @@ void main() {
         if (!below && isEyeInWater == 0) reflectionFogTermsSky(surfPlayer, R, dist, fogRenderDistance(), fogT, fogS);
         fallback = fallback * fogT + fogS;
         if (rs.a > 0.0) {
+#if REFLECTIONS == 4
+            vec3 sky = fallback;
+#else
             vec3 sky = skyWeight > 0.0 && R.y > 0.0 ? waterSkyReflection(R0, roughVar, lmT.y, lod.roughFar) * fogT + fogS : fallback;
+#endif
             refl = mix(fallback, (rs.rgb + sky * skyWeight) / rs.a, saturate(rs.a * 4.0));
         } else {
             refl = fallback;

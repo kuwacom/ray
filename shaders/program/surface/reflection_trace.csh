@@ -1,11 +1,11 @@
 /*
- * composite (compute): 反射 (SSR, REFLECTIONS=3 ではボクセル補完) を reflectionImg に書く
+ * composite (compute): 反射 (SSR・ボクセル補完・ボクセルのみ) を reflectionImg に書く
  * 対象は不透明の鏡面 (G バッファ) と水・ガラスの表面 (colortex5)
  * surface モジュール (lib/surface)
  *
  * 1. 反射方向: 鏡面に近い面は完全反射、それ以外は GGX の可視法線サンプリング (REFLECTIONS>=2)
  * 2. スクリーンスペースのレイマーチ (lib/surface/screen_trace.glsl) で deferred30 の結果 (colortex0) を拾う
- * 3. 外れたら REFLECTIONS=3 はボクセルのレイ (light モジュールの traceVoxelRay)、最後は空 (horizon 減衰 + スカイライト)
+ * 3. SSR の外れを補う方式かボクセルのみならボクセルのレイ (light モジュールの traceVoxelRay)、最後は空 (horizon 減衰 + スカイライト)
  * 4. ラフ反射は前フレームの面へ再投影して時間蓄積 (反射面の距離で無効な履歴を捨てる)
  * レイアウトは lib/surface/reflection.glsl
  */
@@ -271,7 +271,10 @@ void main() {
         bool mirror = s.perceptualRoughness < MIRROR_ROUGHNESS || waterRough;
         float mirrorDist = mirrorTraceDistance();
         float maxDist = mirror ? mirrorDist : SSR_MAX_DISTANCE;
-#if RAY_BLOCK_REFLECTIONS != REFLECTIONS
+#if REFLECTIONS == 4 && RAY_BLOCK_REFLECTIONS == 4
+        const bool voxelOnly = true;
+        vec4 hit = vec4(0.0);
+#elif RAY_HAS_VOXEL_ONLY_REFLECTIONS
         bool voxelOnly = reflectionMode == 4;
         vec4 hit = voxelOnly ? vec4(0.0) : traceReflectionHit(s.viewPos, playerPos, Ng, R, dist, maxDist, !s.translucent, waterTop, noise.z);
 #else
@@ -316,6 +319,8 @@ void main() {
         }
 #if RAY_BLOCK_REFLECTIONS != REFLECTIONS
         bool shadeWorld = reflectionMode >= 3 && edge < 1.0;
+#elif REFLECTIONS == 4
+        const bool shadeWorld = true;
 #elif REFLECTIONS == 3
         // 画面端で SSR を薄める先は空ではなくボクセルのレイにする。空へ溶かすと洞窟 (スカイライト 0) では
         // 画面の端ほど反射が黒く抜け、屋外でも端に映る地形が空の色に化けていた
@@ -329,7 +334,7 @@ void main() {
              * (下を向いた時の手前の水面) で空に化けて映り込みが消えた。向きが画面の中なら遠くは SSR が描画距離まで拾っている
              * 遠くを粗い刻みで探すと、山の頂きを薄くかすめる光線が刻みの間を抜け、映り込みが粒になった
              */
-#if RAY_BLOCK_REFLECTIONS == 4
+#if RAY_HAS_VOXEL_ONLY_REFLECTIONS
             float voxelDist = shadeWorld ? (mirror && R.y < VOXEL_FAR_MAX_SLOPE && (voxelOnly || !reflectDirOnScreen(R))
                 ? mirrorDist : VOXEL_REFLECTION_DISTANCE) : min(REFLECT_LIGHT_RANGE, screenLen + REFLECT_LIGHT_SSR_TOLERANCE);
 #else
@@ -340,7 +345,7 @@ void main() {
             vec3 origin = voxelRayOrigin(playerPos, Ng);
             float voxelLen;
             bool hitEmissive;
-#if RAY_BLOCK_REFLECTIONS == 4
+#if RAY_HAS_VOXEL_ONLY_REFLECTIONS
             vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, voxelOnly, emissive, dynamicEmissive, shadeWorld, imageGain, voxelLen, hitEmissive);
 #else
             vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, emissive, dynamicEmissive, shadeWorld, imageGain, voxelLen, hitEmissive);
@@ -380,7 +385,7 @@ void main() {
             // 鏡の水面は composite2 が自分の画素の反射方向で空を引き直す (半分の解像度の隣の画素の空では、波の法線と
             // ずれた 2x2 のモザイクになり、中景の水面が白い砂目のつやの無い面に見えた)。空へ抜けた印に距離を負で書く
             if (s.materialId == MAT_WATER && !waterRough) skyMiss = true;
-#if RAY_BLOCK_REFLECTIONS == 4
+#if RAY_HAS_VOXEL_ONLY_REFLECTIONS
             else if (!voxelOnly) radiance = skyPixelReflection(skyDir, s.skyLm, radiance);
 #else
             else radiance = skyPixelReflection(skyDir, s.skyLm, radiance);

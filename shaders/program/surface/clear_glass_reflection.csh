@@ -1,7 +1,7 @@
 #define SSBO_CLEAR_GLASS
 #define IMG_BLOCKLIGHT_AUX
 #define TRACE_EMISSIVE_REFLECTION
-// 画面外の非発光面は描かないので、水中を含む二次ヒットの照明をコンパイルにも入れない
+// SSR のある方式では画面外の非発光面を描かないので、水中を含む二次ヒットの照明をコンパイルにも入れない
 #define TRACE_EMISSIVE_REFLECTION_ONLY
 //@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/buffers/slots.glsl"
@@ -173,7 +173,11 @@ void main() {
         float voxelLen;
         bool hitEmissive;
         vec4 v = traceVoxelRadiance(origin, R, min(REFLECT_LIGHT_RANGE, screenLen + REFLECT_LIGHT_SSR_TOLERANCE), sky,
+#if RAY_HAS_VOXEL_ONLY_REFLECTIONS
+            true, false, lit, dynamicLit, false, imageGain, voxelLen, hitEmissive);
+#else
             true, lit, dynamicLit, false, imageGain, voxelLen, hitEmissive);
+#endif
         if (v.a > 0.0) {
             voxelLen = distance(origin + R * voxelLen, p);
             if (voxelLen <= screenLen + REFLECT_LIGHT_SSR_TOLERANCE) {

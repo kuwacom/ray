@@ -456,14 +456,14 @@ bool voxelBorrowColor(ivec2 qt, vec3 Ehit, vec3 Eq, out vec3 color) {
  * 照明の近似は重く、呼ぶ所ごとに本体が展開される。当たりの点と借りる点を、回数を実行時に決める 1 つのループの 1 か所で呼んで、
  * 展開を 1 つにする
  */
-#if defined TRACE_EMISSIVE_REFLECTION && RAY_BLOCK_REFLECTIONS == 4
+#if defined TRACE_EMISSIVE_REFLECTION && RAY_HAS_VOXEL_ONLY_REFLECTIONS
 bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, float skyLm, out vec3 unitE, out vec3 color, bool voxelOnly) {
 #else
 bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, float skyLm, out vec3 unitE, out vec3 color) {
 #endif
     vec3 q;
     ivec2 qt;
-#if defined TRACE_EMISSIVE_REFLECTION && RAY_BLOCK_REFLECTIONS == 4
+#if defined TRACE_EMISSIVE_REFLECTION && RAY_HAS_VOXEL_ONLY_REFLECTIONS
     int steps = !voxelOnly && findVoxelBorrowPoint(hitPlayer, hitNormal, hitBlock, false, q, qt) ? 2 : 1;
 #else
     int steps = findVoxelBorrowPoint(hitPlayer, hitNormal, hitBlock, false, q, qt) ? 2 : 1;
@@ -699,7 +699,7 @@ float emissiveScreenImageGain(ivec2 texel, float gain, float hitDist, bool place
 }
 
 vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm, bool useSceneColor
-#if defined TRACE_EMISSIVE_REFLECTION && RAY_BLOCK_REFLECTIONS == 4
+#if defined TRACE_EMISSIVE_REFLECTION && RAY_HAS_VOXEL_ONLY_REFLECTIONS
         , bool voxelOnly
 #endif
 #if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
@@ -768,7 +768,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     int hitMaterial = MAT_TERRAIN;
     ivec2 t;
     vec3 scenePlayer;
-#if defined TRACE_EMISSIVE_REFLECTION && RAY_BLOCK_REFLECTIONS == 4
+#if defined TRACE_EMISSIVE_REFLECTION && RAY_HAS_VOXEL_ONLY_REFLECTIONS
     // 画面の手前の物を拾わないよう、当たりの色もボクセルの材質と照明で作る
     bool onScreen = !voxelOnly && voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer);
 #else
@@ -812,7 +812,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     if (useSceneColor) {
         // 借りる処理と代わりのアルベドの照明で、ヒット点の照明 (重い) を共有する
         vec3 unitE, borrowed;
-#if defined TRACE_EMISSIVE_REFLECTION && RAY_BLOCK_REFLECTIONS == 4
+#if defined TRACE_EMISSIVE_REFLECTION && RAY_HAS_VOXEL_ONLY_REFLECTIONS
         if (shadeSecondaryHitBorrowing(hitPlayer, hitNormal, hitBlock, skyLm, unitE, borrowed, voxelOnly)) return vec4(borrowed, 1.0);
 #else
         if (shadeSecondaryHitBorrowing(hitPlayer, hitNormal, hitBlock, skyLm, unitE, borrowed)) return vec4(borrowed, 1.0);
