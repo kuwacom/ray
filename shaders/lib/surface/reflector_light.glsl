@@ -1058,6 +1058,12 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                 }
 #endif
                 to = h.q + (h.kind == REFLECTOR_KIND_PANE ? n : -toFace) * REFLECTOR_FACE_OFFSET;
+#ifdef TRACE_REFLECTOR_GLASS_EDGE
+                // 面の縁で終点が隣のガラスに入ると、遮蔽から除く終点セルとして厚み全体を飛ばしてしまう
+                ivec3 endCell = ivec3(floor(to));
+                if (h.kind != REFLECTOR_KIND_PANE && endCell != h.cell + ivec3(n)
+                    && isGlassOrIceCube(reflectorBlockId(endCell))) { ok = false; break; }
+#endif
                 if (s == 0) recvDir = toFace;
             }
             /*
@@ -1066,6 +1072,9 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
              */
             float skipEnd = 0.0;
             uint flags = find ? reflectorTraceFlags() : reflectorLampTraceFlags(L, handPath, skipEnd);
+#ifdef TRACE_REFLECTOR_GLASS_EDGE
+            flags |= TRACE_GLASS_EDGE;
+#endif
             vec3 vis = traceVisibilityNear(from, to, flags, 0.5, s == 0 ? r.skipStart : 0.0, skipEnd);
             if (maxOf(vis) <= 0.0) { ok = false; break; }
             e *= vis;
