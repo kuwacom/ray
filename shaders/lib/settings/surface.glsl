@@ -91,7 +91,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define WATER_REFLECT_PHOTONS 16 // [16 32] 水面 1 ブロックの 1 辺の光子の数
 #define WATER_REFLECT_CELLS 128 // [64 128 256] 光子を出す水面のセルの上限 (近い順)
 #define WATER_REFLECT_RANGE 16 // [8 12 16 24] カメラから水面までの範囲 (ブロック)
-#define WATER_REFLECT_DISTANCE 8 // [4 6 8 12] 水面から受け面までの光路長 (ブロック)
+#define WATER_REFLECT_DISTANCE 8 // [4 6 8 12 16 24 32 48 64] 水面から受け面までの光路長 (ブロック)。長いほど遠い壁・天井に届くが、光子のレイが長くなり重い
 #define REFLECTOR_DISTANCE 32 // [16 24 32 48 64] 太陽・月の反射光が届く距離 (ブロック)。窓の高さ = 地面に落ちる距離 (太陽高度 45 度)
 //#define REFLECTOR_BOUNCE // 反射光が当たった先の照り返し: 反射光に照らされた面が、ほかの光と同じく周りを照らす (高で +0.4〜1.5 ms)。余弦分布のレイが小さな帯にまれに当たる点のノイズが出るので既定は OFF
 #define REFLECTOR_REREFLECT // 反射光の再反射: 太陽・月の反射光がもう 1 枚の反射体の面で反射する (縦の面と上面)
