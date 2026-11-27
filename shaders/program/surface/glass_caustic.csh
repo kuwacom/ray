@@ -420,7 +420,7 @@ void main() {
     if (gl_WorkGroupID.x >= groups * groups) return;
     float cutoff = float(glassSourceCutoff);
     float weight = 1.0 - smoothstep(max(cutoff - GLASS_CAUSTIC_FADE, 0.0), cutoff, distance);
-#ifdef WORLD_OVERWORLD
+#ifdef GLASS_CAUSTIC_SUN
     LightSample sun = getCelestialLight();
     const int first = 0;
 #else

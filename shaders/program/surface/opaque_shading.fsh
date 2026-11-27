@@ -441,7 +441,7 @@ void main() {
     vec3 glassLampDelta = vec3(0.0);
     if (!sp.hand) {
         vec3 delta = glassCausticAt(playerToVoxel(sp.playerPos), sp.geoNormal, glassLampDelta);
-#if defined WORLD_OVERWORLD && defined GLASS_CAUSTIC
+#ifdef GLASS_CAUSTIC_SUN
         if (L.sunShadow.fade > 0.0) {
             float NoL = max(dot(sp.geoNormal, L.celestial.direction), 0.05);
             // 雲による減衰は入射時に積んでいるので、ここでは重ねない
