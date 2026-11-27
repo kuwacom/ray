@@ -33,6 +33,9 @@ const uint TRACE_ENTITIES = 1u; // エンティティ占有で遮る (LIGHT_ENTI
 const uint TRACE_PLAYER = 2u;   // 自分 (current_player) で遮る。一人称の手持ち光源では外す
 const uint TRACE_TINT = 4u;     // 半透明ブロックで色付け
 const uint TRACE_SHAPES = 8u;   // 部分形状の AABB で判定
+#ifdef TRACE_REFLECTOR_GLASS_EDGE
+const uint TRACE_GLASS_EDGE = 16u; // 反射の中心線が接するガラスの共有辺を抜けないようにする
+#endif
 
 // 最大ステップ数。到達半径 15 の光源を対角に辿ると 45 セル前後、雷 (半径 30) で 90 セル前後
 // 足りないと遠い光源の影が途中で打ち切られて光が漏れる (打ち切り = 見通せる扱い)
@@ -73,6 +76,24 @@ vec3 blockLightShadow(vec3 vis) { return mix(vec3(1.0), vis, LIGHT_SHADOW_STRENG
 
 // 形のあるブロック (ID 300-399)。着色点のセルでも形を判定する
 bool isShapeBlock(int voxelId) { return uint(voxelId - 300) < 100u; }
+
+#ifdef TRACE_REFLECTOR_GLASS_EDGE
+// 未使用の分岐でも NVIDIA の最適化の余裕を削るため、反射光・光子・光芒のパスだけに含める
+// ボクセル座標への丸めと DDA の加算で共有辺の 2 軸がわずかにずれる
+const float TRACE_GLASS_EDGE_EPS = 1.0 / 4096.0;
+
+bool glassEdgeBlocks(ivec3 cell, ivec3 stepDir, int entered, vec3 tMax, vec3 origin, vec3 dir, float tEnter, float tLeave) {
+    int leaving = tMax.x == tLeave ? 0 : (tMax.y == tLeave ? 1 : 2);
+    int edge = 3 - entered - leaving;
+    // 辺を横切る場合だけ塞ぎ、先端の頂点に触れただけでは塞がない
+    float along = origin[edge] - float(cell[edge]) + dir[edge] * tEnter;
+    if (along <= TRACE_GLASS_EDGE_EPS || along >= 1.0 - TRACE_GLASS_EDGE_EPS) return false;
+    // DDA が入った短い区間の向かい側にも立方体がある場合だけ、色を付けずに遮る
+    cell[entered] -= stepDir[entered];
+    cell[leaving] += stepDir[leaving];
+    return isInVoxelVolume(cell) && isGlassOrIceCube(fetchVoxelBlockId(cell));
+}
+#endif
 
 /*
  * 鉄格子のテクスチャ (16x16、バニラの iron_bars / copper_bars は同じ並び) の不透明な画素の列。bit u = 列 u (左が 0)
@@ -305,6 +326,9 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
 
     bool testEntities = (flags & (TRACE_ENTITIES | TRACE_PLAYER)) != 0u;
     bool testTint = (flags & TRACE_TINT) != 0u;
+#ifdef TRACE_REFLECTOR_GLASS_EDGE
+    bool sealGlassEdge = (flags & TRACE_GLASS_EDGE) != 0u;
+#endif
     float entT0 = entSkipStart;
     float entT1 = len - entSkipEnd;
 
@@ -319,6 +343,9 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
     for (int i = -1; i < TRACE_MAX_STEPS; i++) {
         bool firstCell = i < 0;
         float tEnter = 0.0;
+#ifdef TRACE_REFLECTOR_GLASS_EDGE
+        int entered = 0;
+#endif
         if (firstCell) {
             if ((flags & (TRACE_TINT | TRACE_SHAPES)) == 0u || !isInVoxelVolume(cell)) {
                 if (cell == endCell) break;
@@ -327,6 +354,9 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
         } else {
             tEnter = minOf(tMax);
             if (tEnter >= len) break;
+#ifdef TRACE_REFLECTOR_GLASS_EDGE
+            entered = tMax.x == tEnter ? 0 : (tMax.y == tEnter ? 1 : 2);
+#endif
             if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; }
             else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; }
             else { cell.z += stepDir.z; tMax.z += tDelta.z; }
@@ -346,6 +376,10 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
             }
             // 界面はセルの中にあるので、光線が板を横切れば端点のセルでも透過率を見る
             bool interior = !firstCell && !lastCell;
+#ifdef TRACE_REFLECTOR_GLASS_EDGE
+            if (sealGlassEdge && interior && tLeave < len && tLeave - tEnter <= TRACE_GLASS_EDGE_EPS && isGlassOrIceCube(id)
+                && glassEdgeBlocks(cell, stepDir, entered, tMax, fromVoxel, dir, tEnter, tLeave)) return vec3(0.0);
+#endif
             bool receiverTint = firstCell && (id == BLOCK_WATER || (!lastCell && isGlassOrIceCube(id)));
             if (interior || (testTint && (receiverTint || isGlassPaneBlock(id)))) {
                 // 光源から見れば逆順なので、着色点がガラスの中でも光が入る面がある。光源の入った立方体は含めない
@@ -549,7 +583,16 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         }
 #ifdef TRACE_VOXEL_RAY_VISIBILITY
         if (flags != 0u) {
+#ifdef TRACE_REFLECTOR_GLASS_EDGE
+            float tLeave = min(minOf(tMax), maxDist);
+            if ((flags & TRACE_GLASS_EDGE) != 0u && tLeave < maxDist && tLeave - tEnter <= TRACE_GLASS_EDGE_EPS && isGlassOrIceCube(id)) {
+                int entered = axis.x != 0.0 ? 0 : (axis.y != 0.0 ? 1 : 2);
+                if (glassEdgeBlocks(cell, stepDir, entered, tMax, originVoxel, dir, tEnter, tLeave)) return false;
+            }
+            transmittance *= voxelRayCellVisibility(cell, id, originVoxel, dir, rdInv, stepDir, tEnter, tLeave, flags);
+#else
             transmittance *= voxelRayCellVisibility(cell, id, originVoxel, dir, rdInv, stepDir, tEnter, min(minOf(tMax), maxDist), flags);
+#endif
 #ifndef TRACE_GI_GLASS
             if (maxOf(transmittance) < TRACE_MIN_TRANSMITTANCE) return false;
 #endif

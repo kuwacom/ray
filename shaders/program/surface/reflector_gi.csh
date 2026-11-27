@@ -13,6 +13,7 @@
 #define IMG_GI_RAW
 #define IMG_BLOCKLIGHT_RAW
 #define GI_REFLECTOR_ENTITY_RAYS
+#define TRACE_REFLECTOR_GLASS_EDGE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/jitter.glsl"

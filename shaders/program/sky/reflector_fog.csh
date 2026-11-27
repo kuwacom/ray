@@ -12,6 +12,7 @@
 #define IMG_FOG_HISTORY
 // 反射光の光芒は面の模様と再反射を持たない軽い版 (lib/surface/reflector_light.glsl の reflectorFootprint)
 #define REFLECTOR_LIGHT_LITE
+#define TRACE_REFLECTOR_GLASS_EDGE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/samplers.glsl"

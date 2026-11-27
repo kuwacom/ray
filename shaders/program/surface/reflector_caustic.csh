@@ -11,6 +11,7 @@
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_LIGHT_BINS_WRITE
 #define TRACE_VOXEL_RAY_VISIBILITY
+#define TRACE_REFLECTOR_GLASS_EDGE
 #define CAUSTIC_REFLECTOR_WRITER
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/color.glsl"
@@ -449,7 +450,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
         if (maxOf(incident) <= 0.0) return;
         if (traceLamp) {
             float skipEnd;
-            uint flags = reflectorLampTraceFlags(lamp, hand, skipEnd);
+            uint flags = reflectorLampTraceFlags(lamp, hand, skipEnd) | TRACE_GLASS_EDGE;
             incident *= traceVisibilityNear(o, lamp.posRadius.xyz, flags, 0.5, 0.0, skipEnd);
         }
         discRadius = lightSourceSize(lamp) / lampNear;
@@ -471,7 +472,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     for (int hop = 0; hop < REFLECTOR_CAUSTIC_HOPS; hop++) {
         vec3 hv, hn, transmit;
         int hb;
-        uint traceFlags = reflectorTraceFlags();
+        uint traceFlags = reflectorTraceFlags() | TRACE_GLASS_EDGE;
         if (!traceVoxelRayWithVisibility(o, r, maxPath - path, traceFlags, transmit, hv, hn, hb)) return;
         int a = reflectorCausticAxis(hn);
         if (a < 0 || !reflectorCausticFullBlock(hb)) return;
@@ -567,7 +568,7 @@ void emitCausticSource(uint index, uint nearCount) {
 #endif
                 vec3 p = center + (faceOffset + REFLECTOR_FACE_OFFSET) * N + corner.x * U + corner.y * V;
                 float skipEnd;
-                uint flags = reflectorLampTraceFlags(lamp, ((causticLampHands >> uint(s)) & 1u) != 0u, skipEnd);
+                uint flags = reflectorLampTraceFlags(lamp, ((causticLampHands >> uint(s)) & 1u) != 0u, skipEnd) | TRACE_GLASS_EDGE;
                 vec3 vis = traceVisibilityNear(p, lamp.posRadius.xyz, flags, 0.5, 0.0, skipEnd);
                 if (minOf(vis) >= 1.0) atomicOr(causticLampVis[s], 1u << uint(k));
                 else if (maxOf(vis) <= 0.0) atomicOr(causticLampVis[s], 1u << (CAUSTIC_LAMP_BLOCKED_SHIFT + uint(k)));
