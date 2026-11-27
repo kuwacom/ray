@@ -59,7 +59,8 @@ const int GI_FILTER_STEP = 4 * GI_RES;
 #else
 const int GI_FILTER_STEP = 2 * GI_RES;      // タップの間隔 (画素)。deferred11 の 5x5 の幅の半分ほど
 #endif
-const float GI_FILTER_PLANE_REL = 0.01;     // 中心の面からの距離の許容 (視線距離に対する比)
+// 溶岩の面 (2/16 低い) と岸のような高さの違う平行な面を混ぜない幅 (照度はそこで本当に段になる。0.01 ではネザーの溶岩の湖が 1 割暗く寄った)
+const float GI_FILTER_PLANE_REL = 0.004;    // 中心の面からの距離の許容 (視線距離に対する比)
 const float GI_FILTER_PLANE_ABS = 0.02;     // 同 (ブロック)
 const float GI_FILTER_NORMAL_POWER = 16.0;
 const float GI_FILTER_LUM_K = 3.0;          // 明るさの差の許容 = 蓄積の後の揺れの標準偏差 x この数
