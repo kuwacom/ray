@@ -251,6 +251,12 @@ const float REFLECTOR_FACET_BRIGHT_BLUR = 0.2;
 // 金属の芯の縁のぼかしに使うローブの半幅 (ラジアン)。粗さ全体の REFLECTOR_SPREAD_METAL より狭く、近くで縞が残る
 const float REFLECTOR_CORE_SPREAD_METAL = 0.1;
 
+#if REFLECTOR_CAUSTIC_STRENGTH != 100
+float reflectorFacetMean(vec4 fit, float gain) {
+    return 1.0 + fit.x * gain + fit.w * sqr(max(gain - fit.y, 0.0)) / (gain + fit.z);
+}
+#endif
+
 // テクセル t の傾き (傾きの単位の段) と明るさ (段)
 ivec3 reflectorFacetTexel(int base, ivec2 t) {
     int i = t.y * 16 + t.x;
@@ -290,7 +296,16 @@ ReflectorFacet reflectorFacet(int kind, int id, vec2 uv, float blur) {
     vec2 s = unpackHalf2x16(reflectorMapWord(base, REFLECTOR_FACET_SCALE_WORD));
     vec2 unit = q.xy * s.x;
     f.tilt = unit * REFLECTOR_SPREAD_RAD;
+#if REFLECTOR_CAUSTIC_STRENGTH == 100
     f.bright = max(1.0 + q.z * s.y * amp * REFLECTOR_FACET_BRIGHT_GAIN * saturate(1.0 - blur / REFLECTOR_FACET_BRIGHT_BLUR), 0.0);
+#else
+    float gain = amp * REFLECTOR_FACET_BRIGHT_GAIN * saturate(1.0 - blur / REFLECTOR_FACET_BRIGHT_BLUR);
+    float contrasted = gain * (REFLECTOR_CAUSTIC_STRENGTH / 100.0);
+    // 暗い側を 0 で切ると強さに応じて面全体が明るくなるので、元の面平均へ戻す
+    vec4 fit = vec4(unpackHalf2x16(reflectorMapWord(base, REFLECTOR_FACET_SCALE_WORD + 2)),
+                    unpackHalf2x16(reflectorMapWord(base, REFLECTOR_FACET_SCALE_WORD + 3)));
+    f.bright = max(1.0 + q.z * s.y * contrasted, 0.0) * reflectorFacetMean(fit, gain) / reflectorFacetMean(fit, contrasted);
+#endif
     return f;
 }
 #endif

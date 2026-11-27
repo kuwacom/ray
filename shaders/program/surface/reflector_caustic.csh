@@ -425,7 +425,13 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     float cosI = dot(n, L);
     float cosN = dot(N, L);
     if (cosI <= 0.0 || cosN <= 0.0) return;
+#if REFLECTOR_CAUSTIC_STRENGTH == 100
     vec3 r = reflect(-L, n);
+#else
+    // 元の入射角で反射率を評価し、光子の着地点を動かす量だけを変える
+    const float contrast = REFLECTOR_CAUSTIC_STRENGTH / 100.0;
+    vec3 r = reflect(-L, causticNormal(f.tilt * contrast, N, U, V));
+#endif
     if (dot(r, N) <= REFLECTOR_MIN_COS) return;
     vec3 o = q + N * REFLECTOR_FACE_OFFSET;
     // 面の点の照度 (光源の色・強さ込み)。タイルは照度 x 露出で持つ (reflectorCausticUnit)
@@ -451,6 +457,10 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, uint la
     if (maxOf(incident) <= 0.0) return;
     vec2 tiltU = causticFacet(kind, id, cell, facetFace, uv + vec2(stepUv.x, 0.0), U).tilt;
     vec2 tiltV = causticFacet(kind, id, cell, facetFace, uv + vec2(0.0, stepUv.y), U).tilt;
+#if REFLECTOR_CAUSTIC_STRENGTH != 100
+    tiltU *= contrast;
+    tiltV *= contrast;
+#endif
     vec3 ru = reflect(-Lu, causticNormal(tiltU, N, U, V));
     vec3 rv = reflect(-Lv, causticNormal(tiltV, N, U, V));
     vec3 e = reflectorReflectance(kind, id, cell, cosI) * incident * (cosN * stepUv.x * stepUv.y * f.bright * reflectorCausticUnit());

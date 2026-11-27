@@ -25,6 +25,8 @@ import struct
 import sys
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from id_tables import (  # noqa: E402
     BLOCK_CONSTS, COLOR_BAND_FIRST, COLOR_BAND_LAST, COLORS, COPPER_PREFIX, ENTITIES, ENTITY_LIGHT_ID_BASE, LIGHT_BLOCK_LAST,
@@ -872,9 +874,30 @@ def render_light_mask_data(masks: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
+def reflector_brightness_fit(m: dict) -> tuple[float, float, float, float]:
+    # シェーダーと同じ双線形補間と縁の外挿で、max(1 + gain * detail, 0) の面平均を測る
+    grid = (np.arange(64) + 0.5) / 4.0 - 0.5
+    i = np.clip(np.floor(grid).astype(int), 0, 14)
+    frac = grid - i
+    texels = np.asarray(m["facets"])[:, 2].reshape(16, 16)
+    rows = texels[:, i] * (1 - frac) + texels[:, i + 1] * frac
+    scale = struct.unpack("<e", struct.pack("<e", m["facet_scales"][1]))[0]
+    detail = ((rows[i, :] * (1 - frac[:, None]) + rows[i + 1, :] * frac[:, None]) * scale).ravel()
+    gain = np.linspace(0, 27, 109)  # 材質の濃さ 3 x 全体の濃さ 3 x テクスチャ倍率 3
+    mean = np.maximum(1 + gain[:, None] * detail, 0).mean(axis=1)
+    dc = float(detail.mean())
+    # 輝度の負の切り捨てで増える平均だけを近似する。0 では補正なし、大きいゲインでは線形に増える
+    start, offset = (a.ravel() for a in np.meshgrid(np.linspace(0.5, 4.5, 41), np.linspace(0.5, 8.0, 51)))
+    shape = np.maximum(gain - start[:, None], 0) ** 2 / (gain + offset[:, None]) / mean
+    target = (mean - 1 - dc * gain) / mean
+    coeff = (shape * target).sum(axis=1) / (shape * shape).sum(axis=1)
+    best = int(np.abs(shape * coeff[:, None] - target).max(axis=1).argmin())
+    return dc, float(start[best]), float(offset[best]), float(coeff[best])
+
+
 def reflector_map_words(m: dict) -> list[int]:
     """反射体 1 ブロックの 220 語 (55 uvec4): 段 0-3 の 8bit の符号付き (16x16、8x8、4x4、2x2。4 個ずつ下位から) の後に、段の倍率の half 2 組と空き 1 語 (88 語)。
-    続いてテクセルごとの小さな面 (128 語) と、その倍率 (2 語) と空き 2 語"""
+    続いてテクセルごとの小さな面 (128 語) と、その倍率 (2 語) と明るさの正規化 (2 語)"""
     def pack4(values: list[int]) -> list[int]:
         values = values + [0] * (-len(values) % 4)
         return [sum((v & 0xFF) << (8 * k) for k, v in enumerate(values[i:i + 4])) for i in range(0, len(values), 4)]
@@ -890,7 +913,8 @@ def reflector_map_words(m: dict) -> list[int]:
     texels = [(u & 0x3F) | (v & 0x3F) << 6 | (b & 0xF) << 12 for u, v, b in m["facets"]]
     words += [texels[i] | texels[i + 1] << 16 for i in range(0, len(texels), 2)]
     t = m["facet_scales"]
-    words += [half(t[0]) | half(t[1]) << 16, half(t[2]), 0, 0]
+    dc, start, offset, coeff = reflector_brightness_fit(m)
+    words += [half(t[0]) | half(t[1]) << 16, half(t[2]), half(dc) | half(start) << 16, half(offset) | half(coeff) << 16]
     if len(words) != REFLECTOR_MAP_VEC4S * 4:
         raise SystemExit(f"tools/reflector_maps.json の 1 ブロックが {len(words)} 語 (期待 {REFLECTOR_MAP_VEC4S * 4})")
     return words
@@ -908,20 +932,30 @@ def render_reflector_map_data(maps: dict[str, dict]) -> str:
         "#ifndef LIGHT_REFLECTOR_MAP_DATA_GLSL",
         "#define LIGHT_REFLECTOR_MAP_DATA_GLSL",
         "",
+        '//@include "/lib/settings/surface.glsl"',
+        "",
         "// NVIDIA の GLSL は 1 つの switch に case が 256 個より多いと、どの case も 0 を返す (コンパイルは通る)。SWITCH_CASES 個ずつの switch に分ける",
         "uvec4 reflectorMapStatic(int j) {",
     ]
     cases = []
-    for b, (block_id, m) in enumerate(sorted(maps.items(), key=lambda kv: int(kv[0]))):
+    for b, (_, m) in enumerate(sorted(maps.items(), key=lambda kv: int(kv[0]))):
         words = reflector_map_words(m)
         for k in range(REFLECTOR_MAP_VEC4S):
             w = words[k * 4:k * 4 + 4]
             if any(w):
-                cases.append((b * REFLECTOR_MAP_VEC4S + k, "uvec4(" + ", ".join(f"0x{x:08X}u" for x in w) + ")"))
+                cases.append((b * REFLECTOR_MAP_VEC4S + k, w))
     for start in range(0, len(cases), SWITCH_CASES):
         chunk = cases[start:start + SWITCH_CASES]
         lines += [f"    if (j <= {chunk[-1][0]}) {{" if start + SWITCH_CASES < len(cases) else "    {", "        switch (j) {"]
-        lines += [f"            case {j}: return {v};" for j, v in chunk]
+        for j, words in chunk:
+            head = f"            case {j}: return uvec4("
+            values = [f"0x{word:08X}u" for word in words]
+            if j % REFLECTOR_MAP_VEC4S == REFLECTOR_MAP_VEC4S - 1:
+                lines += ["#if REFLECTOR_CAUSTIC_STRENGTH != 100", head + ", ".join(values) + ");", "#else"]
+                values[2:] = ["0x00000000u", "0x00000000u"]
+                lines += [head + ", ".join(values) + ");", "#endif"]
+            else:
+                lines.append(head + ", ".join(values) + ");")
         lines += ["        }", "    }"]
     lines += ["    return uvec4(0u);", "}", "", "#endif", ""]
     return "\n".join(lines)
