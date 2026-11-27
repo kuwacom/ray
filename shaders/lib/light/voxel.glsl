@@ -87,7 +87,7 @@ uint entitySubcellBit(vec3 voxelPos) {
 
 /*
  * 地形の頂点からボクセルへ書く (shadow.vsh)
- * playerPos: 頂点の player 空間位置 (揺れ適用前), midOffset: at_midBlock.xyz / 64
+ * cell: 頂点の位置 (揺れ適用前) に at_midBlock.xyz / 64 を足したブロック中心のセル
  * 下位 16 bit (ID と発光) は同じブロックの全頂点が同じ値を書く。上位 16 bit の面の色 (lib/light/voxel_color.glsl) は面ごとに違うので、
  * imageStore で書くと最後に描いた面がフレームごとに入れ替わってちらつく。不透明の段は imageAtomicMax で、上向きの面の色 (bit 15) を優先して
  * 面の描く順によらず同じ値にする。半透明の段 (水・ガラス) は従来どおり上書きする (水は不透明の後に描かれ、浸かったブロックのセルを水にする)
@@ -124,8 +124,7 @@ vec4 sampleTerrainFaceAlbedo(vec2 vertexUv, vec2 midUv, vec3 tint) {
 }
 #endif
 
-void voxelizeTerrainVertex(vec3 playerPos, vec3 midOffset, int blockId, float emissionLevel, vec2 vertexUv, vec2 midUv, vec3 tint, bool up, bool replace) {
-    ivec3 cell = ivec3(floor(playerToVoxel(playerPos + midOffset)));
+void voxelizeTerrainVertex(ivec3 cell, int blockId, float emissionLevel, vec2 vertexUv, vec2 midUv, vec3 tint, bool up, bool replace) {
     if (!isInVoxelVolume(cell)) return;
     int voxelId = blockIdToVoxelId(blockId);
     uint v = packVoxelBlock(voxelId, int(emissionLevel + 0.5));

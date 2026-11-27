@@ -33,6 +33,7 @@
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/reflection.glsl"
 //@include "/lib/surface/surface_lights.glsl"
+//@include "/lib/surface/water_voxel_face.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 
 const float WATER_REFRACT_MAX_DISTANCE = 8.0;  // 屈折先を探す最大距離 (ブロック)
@@ -101,7 +102,7 @@ vec2 softClampRefractUv(vec2 uv, vec2 tuv) {
     return uv + sign(d) * room * tanh(abs(d) / room);
 }
 
-#if WATER_REFRACTION_MODE == 2
+#if WATER_REFRACTION_MODE == 2 && defined WATER_VOXEL_FACE_READ
 const int WATER_VOXEL_OUTSIDE = -1;
 const int WATER_VOXEL_MISS = 0;
 const int WATER_VOXEL_HIT = 1;
@@ -142,7 +143,8 @@ bool waterRefractScreenHit(vec3 hitPlayer, vec3 hitNormal, ivec3 hitCell, int hi
 
 /*
  * 方式 D: 上から見た水面の屈折先をボクセルで辿る (画面外・手前の物の陰の水底)
- * 当たりが画面に映っていればその色。映っていなければ、面に沿って整数ブロックずらした同じブロックの同じ面の画面の色を借りる
+ * 当たりが画面に映っていればその色。映っていなくても近景の単位面なら、影の頂点に記録した UV で当たりの模様とライトマップを読む
+ * それ以外は面に沿って整数ブロックずらした同じブロックの同じ面の画面の色を借りる
  * (shadeSecondaryHitBorrowing)。それも無ければ、ボクセル反射と同じ照明の近似 (太陽の影の 1 タップ・雲影・floodfill・空, shadeSecondaryHit)
  * でブロックの平均の色の表を照らす。表の色は、この画素からまっすぐ見た水底の周りの平均との明るさの比で、画面の像との段を消す
  * (まっすぐ見た水底の像そのものを使うと、屈折先が画面に無い所が屈折していない像になる)
@@ -180,6 +182,13 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
         return WATER_VOXEL_HIT;
     }
 
+    // 画面外でも屈折先の面で着色する。画面上の別セルから模様や照度を借りると、目印の色も置き換わる
+    float footprint = 2.0 * length(hitPlayer) * maxOf(texelSize() / vec2(gbufferProjection[0][0], gbufferProjection[1][1]))
+        / max(dot(-dir, hitNormal), 0.05);
+    vec3 hitAlbedo;
+    float hitSky;
+    bool textured = readWaterVoxelFace(hitCell, hitVoxel, hitNormal, footprint, hitBlock, hitAlbedo, hitSky);
+
     /*
      * 水底の点はコースティクス (1 点に波テクスチャ 9 回) が照明の費用の大半を占め、画面の外を指す近景の下端と遠景の帯の
      * 画素ごとに 3 回解いていた。借りる色 (同じ面の画面の画素) には借りた点のコースティクスが既に入っていて、比で
@@ -192,8 +201,9 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
      */
     vec3 q;
     ivec2 qt;
-    bool found = findVoxelBorrowPoint(hitPlayer, hitNormal, hitBlock, true, q, qt);
-    bool wantFloor = d1 < 1.0 && floorPlayer.y < surfPlayer.y;
+    // 未登録のブロックはすべて BLOCK_SOLID なので、ID だけでは同じ模様か分からない
+    bool found = !textured && hitBlock != BLOCK_SOLID && findVoxelBorrowPoint(hitPlayer, hitNormal, hitBlock, true, q, qt);
+    bool wantFloor = !textured && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
     vec3 voxelColor = vec3(0.0);
     vec3 Efloor = vec3(0.0);
     vec3 Ehit = vec3(0.0);
@@ -201,7 +211,7 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
     for (int i = found ? 0 : 2; i < (wantFloor ? 4 : 3); i++) {
         vec3 P = i == 1 ? q : hitPlayer;
         vec3 N = hitNormal;
-        float sky = skyLm;
+        float sky = textured ? hitSky : skyLm;
         int block = hitBlock;
         if (i == 3) {
             GBufferData g = readGBuffer(ivec2(gl_FragCoord.xy));
@@ -225,7 +235,7 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
             // まっすぐ見た水底の像をそのまま使うと、屈折先が画面に無い所が屈折していない像になった
             // 像は明るさの基準にだけ使い、色はブロックの表の色を照らして作る (模様は写さない)
             ivec3 cell = i == 2 ? hitCell : ivec3(floor(playerToVoxel(P - N * VOXEL_HIT_INSET)));
-            vec3 albedo = readVoxelAlbedo(readVoxelBlock(cell), block, N);
+            vec3 albedo = textured ? hitAlbedo : readVoxelAlbedo(readVoxelBlock(cell), block, N);
             vec3 lit = shadeSecondaryHitReflectedFrom(E, P, N, albedo, ivec2(-1));
             if (i == 2) voxelColor = lit;
             else Efloor = lit;

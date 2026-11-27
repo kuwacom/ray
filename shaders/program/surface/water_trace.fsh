@@ -18,6 +18,7 @@
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_GI_RAW
 #define IMG_BLOCKLIGHT_RAW
+#define WATER_VOXEL_FACE_READ
 //@include "/lib/common/common.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -133,6 +134,7 @@
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflection.glsl"
 #include "/lib/surface/composite_specular.glsl"
+#include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"

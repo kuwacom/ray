@@ -11,6 +11,10 @@
 // 窓の外の光源の表 (lib/light/far_lights.glsl)。古い Iris の shadow.gsh (shadow_fallback.gsh) も書くので、readonly を食い違わせない
 #define SSBO_LIGHT_BINS_WRITE
 #define GLASS_SPRITE_WRITE
+#if defined PROGRAM_SHADOW_SOLID || defined PROGRAM_SHADOW_FALLBACK
+    #define WATER_VOXEL_FACE_WRITE
+    #define WATER_VOXEL_FACE_VERTEX
+#endif
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/ids/id_decode.glsl"
@@ -22,6 +26,7 @@
 //@include "/lib/common/shadow_space.glsl"
 //@include "/lib/common/water_refract.glsl"
 //@include "/lib/surface/waving.glsl"
+//@include "/lib/surface/water_voxel_face.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -67,6 +72,7 @@
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_refract.glsl"
 #include "/lib/surface/waving.glsl"
+#include "/lib/surface/water_voxel_face.glsl"
 // END GENERATED includes
 
 // 草・花・作物 (葉・つる・サトウキビ・水中の植物は大きいので残す)
@@ -166,12 +172,19 @@ void main() {
         int testLight = getBlockLightIndex(blockId);
         if (testLight != LIGHT_NONE && testLight != LIGHT_LAVA) voxelBlockId = BLOCK_SOLID;
 #endif
-        if (!waterloggedLight) voxelizeTerrainVertex(playerPos, at_midBlock.xyz / 64.0, voxelBlockId, emission, texcoord, mc_midTexCoord,
+        vec3 midOffset = at_midBlock.xyz / 64.0;
+        ivec3 terrainCell = playerToVoxelCell(playerPos + midOffset);
+        if (!waterloggedLight) voxelizeTerrainVertex(terrainCell, voxelBlockId, emission, texcoord, mc_midTexCoord,
                                                      glcolor.rgb, normalPlayer.y > VOXEL_COLOR_UP_NORMAL_Y, renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT);
+    #if defined WATER_VOXEL_FACE_VERTEX && WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+        if (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID) {
+            storeWaterVoxelFace(terrainCell, midOffset, normalPlayer, texcoord, glcolor.rgb, skyLight);
+        }
+    #endif
     #if VOXEL_FAR_RANGE > 0
         // 細かい窓の外のブロックだけ窓の外のボクセルへ書く (窓の中は細かい窓をそのまま読む)。四角形の 4 頂点は同じ値なので 1 頂点だけ
         if (!waterloggedLight && (gl_VertexID & 3) == 0) {
-            ivec3 farCell = ivec3(floor(playerToVoxel(playerPos + at_midBlock.xyz / 64.0)));
+            ivec3 farCell = terrainCell;
             if (!isInVoxelVolume(farCell)) {
                 int farId = blockIdToVoxelId(voxelBlockId);
                 voxelizeTerrainFar(farCell, farId);
