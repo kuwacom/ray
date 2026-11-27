@@ -438,7 +438,13 @@ void main() {
             vec3 spec = refl * F + sunSpecular(N, V, WATER_F0, sunAlpha, sunSpecVis, glitter, !side) + localLightSpecular(lights, N, V, WATER_F0, lightAlpha, !side, handScale);
 #ifdef FIREWORK_LIGHT
             // 灯りと同じ粗さ (画素より細かい波と露光の間の法線の揺れ) で、波の法線に沿って縦に伸びた光の柱になる
-            if (fireworkLit) spec += dielectricSpecular(N, V, WATER_F0, lightAlpha, firework, 1.0, 1.0, !side) * SPECULAR_BLOCK_STRENGTH;
+            if (fireworkLit) {
+                float gain = SPECULAR_BLOCK_STRENGTH;
+    #if REFLECTIONS > 0 && defined FIREWORK_GLOW
+                if (!side && fireworkLight.sparks != 0u) gain *= mix(1.0, FIREWORK_MIRROR_LOBE_SCALE, lod.mirror);
+    #endif
+                spec += dielectricSpecular(N, V, WATER_F0, lightAlpha, firework, 1.0, 1.0, !side) * gain;
+            }
 #endif
             color = behind * (1.0 - F) + spec;
             sparkleLum += luminance(sparkleExcess(spec, getExposure()));
@@ -524,7 +530,13 @@ void main() {
         // 前方で照らした拡散 (translucent.rgb) は鏡面で反射する F の分を除く (太陽の鏡面を足すので、その分だけ明るくならないように)
         vec3 spec = refl * F + sunSpecular(N, V, GLASS_F0, glassAlpha, glassSunVis) + localLightSpecular(lights, N, V, GLASS_F0, glassAlpha, false, handScale);
 #ifdef FIREWORK_LIGHT
-        if (fireworkLit) spec += dielectricSpecular(N, V, GLASS_F0, glassAlpha, firework, 1.0, 1.0, false) * SPECULAR_BLOCK_STRENGTH;
+        if (fireworkLit) {
+            float gain = SPECULAR_BLOCK_STRENGTH;
+    #if REFLECTIONS > 0 && defined FIREWORK_GLOW
+            if (roughness < MIRROR_ROUGHNESS && fireworkLight.sparks != 0u) gain *= FIREWORK_MIRROR_LOBE_SCALE;
+    #endif
+            spec += dielectricSpecular(N, V, GLASS_F0, glassAlpha, firework, 1.0, 1.0, false) * gain;
+        }
 #endif
         color = behind * transmit * (1.0 - F) + translucent.rgb * (1.0 - F) + spec;
         float glassSparkle = luminance(sparkleExcess(spec, getExposure())) + behindExcess * luminance(transmit) * (1.0 - F);

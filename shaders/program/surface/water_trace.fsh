@@ -590,7 +590,8 @@ void main() {
     #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
         if (!below && !side && fireworkLight.sparks != 0u && hasFireworkLight()) {
             // 背景の当たりより近い火花は背景に消されず、水面の鏡面の像に残る
-            outMirror.rgb += fireworkSparksBefore(surfPlayer, R0, hitLen) * mirrorW;
+            float gain = fireworkImageGain(fresnelDielectric(saturate(dot(N, V)), WATER_IOR));
+            outMirror.rgb += fireworkSparksBefore(surfPlayer, R0, hitLen) * (mirrorW * gain);
         }
     #endif
     }

@@ -200,7 +200,10 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
     }
     if (beam) mirror.rgb += evalBeaconReflection(playerPos, R, len, dist);
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
-    if (firework) mirror.rgb += fireworkSparksBefore(playerPos, R, len);
+    if (firework) {
+        float gain = glass || puddle ? fireworkImageGain(fresnelDielectric(saturate(dot(N, V)), glass ? GLASS_IOR : WATER_IOR)) : 1.0;
+        mirror.rgb += fireworkSparksBefore(playerPos, R, len) * gain;
+    }
 #endif
     return mirror;
 }

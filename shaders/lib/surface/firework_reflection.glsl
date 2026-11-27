@@ -10,6 +10,10 @@
  * 粒専用の色と深度を使い、火花の背後が水やガラスでも、それらの色を重ねたり粒を除外したりしない
  */
 const float FIREWORK_SPARK_DEPTH_RANGE = 24.0;
+const float FIREWORK_IMAGE_MIN_FRESNEL = 0.08;
+
+// 反射率が小さな水やガラスでも、広いローブに粒の色が埋もれないようにする
+float fireworkImageGain(float fresnel) { return 1.0 / max(fresnel, FIREWORK_IMAGE_MIN_FRESNEL); }
 
 vec3 fireworkSparksBefore(vec3 surfPlayer, vec3 R, float rayLen) {
     vec3 rel = fireworkLight.posRadius.xyz - surfPlayer;

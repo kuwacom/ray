@@ -61,6 +61,8 @@ const vec2 FIREWORK_LIGHT_SKYLIGHT = vec2(0.5, 0.95);
  * 視程 25 km の空気 (Koschmieder 3.9 / 視程) くらい。0.001 (視程 4 km) では強さを上げた光で空が一面に花火の色になった
  */
 const float FIREWORK_SMOKE_SCATTER = 1.5e-4;
+// 鏡面で火花の像を別に出すときは、玉全体のローブを淡い光の柱としてだけ残す
+const float FIREWORK_MIRROR_LOBE_SCALE = 0.125;
 
 #ifdef SSBO_FIREWORK_LIGHT_WRITE
 // 光る粒 1 つ (4 頂点に 1 回呼ぶ)。weight: 粒の不透明度 (消えかけの火花ほど弱い)

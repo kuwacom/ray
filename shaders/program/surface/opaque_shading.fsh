@@ -590,7 +590,14 @@ void main() {
         if (!hand) firework = shadowFireworkLight(firework, playerPos, plant ? firework.direction : g.geoNormal, dither);
         firework.irradiance *= ao;
         if (plant) color += evalDiffuseIrradiance(m, firework.irradiance * PLANT_LIGHT_NDOTL);
-        else color += directLight(m, g.normal, V, firework, puddleVar, 1.0, 1.0, SPECULAR_BLOCK_STRENGTH, specSum);
+        else {
+            float gain = SPECULAR_BLOCK_STRENGTH;
+    #if REFLECTIONS > 0 && defined FIREWORK_GLOW
+            // 今フレームの半透明の粒は deferred30 の後に来るので、光源を作ったフレームの印を読む
+            if (!hand && m.perceptualRoughness < MIRROR_ROUGHNESS && fireworkLight.prevSparks != 0u) gain *= FIREWORK_MIRROR_LOBE_SCALE;
+    #endif
+            color += directLight(m, g.normal, V, firework, puddleVar, 1.0, 1.0, gain, specSum);
+        }
     }
 #endif
     color += evalDiffuseIrradiance(m, ambient);
