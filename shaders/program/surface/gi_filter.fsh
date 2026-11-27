@@ -1,0 +1,102 @@
+/*
+ * deferred12: GI の時間の蓄積の後の空間フィルタ (colortex9 -> colortex9、GI_DENOISE = 3)
+ * surface モジュール (lib/surface)
+ *
+ * deferred11 は生値を 5x5 で均してから時間で混ぜるので、残るノイズはそのフィルタの幅 (10 画素前後) で相関した
+ * ゆっくり形を変えるまだらになる。暗所 (当たりが稀・空の開口が小さい) ほどまだらの振幅が大きく、露出で持ち上がって見える
+ * 蓄積の後の値を、同じ面の近傍で 3x3 (間隔 GI_FILTER_STEP 画素) に均して履歴にも戻す。履歴へ戻した分はフレームを重ねるごとに
+ * 広がり、履歴の長さ n で幅 約 sqrt(n) 倍まで均される (同じ面の上での拡散。面の縁・法線の違いでは止める)
+ * 明るさの段差は、蓄積の後の揺れの推定 (速い履歴の分散 / 蓄積の長さ) の数倍を超えたら止め、照明の形は残す
+ * AO は画面空間の細かい陰なので均さない
+ */
+//@include "/lib/common/common.glsl"
+//@include "/lib/common/encoding.glsl"
+//@include "/lib/common/transforms.glsl"
+//@include "/lib/common/temporal.glsl"
+//@include "/lib/common/noise.glsl"
+//@include "/lib/surface/gi.glsl"
+//@include "/lib/buffers/slots.glsl"
+//@include "/lib/common/pre_exposure.glsl"
+// BEGIN GENERATED includes (tools/gen_includes.py)
+#include "/lib/settings/look.glsl"
+#include "/lib/settings/light.glsl"
+#include "/lib/settings/surface.glsl"
+#include "/lib/settings/sky.glsl"
+#include "/lib/settings/post.glsl"
+#include "/lib/settings/internal.glsl"
+#include "/lib/settings/bool_refs.glsl"
+#include "/lib/settings.glsl"
+#include "/lib/common/dimension.glsl"
+#include "/lib/common/constants.glsl"
+#include "/lib/common/uniforms.glsl"
+#include "/lib/common/samplers.glsl"
+#include "/lib/common/math.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/common/common.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/common/temporal.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/common/color.glsl"
+#include "/lib/common/frame_offset.glsl"
+#include "/lib/common/look_presets.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/buffers/slots.glsl"
+#include "/lib/surface/gi.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/pre_exposure.glsl"
+// END GENERATED includes
+
+in vec2 texcoord;
+
+/* RENDERTARGETS: 9 */
+layout(location = 0) out vec4 outGi;
+
+const int GI_FILTER_STEP = 2 * GI_RES;      // タップの間隔 (画素)。deferred11 の 5x5 の幅の半分ほど
+const float GI_FILTER_PLANE_REL = 0.01;     // 中心の面からの距離の許容 (視線距離に対する比)
+const float GI_FILTER_PLANE_ABS = 0.02;     // 同 (ブロック)
+const float GI_FILTER_NORMAL_POWER = 16.0;
+const float GI_FILTER_LUM_K = 3.0;          // 明るさの差の許容 = 蓄積の後の揺れの標準偏差 x この数
+const float GI_FILTER_LUM_REL = 0.03;       // 同、輝度に対する比の分 (揺れの推定が 0 に近い所で、平らな面の小さな差は均す)
+
+vec3 readGeoNormal(ivec2 texel) { return octDecode(unpack2x8(texelFetch(colortex2, texel, 0).b)); }
+
+void main() {
+    ivec2 texel = ivec2(gl_FragCoord.xy);
+    vec4 center = hdrFromStore(texelFetch(TEX_GI, texel, 0));
+    float depth = texelFetch(depthtex1, texel, 0).r;
+    if (depth >= 1.0 || isHandDepth(depth)) {
+        outGi = hdrToStore(center);
+        return;
+    }
+    vec4 info = texelFetch(TEX_GI_AUX, texel, 0);
+    vec3 viewPos = screenToView(vec3(texcoord, depth));
+    vec3 normal = readGeoNormal(texel);
+    vec3 viewNormal = mat3(gbufferModelView) * normal;
+    float lumC = luminance(center.rgb);
+    // 蓄積の後の揺れ: 1 フレームの入力の標準偏差 (付属の a、P 倍) x 指数移動平均の 1/n の標準偏差の比 (1 / sqrt(2n - 1))
+    float sigmaAcc = hdrFromStore(vec3(info.a)).x * inversesqrt(max(2.0 * info.r - 1.0, 1.0));
+    float lumTol = GI_FILTER_LUM_K * sigmaAcc + GI_FILTER_LUM_REL * lumC + 1e-9 * PHYSICAL_DARKEST;
+    float planeTol = GI_FILTER_PLANE_REL * -viewPos.z + GI_FILTER_PLANE_ABS;
+    ivec2 maxTexel = ivec2(viewSize()) - 1;
+
+    vec3 sum = center.rgb * 4.0;
+    float wsum = 4.0;
+    for (int i = 0; i < 9; i++) {
+        if (i == 4) continue;
+        ivec2 o = ivec2(i % 3, i / 3) - 1;
+        ivec2 p = clamp(texel + o * GI_FILTER_STEP, ivec2(0), maxTexel);
+        float dP = texelFetch(depthtex1, p, 0).r;
+        if (dP >= 1.0 || isHandDepth(dP)) continue;
+        vec3 q = screenToView(vec3((vec2(p) + 0.5) / viewSize(), dP));
+        vec3 g = hdrFromStore(texelFetch(TEX_GI, p, 0).rgb);
+        float w = (o.x == 0 || o.y == 0 ? 2.0 : 1.0)
+            * exp(-abs(dot(q - viewPos, viewNormal)) / planeTol)
+            * pow(saturate(dot(normal, readGeoNormal(p))), GI_FILTER_NORMAL_POWER)
+            * exp(-abs(luminance(g) - lumC) / lumTol);
+        sum += g * w;
+        wsum += w;
+    }
+    outGi = ditherHalfStore(hdrToStore(vec4(sum / wsum, center.a)), blueNoise(texel).w);
+}

@@ -376,6 +376,7 @@ option.GI_DENOISE=GI のノイズ除去
 value.GI_DENOISE.0=なし
 value.GI_DENOISE.1=時間
 value.GI_DENOISE.2=時間 + 空間
+value.GI_DENOISE.3=時間 + 空間 + 広い空間
 option.GI_HISTORY_MAX=GI の履歴の長さ
 option.GI_HISTORY_MAX.comment=GI を平均する過去のフレーム数の上限。長いほど止まっている時のちらつきが少ない。光の変化には「GI の追従」で追いつく。GI のノイズ除去が必要。重さは変わらない
 value.GI_HISTORY_MAX.8=8 フレーム (速い・粗い)

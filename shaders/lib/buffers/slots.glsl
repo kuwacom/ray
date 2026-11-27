@@ -19,7 +19,7 @@
 
 #define TEX_TRANSLUCENT   colortex4   // gbuffers -> composite2
 #define TEX_GI            TEX_GI_HIST // deferred11 -> composite2 / final (今フレームの出力と次フレームの履歴は同じ値。final は DEBUG_VIEW=6)
-#define TEX_GI_HIST       colortex9   // deferred11 (永続) -> deferred10 / composite
+#define TEX_GI_HIST       colortex9   // deferred11 (永続、GI_DENOISE 3 は deferred12 が均して書き直す) -> deferred10 / composite
 #define TEX_CLOUD_LOW     colortex14  // deferred20 -> deferred21
 #define TEX_BLOOM         colortex14  // composite23 -> final
 #define TEX_GODRAYS       colortex4   // composite12 -> composite19 (左上 1/GODRAYS_RES、scale.composite12-14)

@@ -3,7 +3,7 @@
  * 出力 colortex9: rgb = 間接光の照度, a = AO。今フレームの出力と次フレームの履歴を兼ねる
  * surface モジュール (lib/surface)
  *
- * 1. 空間: 低解像度テクセルの近傍 (GI_DENOISE=2 で 5x5、それ以外 3x3) を深度・法線の差で重み付けして集める (joint bilateral)
+ * 1. 空間: 低解像度テクセルの近傍 (GI_DENOISE>=2 で 5x5、それ以外 3x3) を深度・法線の差で重み付けして集める (joint bilateral)
  *    各テクセルが表すフル解像度のピクセルは lowResOffset(frameCounter) で復元し、その深度・法線と比べる
  *    履歴が GI_SHORT_HISTORY より短い画素は、外側を 2 テクセルおき + 内側の 3x3 にして幅を 2 倍にする (再投影を先に行う)
  * 2. 時間 (GI_DENOISE>=1): 履歴の長さ n を持ち、GI は 1/n で混ぜる (上限 GI_HISTORY_MAX)
@@ -90,7 +90,7 @@ layout(location = 0) out vec4 outHistory;
 layout(location = 1) out vec4 outHistoryInfo;
 #endif
 
-#if GI_DENOISE == 2
+#if GI_DENOISE >= 2
     const int GI_FILTER_RADIUS = 2;
 #else
     const int GI_FILTER_RADIUS = 1;

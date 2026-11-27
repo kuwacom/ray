@@ -88,6 +88,7 @@ BODIES: dict[str, str] = {
     "deferred10.csh": "surface/gi_raw.csh",
     "deferred10_a.csh": "surface/reflector_gi.csh",
     "deferred11.fsh": "surface/gi_denoise.fsh",
+    "deferred12.fsh": "surface/gi_filter.fsh",
     "deferred30.fsh": "surface/opaque_shading.fsh",
     "composite.csh": "surface/reflection_trace.csh",
     "composite_a.csh": "surface/reflection_filter.csh",
@@ -179,6 +180,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     # deferred10_a は反射光を GI の生値に足す (GI と 1 本にするとリンクが超線形に伸びる)
     "deferred10": ["csh", "csh_a"],
     "deferred11": fullscreen("fsh"),
+    "deferred12": fullscreen("fsh"),
     "deferred20": fullscreen("fsh"),
     "deferred21": fullscreen("fsh"),
     "deferred30": fullscreen("fsh"),
@@ -270,6 +272,7 @@ DISABLED: list[Disable] = [
     Disable(("composite20_a",), "#ifndef FIREWORK_GLOW"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
+    Disable(("deferred12",), "#if GI_MODE == 0 || GI_DENOISE < 3"),
     Disable(("deferred10_a",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"),
     # lib/light/reflector_near.glsl の REFLECTOR_CAUSTIC と同じ条件 (properties からは internal.glsl の #undef が見えないので親の設定も書く)
     Disable(("deferred_c",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
