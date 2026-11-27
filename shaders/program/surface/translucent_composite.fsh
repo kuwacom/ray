@@ -139,6 +139,8 @@
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflection.glsl"
 #include "/lib/surface/composite_specular.glsl"
+#include "/lib/buffers/surface_scratch.glsl"
+#include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/common/specular_sparkle.glsl"
 #include "/lib/common/jitter.glsl"

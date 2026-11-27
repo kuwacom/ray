@@ -9,6 +9,7 @@
 #define BUFFERS_ANALOG_SMEAR_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/buffers/surface_scratch.glsl"
 
 #if defined SSBO_ANALOG_SMEAR_USE && defined ANALOG && defined ANALOG_SMEAR
 
@@ -22,7 +23,7 @@
 const int ANALOG_SMEAR_COLUMNS_ALLOC = 8192;
 
 layout(std430, binding = 6) SSBO_ANALOG_SMEAR_ACCESS buffer AnalogSmearBuffer {
-    vec4 columns[];  // rgb = 列の平均 (線形、露出前), a = 予備。要素数: ANALOG_SMEAR_COLUMNS_ALLOC
+    vec4 columns[];  // rgb = 列の平均 (線形、露出前), a = 予備。参照は ANALOG_SMEAR_COLUMNS_ALLOC 列まで。要素数: SURFACE_SCRATCH_VEC4_COUNT
 } analogSmear;
 
 #endif

@@ -18,6 +18,7 @@
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_GI_RAW
 #define IMG_BLOCKLIGHT_RAW
+#define WATER_VOXEL_FACE_READ
 //@include "/lib/common/common.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -133,6 +134,8 @@
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflection.glsl"
 #include "/lib/surface/composite_specular.glsl"
+#include "/lib/buffers/surface_scratch.glsl"
+#include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"
@@ -318,35 +321,41 @@ void main() {
         #else
             // 水底が平らだとして、まっすぐ見た水底の高さまで屈折した向きに進めて投影する (外れは下の光線との距離で落とす)
             float depthBelow = d1 >= 1.0 ? WATER_REFRACT_D_DISTANCE : max(surfPlayer.y - floorPlayer.y, 0.0);
-            sUv = viewToScreen(surfView + refrViewD * min(depthBelow / max(-refrDir.y, 0.05), WATER_REFRACT_D_DISTANCE)).xy;
-            sValid = true;
+            vec3 projected = surfView + refrViewD * min(depthBelow / max(-refrDir.y, 0.05), WATER_REFRACT_D_DISTANCE);
+            sValid = projected.z < -near;
+            if (sValid) sUv = viewToScreen(projected).xy;
         #endif
-            float sPath = WATER_SKY_PATH;
-            if (sValid) sValid = refractionInWater(sUv, d0, surfPlayer.y, true);
+            float sPath = 0.0;
+            sValid = sValid && all(greaterThanEqual(sUv, vec2(0.0))) && all(lessThan(sUv, vec2(1.0)));
             if (sValid) {
-                float ds = texture(depthtex1, sUv).r;
-                if (ds < 1.0) {
+                ivec2 st = ivec2(sUv * viewSize());
+                float ds = texelFetch(depthtex1, st, 0).r;
+                sValid = ds < 1.0 && ds > d0 && !isHandDepth(ds);
+                if (sValid) {
                     // 画面の点が屈折した光線の上にあるか (投影の平らな水底の仮定が外れた所・手前の物を拾わない)
                     vec3 rel = screenToPlayer(vec3(sUv, ds)) - surfPlayer;
-                    float along = dot(rel, refrDir);
-                    sValid = along > 0.0 && length(rel - refrDir * along) < WATER_REFRACT_D_MATCH * (1.0 + dist * 0.01);
-                    sPath = length(rel);
+                    sPath = dot(rel, refrDir);
+                    vec3 offRay = rel - refrDir * sPath;
+                    sValid = rel.y < WATER_REFRACT_SURFACE_EPS && sPath > 0.0
+                        && dot(offRay, offRay) < sqr(WATER_REFRACT_D_MATCH * (1.0 + dist * 0.01));
                 }
             }
-            float wS = sValid ? waterRefractScreenWeight(texcoord, sUv) : 0.0;
-            vec3 vColor = vec3(0.0);
-            float vPath = WATER_SKY_PATH;
-            if (wS < 1.0 && waterRefractVoxel(surfPlayer, refrDir, floorPlayer, d1, lmT.y, vColor, vPath)) {
-                vec4 sColor = wS > 0.0 ? hdrFromStore(texture(colortex0, sUv)) : vec4(0.0);
-                behind = mix(vColor, sColor.rgb, wS);
-                behindExcess = behindSparkle(sColor) * wS;
-                pathLen = mix(vPath, sPath, wS);
+            float wS = sValid ? waterRefractScreenWeight(sUv) : 0.0;
+            vec3 vColor;
+            float vPath, vExcess;
+            int vStatus = wS < 1.0 ? waterRefractVoxel(surfPlayer, refrDir, floorPlayer, d1, lmT.y, vColor, vPath, vExcess) : WATER_VOXEL_OUTSIDE;
+            // 両方不明で窓内のときの着地は変えず、有限の床だけは未知の距離で吸収しない
+            if (vStatus == WATER_VOXEL_HIT || (vStatus == WATER_VOXEL_MISS && !sValid)) {
+                // ボクセルの枝で同じ交点の画面色まで決めるので、異なる深さの色と距離は混ぜない
+                behind = vColor;
+                behindExcess = vExcess;
+                pathLen = vPath;
                 behindUv = sUv;
                 behindW = wS;
                 behindDir = refrDir;
                 refrDone = true;
             } else if (sValid) {
-                // ボクセルの範囲外 (遠景): 画面の像は 1 対 1 の対応なので端でも引き伸ばされない
+                // ボクセルで当たらなくても、画面の像は端で引き伸ばさずそのまま使える
                 vec4 sColor = hdrFromStore(texture(colortex0, sUv));
                 behind = sColor.rgb;
                 behindExcess = behindSparkle(sColor);

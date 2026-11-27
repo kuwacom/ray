@@ -13,6 +13,7 @@
 #define SSBO_LIGHT_BINS_WRITE
 #define SSBO_ENTITY_TRIS_WRITE
 #define SSBO_FIREWORK_LIGHT_WRITE
+#define WATER_VOXEL_FACE_WRITE
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/global_lights.glsl"
@@ -23,6 +24,7 @@
     //@include "/lib/light/firework_light.glsl"
 #endif
 //@include "/lib/common/pre_exposure.glsl"
+//@include "/lib/buffers/surface_scratch.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -90,6 +92,7 @@
     #include "/lib/light/firework_light.glsl"
 #endif
 #include "/lib/common/pre_exposure.glsl"
+#include "/lib/buffers/surface_scratch.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 256) in;
@@ -143,6 +146,9 @@ void clearGlassTiles() {
 
 void main() {
     uint i = gl_GlobalInvocationID.x;
+#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+    if (i < uint(WATER_FACE_COUNT)) waterVoxelFace.faces[i] = uvec4(0u);
+#endif
     if (i < uint(LIGHT_BINS_ALLOC)) {
 #if LIGHT_CULL_MODE != 0
         // 重要度順の挿入 (deferred_a) は空きの枠が 0 である必要がある。前フレームに書いた枠だけを戻す
