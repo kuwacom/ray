@@ -91,12 +91,23 @@ void main() {
     float planeTol = GI_FILTER_PLANE_REL * -viewPos.z + GI_FILTER_PLANE_ABS;
     ivec2 maxTexel = ivec2(viewSize()) - 1;
 
+    /*
+     * タップの格子を画素とフレームごとに回す。出力を履歴に戻すので、決まった向きの 3x3 では稀な当たり (空の小さな開口の奥) が
+     * 格子の形の四角い塊に広がって見えた。回した格子は時間で均すと丸く広がる
+     */
+#ifdef GI_FILTER_WIDE
+    float angle = blueNoise(texel).y * HALF_PI;
+#else
+    float angle = blueNoise(texel).x * HALF_PI;
+#endif
+    mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * float(GI_FILTER_STEP);
+
     vec3 sum = center.rgb * 4.0;
     float wsum = 4.0;
     for (int i = 0; i < 9; i++) {
         if (i == 4) continue;
         ivec2 o = ivec2(i % 3, i / 3) - 1;
-        ivec2 p = clamp(texel + o * GI_FILTER_STEP, ivec2(0), maxTexel);
+        ivec2 p = clamp(texel + ivec2(round(rotation * vec2(o))), ivec2(0), maxTexel);
         float dP = texelFetch(depthtex1, p, 0).r;
         if (dP >= 1.0 || isHandDepth(dP)) continue;
         vec3 q = screenToView(vec3((vec2(p) + 0.5) / viewSize(), dP));
