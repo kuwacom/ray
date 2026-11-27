@@ -136,6 +136,7 @@
 #include "/lib/surface/reflector_glint.glsl"
 #include "/lib/surface/reflector_store.glsl"
 #include "/lib/light/glass_sprite.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/glass_caustic.glsl"

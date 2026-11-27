@@ -61,6 +61,7 @@
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/glass_pane.glsl"
 #include "/lib/light/glass_sprite.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"

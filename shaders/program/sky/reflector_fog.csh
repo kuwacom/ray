@@ -95,6 +95,7 @@
 #include "/lib/common/water_refract.glsl"
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/sky/volumetrics.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/water_lamp.glsl"

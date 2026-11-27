@@ -28,6 +28,7 @@
 //@include "/lib/common/water_refract.glsl"
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
+//@include "/lib/ids/reflector_ids.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/hand_light.glsl"
@@ -155,13 +156,6 @@ const float REFLECTOR_PATTERN_LOG_LIMIT = 1.35;
 // 凹凸の表のミップの段数 (16x16 から 2x2) と、最も細かい段の 1 テクセルの大きさ (ブロック)
 const int REFLECTOR_MAP_LEVELS = 4;
 const float REFLECTOR_MAP_TEXEL = 1.0 / 16.0;
-
-// 凹凸の表の番号 (鉄・ラピスラズリ・エメラルド・ダイヤモンド・金。tools/gen_block_properties.py の順)。無ければ -1
-int reflectorMapIndex(int id) {
-    if (id == BLOCK_METAL) return 0;
-    if (id >= BLOCK_DECOR_LAPIS && id <= BLOCK_DECOR_GOLD) return 1 + id - BLOCK_DECOR_LAPIS;
-    return -1;
-}
 
 uint reflectorMapWord(int base, int w) {
     return blockData.lightMasks[base + (w >> 2)][w & 3];

@@ -1,7 +1,7 @@
 /*
  * 反射体の面の凹凸 (テクスチャの明るさのラプラシアンの 4 段のミップと、テクセルごとの小さな面の傾きと明るさ)。ブロック x 55 uvec4。添字 j は SSBO の lightMasks の REFLECTOR_MAP_BASE からの位置
  * tools/gen_block_properties.py が tools/reflector_maps.json から生成する。手で編集しない
- * 中身の意味は lib/buffers/block_data.glsl の lightMasks。ブロックの順は lib/surface/reflector_light.glsl の reflectorMapIndex
+ * 中身の意味は lib/buffers/block_data.glsl の lightMasks。ブロックの順は lib/ids/reflector_ids.glsl の reflectorMapIndex
  */
 #ifndef LIGHT_REFLECTOR_MAP_DATA_GLSL
 #define LIGHT_REFLECTOR_MAP_DATA_GLSL

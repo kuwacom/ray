@@ -84,6 +84,7 @@
 #include "/lib/surface/caustic_footprint.glsl"
 #include "/lib/surface/caustic_lod.glsl"
 #include "/lib/light/glass_sprite.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/common/shadow_space.glsl"

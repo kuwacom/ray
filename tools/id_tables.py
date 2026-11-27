@@ -110,6 +110,33 @@ class Light:
         return self.label.startswith("LIGHT_DECOR_FIRST")
 
 
+@dataclass(frozen=True)
+class Reflector:
+    first: int
+    material: str
+    texture: str = ""
+    count: int = 1
+
+
+# 反射の材質と凹凸の正本。既存の ID の材質を変えるときはこの表だけを変える
+REFLECTORS = [
+    Reflector(10, "metal", "iron_block"),
+    Reflector(13, "gem", "lapis_block"),
+    Reflector(14, "gem", "emerald_block"),
+    Reflector(15, "gem", "diamond_block"),
+    Reflector(16, "metal", "gold_block"),
+    Reflector(201, "ice"),
+    Reflector(202, "glass"),
+    Reflector(203, "pane"),
+    Reflector(206, "glass"),
+    Reflector(210, "glass", count=16),
+    Reflector(230, "pane", count=16),
+]
+
+# 鉄は暗い縁を高さとみなすと凹面になるため、縁だけ額縁の形にする
+REFLECTOR_FRAMED = {"iron_block"}
+
+
 def _lit(*names: str) -> tuple[str, ...]:
     return names
 

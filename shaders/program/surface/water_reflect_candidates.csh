@@ -53,6 +53,7 @@
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_refract.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/buffers/global_lights.glsl"

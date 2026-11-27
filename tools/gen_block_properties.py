@@ -33,7 +33,7 @@ from id_tables import (  # noqa: E402
     BARS_FIRST, FACINGS, FENCE_FIRST, WALL_FIRST, LIGHT_ENTITY_FIRST, LIGHT_ENTITY_LAST, LIGHT_FACING_LAST, LIGHT_FACING_STRIDE, LIGHT_ID_BASE, LIGHT_ITEM_FIRST,
     LIGHT_ITEM_LAST, LIGHT_MODEL_STATES, LIGHTS, Light, PANEL_CLOSED_FIRST, PANEL_OPEN_FIRST, STAIRS_FIRST, STAIRS_INNER_FIRST, with_state,
     ENTITY_METAL_BASE, ITEMLESS_METAL_BLOCKS, METAL_ENTITIES, METAL_GATE_STRIDE, METAL_GATES, METAL_ITEMS, METAL_LIGHT_ITEMS,
-    metal_blocks,
+    REFLECTORS, metal_blocks,
 )
 from lib.color import linear_to_srgb, srgb_to_linear  # noqa: E402
 from lib.generated import check as generated_check  # noqa: E402
@@ -43,8 +43,7 @@ from lib.paths import ROOT, SHADERS  # noqa: E402
 BLOCK_COLORS = ROOT / "tools" / "block_colors.json"
 LIGHT_MASKS = ROOT / "tools" / "light_masks.json"
 REFLECTOR_MAPS = ROOT / "tools" / "reflector_maps.json"
-# lib/buffers/block_data.glsl の REFLECTOR_MAP_BLOCKS / REFLECTOR_MAP_VEC4S と同じ値
-REFLECTOR_MAP_BLOCKS = 5
+# lib/buffers/block_data.glsl の REFLECTOR_MAP_VEC4S と同じ値
 REFLECTOR_MAP_VEC4S = 55
 # 1 つの switch の case の数の上限 (NVIDIA は 256 を越えると全部の case が 0 を返す)
 SWITCH_CASES = 128
@@ -920,14 +919,54 @@ def reflector_map_words(m: dict) -> list[int]:
     return words
 
 
+def reflector_textures() -> list[str]:
+    return list(dict.fromkeys(r.texture for r in REFLECTORS if r.texture))
+
+
+def render_reflector_ids() -> str:
+    materials = ["none", "glass", "pane", "ice", "metal", "gem"]
+    textures = reflector_textures()
+
+    def test(first: int, count: int) -> str:
+        return f"id == {first}" if count == 1 else f"uint(id - {first}) < {count}u"
+
+    kind = {m: [] for m in materials[1:]}
+    for r in REFLECTORS:
+        kind[r.material].append(test(r.first, r.count))
+    return "\n".join([
+        f"// {GENERATED_NOTE}",
+        "#ifndef IDS_REFLECTOR_IDS_GLSL",
+        "#define IDS_REFLECTOR_IDS_GLSL",
+        "",
+        *(f"const int REFLECTOR_KIND_{m.upper()} = {i};" for i, m in enumerate(materials)),
+        f"const int REFLECTOR_MAP_BLOCKS = {len(textures)};",
+        "",
+        "int reflectorKind(int id) {",
+        *(f"    if ({' || '.join(tests)}) return REFLECTOR_KIND_{m.upper()};" for m, tests in kind.items() if tests),
+        "    return REFLECTOR_KIND_NONE;",
+        "}",
+        "",
+        "// 凹凸の表がない材質・ブロックは平面として扱う",
+        "int reflectorMapIndex(int id) {",
+        *(f"    if ({' || '.join(test(r.first, r.count) for r in REFLECTORS if r.texture == t)}) return {i};"
+          for i, t in enumerate(textures)),
+        "    return -1;",
+        "}",
+        "",
+        "#endif",
+        "",
+    ])
+
+
 def render_reflector_map_data(maps: dict[str, dict]) -> str:
-    if len(maps) != REFLECTOR_MAP_BLOCKS:
-        raise SystemExit(f"tools/reflector_maps.json が {len(maps)} ブロック (lib/buffers/block_data.glsl の REFLECTOR_MAP_BLOCKS は {REFLECTOR_MAP_BLOCKS})")
+    textures = reflector_textures()
+    if set(maps) != set(textures):
+        raise SystemExit("反射体のテクスチャの一覧が違う (tools/gen_reflector_maps.py で再生成)")
     lines = [
         "/*",
         " * 反射体の面の凹凸 (テクスチャの明るさのラプラシアンの 4 段のミップと、テクセルごとの小さな面の傾きと明るさ)。ブロック x 55 uvec4。添字 j は SSBO の lightMasks の REFLECTOR_MAP_BASE からの位置",
         f" * {GENERATED_NOTE.replace('tools/id_tables.py', 'tools/reflector_maps.json')}",
-        " * 中身の意味は lib/buffers/block_data.glsl の lightMasks。ブロックの順は lib/surface/reflector_light.glsl の reflectorMapIndex",
+        " * 中身の意味は lib/buffers/block_data.glsl の lightMasks。ブロックの順は lib/ids/reflector_ids.glsl の reflectorMapIndex",
         " */",
         "#ifndef LIGHT_REFLECTOR_MAP_DATA_GLSL",
         "#define LIGHT_REFLECTOR_MAP_DATA_GLSL",
@@ -938,8 +977,8 @@ def render_reflector_map_data(maps: dict[str, dict]) -> str:
         "uvec4 reflectorMapStatic(int j) {",
     ]
     cases = []
-    for b, (_, m) in enumerate(sorted(maps.items(), key=lambda kv: int(kv[0]))):
-        words = reflector_map_words(m)
+    for b, texture in enumerate(textures):
+        words = reflector_map_words(maps[texture])
         for k in range(REFLECTOR_MAP_VEC4S):
             w = words[k * 4:k * 4 + 4]
             if any(w):
@@ -976,6 +1015,7 @@ def generated(shaders: Path = SHADERS) -> dict[Path, str]:
         ids / "block_albedo.glsl": render_albedo_glsl(colors, tops, palette, palette_top),
         ids / "block_ids.glsl": render_block_ids(colored),
         ids / "light_ids.glsl": render_light_ids(),
+        ids / "reflector_ids.glsl": render_reflector_ids(),
         ids / "entity_ids.glsl": render_entity_ids(),
         shaders / "lib" / "light" / "light_table_data.glsl": render_light_table_data(),
         shaders / "lib" / "light" / "light_mask_data.glsl": render_light_mask_data(

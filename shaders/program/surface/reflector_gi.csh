@@ -121,6 +121,7 @@
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/material.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/brdf.glsl"

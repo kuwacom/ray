@@ -16,6 +16,7 @@
 //@include "/lib/light/light.glsl"
 //@include "/lib/light/light_mask_data.glsl"
 //@include "/lib/light/reflector_map_data.glsl"
+//@include "/lib/ids/reflector_ids.glsl"
 //@include "/lib/ids/block_albedo.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -78,6 +79,7 @@
 #include "/lib/light/light.glsl"
 #include "/lib/light/light_mask_data.glsl"
 #include "/lib/light/reflector_map_data.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/block_albedo.glsl"
 // END GENERATED includes
 

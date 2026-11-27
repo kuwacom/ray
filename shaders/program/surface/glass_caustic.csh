@@ -94,6 +94,7 @@
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/caustic_source.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/surface/reflector_caustic.glsl"

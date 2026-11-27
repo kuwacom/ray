@@ -88,6 +88,7 @@
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
 #include "/lib/light/glass_sprite.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
