@@ -229,7 +229,8 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     if (gl_WorkGroupID.x >= groups * groups || any(greaterThanEqual(gl_LocalInvocationID.xy, uvec2(side)))) return;
     vec3 center = vec3(cell) + 0.5;
     vec3 L = sun.direction;
-    uint traceFlags = TRACE_TINT;
+    // 入射の影は影マップが持つが、出射もエンティティで遮らないと影の中に模様を積んでしまう
+    uint traceFlags = TRACE_TINT | (blockLightTraceFlags() & (TRACE_ENTITIES | TRACE_PLAYER));
     bool tint = false;
     LightInstance lamp = LightInstance(vec4(0.0), vec4(0.0));
     float skipEnd = 0.0;
@@ -383,7 +384,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         if (!traceVoxelRayWithVisibility(q - ray * GLASS_CAUSTIC_RAY_INSET, ray, remaining + GLASS_CAUSTIC_RAY_INSET, traceFlags,
                                         transmit, hv, hn, hb)) continue;
         int a = reflectorCausticAxis(hn);
-        if (a < 0 || !reflectorCausticFullBlock(hb)) continue;
+        if (a < 0 || (!reflectorCausticFullBlock(hb) && !isShapeBlock(hb))) continue;
         vec3 xu = causticOnPlane(qu, straight ? dU : ru, a, hv[a]);
         vec3 xv = causticOnPlane(qv, straight ? dV : rv, a, hv[a]);
         float path = length(hv - p);

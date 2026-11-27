@@ -5,6 +5,7 @@
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/light/reflector_near.glsl"
+//@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/surface/reflector_caustic.glsl"
 
@@ -16,6 +17,29 @@ const uint GLASS_CAUSTIC_FINE_BIT = 1u << 30u;
 const uint GLASS_CAUSTIC_COARSE_BIT = 1u << 31u;
 const uint GLASS_CAUSTIC_KEY_MASK = GLASS_CAUSTIC_FINE_BIT - 1u;
 
+#ifdef GLASS_CAUSTIC
+const int GLASS_CAUSTIC_PLANES = 8;
+
+// ハーフや階段の途中の面を、同じセル・向きの外側の面と混ぜない
+int glassCausticPlane(float coordinate) {
+    float snapped = round(coordinate * float(GLASS_CAUSTIC_PLANES));
+    if (abs(coordinate - snapped / float(GLASS_CAUSTIC_PLANES)) > REFLECTOR_CAUSTIC_INSET) return -1;
+    return int(snapped) % GLASS_CAUSTIC_PLANES;
+}
+#endif
+
+uint glassCausticKey(ivec3 cell, int axis, bool positive, int plane) {
+#ifdef GLASS_CAUSTIC
+    // 最大の体積でも 384 × 128 × 384 × 6 × 8 < 2^30 なので、上位 2 bit の解像度を保てる
+    const int volume = VOXEL_SIZE.x * VOXEL_SIZE.y * VOXEL_SIZE.z;
+    int face = plane * 6 + axis * 2 + (positive ? 0 : 1);
+    int index = cell.x + VOXEL_SIZE.x * (cell.y + VOXEL_SIZE.y * cell.z);
+    return uint(1 + index + face * volume);
+#else
+    return reflectorCausticKey(cell, axis, positive);
+#endif
+}
+
 int glassCausticProbe(uint key, int stepIndex) {
     const uint shift = GLASS_CAUSTIC_SLOTS == 1024 ? 22u : 24u;
     uint h = ((key ^ (key >> 16u)) * 2654435761u) >> shift;
@@ -24,9 +48,9 @@ int glassCausticProbe(uint key, int stepIndex) {
 
 int glassCausticBase(int slot) { return GLASS_CAUSTIC_DATA + slot * GLASS_CAUSTIC_STRIDE; }
 
-uint glassCausticFind(ivec3 cell, int axis, bool positive) {
+uint glassCausticFind(ivec3 cell, int axis, bool positive, int plane) {
     if (!isInVoxelVolume(cell)) return 0u;
-    uint key = reflectorCausticKey(cell, axis, positive);
+    uint key = glassCausticKey(cell, axis, positive, plane);
     for (int i = 0; i < GLASS_CAUSTIC_SLOTS; i++) {
         int slot = glassCausticProbe(key, i);
         uint k = lightBins.causticTiles[GLASS_CAUSTIC_KEYS + slot];
@@ -72,7 +96,16 @@ vec3 glassCausticAt(vec3 xs, vec3 n, out vec3 lampDelta) {
     ivec3 cell = reflectorCausticCell(xs, n);
     if (!reflectorNearBit(cell, GLASS_CAUSTIC_NEAR_SET)) return vec3(0.0);
     int axis = reflectorCausticAxis(n);
-    if (axis < 0 || !isInVoxelVolume(cell) || abs(xs[axis] - round(xs[axis])) > REFLECTOR_CAUSTIC_INSET) return vec3(0.0);
+    if (axis < 0 || !isInVoxelVolume(cell)) return vec3(0.0);
+    int plane = 0;
+    if (abs(xs[axis] - round(xs[axis])) > REFLECTOR_CAUSTIC_INSET) {
+#ifdef GLASS_CAUSTIC
+        plane = glassCausticPlane(xs[axis]);
+        if (plane < 0 || !isShapeBlock(fetchVoxelBlockId(cell))) return vec3(0.0);
+#else
+        return vec3(0.0);
+#endif
+    }
     bool positive = n[axis] > 0.0;
     int ua = (axis + 1) % 3;
     int va = (axis + 2) % 3;
@@ -80,11 +113,16 @@ vec3 glassCausticAt(vec3 xs, vec3 n, out vec3 lampDelta) {
     // 細かい段が境界をまたぐときは、粗い段も同じ方向へまたぐ
     ivec2 o0 = -ivec2(lessThan(uv, vec2(0.125)));
     ivec2 o1 = ivec2(greaterThanEqual(uv, vec2(0.875)));
-    uint tile = glassCausticFind(cell, axis, positive);
+    uint tile = glassCausticFind(cell, axis, positive, plane);
     if (tile == 0u) {
         if (o0 == ivec2(0) && o1 == ivec2(0)) return vec3(0.0);
         // 自分のキーが無いセルでは、隣から補間する前に受け面の形を確認する
-        if (!reflectorCausticFullBlock(fetchVoxelBlockId(cell))) return vec3(0.0);
+        int id = fetchVoxelBlockId(cell);
+#ifdef GLASS_CAUSTIC
+        if (!isShapeBlock(id) && !reflectorCausticFullBlock(id)) return vec3(0.0);
+#else
+        if (!reflectorCausticFullBlock(id)) return vec3(0.0);
+#endif
     }
     uint tiles[4];
     uint levels = 0u;
@@ -93,7 +131,7 @@ vec3 glassCausticAt(vec3 xs, vec3 n, out vec3 lampDelta) {
         ivec3 c = cell;
         c[ua] += o.x;
         c[va] += o.y;
-        tiles[k] = o == ivec2(0) ? tile : glassCausticFind(c, axis, positive);
+        tiles[k] = o == ivec2(0) ? tile : glassCausticFind(c, axis, positive, plane);
         levels |= tiles[k];
     }
     vec3 sunDelta = vec3(0.0);
