@@ -7,6 +7,7 @@
 #define SSBO_BLOCK_DATA_WRITE
 #define SSBO_GLOBAL_LIGHTS_WRITE
 #define SSBO_LIGHT_BINS_WRITE
+#define SSBO_LIGHT_BINS_TILES
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/block_data.glsl"

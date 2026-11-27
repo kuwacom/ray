@@ -265,6 +265,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 - `lib/buffers/` には設定の値を入れない (宣言を読む全プログラムで、設定の値が前処理後の本文に残ると、その設定を変えるたびにドライバのキャッシュが外れる)。設定で変わる大きさ (`GLOBAL_LIGHTS_MAX`, `LIGHT_BIN_CAPACITY` / `STRIDE` / `STRIDE_ALLOC` / `GRID`, `LIGHT_BIN_KEYS_ALLOC`) は `lib/light/light_bins.glsl` に置き、`lib/light/light.glsl` を宣言するプログラム (world0 で 23 個) だけが読む。LIGHT_BIN_LIGHTS・LIGHT_MAX_COUNT・LIGHT_CULL_MODE を変えた時に作り直すのはこの 23 個 (前は 53 個全部)。VOXEL_VOLUME は `lib/common/voxel_space.glsl` の `VOXEL_SIZE` が全プログラムに入るので、まだ全部作り直しになる
 - 例外: `analog_smear.glsl` は設定を `defined ANALOG && defined ANALOG_SMEAR` だけで見て宣言を入れるかを決める (値は本文に残さない)。ANALOG が OFF の final に SSBO 6 の宣言を入れず、本文を変えないため
 - ブロックの途中の配列 (`albedo`, `lights`, `binCount`, `entityAcc`, `groupBounds`, `clusterBounds`) は固定長のまま。合わせても 1 プログラム 0.4 秒程度で、並べ替えるとレイアウトが変わるので動かしていない
+- 大きな途中の配列は、使うプログラムだけが宣言し、ほかのプログラムは後ろのメンバーに `layout(offset)` を付けて同じ番地に置く。SSBO 3 の `causticTiles` (TILES 1024 で約 400 万要素) は本体の先頭で `SSBO_LIGHT_BINS_TILES` を定義したプログラムだけが宣言する。番地は宣言しない側も `lib/buffers/light_bins.glsl` の `LIGHT_BINS_*_OFFSET` の式で同じになる (`equiv_check.py --layout`)。固定長の配列は使わなくても要素数に比例してリンクが伸び (GTX 1070 の小さな compute で 400 万要素の宣言 1 つ 0.14 秒、Ray の gbuffers・影では 1 本 2〜7 秒)、`layout(offset)` で飛ばすと消える。大きさなしの `binLights[]` の後ろへ移す形は、タイルを使う重い 3 本のリンクが数十倍になったので採らない
 
 | binding | 名前 (アクセサ) | ファイル | サイズ | 内容 | 書くプログラム (`SSBO_<名前>_WRITE`) |
 |---|---|---|---|---|---|

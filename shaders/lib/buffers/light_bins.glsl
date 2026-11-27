@@ -162,6 +162,41 @@ const int WATER_COLUMN_SIDE = 2 * WATER_LIGHT_REFRACTION_RANGE;
 const int WATER_COLUMN_COUNT = WATER_COLUMN_SIDE * WATER_COLUMN_SIDE;
 #endif
 
+/*
+ * causticTiles (TILES 1024 で約 400 万要素) は、タイルを読み書きするプログラム (SSBO_LIGHT_BINS_TILES を定義) だけが宣言する
+ * NVIDIA のリンクは使わない固定長の配列も要素数に比例して時間がかかるため。宣言しないプログラムは後ろのメンバーの位置を layout(offset) で同じ番地に置く
+ */
+#ifdef SSBO_LIGHT_BINS_TILES
+#define LIGHT_BINS_AT(bytes)
+#else
+#define LIGHT_BINS_AT(bytes) layout(offset = bytes)
+#ifdef CAUSTIC_TRANSMISSION
+const int LIGHT_BINS_SPRITE_OFFSET = 4 * (LIGHT_BINS_ALLOC + ENTITY_ACC_UINTS + REFLECTOR_NEAR_ALLOC + GLASS_CAUSTIC_LIST_ALLOC + REFLECTOR_CAUSTIC_UINTS + GLASS_CAUSTIC_UINTS);
+#else
+const int LIGHT_BINS_SPRITE_OFFSET = 4 * (LIGHT_BINS_ALLOC + ENTITY_ACC_UINTS + REFLECTOR_NEAR_ALLOC + REFLECTOR_CAUSTIC_LIST_ALLOC + REFLECTOR_CAUSTIC_UINTS);
+#endif
+#ifdef GLASS_CAUSTIC_SPRITE
+const int LIGHT_BINS_WATER_REFLECT_OFFSET = LIGHT_BINS_SPRITE_OFFSET + 4 * (GLASS_SPRITE_TYPES + GLASS_SPRITE_AREA * GLASS_SPRITE_TYPES);
+#else
+const int LIGHT_BINS_WATER_REFLECT_OFFSET = LIGHT_BINS_SPRITE_OFFSET;
+#endif
+#ifdef WATER_REFLECT
+const int LIGHT_BINS_WATER_TRANSMIT_OFFSET = LIGHT_BINS_WATER_REFLECT_OFFSET + 4 * WATER_REFLECT_LIST_ALLOC;
+#else
+const int LIGHT_BINS_WATER_TRANSMIT_OFFSET = LIGHT_BINS_WATER_REFLECT_OFFSET;
+#endif
+#ifdef WATER_TRANSMIT_LAMPS
+const int LIGHT_BINS_COLUMNS_OFFSET = LIGHT_BINS_WATER_TRANSMIT_OFFSET + 4 * WATER_TRANSMIT_LIST_ALLOC;
+#else
+const int LIGHT_BINS_COLUMNS_OFFSET = LIGHT_BINS_WATER_TRANSMIT_OFFSET;
+#endif
+#ifdef WATER_LIGHT_COLUMNS
+const int LIGHT_BINS_LIGHTS_OFFSET = LIGHT_BINS_COLUMNS_OFFSET + 4 * (2 + 4 * WATER_COLUMN_COUNT);
+#else
+const int LIGHT_BINS_LIGHTS_OFFSET = LIGHT_BINS_COLUMNS_OFFSET;
+#endif
+#endif
+
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     uint binCount[LIGHT_BINS_ALLOC]; // 登録しようとした数 (容量超過を含む)
     // エンティティ光源の蓄積表。begin でクリア -> shadow / gbuffers で蓄積 -> deferred で読む
@@ -171,30 +206,34 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     // 反射体のコースティクスの一覧とタイル (REFLECTOR_LIGHT)。begin で見出しとタイルをクリア -> deferred が一覧 -> deferred_c / deferred9_a が積む -> deferred30 などが読む
 #ifdef CAUSTIC_TRANSMISSION
     uint causticList[GLASS_CAUSTIC_LIST_ALLOC];
+#ifdef SSBO_LIGHT_BINS_TILES
     uint causticTiles[REFLECTOR_CAUSTIC_UINTS + GLASS_CAUSTIC_UINTS];
+#endif
 #else
     uint causticList[REFLECTOR_CAUSTIC_LIST_ALLOC];
+#ifdef SSBO_LIGHT_BINS_TILES
     uint causticTiles[REFLECTOR_CAUSTIC_UINTS];
+#endif
 #endif
 #ifdef GLASS_CAUSTIC_SPRITE
     // 影マップで捨てる中のテクセルも含め、反射と透過で使うテクスチャの傾きは影の頂点で記録する
-    uint glassSpriteScale[GLASS_SPRITE_TYPES];
+    LIGHT_BINS_AT(LIGHT_BINS_SPRITE_OFFSET) uint glassSpriteScale[GLASS_SPRITE_TYPES];
     uint glassSprite[GLASS_SPRITE_AREA * GLASS_SPRITE_TYPES];
 #endif
 #ifdef WATER_REFLECT
-    uint waterReflectList[WATER_REFLECT_LIST_ALLOC];
+    LIGHT_BINS_AT(LIGHT_BINS_WATER_REFLECT_OFFSET) uint waterReflectList[WATER_REFLECT_LIST_ALLOC];
 #endif
 #ifdef WATER_TRANSMIT_LAMPS
-    uint waterTransmitList[WATER_TRANSMIT_LIST_ALLOC];
+    LIGHT_BINS_AT(LIGHT_BINS_WATER_TRANSMIT_OFFSET) uint waterTransmitList[WATER_TRANSMIT_LIST_ALLOC];
 #endif
 #ifdef WATER_LIGHT_COLUMNS
-    uint waterColumnTop[2];
+    LIGHT_BINS_AT(LIGHT_BINS_COLUMNS_OFFSET) uint waterColumnTop[2];
     uint waterColumnSurface[2 * WATER_COLUMN_COUNT];
     uint waterColumnBottom[2 * WATER_COLUMN_COUNT];
 #endif
     // ビンの中身 (キー, lib/light/light_select.glsl)。下位 13 bit が globalLights.lights のインデックス
     // 細かい窓の外の光源 (VOXEL_FAR_RANGE) の表とビンも後ろに置く (lib/light/light_bins.glsl)
-    uint binLights[]; // 要素数: LIGHT_BIN_ARRAY_ALLOC
+    LIGHT_BINS_AT(LIGHT_BINS_LIGHTS_OFFSET) uint binLights[]; // 要素数: LIGHT_BIN_ARRAY_ALLOC
 } lightBins;
 
 #endif

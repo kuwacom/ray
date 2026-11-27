@@ -1,5 +1,6 @@
 /* deferred9_a / deferred9_b: 水面で反射・屈折した光を受け面のタイルへ積む */
 #define SSBO_LIGHT_BINS_WRITE
+#define SSBO_LIGHT_BINS_TILES
 #define TRACE_VOXEL_RAY_VISIBILITY
 #define CAUSTIC_WATER_WRITER
 #define WATER_REFLECT_SELECT_LAMPS

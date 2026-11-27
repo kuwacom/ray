@@ -14,6 +14,8 @@
  */
 // 手持ちは全画素で評価するため、曲率の小さい長い波の帯は省く
 #define WATER_LAMP_FOCUS_FIRST_LAYER 2
+// 反射体と透過のコースティクスのタイルを読む (lib/buffers/light_bins.glsl)
+#define SSBO_LIGHT_BINS_TILES
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/pre_exposure.glsl"

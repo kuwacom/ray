@@ -1,5 +1,6 @@
 // deferred8: 曲げた光と真っすぐの光の差だけを受け面へ積む。元の色付き影や枠の影は影マップ・直接光のレイに残す
 #define SSBO_LIGHT_BINS_WRITE
+#define SSBO_LIGHT_BINS_TILES
 #define TRACE_VOXEL_RAY_VISIBILITY
 #define GLASS_CAUSTIC_LAMP_WRITER
 //@include "/lib/buffers/light_bins.glsl"

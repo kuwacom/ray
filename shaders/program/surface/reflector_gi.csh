@@ -14,6 +14,8 @@
 #define IMG_BLOCKLIGHT_RAW
 #define GI_REFLECTOR_ENTITY_RAYS
 #define TRACE_REFLECTOR_GLASS_EDGE
+// 反射体のコースティクスのタイルを読む (lib/buffers/light_bins.glsl)
+#define SSBO_LIGHT_BINS_TILES
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/jitter.glsl"

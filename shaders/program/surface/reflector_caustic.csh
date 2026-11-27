@@ -10,6 +10,7 @@
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_LIGHT_BINS_WRITE
+#define SSBO_LIGHT_BINS_TILES
 #define TRACE_VOXEL_RAY_VISIBILITY
 #define TRACE_REFLECTOR_GLASS_EDGE
 #define CAUSTIC_REFLECTOR_WRITER

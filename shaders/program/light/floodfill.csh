@@ -9,6 +9,7 @@
 #define SSBO_FRAME_DATA_WRITE
 // 近くに反射体があるビンの印 (lib/light/reflector_near.glsl)
 #define SSBO_LIGHT_BINS_WRITE
+#define SSBO_LIGHT_BINS_TILES
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_VOXEL_BLOCK
 #define IMG_VOXEL_EMIT
