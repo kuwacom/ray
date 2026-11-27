@@ -202,7 +202,7 @@ void main() {
     }
     if (hasBeaconBeams()) refl += evalBeaconReflection(p, R, rayLen, dist);
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
-    if (fireworkLight.sparks != 0u && hasFireworkLight()) refl += fireworkSparksBefore(p, R, rayLen) * fireworkImageGain(F);
+    if (hasFireworkLight() && fireworkLight.sparkDraw.x != 0u) refl += fireworkSparksBefore(p, R, rayLen) * fireworkImageGain(F);
 #endif
     if (!any(greaterThan(refl, vec3(0.0)))) {
         imageStore(STORE_CLEAR_GLASS_SPECULAR, low, vec4(0.0));

@@ -18,7 +18,6 @@
 #define FOG_MEDIUM_ONCE
 // 透過先の照明は前のパスで屈折済み。最終合成の界面の鏡面・泡で点光源の光路まで解くと NVIDIA の最適化が打ち切られる
 #define WATER_LAMP_COMPOSITE_REUSE
-#define SSBO_SPARK_SCREEN
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/joint_bilateral.glsl"
 //@include "/lib/common/water_normal.glsl"
@@ -40,9 +39,6 @@
 //@include "/lib/common/pre_exposure.glsl"
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_shadow.glsl"
-#endif
-#ifdef FIREWORK_GLOW
-    //@include "/lib/surface/spark_screen.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -152,11 +148,6 @@
     #include "/lib/light/firework_light.glsl"
     #include "/lib/light/firework_shadow.glsl"
 #endif
-#ifdef FIREWORK_GLOW
-    #include "/lib/buffers/firework_light.glsl"
-    #include "/lib/buffers/surface_layers.glsl"
-    #include "/lib/surface/spark_screen.glsl"
-#endif
 // END GENERATED includes
 
 /* RENDERTARGETS: 0,14 */
@@ -166,7 +157,6 @@ layout(location = 1) out vec4 outTranslucentAlpha;
 
 const float GLASS_F0 = 0.04;
 const float THICK_TRANSLUCENT_REFRACTION = 0.02; // 氷・スライムの屈折の UV オフセット
-const float GLASS_TINT_STRENGTH = 0.65;        // 透過色の濃さ (1 で tints 表そのまま)
 
 void main() {
     fogMediumInit();
@@ -177,17 +167,6 @@ void main() {
     outTranslucentAlpha = vec4(translucent.a, 0.0, 0.0, 0.0);
     float d0 = texelFetch(depthtex0, texel, 0).r;
     float d1 = texelFetch(depthtex1, texel, 0).r;
-#ifdef FIREWORK_GLOW
-    vec3 sparkColor = vec3(0.0);
-    bool sparkBehind = false;
-    if (fireworkLight.sparks != 0u) {
-        uint spark = readSparkScreen(texel);
-        if (spark != 0u) {
-            sparkColor = sparkRadiance(spark);
-            sparkBehind = d0 < d1 && sparkViewDepth(spark) > linearizeDepth(d0);
-        }
-    }
-#endif
     vec4 data = texelFetch(colortex5, texel, 0);
     vec3 nT;
     vec2 lmT;
@@ -230,9 +209,6 @@ void main() {
 #ifdef FIREWORK_GLOW
         // 光る粒 (lib/surface/particle_glow.glsl) の白を超えた分も渡す。遠くの数画素の火花が TAA の箱で潰れない (照らされる半透明はほとんど白を超えない)
         sparkle += luminance(sparkleExcess(translucent.rgb, getExposure()));
-        if (sparkBehind) sparkColor *= 1.0 - translucent.a;
-        result += sparkColor;
-        sparkle += luminance(sparkleExcess(sparkColor, getExposure()));
 #endif
         if (armor) {
             // 金属・宝石の装備: 前方で照らした色に、不透明の金属と同じ 反射 x 重み を足す (重みは colortex15 の rgb、gbuffers_translucent.fsh)
@@ -341,9 +317,6 @@ void main() {
             vec3 ext = waterExtinction();
             vec3 T = exp(-ext * pathLen);
             behindExcess *= luminance(T);
-#ifdef FIREWORK_GLOW
-            if (sparkBehind) sparkColor *= T;
-#endif
             float muView = dot(refrDir, refrDir) > 0.5 ? saturate(-refrDir.y) : saturate(V.y);
             behind = behind * T + waterInscatter(lmT.y, sunVis, lights.block + handIrradiance(lights, vec3(0.0, 1.0, 0.0)), muView, pathLen);
         }
@@ -389,9 +362,6 @@ void main() {
 #endif
         color = behind * (1.0 - F) + refl * F;
         sparkleLum = behindExcess * (1.0 - F);
-#ifdef FIREWORK_GLOW
-        if (sparkBehind) sparkColor *= 1.0 - F;
-#endif
         if (below) {
             /*
              * 水中から見た水面は gbuffers_water が colortex4 の水面の奥の分を F だけ消して a に F を足してある
@@ -441,7 +411,7 @@ void main() {
             if (fireworkLit) {
                 float gain = SPECULAR_BLOCK_STRENGTH;
     #if REFLECTIONS > 0 && defined FIREWORK_GLOW
-                if (!side && fireworkLight.sparks != 0u) gain *= mix(1.0, FIREWORK_MIRROR_LOBE_SCALE, lod.mirror);
+                if (!side && fireworkLight.sparkDraw.x != 0u) gain *= mix(1.0, FIREWORK_MIRROR_LOBE_SCALE, lod.mirror);
     #endif
                 spec += dielectricSpecular(N, V, WATER_F0, lightAlpha, firework, 1.0, 1.0, !side) * gain;
             }
@@ -532,31 +502,20 @@ void main() {
 #ifdef FIREWORK_LIGHT
         if (fireworkLit) {
             float gain = SPECULAR_BLOCK_STRENGTH;
-    #if REFLECTIONS > 0 && defined FIREWORK_GLOW
-            if (roughness < MIRROR_ROUGHNESS && fireworkLight.sparks != 0u) gain *= FIREWORK_MIRROR_LOBE_SCALE;
+    #if RAY_BLOCK_REFLECTIONS > 0 && defined FIREWORK_GLOW
+            if (roughness < MIRROR_ROUGHNESS && fireworkLight.sparkDraw.x != 0u) gain *= FIREWORK_MIRROR_LOBE_SCALE;
     #endif
             spec += dielectricSpecular(N, V, GLASS_F0, glassAlpha, firework, 1.0, 1.0, false) * gain;
         }
 #endif
         color = behind * transmit * (1.0 - F) + translucent.rgb * (1.0 - F) + spec;
         float glassSparkle = luminance(sparkleExcess(spec, getExposure())) + behindExcess * luminance(transmit) * (1.0 - F);
-#ifdef FIREWORK_GLOW
-        // 色付きガラスは奥の火花だけを染め、手前の火花はそのまま残す
-        if (sparkBehind) sparkColor *= transmit * (1.0 - F);
-        color += sparkColor;
-        glassSparkle += luminance(sparkleExcess(sparkColor, getExposure()));
-#endif
         outColor = vec4(hdrToStore(color), 1.0 + saturate(glassSparkle / max(luminance(color), 1e-6)));
         return;
     }
 
     // 水の上に重なった物 (WATER_TEXTURE の水テクスチャ・パーティクル・雨) を重ねる
     vec3 result = color * (1.0 - translucent.a) + translucent.rgb;
-    sparkleLum *= 1.0 - translucent.a;
-#ifdef FIREWORK_GLOW
-    result += sparkColor;
-    sparkleLum += luminance(sparkleExcess(sparkColor, getExposure()));
-#endif
-    float sparkleShare = saturate(sparkleLum / max(luminance(result), 1e-6));
+    float sparkleShare = saturate(sparkleLum * (1.0 - translucent.a) / max(luminance(result), 1e-6));
     outColor = vec4(hdrToStore(result), 1.0 + sparkleShare);
 }

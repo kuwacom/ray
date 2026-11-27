@@ -1,11 +1,7 @@
 #define SSBO_CLEAR_GLASS
-#define SSBO_SPARK_SCREEN
 #define SSBO_SURFACE_LAYERS_WRITE
 //@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/common/transforms.glsl"
-#ifdef FIREWORK_GLOW
-    //@include "/lib/surface/spark_screen.glsl"
-#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -32,12 +28,6 @@
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/buffers/clear_glass.glsl"
-#ifdef FIREWORK_GLOW
-    #include "/lib/buffers/firework_light.glsl"
-    #include "/lib/buffers/frame_data.glsl"
-    #include "/lib/common/exposure.glsl"
-    #include "/lib/surface/spark_screen.glsl"
-#endif
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -45,11 +35,7 @@ const vec2 workGroupsRender = vec2(1.0, 1.0);
 
 void main() {
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
 #if RAY_BLOCK_REFLECTIONS >= 2
-    surfaceLayers.pixels[clearGlassIndex(texel)] = 0u;
-#endif
-#ifdef FIREWORK_GLOW
-    if (fireworkLight.prevSparks != 0u) surfaceLayers.pixels[sparkScreenIndex(texel)] = 0u;
+    if (all(lessThan(texel, ivec2(viewSize())))) surfaceLayers.pixels[clearGlassIndex(texel)] = 0u;
 #endif
 }

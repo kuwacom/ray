@@ -246,8 +246,9 @@ void main() {
         updateFireworkLight();
 #endif
 #ifdef FIREWORK_GLOW
-        fireworkLight.prevSparks = fireworkLight.sparks;
-        fireworkLight.sparks = 0u;
+        uvec2 groups = sparkScreenGroups(uvec2(viewSize()));
+        bool prevSparks = fireworkLight.sparkDraw.x != 0u;
+        fireworkLight.sparkDraw = uvec4(0u, groups.y, 1u, uint(prevSparks));
 #endif
 #ifdef PRE_EXPOSURE_ACTIVE
         // 1 フレームの中で変えないよう、どのパスより前のここで決める。前のフレームの P は履歴を戻すのに使う

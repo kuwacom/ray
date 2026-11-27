@@ -156,7 +156,7 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
     vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass && !water, waterTop, dither);
 #endif
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
-    bool firework = !water && fireworkLight.sparks != 0u && hasFireworkLight();
+    bool firework = !water && hasFireworkLight() && fireworkLight.sparkDraw.x != 0u;
 #else
     const bool firework = false;
 #endif

@@ -592,9 +592,9 @@ void main() {
         if (plant) color += evalDiffuseIrradiance(m, firework.irradiance * PLANT_LIGHT_NDOTL);
         else {
             float gain = SPECULAR_BLOCK_STRENGTH;
-    #if REFLECTIONS > 0 && defined FIREWORK_GLOW
+    #if RAY_BLOCK_REFLECTIONS > 0 && defined FIREWORK_GLOW
             // 今フレームの半透明の粒は deferred30 の後に来るので、光源を作ったフレームの印を読む
-            if (!hand && m.perceptualRoughness < MIRROR_ROUGHNESS && fireworkLight.prevSparks != 0u) gain *= FIREWORK_MIRROR_LOBE_SCALE;
+            if (!hand && m.perceptualRoughness < MIRROR_ROUGHNESS && fireworkLight.sparkDraw.w != 0u) gain *= FIREWORK_MIRROR_LOBE_SCALE;
     #endif
             color += directLight(m, g.normal, V, firework, puddleVar, 1.0, 1.0, gain, specSum);
         }

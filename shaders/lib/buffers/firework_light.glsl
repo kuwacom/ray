@@ -16,13 +16,15 @@
 
 // 蓄積の固定小数点の和: 粒の数, 重みの和, 位置 x 重み (xyz), 線形の色 x 重み (rgb)
 const int FIREWORK_ACC_COUNT = 8;
+const uint SPARK_SCREEN_LOCAL_SIZE = 8u; // composite20_a
+
+uvec2 sparkScreenGroups(uvec2 size) { return (size + (SPARK_SCREEN_LOCAL_SIZE - 1u)) / SPARK_SCREEN_LOCAL_SIZE; }
 
 layout(std430, binding = 5) SSBO_FIREWORK_LIGHT_ACCESS buffer FireworkLightBuffer {
     vec4 posRadius;  // xyz = player 空間の位置 (今フレーム), w = 光の広がりの半径 (0 = 光っていない)
     vec4 intensity;  // rgb = 放射強度 (照度 = rgb x NdotL / (距離^2 + 半径^2)), a = 予備
     int acc[FIREWORK_ACC_COUNT];
-    uint sparks;       // このフレームに自己発光する半透明の粒が投入されたか
-    uint prevSparks;   // 前フレームの粒の画面層をクリアするか
+    uvec4 sparkDraw;   // バイト 64: xyz は間接 dispatch、w は前フレームに粒があったか
 } fireworkLight;
 
 #endif

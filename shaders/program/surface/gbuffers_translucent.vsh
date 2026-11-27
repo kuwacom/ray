@@ -176,7 +176,7 @@ void main() {
         if ((gl_VertexID & 3) == 0) fireworkAccAdd(viewToPlayer(viewPos), srgbToLinear(gl_Color.rgb), gl_Color.a);
     #endif
     #ifdef FIREWORK_GLOW
-        if ((gl_VertexID & 3) == 0) atomicOr(fireworkLight.sparks, 1u);
+        if ((gl_VertexID & 3) == 0) atomicMax(fireworkLight.sparkDraw.x, sparkScreenGroups(uvec2(viewSize())).x);
         viewPos = expandParticleCorner(viewPos, glowCorner);
         glowGain = max(particleTwinkle(viewToPlayer(viewPos) + cameraPosition), 1e-3);
     #endif

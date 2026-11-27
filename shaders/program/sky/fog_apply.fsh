@@ -7,7 +7,6 @@
  * sky モジュール (lib/sky)
  */
 #define SSBO_CLEAR_GLASS
-#define SSBO_SPARK_SCREEN
 //@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
@@ -25,9 +24,6 @@
 //@include "/lib/common/pre_exposure.glsl"
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_light.glsl"
-#endif
-#ifdef FIREWORK_GLOW
-    //@include "/lib/surface/spark_screen.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -123,10 +119,6 @@
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
 #endif
-#ifdef FIREWORK_GLOW
-    #include "/lib/buffers/firework_light.glsl"
-    #include "/lib/surface/spark_screen.glsl"
-#endif
 // END GENERATED includes
 
 in vec2 texcoord;
@@ -136,7 +128,6 @@ layout(location = 0) out vec4 outColor;
 
 // アップサンプルの深度の重み (相対深度差に対する鋭さ)
 const float VL_UPSAMPLE_DEPTH_SHARPNESS = 20.0;
-const float BLINDNESS_CLEAR_DIST = 2.0;
 const float WATER_BORDER_FOG = 0.25; // 水面に掛ける描画距離端のフォグの割合
 /*
  * 水中の内散乱の倍率。単散乱そのままだと水面近くの水が空の光で明るく光り、水面越しの空・地形との差が無い
@@ -248,13 +239,6 @@ void main() {
             color += clearSpec.rgb;
             if (!lavaGlow) sparkle += luminance(sparkleExcess(clearSpec.rgb, getExposure()));
         }
-    }
-#endif
-#ifdef FIREWORK_GLOW
-    if (fireworkLight.sparks != 0u) {
-        uint spark = readSparkScreen(texel);
-        // 粒は depthtex0 を書かなくなったため、空や遠い壁の距離で手前の火花にフォグを掛けない
-        if (spark != 0u) depth = min(depth, viewToScreen(vec3(0.0, 0.0, -sparkViewDepth(spark))).z);
     }
 #endif
     bool isSky = depth >= 1.0;
