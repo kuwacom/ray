@@ -1,4 +1,5 @@
 #define SSBO_CLEAR_GLASS
+#define SSBO_SPARK_SCREEN
 #define IMG_BLOCKLIGHT_AUX
 #define TRACE_EMISSIVE_REFLECTION
 // SSR のある方式では画面外の非発光面を描かないので、水中を含む二次ヒットの照明をコンパイルにも入れない
@@ -10,7 +11,7 @@
 //@include "/lib/surface/reflection.glsl"
 //@include "/lib/sky/fog.glsl"
 //@include "/lib/sky/beacon_beam.glsl"
-#ifdef FIREWORK_LIGHT
+#if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     //@include "/lib/surface/firework_reflection.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -30,6 +31,7 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/buffers/surface_layers.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"
@@ -108,9 +110,10 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"
 #include "/lib/sky/beacon_beam.glsl"
-#ifdef FIREWORK_LIGHT
+#if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
+    #include "/lib/surface/spark_screen.glsl"
     #include "/lib/surface/firework_reflection.glsl"
 #endif
 // END GENERATED includes
@@ -129,7 +132,7 @@ void main() {
     // 枠に落ちた代表点を避ける。水や別の半透明面の後ろ側は合成しない
     for (int i = 0; i < 4; i++) {
         ivec2 coord = min(base + ivec2(i & 1, i >> 1), screen - 1);
-        uint candidate = clearGlass.surfaces[clearGlassIndex(coord)];
+        uint candidate = surfaceLayers.pixels[clearGlassIndex(coord)];
         if (candidate == 0u) continue;
         if (clearGlassDepth(candidate) >= texelFetch(depthtex0, coord, 0).r) continue;
         data = candidate;
@@ -198,11 +201,8 @@ void main() {
         refl *= 1.0 - smoothstep(CLEAR_GLASS_FADE_START, REFLECT_LIGHT_RECEIVER_RANGE, dist);
     }
     if (hasBeaconBeams()) refl += evalBeaconReflection(p, R, rayLen, dist);
-#ifdef FIREWORK_LIGHT
-    if (hasFireworkLight()) {
-        vec4 sparks = fireworkSparksBefore(p, R, rayLen);
-        refl = refl * (1.0 - sparks.a) + sparks.rgb;
-    }
+#if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
+    if (fireworkLight.sparks != 0u && hasFireworkLight()) refl += fireworkSparksBefore(p, R, rayLen);
 #endif
     if (!any(greaterThan(refl, vec3(0.0)))) {
         imageStore(STORE_CLEAR_GLASS_SPECULAR, low, vec4(0.0));

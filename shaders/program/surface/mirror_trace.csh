@@ -4,6 +4,7 @@
  */
 #define IMG_GI_RAW
 #define IMG_BLOCKLIGHT_AUX
+#define SSBO_SPARK_SCREEN
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/water_normal.glsl"
@@ -14,7 +15,7 @@
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/surface/lighting.glsl"
-#ifdef FIREWORK_LIGHT
+#if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     //@include "/lib/surface/firework_reflection.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -111,9 +112,11 @@
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/surface/reflection.glsl"
-#ifdef FIREWORK_LIGHT
+#if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
+    #include "/lib/buffers/surface_layers.glsl"
+    #include "/lib/surface/spark_screen.glsl"
     #include "/lib/surface/firework_reflection.glsl"
 #endif
 // END GENERATED includes
@@ -152,8 +155,8 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
 #else
     vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass && !water, waterTop, dither);
 #endif
-#ifdef FIREWORK_LIGHT
-    bool firework = !water && hasFireworkLight();
+#if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
+    bool firework = !water && fireworkLight.sparks != 0u && hasFireworkLight();
 #else
     const bool firework = false;
 #endif
@@ -196,11 +199,8 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
         mirror = vec4(radiance, 1.0) * hit.z;
     }
     if (beam) mirror.rgb += evalBeaconReflection(playerPos, R, len, dist);
-#ifdef FIREWORK_LIGHT
-    if (firework) {
-        vec4 sparks = fireworkSparksBefore(playerPos, R, len);
-        mirror = mirror * (1.0 - sparks.a) + sparks;
-    }
+#if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
+    if (firework) mirror.rgb += fireworkSparksBefore(playerPos, R, len);
 #endif
     return mirror;
 }

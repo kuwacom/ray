@@ -7,6 +7,7 @@
  * sky モジュール (lib/sky)
  */
 #define SSBO_CLEAR_GLASS
+#define SSBO_SPARK_SCREEN
 //@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
@@ -25,6 +26,9 @@
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_light.glsl"
 #endif
+#ifdef FIREWORK_GLOW
+    //@include "/lib/surface/spark_screen.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -42,6 +46,7 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/buffers/surface_layers.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"
@@ -117,6 +122,10 @@
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
+#endif
+#ifdef FIREWORK_GLOW
+    #include "/lib/buffers/firework_light.glsl"
+    #include "/lib/surface/spark_screen.glsl"
 #endif
 // END GENERATED includes
 
@@ -230,7 +239,7 @@ void main() {
     float depth = texelFetch(depthtex0, texel, 0).r;
 #if RAY_BLOCK_REFLECTIONS >= 2
     // 水・ガラスの重い合成 (composite2) に重ねる分を入れると Iris の本文でリンクが長くなる
-    uint glassData = clearGlass.surfaces[clearGlassIndex(texel)];
+    uint glassData = surfaceLayers.pixels[clearGlassIndex(texel)];
     if (glassData != 0u && clearGlassDepth(glassData) < depth) {
         vec4 clearSpec = hdrFromStore(texelFetch(TEX_CLEAR_GLASS_SPECULAR, texel / 2, 0));
         float z = linearizeDepth(clearGlassDepth(glassData));
@@ -239,6 +248,13 @@ void main() {
             color += clearSpec.rgb;
             if (!lavaGlow) sparkle += luminance(sparkleExcess(clearSpec.rgb, getExposure()));
         }
+    }
+#endif
+#ifdef FIREWORK_GLOW
+    if (fireworkLight.sparks != 0u) {
+        uint spark = readSparkScreen(texel);
+        // 粒は depthtex0 を書かなくなったため、空や遠い壁の距離で手前の火花にフォグを掛けない
+        if (spark != 0u) depth = min(depth, viewToScreen(vec3(0.0, 0.0, -sparkViewDepth(spark))).z);
     }
 #endif
     bool isSky = depth >= 1.0;

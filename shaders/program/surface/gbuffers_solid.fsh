@@ -6,7 +6,7 @@
  */
 #ifdef GBUF_TERRAIN
     #define SSBO_CLEAR_GLASS
-    #define SSBO_CLEAR_GLASS_WRITE
+    #define SSBO_SURFACE_LAYERS_WRITE
 #endif
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/clear_glass.glsl"
@@ -48,6 +48,7 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/transforms.glsl"
+#include "/lib/buffers/surface_layers.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"

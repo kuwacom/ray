@@ -3,26 +3,13 @@
 
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/transforms.glsl"
+//@include "/lib/buffers/surface_layers.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
 
 #if defined SSBO_CLEAR_GLASS && RAY_BLOCK_REFLECTIONS >= 2
 // シャッターの完成画像がある時は、その永続領域の後ろに毎フレームの窓の深度を置く
-#ifdef SSBO_CLEAR_GLASS_WRITE
-layout(std430, binding = 8) coherent buffer ClearGlassBuffer {
-#else
-layout(std430, binding = 8) readonly buffer ClearGlassBuffer {
-#endif
-    uint surfaces[];
-} clearGlass;
-
-int clearGlassIndex(ivec2 texel) {
-    int index = texel.y * int(viewWidth) + texel.x;
-#if defined SHUTTER && SHUTTER_MODE == 1
-    index += 2 * int(viewWidth) * int(viewHeight);
-#endif
-    return index;
-}
+int clearGlassIndex(ivec2 texel) { return surfaceLayerIndex(texel, 0); }
 
 // atomicMax で描画順によらず一番手前を取るため、上位 24 bit を逆順の深度にする
 const float CLEAR_GLASS_DEPTH_MAX = 16777215.0;
@@ -36,11 +23,11 @@ uint encodeClearGlass(float depth, vec3 normal, vec2 lightmap) {
     return (uint((1.0 - depth) * CLEAR_GLASS_DEPTH_MAX) << 8u) | (sky << 4u) | (face << 1u) | lit;
 }
 
-#ifdef SSBO_CLEAR_GLASS_WRITE
+#ifdef SSBO_SURFACE_LAYERS_WRITE
 void recordClearGlass(ivec2 texel, float depth, int id, vec3 viewPos, vec3 normal, vec2 lightmap) {
     if ((isGlassBlock(id) || isGlassPaneBlock(id)) && length(viewPos) < REFLECT_LIGHT_RECEIVER_RANGE
             && dot(normal, viewToPlayerDir(viewPos)) < 0.0) {
-        atomicMax(clearGlass.surfaces[clearGlassIndex(texel)], encodeClearGlass(depth, normal, lightmap));
+        atomicMax(surfaceLayers.pixels[clearGlassIndex(texel)], encodeClearGlass(depth, normal, lightmap));
     }
 }
 #endif

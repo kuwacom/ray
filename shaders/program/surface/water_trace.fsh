@@ -19,6 +19,7 @@
 #define IMG_GI_RAW
 #define IMG_BLOCKLIGHT_RAW
 #define WATER_VOXEL_FACE_READ
+#define SSBO_SPARK_SCREEN
 //@include "/lib/common/common.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -36,6 +37,9 @@
 //@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/sky/beacon_beam_shape.glsl"
+#if REFLECTIONS > 0 && defined FIREWORK_LIGHT && defined FIREWORK_GLOW
+    //@include "/lib/surface/firework_reflection.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -139,6 +143,13 @@
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"
+#if REFLECTIONS > 0 && defined FIREWORK_LIGHT && defined FIREWORK_GLOW
+    #include "/lib/buffers/firework_light.glsl"
+    #include "/lib/light/firework_light.glsl"
+    #include "/lib/buffers/surface_layers.glsl"
+    #include "/lib/surface/spark_screen.glsl"
+    #include "/lib/surface/firework_reflection.glsl"
+#endif
 // END GENERATED includes
 
 /* RENDERTARGETS: 14,4 */
@@ -574,6 +585,12 @@ void main() {
         if (selfT >= 0.0 && selfMirror && selfT < hitLen) {
             outMirror = vec4(selfColor, 1.0);
             hitLen = selfT;
+        }
+    #endif
+    #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
+        if (!below && !side && fireworkLight.sparks != 0u && hasFireworkLight()) {
+            // 背景の当たりより近い火花は背景に消されず、水面の鏡面の像に残る
+            outMirror.rgb += fireworkSparksBefore(surfPlayer, R0, hitLen) * mirrorW;
         }
     #endif
     }

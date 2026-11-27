@@ -1,7 +1,8 @@
 /*
  * 花火の一時的な点光源 (light モジュール)
  * 光るパーティクル (バニラがライトマップ最大で描く自己発光の粒。花火の火花が大半) の平均の位置と色から点光源を 1 つ作る
- *   1. gbuffers_particles_translucent の頂点が 4 頂点に 1 回 fireworkAccAdd で位置と色を足す (画面内の粒だけ)
+ *   1. gbuffers_particles_translucent の頂点が 4 頂点に 1 回 fireworkAccAdd で位置と色を足す
+ *      GPU に来た粒は画面外にクリップされても加算する。MC 26.1 はその前に CPU 側で粒を視錐台カリングするため、投入されない花火は取得できない
  *   2. 次のフレームの begin が updateFireworkLight で平均を取り、粒の数に応じた強さの光にして置く
  *   3. 光源としての花火 (evalFireworkLight) を deferred30 が地面・壁の拡散と鏡面、composite2 が水・ガラスの鏡面と水の内散乱に、
  *      composite19 が空気と霧の内散乱 (evalFireworkGlow) に足す
