@@ -288,49 +288,116 @@ vec3 waterParallax(WaterSea sea, WaterLod lod, vec3 worldPos, vec3 viewDir) {
 }
 
 /*
- * 水底のコースティクス (集光率)。receiverWorld: 受け面のワールド座標, depth: 光の方向に測った水面までの距離, L: 光源方向
- * 水面上の 3 点で屈折した光が水底でどれだけ広がるか (面積比) を求める。平らな水面なら厳密に 1
- * 最大の層 (波長 8 ブロック以上) は浅い水底ではほとんど集光しないので、2 番目から最小の手前までの 3 層を使う
+ * 水底のコースティクス (集光率, 色ごと)。receiverWorld: 受け面のワールド座標, depth: 光の方向に測った水面までの距離, L: 光源方向,
+ * Lw: 平らな水面で屈折した光の向き, waterDepth: 鉛直の水深, footprint: 受け面の画素の大きさ (ブロック。0 は見積もらない)
+ * detailed: 画面の面の 1 点 (true) か、光芒・二次の当たりの安い版 (false)
+ *
+ * 水面の 3 点で屈折した光が水底でどれだけ広がるか (面積比 J) の逆数。平らな水面なら厳密に 1
+ * 詳しい版は、受け点へ届く光の出どころ (水面の点) を 1 回の不動点の反復で探してから J を測る。真上の点の J を受け点に置くと
+ * 曲がりの大きい所がそのまま明るい斑になるだけで、実写の細く鋭い線の網目にならない (光が寄った先に明るさを置くと線に縮む)
  */
 const float CAUSTICS_EPS = 0.06;
-const float CAUSTICS_MAX = 5.0;
+const float CAUSTICS_MAX = 12.0;
+/*
+ * 層の網目が崩れる深さ (層の焦点の深さに対する倍率)。波長 λ・傾き s の波は水深 λ / (1.6 s) (水の屈折で曲がる割合 1 - 1/n = 0.25 の
+ * レンズの焦点) 前後で線が最も鋭くなり、それより深いといくつもの線が重なって細かく乱れる。乱れた網目は実写では太陽の円盤と水の散乱で
+ * ならされて見えないので、深さに合わせて層の傾きを弱める (浅い水底は短い波の細かい網目、深い水底は長い波の大きな網目になる)
+ */
+const float CAUSTICS_LAYER_DEPTH = 1.3;
+const float CAUSTICS_FOCUS = 1.6;
+// 層を消す画素の大きさ (層の波長に対する割合)
+const vec2 CAUSTICS_LOD = vec2(0.03, 0.12);
+/*
+ * 1/J の頭打ち (無次元)。網目の線の幅は太陽の円盤 (水の中で 0.4 度) で水深に比例して広がり、線の明るさの山はその分低くなる
+ * x: 浅い所の下限 (画素の中の平均と露光の間の揺れ), y: 光の道のり 1 ブロックあたりの増え
+ */
+const vec2 CAUSTICS_BLUR = vec2(0.08, 0.03);
+/*
+ * 網目の分散の倍率。1/J の頭打ち (CAUSTICS_BLUR) は線の明るさの山を抑えるだけで線の幅を広げないので、色ごとの線のずれ
+ * (焦点の深さが 2.7% 違う) が頭打ちの中に埋もれて見えない。実写 (浅い砂底・プールの線の青と橙の縁) に合わせて広げる
+ */
+const float CAUSTICS_DISPERSION_GAIN = 3.0;
 
-float waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, float waterDepth) {
+// 詳しい版の層は 2 番目から最小まで (最小の層は浅い所の細かい網目)。安い版は最小を除く 3 層 (光芒は積分でならされる)
+const int CAUSTICS_FIRST_LAYER = 1;
+
+vec2 causticsSlope(vec2 p, float amp[WATER_LAYERS], int last, float t) {
+    vec4 sum = vec4(0.0);
+    for (int i = CAUSTICS_FIRST_LAYER; i < last; i++) {
+        if (amp[i] > 0.0) sum += waterLayer(p, i, amp[i], t);
+    }
+    return waterChoppy(sum).yz;
+}
+
+vec2 causticsHit(vec2 p, vec2 g, vec3 L, float eta, float vertical) {
+    vec3 r = refract(-L, normalize(vec3(-g.x, 1.0, -g.y)), 1.0 / eta);
+    return p + r.xz * (vertical / max(-r.y, 0.05));
+}
+
+vec3 waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, float waterDepth, float footprint, bool detailed) {
 #if defined WATER_CAUSTICS && defined WATER_WAVES && WATER_CAUSTICS_STRENGTH != 0
-    if (L.y <= 0.05) return 1.0;
+    if (L.y <= 0.05) return vec3(1.0);
     WaterSea sea = waterSeaState(1.0);
 #ifdef WATER_LIGHT_REFRACTION_SUN
     float vertical = waterDepth;
-    if (vertical <= 0.02) return 1.0;
+    if (vertical <= 0.02) return vec3(1.0);
     vec2 p0 = receiverWorld.xz + Lw.xz / Lw.y * vertical;
     float path = vertical / Lw.y;
 #else
-    if (depth <= 0.02) return 1.0;
+    if (depth <= 0.02) return vec3(1.0);
     float vertical = depth * L.y;
     vec2 p0 = receiverWorld.xz + L.xz / L.y * depth;
     float path = depth;
 #endif
-    vec2 hit[3];
-    for (int i = 0; i < 3; i++) {
-        vec2 p = p0 + (i == 1 ? vec2(CAUSTICS_EPS, 0.0) : (i == 2 ? vec2(0.0, CAUSTICS_EPS) : vec2(0.0)));
-        vec2 g = waterChoppy(waterWaveSum(sea, p, 1, WATER_LAYERS - 1, 0.0)).yz;
-#if WATER_CAUSTICS_STRENGTH != 100
-        g *= WATER_CAUSTICS_STRENGTH / 100.0;
-#endif
-        vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
-        vec3 r = refract(-L, n, 1.0 / WATER_IOR);
-        hit[i] = p + r.xz * (vertical / max(-r.y, 0.05));
+    int last = detailed ? WATER_LAYERS : WATER_LAYERS - 1;
+    for (int i = CAUSTICS_FIRST_LAYER; i < last; i++) {
+        float lambda = waterLayerTile(i) / WATER_BAND_CENTER;
+        float amp = sea.amp[i] * (WATER_CAUSTICS_STRENGTH / 100.0);
+        float focus = lambda / (CAUSTICS_FOCUS * max(amp, 1e-4));
+        // 網目の線が画素より細くなる層は消す (線の幅は波長の 1 割ほど。残すと遠くの水底が砂目にちらつく)
+        float resolved = 1.0 - smoothstep(CAUSTICS_LOD.x, CAUSTICS_LOD.y, footprint / lambda);
+        sea.amp[i] = amp * resolved / (1.0 + sqr(path / (CAUSTICS_LAYER_DEPTH * focus)));
     }
-    vec2 a = hit[1] - hit[0];
-    vec2 b = hit[2] - hit[0];
-    float area = abs(a.x * b.y - a.y * b.x);
-    // 平らな水面なら 3 点とも同じだけずれるので面積は eps^2 のまま (比は厳密に 1)
-    float ratio = (CAUSTICS_EPS * CAUSTICS_EPS) / max(area, 1e-6);
-    // 深いほど焦点がずれてぼやけるので浅い所だけ強く出す
-    float fade = exp(-path * 0.08);
-    return mix(1.0, min(ratio, CAUSTICS_MAX), fade);
+    float t = frameTimeCounter;
+    vec2 s = p0;
+    if (detailed) {
+        // 受け点へ届く光が出る水面の点 (平らな水面なら p0)
+        vec2 hit = causticsHit(p0, causticsSlope(p0, sea.amp, last, t), L, WATER_IOR, vertical);
+        vec2 flatHit = causticsHit(p0, vec2(0.0), L, WATER_IOR, vertical);
+        s = p0 - (hit - flatHit);
+    }
+    const float eps = CAUSTICS_EPS;
+    vec2 g0 = causticsSlope(s, sea.amp, last, t);
+    vec2 g1 = causticsSlope(s + vec2(eps, 0.0), sea.amp, last, t);
+    vec2 g2 = causticsSlope(s + vec2(0.0, eps), sea.amp, last, t);
+    float blur = CAUSTICS_BLUR.x + CAUSTICS_BLUR.y * path;
+    // 平らな水面で 1 になるよう、頭打ちの分を割り戻す
+    float norm = sqrt(1.0 + blur * blur);
+    vec3 J;
+#if WATER_DISPERSION > 0
+    vec3 eta = waterIorRgb(CAUSTICS_DISPERSION_GAIN);
+    for (int c = 0; c < 3; c++) {
+        if (!detailed && c != 1) continue;
 #else
-    return 1.0;
+    const vec3 eta = vec3(WATER_IOR);
+    for (int c = 1; c < 2; c++) {
+#endif
+        vec2 h0 = causticsHit(s, g0, L, eta[c], vertical);
+        vec2 a = causticsHit(s + vec2(eps, 0.0), g1, L, eta[c], vertical) - h0;
+        vec2 b = causticsHit(s + vec2(0.0, eps), g2, L, eta[c], vertical) - h0;
+        J[c] = (a.x * b.y - a.y * b.x) / (eps * eps);
+    }
+#if WATER_DISPERSION > 0
+    if (!detailed) J = J.ggg;
+#else
+    J = J.ggg;
+#endif
+    vec3 ratio = min(norm * inversesqrt(J * J + blur * blur), CAUSTICS_MAX);
+    // 水の散乱が網目をならす (濁った水ほど浅い所で消える)
+    float fade = exp(-path * waterScattering().g);
+    return mix(vec3(1.0), ratio, fade);
+#else
+    return vec3(1.0);
 #endif
 }
 

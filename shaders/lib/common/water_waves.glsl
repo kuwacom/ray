@@ -18,6 +18,13 @@ uniform sampler3D waterWaveTex;
 // カメラのバイオームが川 (waterRiver の宣言は uniforms.glsl)。海は distantOcean を使う
 
 const float WATER_IOR = 1.333;
+/*
+ * 波長ごとの屈折率 (656 nm, 546 nm, 405 nm)。分散の色を赤・緑・青の 3 つで代表させるので、赤と青は可視の両端に置く
+ * (網目の線や水中から見た窓の縁の色の外側は、両端の波長のずれで決まる)
+ */
+const vec3 WATER_IOR_SPECTRAL = vec3(1.3311, 1.3345, 1.3430);
+// 緑を WATER_IOR に合わせ、分散の幅を WATER_DISPERSION と gain 倍にした赤・緑・青の屈折率
+vec3 waterIorRgb(float gain) { return WATER_IOR + (WATER_IOR_SPECTRAL - WATER_IOR_SPECTRAL.g) * (gain * WATER_DISPERSION / 100.0); }
 const float WATER_GRAVITY = 9.81;
 // 横向きの面 (滝・流れの側面) には海のスペクトルを貼らず、側面専用の落ちる水の乱れ (waterFallNormal) を使う
 
