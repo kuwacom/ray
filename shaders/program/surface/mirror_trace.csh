@@ -11,6 +11,9 @@
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/material.glsl"
 //@include "/lib/surface/reflection.glsl"
+//@include "/lib/common/voxel_space.glsl"
+//@include "/lib/light/trace.glsl"
+//@include "/lib/surface/lighting.glsl"
 #ifdef FIREWORK_LIGHT
     //@include "/lib/surface/firework_reflection.glsl"
 #endif
@@ -115,7 +118,7 @@
 #endif
 // END GENERATED includes
 
-#if REFLECTIONS > 0
+#if REFLECTIONS > 0 || RAY_BLOCK_REFLECTIONS > 0
 layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);
 
@@ -143,7 +146,12 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
     float reach = mirrorTraceDistance();
     bool beam = hasBeaconBeams();
     if (water && !beaconMayReflect(playerPos, R, reach, dist)) return vec4(0.0);
+#if RAY_HAS_VOXEL_ONLY_REFLECTIONS
+    bool voxelMirror = water ? REFLECTIONS == 4 : RAY_BLOCK_REFLECTIONS == 4;
+    vec4 hit = voxelMirror ? vec4(0.0) : traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass && !water, waterTop, dither);
+#else
     vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass && !water, waterTop, dither);
+#endif
 #ifdef FIREWORK_LIGHT
     bool firework = !water && hasFireworkLight();
 #else
@@ -151,12 +159,21 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
 #endif
     float len = reach;
     vec4 mirror = vec4(0.0);
+#if RAY_HAS_VOXEL_ONLY_REFLECTIONS
+    // ビーコンや花火の形は解析的に描き、手前の遮りだけボクセルで決める
+    if (voxelMirror && (beam || firework)) {
+        vec3 origin = playerToVoxel(voxelRayOrigin(playerPos, Ng));
+        vec3 voxel, normalHit;
+        int blockHit;
+        if (traceVoxelRay(origin, R, reach, voxel, normalHit, blockHit)) len = distance(voxelToPlayer(voxel), playerPos);
+    }
+#endif
     if (hit.w > 0.5 && (glass || puddle || beam || firework)) {
         len = distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos);
     }
     if (hit.z > 0.0 && !water) {
         vec3 radiance = reflectionHitRadiance(hit.xy);
-#if REFLECTIONS >= 2
+#if RAY_BLOCK_REFLECTIONS >= 2
         if ((glass || puddle) && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
             bool placed = emissiveReflectionReceiver(dist, blockLm);
             bool dynamicLight = false;
@@ -194,7 +211,7 @@ const ivec3 workGroups = ivec3(1, 1, 1);
 #endif
 
 void main() {
-#if REFLECTIONS > 0
+#if REFLECTIONS > 0 || RAY_BLOCK_REFLECTIONS > 0
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
     float d0 = texelFetch(depthtex0, texel, 0).r;
@@ -204,10 +221,24 @@ void main() {
     int mat;
     decodeTranslucentData(texelFetch(colortex5, texel, 0), normal, lm, mat);
     bool front = d0 < d1 && !isHandDepth(d0) && isReflectiveTranslucent(mat);
+#if REFLECTIONS > 0
     bool water = front && mat == MAT_WATER;
+#else
+    const bool water = false;
+#endif
     if (water && !hasBeaconBeams()) return;
+#if RAY_BLOCK_REFLECTIONS > 0
+#if REFLECTIONS > 0
     bool glass = front && !water && translucentRoughness(mat) < MIRROR_ROUGHNESS;
     bool opaque = !water && d1 < 1.0 && !isHandDepth(d1);
+#else
+    bool glass = front && mat != MAT_WATER && translucentRoughness(mat) < MIRROR_ROUGHNESS;
+    bool opaque = !(front && mat == MAT_WATER) && d1 < 1.0 && !isHandDepth(d1);
+#endif
+#else
+    const bool glass = false;
+    const bool opaque = false;
+#endif
     vec2 pixel = vec2(texel) + 0.5;
     vec2 uv = pixel / viewSize();
     float dither = interleavedGradientNoise(pixel, frameCounter);
@@ -223,7 +254,7 @@ void main() {
             n = g.normal;
             ng = g.geoNormal;
             blockLm = g.lightmap.x;
-    #if REFLECTIONS >= 2
+    #if RAY_BLOCK_REFLECTIONS >= 2
             float pomShadow, wetness;
             readSurfaceExtra(texel, pomShadow, wetness);
             puddle = wetness >= 0.5;

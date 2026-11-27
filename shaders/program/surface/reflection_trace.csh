@@ -1,11 +1,11 @@
 /*
- * composite (compute): 反射 (SSR, REFLECTIONS=3 ではボクセル補完) を reflectionImg に書く
+ * composite (compute): 反射 (SSR・ボクセル補完・ボクセルのみ) を reflectionImg に書く
  * 対象は不透明の鏡面 (G バッファ) と水・ガラスの表面 (colortex5)
  * surface モジュール (lib/surface)
  *
  * 1. 反射方向: 鏡面に近い面は完全反射、それ以外は GGX の可視法線サンプリング (REFLECTIONS>=2)
  * 2. スクリーンスペースのレイマーチ (lib/surface/screen_trace.glsl) で deferred30 の結果 (colortex0) を拾う
- * 3. 外れたら REFLECTIONS=3 はボクセルのレイ (light モジュールの traceVoxelRay)、最後は空 (horizon 減衰 + スカイライト)
+ * 3. SSR の外れを補う方式かボクセルのみならボクセルのレイ (light モジュールの traceVoxelRay)、最後は空 (horizon 減衰 + スカイライト)
  * 4. ラフ反射は前フレームの面へ再投影して時間蓄積 (反射面の距離で無効な履歴を捨てる)
  * レイアウトは lib/surface/reflection.glsl
  */
@@ -156,7 +156,7 @@ const float REFLECTION_ALPHA_MIN = 0.12;     // 最も粗い面の時間蓄積�
  * (0.3-0.4) では半分の解像度の砂目が残った
  */
 const float WATER_REFLECTION_ALPHA = 0.12;
-#if REFLECTIONS == 1
+#if REFLECTIONS == 1 || RAY_BLOCK_REFLECTIONS == 1
     const float SSR_ROUGHNESS_LIMIT = 0.3;   // SSR のみの設定では粗い面は空のフォールバックで済ませる
 #else
     const float SSR_ROUGHNESS_LIMIT = SSR_MAX_ROUGHNESS;
@@ -171,6 +171,10 @@ void main() {
     ivec2 texel = low * 2 + lowResOffset(frameCounter);
 
     ReflectSurface s = getReflectSurface(texel);
+#if RAY_BLOCK_REFLECTIONS != REFLECTIONS
+    int reflectionMode = s.translucent && s.materialId == MAT_WATER ? REFLECTIONS : RAY_BLOCK_REFLECTIONS;
+    if (reflectionMode == 0) s.valid = false;
+#endif
     if (!s.valid) {
         imageStore(reflectionImg, low + region, vec4(0.0));
         return;
@@ -215,8 +219,12 @@ void main() {
         s.perceptualRoughness = waterReflectRoughness(waterSlopeVar);
     }
     bool waterRough = waterTop && s.perceptualRoughness >= MIRROR_ROUGHNESS;
-#if REFLECTIONS >= 2
+#if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
+#if RAY_BLOCK_REFLECTIONS != REFLECTIONS
+    if (reflectionMode >= 2 && s.perceptualRoughness >= MIRROR_ROUGHNESS) {
+#else
     if (s.perceptualRoughness >= MIRROR_ROUGHNESS) {
+#endif
         float a = max(s.perceptualRoughness * s.perceptualRoughness, MIN_ROUGHNESS);
         mat3 basis = tbnFromNormal(N);
         vec3 H = basis * sampleGgxVndf(V * basis, a, noise.xy);
@@ -245,28 +253,47 @@ void main() {
     bool skyMiss = false;
     // 反射の先までの距離 (反射の経路のフォグ)。空とボクセルの当たりは距離が分からないので描画距離とボクセルの探索距離の半分で代える
     float reflLen = fogRenderDistance();
-#if REFLECTIONS >= 2
+#if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
     bool emissive = false;
     bool dynamicEmissive = false;
     // 像の倍率 (emissiveImageGain) と、それを掛けた当たりだけ上げる粗い反射の明るさの上限
-    float imageGain = 1.0;
+    float imageGain = EMISSIVE_REFLECTION_STRENGTH;
     float clampGain = 1.0;
 #endif
 
+#if RAY_BLOCK_REFLECTIONS != REFLECTIONS
+    bool traced = s.perceptualRoughness < (reflectionMode == 1 ? SSR_ROUGHNESS_LIMIT : SSR_MAX_ROUGHNESS) || waterRough;
+#else
     bool traced = s.perceptualRoughness < SSR_ROUGHNESS_LIMIT || waterRough;
+#endif
     if (traced) {
         // 鏡面 (水・ガラス) と水面は遠くの島や岸も映るよう描画距離まで辿る
         bool mirror = s.perceptualRoughness < MIRROR_ROUGHNESS || waterRough;
         float mirrorDist = mirrorTraceDistance();
         float maxDist = mirror ? mirrorDist : SSR_MAX_DISTANCE;
+#if REFLECTIONS == 4 && RAY_BLOCK_REFLECTIONS == 4
+        const bool voxelOnly = true;
+        vec4 hit = vec4(0.0);
+#elif RAY_HAS_VOXEL_ONLY_REFLECTIONS
+        bool voxelOnly = reflectionMode == 4;
+        vec4 hit = voxelOnly ? vec4(0.0) : traceReflectionHit(s.viewPos, playerPos, Ng, R, dist, maxDist, !s.translucent, waterTop, noise.z);
+#else
         vec4 hit = traceReflectionHit(s.viewPos, playerPos, Ng, R, dist, maxDist, !s.translucent, waterTop, noise.z);
+#endif
         bool found = hit.w > 0.5;
         float edge = hit.z;
         float screenLen = found ? distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos) : maxDist;
-#if REFLECTIONS >= 2
+#if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
+#if RAY_BLOCK_REFLECTIONS != REFLECTIONS
+        if (reflectionMode >= 2 && dist < REFLECT_LIGHT_RECEIVER_RANGE && !underside) {
+#else
         if (dist < REFLECT_LIGHT_RECEIVER_RANGE && !underside) {
+#endif
             bool receiver = false;
             float blockLm = 0.0;
+#if RAY_BLOCK_REFLECTIONS == 4
+            bool dielectricImage = true;
+#endif
             if (s.translucent) {
                 blockLm = unpack2x8(texelFetch(colortex5, texel, 0).b).x;
                 receiver = waterTop || s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS || s.materialId == MAT_ICE;
@@ -274,15 +301,27 @@ void main() {
                 float pomShadow, puddle;
                 readSurfaceExtra(texel, pomShadow, puddle);
                 receiver = puddle >= 0.5;
+#if RAY_BLOCK_REFLECTIONS == 4
+                dielectricImage = receiver;
+                receiver = receiver || voxelOnly;
+#endif
                 if (receiver) blockLm = unpack2x8(texelFetch(colortex2, texel, 0).a).x;
             }
             emissive = receiver && emissiveReflectionReceiver(dist, blockLm);
             dynamicEmissive = receiver && dynamicReflectionAvailable();
             // 合成が掛ける F と同じ材質の屈折率 (水たまりは水)
             float ior = s.materialId == MAT_ICE ? ICE_IOR : s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS ? GLASS_IOR : WATER_IOR;
+#if RAY_BLOCK_REFLECTIONS == 4
+            if ((emissive || dynamicEmissive) && dielectricImage) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
+#else
             if (emissive || dynamicEmissive) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
+#endif
         }
-#if REFLECTIONS == 3
+#if RAY_BLOCK_REFLECTIONS != REFLECTIONS
+        bool shadeWorld = reflectionMode >= 3 && edge < 1.0;
+#elif REFLECTIONS == 4
+        const bool shadeWorld = true;
+#elif REFLECTIONS == 3
         // 画面端で SSR を薄める先は空ではなくボクセルのレイにする。空へ溶かすと洞窟 (スカイライト 0) では
         // 画面の端ほど反射が黒く抜け、屋外でも端に映る地形が空の色に化けていた
         bool shadeWorld = edge < 1.0;
@@ -295,13 +334,22 @@ void main() {
              * (下を向いた時の手前の水面) で空に化けて映り込みが消えた。向きが画面の中なら遠くは SSR が描画距離まで拾っている
              * 遠くを粗い刻みで探すと、山の頂きを薄くかすめる光線が刻みの間を抜け、映り込みが粒になった
              */
+#if RAY_HAS_VOXEL_ONLY_REFLECTIONS
+            float voxelDist = shadeWorld ? (mirror && R.y < VOXEL_FAR_MAX_SLOPE && (voxelOnly || !reflectDirOnScreen(R))
+                ? mirrorDist : VOXEL_REFLECTION_DISTANCE) : min(REFLECT_LIGHT_RANGE, screenLen + REFLECT_LIGHT_SSR_TOLERANCE);
+#else
             float voxelDist = shadeWorld ? (mirror && R.y < VOXEL_FAR_MAX_SLOPE && !reflectDirOnScreen(R)
                 ? mirrorDist : VOXEL_REFLECTION_DISTANCE) : min(REFLECT_LIGHT_RANGE, screenLen + REFLECT_LIGHT_SSR_TOLERANCE);
+#endif
             // voxelRayOrigin は幾何法線の主軸で固体セルから押し出す前提 (テクスチャ法線だと横の床セルへ押し出すことがある)
             vec3 origin = voxelRayOrigin(playerPos, Ng);
             float voxelLen;
             bool hitEmissive;
+#if RAY_HAS_VOXEL_ONLY_REFLECTIONS
+            vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, voxelOnly, emissive, dynamicEmissive, shadeWorld, imageGain, voxelLen, hitEmissive);
+#else
             vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, emissive, dynamicEmissive, shadeWorld, imageGain, voxelLen, hitEmissive);
+#endif
             if (v.a > 0.0) {
                 vec3 point = origin + R * voxelLen;
                 voxelLen = distance(point, playerPos);
@@ -320,7 +368,7 @@ void main() {
 #endif
         if (edge > 0.0) {
             vec3 screenRadiance = hdrFromStore(textureLod(colortex0, hit.xy, 0.0).rgb);
-#if REFLECTIONS >= 2
+#if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
             if (emissive || dynamicEmissive) {
                 float hitGain = emissiveScreenImageGain(ivec2(hit.xy * viewSize()), imageGain, screenLen, emissive, dynamicEmissive);
                 screenRadiance *= hitGain;
@@ -337,7 +385,11 @@ void main() {
             // 鏡の水面は composite2 が自分の画素の反射方向で空を引き直す (半分の解像度の隣の画素の空では、波の法線と
             // ずれた 2x2 のモザイクになり、中景の水面が白い砂目のつやの無い面に見えた)。空へ抜けた印に距離を負で書く
             if (s.materialId == MAT_WATER && !waterRough) skyMiss = true;
+#if RAY_HAS_VOXEL_ONLY_REFLECTIONS
+            else if (!voxelOnly) radiance = skyPixelReflection(skyDir, s.skyLm, radiance);
+#else
             else radiance = skyPixelReflection(skyDir, s.skyLm, radiance);
+#endif
         }
     }
 
@@ -346,15 +398,19 @@ void main() {
 
     if (s.perceptualRoughness >= MIRROR_ROUGHNESS) {
         float maxLum = REFLECTION_MAX_EXPOSED / getExposure();
-#if REFLECTIONS >= 2
+#if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
         maxLum *= clampGain;
 #endif
         float lum = luminance(radiance);
         if (lum > maxLum) radiance *= maxLum / lum;
     }
 
-#if REFLECTIONS >= 2
+#if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
+#if RAY_BLOCK_REFLECTIONS != REFLECTIONS
+    if (reflectionMode >= 2 && s.perceptualRoughness >= MIRROR_ROUGHNESS) {
+#else
     if (s.perceptualRoughness >= MIRROR_ROUGHNESS) {
+#endif
         float alpha = waterRough ? WATER_REFLECTION_ALPHA : mix(0.5, REFLECTION_ALPHA_MIN, saturate((s.perceptualRoughness - MIRROR_ROUGHNESS) / 0.4));
         vec2 uv = (vec2(texel) + 0.5) / viewSize();
         vec2 prevUv = getPreviousUv(uv, s.depth);

@@ -205,7 +205,7 @@ void main() {
     clearGlassTiles();
 #endif
     clearEntityTriangles(i);
-#if REFLECTIONS >= 2 && defined ENTITY_LIGHTS
+#if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && defined ENTITY_LIGHTS
     if (i < uint(ENTITY_REFLECTION_WORDS)) frameData.entityReflectionBits[i] = 0u;
     if (i == 0u) frameData.entityReflectionCount = 0u;
 #endif

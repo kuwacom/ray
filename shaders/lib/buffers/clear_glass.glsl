@@ -6,7 +6,7 @@
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
 
-#if defined SSBO_CLEAR_GLASS && REFLECTIONS >= 2
+#if defined SSBO_CLEAR_GLASS && RAY_BLOCK_REFLECTIONS >= 2
 // シャッターの完成画像がある時は、その永続領域の後ろに毎フレームの窓の深度を置く
 #ifdef SSBO_CLEAR_GLASS_WRITE
 layout(std430, binding = 8) coherent buffer ClearGlassBuffer {

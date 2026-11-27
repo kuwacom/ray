@@ -229,7 +229,7 @@ void registerLight(vec3 voxelPos, float range, vec3 emission, float power, float
     globalLights.lights[slot].posRadius = vec4(voxelPos, range);
     globalLights.lights[slot].colorSize = vec4(emission, size);
     globalLights.lightPower[slot] = power;
-#if REFLECTIONS >= 2 && defined ENTITY_LIGHTS
+#if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && defined ENTITY_LIGHTS
     if (reflectionLight != LIGHT_NONE && distance(voxelPos, playerToVoxel(vec3(0.0))) < REFLECT_LIGHT_RECEIVER_RANGE + REFLECT_LIGHT_RANGE) {
         uint imageSlot = atomicAdd(frameData.entityReflectionCount, 1u);
         // 形を登録できた光源だけ旧ローブを外す
@@ -442,7 +442,7 @@ vec3 registerVoxelLight(ivec3 cell, ivec3 worldCell, uint voxelData, bool inWind
                 size = -size;
             }
             float power = luminance(emission);
-#if REFLECTIONS >= 2
+#if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
             if (inWindow && hasEmissiveReflectionShape(lightIndex, d.info.x)) power = -power;
 #endif
             registerLight(pos, range, flickered, power, size, true, LIGHT_NONE, vec4(0.0));
@@ -537,7 +537,7 @@ void main() {
         if ((d.info.x & LIGHT_FLAG_FLOOD_ONLY) == 0u) {
             int reflectionLight = LIGHT_NONE;
             vec4 reflectionColor = vec4(0.0);
-        #if REFLECTIONS >= 2 && defined ENTITY_LIGHTS
+        #if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && defined ENTITY_LIGHTS
             if (hasEntityReflectionShape(entityLight, d.info.x)) {
                 reflectionLight = entityLight;
                 float gain = entityLight < LIGHT_ENTITY_BLAZE ? emissionKindGain(d.info.x) : level / d.params.z;

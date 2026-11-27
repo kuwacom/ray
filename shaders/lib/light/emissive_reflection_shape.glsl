@@ -5,6 +5,7 @@
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/ids/light_ids.glsl"
+//@include "/lib/settings.glsl"
 
 const uint REFLECT_LIGHT_NONE = 0u;
 const uint REFLECT_LIGHT_BODY = 1u;
@@ -31,7 +32,7 @@ float emissiveReflectionOwnership(float lightDist) {
  * 夜に露出後 0.1 前後で、氷や波の背景に埋もれた。照度から求めた放射輝度に F を掛けた物理の像はこの倍率でもまだ数十倍上なので、
  * 見えている発光体の明るさで頭を抑える
  */
-float emissiveImageGain(float fresnel) { return 1.0 / max(fresnel, REFLECT_LIGHT_MIN_FRESNEL); }
+float emissiveImageGain(float fresnel) { return EMISSIVE_REFLECTION_STRENGTH / max(fresnel, REFLECT_LIGHT_MIN_FRESNEL); }
 
 bool hasEmissiveReflectionShape(int light, uint flags) {
     return (flags & LIGHT_FLAG_OCCLUDES) != 0u || light == LIGHT_END_ROD

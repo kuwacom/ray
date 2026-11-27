@@ -228,7 +228,7 @@ void main() {
     bool lavaGlow = sparkle <= 0.0 && readMaterialId(texel) == MAT_LAVA;
     if (lavaGlow) sparkle = luminance(color);
     float depth = texelFetch(depthtex0, texel, 0).r;
-#if REFLECTIONS >= 2
+#if RAY_BLOCK_REFLECTIONS >= 2
     // 水・ガラスの重い合成 (composite2) に重ねる分を入れると Iris の本文でリンクが長くなる
     uint glassData = clearGlass.surfaces[clearGlassIndex(texel)];
     if (glassData != 0u && clearGlassDepth(glassData) < depth) {

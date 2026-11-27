@@ -266,7 +266,7 @@ void main() {
     }
     if (!water) {
         imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, 0.0));
-#if REFLECTIONS > 0
+#if RAY_BLOCK_REFLECTIONS > 0
         if (translucentRoughness(matT) < MIRROR_ROUGHNESS) outRefraction = texelFetch(TEX_EARLY_MIRROR, texel, 0);
 #endif
         return;
@@ -488,7 +488,7 @@ void main() {
      * カメラが水の中の時は、水面の上へ屈折した視線を水面より上の体 (半透明の層が捨てた所) に当てる。全反射の画素は
      * 反射した視線を水の中の体に当て、鏡面の映り込み (STORE_SURFACE_MIRROR) に重ねる (画面の像に体が無く、SSR では映らない)
      */
-    #if REFLECTIONS > 0
+    #if REFLECTIONS > 0 && REFLECTIONS != 4
     bool selfMirror = below && !refracts;
     #else
     const bool selfMirror = false;
@@ -541,6 +541,7 @@ void main() {
      */
     // 画素より細かい波で映り込みを散らす水面は、半分の解像度の粗い反射 (reflection_trace.csh) だけを使う (鏡との境は重みで混ぜる)
     vec4 outMirror = vec4(0.0);
+#if REFLECTIONS != 4
     float mirrorW = !below && !side && N.y > 0.5 ? waterLod(waterSeaState(lmT.y), dist, abs(V.y)).mirror : 1.0;
     if (mirrorW > 0.0) {
         vec3 R0 = reflect(-V, below ? N : waterReflectNormal(N, V));
@@ -576,6 +577,7 @@ void main() {
         }
     #endif
     }
+#endif
     if (hasBeaconBeams()) outMirror.rgb += hdrFromStore(texelFetch(TEX_EARLY_MIRROR, texel, 0).rgb);
     imageStore(STORE_SURFACE_MIRROR, texel, hdrToStore(outMirror));
 #endif

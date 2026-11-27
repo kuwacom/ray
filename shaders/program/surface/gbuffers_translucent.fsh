@@ -372,7 +372,7 @@ void main() {
     }
 #endif
     if (albedo.a < 0.01) {
-#if defined GBUF_WATER && REFLECTIONS >= 2
+#if defined GBUF_WATER && RAY_BLOCK_REFLECTIONS >= 2
         // 深度にも半透明の層にも書かない。反射を受けるためだけに面を残し、水の屈折や DoF は元の深度を使う
         recordClearGlass(ivec2(gl_FragCoord.xy), gl_FragCoord.z, blockId, viewPos, normalPlayer, lmcoord);
 #endif
