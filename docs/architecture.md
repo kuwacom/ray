@@ -115,7 +115,9 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 16d | deferred9_b.csh | surface | 屈折用の水面一覧から、波ありと平面の屈折光の差を透過タイルに積む。トレースと積み込みはリンクが長くならないよう反射のパスと分ける | voxel, waterWaveTex, SSBO3 (屈折用の水面一覧・光源のビン・水の列) | SSBO3 causticTiles | local 8² / 16², (1,1,64) | WATER_LAMP_CAUSTICS、水面の波と反射体の点光源 |
 | 17 | deferred10.csh | surface | GI / AO の生値 (RSM / SSGI / ボクセル RT)。多重反射は画面に映るヒット点の前フレームの GI (colortex9) | G バッファ, shadowcolor, voxel, flood, colortex9 | giRawImg | local 8², 1/GI_RES | GI_MODE>0 or AO_MODE>0 |
 | 17a | deferred10_a.csh | surface | 平面の反射光 (鏡映した太陽・月・ブロックライトと平面の再反射) を芯として書き、拡散の照り返しを GI の生値に足す (`program/surface/reflector_gi.csh`)。deferred10 と同じ画素・乱数・作業グループ。GI と 1 本にするとリンクが超線形に伸びるので分けた | G バッファ, voxel, SSBO3 (ビン・反射体の印・コースティクス), giRawImg | blockLightRawImg, giRawImg | 同上 | REFLECTOR_LIGHT かつ deferred10 が動く時 |
-| 18 | deferred11.vsh/fsh | surface | GI / AO のデノイズ | giRaw, colortex9, colortex10 | colortex9, colortex10 | 画面 | 同上 |
+| 18 | deferred11.vsh/fsh | surface | GI / AO のデノイズ。履歴の fp16 の書き込みは確率的な丸め (NVIDIA は 0 へ切り捨てるので、1/n の履歴が n x 0.5 ULP 暗く釣り合った。lib/common/temporal.glsl ditherHalfStore) | giRaw, colortex9, colortex10 | colortex9, colortex10 | 画面 | 同上 |
+| 18a | deferred12.vsh/fsh | surface | GI の時間の蓄積の後の空間フィルタ (program/surface/gi_filter.fsh)。同じ面の 3x3 (4 画素おき)、明るさの差は蓄積の後の揺れ (付属の標準偏差 / sqrt(2n - 1)) の 3 倍 + 3 % で止める (中心とタップの大きい方)。出力を履歴に戻すので、フレームを重ねて同じ面の上で広がる。AO は均さない | colortex9, colortex10, G バッファ | colortex9 | 画面 | GI_DENOISE 3 以上、GI_MODE > 0 |
+| 18b | deferred13.vsh/fsh | surface | 18a の 2 段目 (同じ本体を間隔 8 画素で) | 同上 | colortex9 | 画面 | GI_DENOISE 4 |
 | 19 | deferred20.vsh/fsh | sky | 体積雲レイマーチ (低解像度 + チェッカーボード。CLOUD_RES 1 の CLOUD_CHECKERBOARD はチェッカーの片方を横に詰めて描き、deferred21 が 3x3 の描いた画素で埋める) | weather, skyView | colortex14 (左上 1/CLOUD_RES) | 画面 (範囲外は早期終了) | CLOUDS>=2, world0 |
 | 20 | deferred21.vsh/fsh | sky | 雲の時間アップスケール (CLOUD_MOTION 1 は、カメラの平行移動で履歴がずれる画素ほど今フレームの重みを上げ、履歴は Catmull-Rom で読む。詳しくは雲の行) | colortex14, 履歴 | colortex11 | 画面 | 同上 |
 | 21 | deferred30.vsh/fsh | surface | 不透明シェーディング (平面の反射光とコースティクスを含む) + 空の描画 | G バッファ, colortex6/8/11, SSBO0, SSBO3 (コースティクス), blockLightRawImg | colortex0, colortex14 (0。TEX_WATER_BEHIND の初期化) | 画面 | 常時 |
@@ -170,8 +172,8 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 6 | RGBA16F | light: ブロックライト直接光 (拡散照度, デノイズ済み) | light (deferred2) | surface (light の関数経由) | 毎フレーム |
 | 7 | RGBA16F | light: ブロックライト履歴 | light | light | 永続 |
 | 8 | RGBA16F | post: 鏡面の白飛び分の履歴 (rgb = 露出前の線形, a 予備)。SPECULAR_SPARKLE の時だけ composite20 が読み書きし、final がミップで読んで点像の芯と裾を作る (LENS_POINT_SPREAD_STRENGTH) | post | post | 永続 |
-| 9 | RGBA16F | surface: rgb 間接光照度 (P 倍), a AO。deferred11 の出力が次のフレームの GI の履歴を兼ねる | surface (deferred11) | surface, post(debug) | 永続 |
-| 10 | RGBA16F | surface: GI 履歴の付属。r = 履歴の長さ (フレーム、0 = 無効), g = 視線距離 (再投影の遮蔽判定), b / a = 速い履歴の輝度の平均・分散 (変化の検出)。GI_DENOISE >= 1 の時だけ | surface (deferred11) | surface | 永続 |
+| 9 | RGBA16F | surface: rgb 間接光照度 (P 倍), a AO。deferred11 の出力 (GI_DENOISE 3 以上は deferred12 / 13 が均して書き直したもの) が次のフレームの GI の履歴を兼ねる | surface (deferred11) | surface, post(debug) | 永続 |
+| 10 | RGBA16F | surface: GI 履歴の付属。r = 履歴の長さ (フレーム、0 = 無効), g = 視線距離 (再投影の遮蔽判定), b / a = 速い履歴の輝度の平均・標準偏差 (P 倍。変化の検出、deferred12 の明るさの許容、deferred10 の GI_EXTRA_RAYS の選び方。分散のままだと暗所で fp16 の 0 に潰れた)。GI_DENOISE >= 1 の時だけ | surface (deferred11) | surface | 永続 |
 | 11 | RGBA16F | sky: 雲 (フル解像度, 時間蓄積。rgb は P 倍) | sky | surface (sky の関数経由), sky | 永続 |
 | 12 | RGBA16F | sky: VL / フォグ (低解像度) rgb 内散乱 (P 倍), a 透過率 | sky | sky | 永続 |
 | 13 | RGBA16F | post: TAA 履歴 (rgb は P 倍) | post | post | 永続 |
@@ -188,7 +190,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_TRANSLUCENT | colortex4 | gbuffers -> composite2 |
 | TEX_GODRAYS | colortex4 | composite12 -> composite19 (左上 1/GODRAYS_RES、`scale.composite12`〜`14`) |
 | TEX_GI / TEX_GI_HIST | colortex9 | deferred11 (永続) -> composite2 / final (TEX_GI は今フレームの出力で、次フレームの履歴 TEX_GI_HIST と同じ値) |
-| TEX_GI_AUX | colortex10 | deferred11 (永続) |
+| TEX_GI_AUX | colortex10 | deferred11 (永続) -> deferred10 (前フレームの値、GI_EXTRA_RAYS) / deferred12 / 13 |
 | TEX_SPARKLE_HIST | colortex8 | composite20 (永続) -> final |
 | TEX_CLOUD_LOW | colortex14 | deferred20 -> deferred21 |
 | TEX_WATER_BEHIND | colortex14 | deferred30 -> composite1 |
