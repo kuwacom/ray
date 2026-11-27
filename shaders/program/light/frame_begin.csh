@@ -24,7 +24,7 @@
     //@include "/lib/light/firework_light.glsl"
 #endif
 //@include "/lib/common/pre_exposure.glsl"
-//@include "/lib/surface/water_voxel_face.glsl"
+//@include "/lib/buffers/surface_scratch.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -92,7 +92,7 @@
     #include "/lib/light/firework_light.glsl"
 #endif
 #include "/lib/common/pre_exposure.glsl"
-#include "/lib/surface/water_voxel_face.glsl"
+#include "/lib/buffers/surface_scratch.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 256) in;
@@ -147,7 +147,7 @@ void clearGlassTiles() {
 void main() {
     uint i = gl_GlobalInvocationID.x;
 #if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
-    if (i < WATER_FACE_COUNT) waterVoxelFace.faces[i] = uvec4(0u);
+    if (i < uint(WATER_FACE_COUNT)) waterVoxelFace.faces[i] = uvec4(0u);
 #endif
     if (i < uint(LIGHT_BINS_ALLOC)) {
 #if LIGHT_CULL_MODE != 0

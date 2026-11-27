@@ -72,6 +72,7 @@
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_refract.glsl"
 #include "/lib/surface/waving.glsl"
+#include "/lib/buffers/surface_scratch.glsl"
 #include "/lib/surface/water_voxel_face.glsl"
 // END GENERATED includes
 

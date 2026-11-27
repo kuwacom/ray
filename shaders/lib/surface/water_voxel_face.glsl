@@ -2,6 +2,7 @@
 #define SURFACE_WATER_VOXEL_FACE_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/buffers/surface_scratch.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
@@ -9,19 +10,9 @@
 //@include "/lib/light/block_data.glsl"
 
 #if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2 && (defined WATER_VOXEL_FACE_WRITE || defined WATER_VOXEL_FACE_READ)
-// 近景の水底と段差だけ。6 番は屈折が終わった後の composite26 から CCD の縦スミアに使う
+// 近景の水底と段差だけ
 const ivec3 WATER_FACE_SIZE = ivec3(32, 8, 32);
 const ivec3 WATER_FACE_ORIGIN = ivec3(-16, -8, -16);
-const uint WATER_FACE_COUNT = 32u * 8u * 32u * 5u;
-
-#ifdef WATER_VOXEL_FACE_WRITE
-    #define WATER_VOXEL_FACE_ACCESS
-#else
-    #define WATER_VOXEL_FACE_ACCESS readonly
-#endif
-layout(std430, binding = 6) WATER_VOXEL_FACE_ACCESS buffer WaterVoxelFaceBuffer {
-    uvec4 faces[]; // UV (左下・右下・左上)、頂点の色とスカイライト
-} waterVoxelFace;
 
 int waterVoxelFaceCellBase(ivec3 cell) {
     ivec3 c = cell - VOXEL_HALF - WATER_FACE_ORIGIN;
