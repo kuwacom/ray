@@ -265,6 +265,9 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
         if (biome_precipitation == 1) g += rainRipples(pos, rainStrength * openSky);
         n = normalize(vec3(-g.x, 1.0, -g.y));
         h = wave.x;
+#if WATER_CAUSTICS_STRENGTH != 100
+        h *= WATER_CAUSTICS_STRENGTH / 100.0;
+#endif
         o = vec3(cell) + vec3(uv.x, WATER_SELF_SURFACE + h + REFLECTOR_FACE_OFFSET, uv.y);
 #ifdef WATER_REFLECT_LAMPS
         if (!directional) {
@@ -273,7 +276,13 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
             L = delta / max(lampDist, 1e-4);
         }
 #endif
+#if WATER_CAUSTICS_STRENGTH == 100
         r = reflect(-L, n);
+#else
+        // フレネル反射には元の傾きを使い、光子の着地点だけを動かす
+        g *= WATER_CAUSTICS_STRENGTH / 100.0;
+        r = reflect(-L, normalize(vec3(-g.x, 1.0, -g.y)));
+#endif
         waterReflectRays[lane] = vec4(r, h);
     }
     barrier();
@@ -348,6 +357,7 @@ float waterTransmitFalloff(float airHeight, float depth, float cosA, float cosW,
 }
 
 void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
+#if WATER_CAUSTICS_STRENGTH != 0
     const uint side = WATER_TRANSMIT_SIDE;
     const float stepUv = 1.0 / float(side);
     uint lane = gl_LocalInvocationIndex;
@@ -372,8 +382,14 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
         vec2 g = wave.yz;
         if (biome_precipitation == 1) g += rainRipples(pos, rainStrength * waterTransmitColumn.sky);
         g += waterTransmitGradient;
+#if WATER_CAUSTICS_STRENGTH != 100
+        g *= WATER_CAUSTICS_STRENGTH / 100.0;
+#endif
         n = normalize(vec3(-g.x, 1.0, -g.y));
         height = wave.x + dot(waterTransmitGradient, uv - step(vec2(0.0), waterTransmitGradient));
+#if WATER_CAUSTICS_STRENGTH != 100
+        height *= WATER_CAUSTICS_STRENGTH / 100.0;
+#endif
         delta.y += height;
         dist = length(delta);
         incidence = delta / max(dist, 1e-4);
@@ -423,6 +439,7 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
         float discWidth = 2.0 * path * lightSourceSize(lamp) / max(dist, WATER_REFLECT_LAMP_NEAR);
         causticDeposit(hv, hn, axis, hv + float(su) * (xu - hv), hv + float(sv) * (xv - hv), e, -r, discWidth, straight, false);
     }
+#endif
 }
 #endif
 

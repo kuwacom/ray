@@ -16,7 +16,7 @@ const float WATER_LAMP_SURFACE_EPS = 1.0 / 64.0;
 const float WATER_LAMP_SURFACE_MATCH = 0.25;
 const float WATER_LAMP_MAX_GAIN = 4.0;
 
-#if defined WATER_LAMP_FOCUS_FIRST_LAYER && defined WATER_LAMP_IN_CAUSTICS && defined WATER_WAVES
+#if defined WATER_LAMP_FOCUS_FIRST_LAYER && defined WATER_LAMP_IN_CAUSTICS && defined WATER_WAVES && WATER_CAUSTICS_STRENGTH != 0
     #define WATER_LAMP_IN_FOCUS 1
 
 const float WATER_LAMP_FOCUS_TAP = 0.06;
@@ -39,6 +39,9 @@ float waterLampFocus(vec2 entry, vec2 radial, float depth, float airShare, float
     float stretch = radialScale / (cosW * cosW) - 1.0;
     float convergence = -(grad[0].x + grad[1].y + stretch * dot(radial, grad * radial) / max(dot(radial, radial), EPS))
                         * (depth * bend * airShare / width);
+#if WATER_CAUSTICS_STRENGTH != 100
+    convergence *= WATER_CAUSTICS_STRENGTH / 100.0;
+#endif
     return WATER_LAMP_FOCUS_STRENGTH * exp(-WATER_LAMP_FOCUS_DEPTH_FADE * depth / cosW)
          * convergence * inversesqrt(1.0 + convergence * convergence);
 }

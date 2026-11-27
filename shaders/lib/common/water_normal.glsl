@@ -296,7 +296,7 @@ const float CAUSTICS_EPS = 0.06;
 const float CAUSTICS_MAX = 5.0;
 
 float waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, float waterDepth) {
-#if defined WATER_CAUSTICS && defined WATER_WAVES
+#if defined WATER_CAUSTICS && defined WATER_WAVES && WATER_CAUSTICS_STRENGTH != 0
     if (L.y <= 0.05) return 1.0;
     WaterSea sea = waterSeaState(1.0);
 #ifdef WATER_LIGHT_REFRACTION_SUN
@@ -314,6 +314,9 @@ float waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, float wate
     for (int i = 0; i < 3; i++) {
         vec2 p = p0 + (i == 1 ? vec2(CAUSTICS_EPS, 0.0) : (i == 2 ? vec2(0.0, CAUSTICS_EPS) : vec2(0.0)));
         vec2 g = waterChoppy(waterWaveSum(sea, p, 1, WATER_LAYERS - 1, 0.0)).yz;
+#if WATER_CAUSTICS_STRENGTH != 100
+        g *= WATER_CAUSTICS_STRENGTH / 100.0;
+#endif
         vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
         vec3 r = refract(-L, n, 1.0 / WATER_IOR);
         hit[i] = p + r.xz * (vertical / max(-r.y, 0.05));
