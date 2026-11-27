@@ -120,11 +120,11 @@ const ivec3 workGroups = ivec3(4, 1, 64);
 const ivec3 workGroups = ivec3(1, 1, 64);
 #endif
 
-#if defined WATER_REFLECT && (!defined WATER_TRANSMIT_PASS || defined WATER_TRANSMIT_LAMPS)
+#if (defined WATER_TRANSMIT_PASS && defined WATER_TRANSMIT_LAMPS) || (!defined WATER_TRANSMIT_PASS && (defined WATER_REFLECT_LAMPS || defined WATER_REFLECT_SUN))
 #define WATER_CAUSTIC_EMIT
 const vec3 WATER_REFLECT_UP = vec3(0.0, 1.0, 0.0);
 const float WATER_REFLECT_FADE = 4.0;
-#ifdef WATER_REFLECT_LAMPS
+#if defined WATER_REFLECT_LAMPS || defined WATER_TRANSMIT_LAMPS
 const float WATER_REFLECT_LAMP_NEAR = 0.05;
 #endif
 #ifndef WATER_TRANSMIT_PASS
@@ -357,7 +357,6 @@ float waterTransmitFalloff(float airHeight, float depth, float cosA, float cosW,
 }
 
 void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
-#if WATER_CAUSTICS_STRENGTH != 0
     const uint side = WATER_TRANSMIT_SIDE;
     const float stepUv = 1.0 / float(side);
     uint lane = gl_LocalInvocationIndex;
@@ -439,7 +438,6 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
         float discWidth = 2.0 * path * lightSourceSize(lamp) / max(dist, WATER_REFLECT_LAMP_NEAR);
         causticDeposit(hv, hn, axis, hv + float(su) * (xu - hv), hv + float(sv) * (xv - hv), e, -r, discWidth, straight, false);
     }
-#endif
 }
 #endif
 

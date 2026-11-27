@@ -136,7 +136,7 @@ void main() {
     if (isTerrain) {
 #ifdef WATER_LIGHT_COLUMNS
         bool still = rawBlockId != BLOCK_WATER_FLOWING;
-    #ifdef WATER_LAMP_REFRACTION
+    #ifdef WATER_LAMP_COLUMNS
         // 流水は角で高さが違うため、四隅の最大を列の上端とする
         bool columnVertex = !still || (gl_VertexID & 3) == 0;
     #else

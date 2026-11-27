@@ -27,15 +27,24 @@
 #endif
 #if WATER_LIGHT_REFRACTION_MODE == 2 && defined WATER_LIGHT_REFRACTION_SUN
     #define WATER_SHADOW_WARP
-    #define WATER_LIGHT_COLUMNS
 #endif
 #if WATER_LIGHT_REFRACTION_MODE == 2 && defined WATER_LIGHT_REFRACTION_LAMPS && defined LIGHT_SHADOWS && !defined WORLD_NETHER
     #ifndef WATER_LAMP_COMPOSITE_REUSE
         #define WATER_LAMP_REFRACTION
     #endif
-    #ifndef WATER_LIGHT_COLUMNS
-        #define WATER_LIGHT_COLUMNS
-    #endif
+#endif
+#if defined WATER_LAMP_CAUSTICS && defined WATER_WAVES && WATER_CAUSTICS_STRENGTH != 0 && defined REFLECTOR_BLOCKLIGHT && REFLECTOR_CAUSTIC_LIGHTS > 0 && !defined WORLD_NETHER
+    #define WATER_TRANSMIT_LAMPS
+#endif
+#if defined WATER_LAMP_IN_CAUSTICS && defined WATER_WAVES && WATER_CAUSTICS_STRENGTH != 0 && !defined WORLD_NETHER
+    #define WATER_RECEIVE_LAMPS
+#endif
+// composite2 で屈折を解き直さなくても、全パスで LightBins の配置をそろえる
+#if (WATER_LIGHT_REFRACTION_MODE == 2 && defined WATER_LIGHT_REFRACTION_LAMPS && defined LIGHT_SHADOWS && !defined WORLD_NETHER) || defined WATER_TRANSMIT_LAMPS || defined WATER_RECEIVE_LAMPS
+    #define WATER_LAMP_COLUMNS
+#endif
+#if defined WATER_SHADOW_WARP || defined WATER_LAMP_COLUMNS
+    #define WATER_LIGHT_COLUMNS
 #endif
 
 #endif

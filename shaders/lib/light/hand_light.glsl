@@ -201,19 +201,23 @@ LightSample evalHandLight(bool mainHand, vec3 playerPos, vec3 geoNormal, float d
 
     // 一人称の手そのものはカメラの直近なので影を計算しない (自分の腕で遮ってしまう)
     if (firstPersonCamera && length(playerPos) < HAND_SELF_DIST) return s;
+#if defined WATER_LAMP_REFRACTION || defined WATER_LAMP_IN_FOCUS
 #ifdef WATER_LAMP_REFRACTION
     vec3 straight = s.direction;
+#endif
 #ifdef WATER_LAMP_IN_FOCUS
     float focusRadius = min(h.radius * LIGHT_SOURCE_SIZE * LIGHT_SOURCE_SIZE_SCALE, LIGHT_JITTER_MAX_RADIUS);
     WaterLampPath path = waterLampPath(playerPos, lightPos, waterLampReceiverColumn(playerPos, geoNormal), h.range, focusRadius);
 #else
     WaterLampPath path = waterLampPath(playerPos, lightPos, geoNormal, h.range);
 #endif
+    s.irradiance *= path.transport;
+#ifdef WATER_LAMP_REFRACTION
     if (path.absorbed) {
         s.direction = path.direction;
-        s.irradiance *= path.transport;
         if (plant) geoNormal = s.direction;
     }
+#endif
 #endif
     /*
      * 光源に背を向けた面は自分のブロックの影なので 0 にする。影なしで返すと、透過 (evalTranslucency) と

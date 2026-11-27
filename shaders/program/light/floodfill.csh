@@ -493,11 +493,21 @@ void main() {
 #endif
 #ifdef WATER_REFLECT
     // 光源のビンはここでは未完成なので、水面がある 8³ グループだけを後の選別へ渡す
-    if (voxelId == BLOCK_WATER && WATER_REFLECT_LIGHT_STRENGTH > 0.0 && reflectorCausticSourceDistance(cell) < float(WATER_REFLECT_RANGE_END)
-        && waterReflectSurface(cell, voxelId)) {
-        ivec3 group = cell / WATER_REFLECT_GROUP_SIDE;
-        int rank = group.x + WATER_REFLECT_GROUP_GRID.x * (group.y + WATER_REFLECT_GROUP_GRID.y * group.z);
-        atomicOr(lightBins.waterReflectList[WATER_REFLECT_MASK_START + (rank >> 5)], 1u << uint(rank & 31));
+    if (voxelId == BLOCK_WATER) {
+        float distance = reflectorCausticSourceDistance(cell);
+    #if defined WATER_REFLECT_SUN || defined WATER_REFLECT_LAMPS
+        bool candidate = WATER_REFLECT_LIGHT_STRENGTH > 0.0 && distance < float(WATER_REFLECT_RANGE_END);
+    #else
+        bool candidate = false;
+    #endif
+    #ifdef WATER_TRANSMIT_LAMPS
+        candidate = candidate || distance < float(WATER_REFLECT_RANGE);
+    #endif
+        if (candidate && waterReflectSurface(cell, voxelId)) {
+            ivec3 group = cell / WATER_REFLECT_GROUP_SIDE;
+            int rank = group.x + WATER_REFLECT_GROUP_GRID.x * (group.y + WATER_REFLECT_GROUP_GRID.y * group.z);
+            atomicOr(lightBins.waterReflectList[WATER_REFLECT_MASK_START + (rank >> 5)], 1u << uint(rank & 31));
+        }
     }
 #endif
 #ifdef GLASS_CAUSTIC

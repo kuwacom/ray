@@ -140,7 +140,7 @@ layout(rgba16f) uniform image2D debugImg;
 // 表示の 1.0 に当たる辿ったセルの数 (1 画素の全部のレイの和)
 const float STEP_DEBUG_SCALE = 512.0;
 #endif
-#ifdef WATER_LAMP_REFRACTION
+#if defined WATER_LAMP_REFRACTION || defined WATER_LAMP_IN_FOCUS
 WaterColumn lampReceiver;
 #endif
 
@@ -179,7 +179,7 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
 #else
     uint tierFlags = flags;
 #endif
-#ifdef WATER_LAMP_REFRACTION
+#if defined WATER_LAMP_REFRACTION || defined WATER_LAMP_IN_FOCUS
     vec3 center = voxelToPlayer(lp);
 #ifdef WATER_LAMP_IN_FOCUS
     WaterLampPath path = waterLampPath(playerPos, center, lampReceiver, L.posRadius.w, lampRadius);
@@ -188,6 +188,8 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
 #endif
     // DDA の間は照度の倍率だけを保持し、屈折の方向や光源位置でレジスタを使わない
     vec3 transport = path.transport;
+#endif
+#ifdef WATER_LAMP_REFRACTION
     bool skipWaterTint = path.absorbed;
     if (path.absorbed && !plant) {
         vec3 straight = (center - playerPos) / max(length(center - playerPos), EPS);
@@ -205,7 +207,7 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
     }
 #endif
     vec3 weight = blockLightShadow(vis);
-#ifdef WATER_LAMP_REFRACTION
+#if defined WATER_LAMP_REFRACTION || defined WATER_LAMP_IN_FOCUS
     weight *= transport;
 #endif
     return weight;
@@ -324,7 +326,7 @@ void main() {
         }
         vec4 bn = blueNoise(low);
         dominant = topIdx[0];
-    #ifdef WATER_LAMP_REFRACTION
+    #if defined WATER_LAMP_REFRACTION || defined WATER_LAMP_IN_FOCUS
         if (dominant >= 0) lampReceiver = waterLampReceiverColumn(playerPos, geoNormal);
     #endif
     #ifdef TRACE_RAY_DIV
