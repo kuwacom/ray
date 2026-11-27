@@ -632,7 +632,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | SCREEN_SPACE_SHADOWS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | AO_MODE | 2 | **0** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | GI_MODE | 1 | **0** | **0** | 1 | 1 | 1 | **2** | **3** | **3** | **3** |
-| GI_ENTITY_OCCLUSION | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
+| GI_ENTITY_OCCLUSION | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** |
 | GI_SAMPLES | 2 | **1** | **1** | **1** | **1** | 2 | **4** | **4** | **4** | **8** |
 | GI_VANILLA_SKYLIGHT | OFF | **ON** | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 | GI_SKY_RAY_DISTANCE | 48 | 48 | 48 | 48 | 48 | 48 | **96** | **64** | **128** | **128** |
@@ -678,11 +678,11 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | WATER_PARALLAX | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | WATER_REFRACTION | 1 | **0** | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** |
 | WATER_REFRACTION_MODE | 2 | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| WATER_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
+| WATER_CAUSTICS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | WATER_CAUSTICS_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
-| WATER_LIGHT_REFRACTION_MODE | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** |
+| WATER_LIGHT_REFRACTION_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **2** |
 | WATER_LIGHT_REFRACTION_RANGE | 128 | 128 | 128 | **64** | **64** | 128 | 128 | **256** | **256** | **256** |
-| WATER_LIGHT_REFRACTION_LAMPS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
+| WATER_LIGHT_REFRACTION_LAMPS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** |
 | WATER_LAMP_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
 | WATER_LAMP_IN_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
 | REFLECTIONS | 2 | **0** | **1** | 2 | 2 | 2 | 2 | **3** | **3** | **3** |
