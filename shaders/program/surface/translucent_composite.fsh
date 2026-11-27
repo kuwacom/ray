@@ -287,7 +287,8 @@ void main() {
         float unresolvedVar = unresolved.x;
         // 上から見た上向きの水面だけ、画素より細かい波の粗さでフレネルと反射方向を均す (composite.csh と同じ)
         float roughVar = !below && N.y > 0.5 ? unresolvedVar : 0.0;
-        float F = fresnelDielectric(waterRoughNoV(NoV, roughVar, lod.roughFar), eta);
+        float NoVF = waterRoughNoV(NoV, roughVar, lod.roughFar);
+        float F = fresnelDielectric(NoVF, eta);
         vec3 refrDir = refract(-V, N, 1.0 / eta);
         if (dot(refrDir, refrDir) < 0.5) F = 1.0;
         /*
@@ -368,7 +369,19 @@ void main() {
              * 水中から見た水面は gbuffers_water が colortex4 の水面の奥の分を F だけ消して a に F を足してある
              * (水面の奥の半透明が全反射に透けないように)。屈折先は (1 - a) で、反射は a の外で足す
              */
-            color = behind * (1.0 - translucent.a) + refl * F;
+            vec3 Fc = vec3(F);
+#if WATER_DISPERSION > 0
+            /*
+             * スネルの窓の縁: 臨界角の手前でフレネルが 1 へ急に上がる角度が波長で違う (赤 48.7 度、青 48.2 度)。
+             * 縁の内側の空が赤みを帯び、外の全反射の映り込みとの境が青く縁取られる。波で割れた窓の斑の縁ごとに出る
+             */
+            if (F < 1.0) {
+                vec3 ior = waterIorRgb(1.0);
+                Fc = vec3(fresnelDielectric(NoVF, 1.0 / ior.r), F, fresnelDielectric(NoVF, 1.0 / ior.b));
+            }
+#endif
+            // a は F を含むので、屈折先の残り (1 - a) を緑の F で割り戻して色ごとの F を掛ける (全反射の画素は 0)
+            color = behind * ((1.0 - translucent.a) / max(1.0 - F, 1e-4) * (1.0 - Fc)) + refl * Fc;
             sparkleLum = behindExcess * (1.0 - translucent.a);
             translucent.a = 0.0;
         }
