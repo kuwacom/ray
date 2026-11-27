@@ -377,6 +377,7 @@ value.GI_DENOISE.0=Off
 value.GI_DENOISE.1=Temporal
 value.GI_DENOISE.2=Temporal + Spatial
 value.GI_DENOISE.3=Temporal + Spatial + Wide
+value.GI_DENOISE.4=Temporal + Spatial + Wider
 option.GI_HISTORY_MAX=GI History Length
 option.GI_HISTORY_MAX.comment=Maximum number of past frames GI averages over. Longer is cleaner when still; changes in light are followed by GI Response. Needs the GI denoiser. No extra cost.
 value.GI_HISTORY_MAX.8=8 frames (fast, noisy)

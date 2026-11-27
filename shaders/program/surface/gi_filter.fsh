@@ -1,5 +1,5 @@
 /*
- * deferred12: GI の時間の蓄積の後の空間フィルタ (colortex9 -> colortex9、GI_DENOISE = 3)
+ * deferred12 (と deferred13): GI の時間の蓄積の後の空間フィルタ (colortex9 -> colortex9、GI_DENOISE 3 で 1 段、4 で間隔を倍にした 2 段目も)
  * surface モジュール (lib/surface)
  *
  * deferred11 は生値を 5x5 で均してから時間で混ぜるので、残るノイズはそのフィルタの幅 (10 画素前後) で相関した
@@ -53,7 +53,12 @@ in vec2 texcoord;
 /* RENDERTARGETS: 9 */
 layout(location = 0) out vec4 outGi;
 
+#ifdef GI_FILTER_WIDE
+// 2 段目 (deferred13、GI_DENOISE 4): 倍の間隔 (a-trous の 2 段目)
+const int GI_FILTER_STEP = 4 * GI_RES;
+#else
 const int GI_FILTER_STEP = 2 * GI_RES;      // タップの間隔 (画素)。deferred11 の 5x5 の幅の半分ほど
+#endif
 const float GI_FILTER_PLANE_REL = 0.01;     // 中心の面からの距離の許容 (視線距離に対する比)
 const float GI_FILTER_PLANE_ABS = 0.02;     // 同 (ブロック)
 const float GI_FILTER_NORMAL_POWER = 16.0;

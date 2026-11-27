@@ -167,7 +167,7 @@
 | VOXEL_RAY_LOD_GI_FINE | 32 | 16, 24, 32, 48, 64 |
 | GI_GROUND_REPLACE | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0 |
 | GI_RES | 2 | 1, 2 |
-| GI_DENOISE | 2 | 0, 1, 2, 3 |
+| GI_DENOISE | 2 | 0, 1, 2, 3, 4 |
 | GI_HISTORY_MAX | 64 | 8, 16, 32, 64, 128 |
 | GI_HISTORY_STRETCH | 1 | 1, 2, 4 |
 | GI_FRESH_RAYS | 1 | 1, 2, 4 |

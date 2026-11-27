@@ -48,7 +48,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define VOXEL_RAY_LOD_GI_FINE 32 // [16 24 32 48 64] VOXEL_RAY_LOD_MODE が 2 の時、近い着色点のボクセル GI のレイを細かいセルで辿る長さ (ブロック)。その先は粗いセル
 #define GI_GROUND_REPLACE 1.0 // [0.0 0.25 0.5 0.75 1.0] 空の環境光の灰色の地面の照り返しを GI (実際の地面の色) に置き換える割合 0=置き換えない (二重に数える)
 #define GI_RES 2 // [1 2] GI 解像度の分母
-#define GI_DENOISE 2 // [0 1 2 3] 0=なし 1=時間 2=時間+空間 3=時間+空間+蓄積の後の空間 (deferred12)
+#define GI_DENOISE 2 // [0 1 2 3 4] 0=なし 1=時間 2=時間+空間 3=時間+空間+蓄積の後の空間 (deferred12) 4=3 に倍の幅の段を足す (deferred13)
 #define GI_HISTORY_MAX 64 // [8 16 32 64 128] GI の時間方向の蓄積に使う過去のフレーム数の上限。長いほど静止時の揺れが減る (光の変化は GI_RESPONSE_STRENGTH の検出で追う)
 #define GI_HISTORY_STRETCH 1 // [1 2 4] 1 フレームの揺れが大きい所 (光の当たりが稀な暗所、空の小さな開口の奥) だけ、GI_HISTORY_MAX をこの倍まで伸ばす。1=伸ばさない
 #define GI_FRESH_RAYS 1 // [1 2 4] 履歴の短い画素 (振り向いて画面に入った直後、物の陰から出た所) だけ GI のレイをこの倍に増やす (GI のノイズ除去が必要)。1=増やさない
