@@ -4,6 +4,7 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/ids/block_ids.glsl"
+//@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/surface/caustic_footprint.glsl"
@@ -58,9 +59,9 @@ void markTransmissionCausticTile(ivec3 cell, int axis) {
 }
 
 // 受ける面の枠を探し、無ければ空きを取る。取れなければ -1
-int claimTransmissionCausticTile(ivec3 cell, int axis, bool positive, uint level) {
+int claimTransmissionCausticTile(ivec3 cell, int axis, bool positive, int plane, uint level) {
     if (!isInVoxelVolume(cell)) return -1;
-    uint key = reflectorCausticKey(cell, axis, positive);
+    uint key = glassCausticKey(cell, axis, positive, plane);
     for (int i = 0; i < GLASS_CAUSTIC_SLOTS; i++) {
         int slot = glassCausticProbe(key, i);
         int address = GLASS_CAUSTIC_KEYS + slot;
@@ -127,6 +128,12 @@ void glassCausticAddLamp(int index, uvec3 delta) {
  * 足跡がタイルの外へ出た分は、同じ平面の露出したとなりのセルへ。金属と違い、影の直射を補正するので鏡面の方向は持たない
  */
 void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 toLight, float discWidth, bool subtract, bool directional) {
+#if defined GLASS_CAUSTIC_LAMP_WRITER && defined GLASS_CAUSTIC
+    int plane = glassCausticPlane(hv[axis]);
+    if (plane < 0) return;
+#else
+    const int plane = 0;
+#endif
     bool positive = hn[axis] > 0.0;
     ivec3 cell = ivec3(floor(hv - hn * REFLECTOR_CAUSTIC_INSET));
     int ua = (axis + 1) % 3;
@@ -157,11 +164,19 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
             ivec3 tc = cell;
             tc[ua] += tx;
             tc[va] += ty;
-            bool samePlane = tile == ivec2(0) || (reflectorCausticFullBlock(causticBlockId(tc)) &&
+            bool samePlane = tile == ivec2(0);
+            if (!samePlane) {
+                int id = causticBlockId(tc);
+#if defined GLASS_CAUSTIC_LAMP_WRITER && defined GLASS_CAUSTIC
+                samePlane = isShapeBlock(id) || (plane == 0 && reflectorCausticFullBlock(id) &&
                                                   !reflectorCausticFullBlock(causticBlockId(tc + ivec3(hn))));
+#else
+                samePlane = reflectorCausticFullBlock(id) && !reflectorCausticFullBlock(causticBlockId(tc + ivec3(hn)));
+#endif
+            }
             if (!samePlane) continue;
             ivec2 start = tile * size;
-            int base = claimTransmissionCausticTile(tc, axis, positive, coarse ? GLASS_CAUSTIC_COARSE_BIT : GLASS_CAUSTIC_FINE_BIT);
+            int base = claimTransmissionCausticTile(tc, axis, positive, plane, coarse ? GLASS_CAUSTIC_COARSE_BIT : GLASS_CAUSTIC_FINE_BIT);
             if (base < 0) continue;
             ivec2 first = max(i0, start);
             ivec2 last = min(i1, start + size - 1);
