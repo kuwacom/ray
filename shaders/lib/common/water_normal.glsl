@@ -316,7 +316,7 @@ const vec2 CAUSTICS_BLUR = vec2(0.05, 0.012);
  * 網目の分散の倍率。1/J の頭打ち (CAUSTICS_BLUR) は線の明るさの山を抑えるだけで線の幅を広げないので、色ごとの線のずれ
  * (焦点の深さが 2.7% 違う) が頭打ちの中に埋もれて見えない。実写 (浅い砂底・プールの線の青と橙の縁) に合わせて広げる
  */
-const float CAUSTICS_DISPERSION_GAIN = 3.0;
+const float CAUSTICS_DISPERSION_GAIN = 4.5;
 
 // 詳しい版の層は 2 番目から最小まで (最小の層は浅い所の細かい網目)。安い版は最小を除く 3 層 (光芒は積分でならされる)
 const int CAUSTICS_FIRST_LAYER = 1;
