@@ -83,6 +83,9 @@ const float WATER_REFRACT_D_REF_RADIUS = 6.0;   // ボクセルの色の基準�
 const float WATER_REFRACT_D_REF_MATCH = 2.0;    // 基準の平均に入れる水底の点の、まっすぐ見た水底からの距離 (ブロック)
 const vec2 WATER_REFRACT_D_TONE_CLAMP = vec2(0.5, 2.0); // 表の色に掛ける明るさの補正の範囲
 
+// 水中から見上げた窓で、屈折先の写しが屈折した向きの投影からこれ以上ずれたら空を直接引く (UV)
+const float WATER_SKY_DIRECT_UV = 0.002;
+
 // 屈折先 tuv を画面の内側へ収める (元の画素 uv からのずれを縮める)
 vec2 clampRefractUv(vec2 uv, vec2 tuv) {
     vec2 d = tuv - uv;

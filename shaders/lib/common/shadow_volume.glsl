@@ -28,6 +28,7 @@ vec3 shadowTransmittanceColor(vec2 uv) {
 /*
  * 影マップの 1 点の透過色。半透明の透過色 (ガラス) か水の吸収 + コースティクス
  * receiverPlayer: 受け点, z: 受け点の影深度, caustics: 水の下ならコースティクスを掛ける
+ * WATER_CAUSTICS_DETAILED を書いたプログラム (画面の不透明面の deferred30) は、コースティクスの網目を詳しく描く
  */
 vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics, bool attenuateWater, float columnDepth, out float waterDepth) {
     waterDepth = 0.0;
@@ -46,7 +47,13 @@ vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics,
         float path = depthBelow;
 #endif
         vec3 t = attenuateWater ? exp(-waterLightExtinction() * path) : vec3(1.0);
+#ifdef WATER_CAUSTICS_DETAILED
+        // 画素の大きさは画面の点の距離から
+        float footprint = length(receiverPlayer) * 2.0 / (gbufferProjection[1][1] * viewHeight);
+        return caustics ? t * waterCausticsDetailed(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth, footprint) : t;
+#else
         return caustics ? t * waterCaustics(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth) : t;
+#endif
     }
     return shadowTransmittanceColor(uv);
 #else

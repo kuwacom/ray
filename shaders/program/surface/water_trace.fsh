@@ -302,6 +302,7 @@ void main() {
     vec3 behind = vec3(0.0);
     float behindExcess = 0.0;  // 屈折の先の白飛び分の輝度 (ボクセルで辿った水底は持たない)
     bool refrDone = false;  // 方式 D で屈折先の色と経路長が決まった
+    bool skyDirect = false;  // 水中から見上げた窓で、屈折先を画面の写しでなく屈折した向きの空で描く
     // 奥の半透明の層 (TEX_WATER_BEHIND) を読む位置と重み。ボクセルで辿った屈折先は画面の外なので、画面の像の重みの分だけ
     vec2 behindUv = texcoord;
     float behindW = 1.0;
@@ -435,6 +436,14 @@ void main() {
                     }
                     tuv = mix(texcoord, tuv, 0.5);
                 }
+                /*
+                 * 水中から見上げた窓: 屈折した向きは視線より広がり (空の半球が 97 度の窓に縮む)、窓の中ほどから画面の外を指す。
+                 * 端へ寄せた写しと元の画素への寄せ直しは、屈折していない向き (窓の外側に近い、地平線寄りの空) を読むので、
+                 * 窓の中が全反射の側より暗くなっていた。空へ抜ける向きで写しが屈折した向きを指せない時は、その向きの空を直接引く
+                 */
+                if (below && d1 >= 1.0 && refrDir.y > 0.0) {
+                    skyDirect = any(greaterThan(abs(refrUv - viewToScreen(target).xy), vec2(WATER_SKY_DIRECT_UV)));
+                }
             }
             float dr = texture(depthtex1, refrUv).r;
             if (dr >= 1.0) {
@@ -449,7 +458,10 @@ void main() {
         }
     }
 #endif
-    if (!refrDone) {
+    if (skyDirect) {
+        // 太陽の円盤は足さない (画面の空の写しの太陽と重なって大きすぎた)
+        behind = skyReflectionFallback(refrDir, lmT.y, 0.0);
+    } else if (!refrDone) {
         vec4 sColor = hdrFromStore(texture(colortex0, refrUv));
         behind = sColor.rgb;
         behindExcess = behindSparkle(sColor);
@@ -536,6 +548,24 @@ void main() {
         pathLen = selfT;
     }
 #endif
+#if WATER_DISPERSION > 0
+    /*
+     * スネルの窓の縁: 臨界角の手前でフレネルが 1 へ急に上がる角度が波長で違う (赤 48.7 度、青 48.2 度)。
+     * 縁の内側の空が赤みを帯び、外の全反射の映り込みとの境が青く縁取られる。波で割れた窓の斑の縁ごとに出る
+     * 合成 (composite2) は水中から見た水面を 屈折先 x (1 - a) + 映り込み x F で混ぜる (a は gbuffers_water が足した緑の F を含む)。
+     * 色ごとの F はここで掛けておく: 屈折先は (1 - 色ごとの F) / (1 - F) 倍、フル解像度の SSR の映り込みは 色ごとの F / F 倍
+     * (composite2 で掛けると、窓の縁の数式を足すだけで composite2 のリンクが 2 倍に延びた。半分の解像度の反射は緑の F のまま)
+     */
+    vec3 dispersionRefl = vec3(1.0);
+    if (below && refracts) {
+        float NoV = saturate(dot(N, V));
+        float F = fresnelDielectric(NoV, eta);
+        vec3 ior = WATER_IOR + WATER_IOR_DISPERSION;
+        vec3 Fc = vec3(fresnelDielectric(NoV, 1.0 / ior.r), F, fresnelDielectric(NoV, 1.0 / ior.b));
+        behind *= (1.0 - Fc) / max(1.0 - F, 1e-4);
+        dispersionRefl = Fc / F;
+    }
+#endif
     outRefraction = vec4(hdrToStore(behind), pathLen);
 
     /*
@@ -598,6 +628,9 @@ void main() {
     }
 #endif
     if (hasBeaconBeams()) outMirror.rgb += hdrFromStore(texelFetch(TEX_EARLY_MIRROR, texel, 0).rgb);
+#if WATER_DISPERSION > 0
+    outMirror.rgb *= dispersionRefl;
+#endif
     imageStore(STORE_SURFACE_MIRROR, texel, hdrToStore(outMirror));
 #endif
 }
