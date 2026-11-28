@@ -54,11 +54,7 @@ const float SHADOW_LOD_DITHER_SCALE = 5.0; // 円盤の回転と同じディザ�
 const int SHADOW_LOD_SAMPLES = max(SHADOW_SAMPLES / SHADOW_LOD_SAMPLE_DIV, 4);
 #endif
 
-/*
- * 水底の網目を詳しく描くか (waterCaustics の detailed)。詳しい版は太陽の影の中に水面の 4 点と 5 つの屈折率を展開するので、
- * 画面の不透明面を描くプログラム (deferred30) だけが WATER_CAUSTICS_DETAILED で選ぶ。反射の当たり・水面の照り返しの影まで
- * 詳しい版にすると composite と composite1 が NVIDIA の最適化の打ち切りを越えた
- */
+// 水底の網目を詳しく描くか (waterCaustics の detailed)。画面の不透明面を描くプログラム (deferred30) だけが WATER_CAUSTICS_DETAILED で選ぶ
 #ifdef WATER_CAUSTICS_DETAILED
 const bool SUN_SHADOW_CAUSTICS_DETAILED = true;
 #else

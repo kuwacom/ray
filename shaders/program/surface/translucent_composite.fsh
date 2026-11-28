@@ -390,7 +390,8 @@ void main() {
              * 画素より細かい波は像を広げる (水から空気へは傾きの約 n - 1 倍だけ向きが曲がる)。水の中の放射輝度は n^2 倍
              */
             if (F < 1.0) {
-                LightSample sun = unshadowedSun();
+                // unshadowedSun は光を集める関数をもう 1 か所展開して composite2 が最適化の打ち切りを越えたので、FrameData の天体の光を直接読む
+                LightSample sun = getCelestialLight();
                 float spread = sqr(sun.angularSize) + sqr(WATER_IOR - 1.0) * unresolvedVar;
                 float lobe = exp(-(1.0 - dot(refrDir, sun.direction)) / spread) / (TAU * spread);
                 float open = smoothstep(0.6, 0.95, lmT.y) * getCloudShadow(surfPlayer) * getCloudSunDiscVisibility();
