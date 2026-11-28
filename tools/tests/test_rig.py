@@ -145,7 +145,7 @@ def game_config(repo: Path) -> Config:
     for name, conf in (("g1", game1), ("g2", game1 | {"scenes": {}})):
         (repo / f"{name}.json").write_text(json.dumps(conf), encoding="utf-8")
     return Config(repo, repo / "project.toml", {"state_dir": "state", "host": {"slots": 3},
-                  "games": {key: {"dir": key, "scenes": f"{key}.json"} for key in ("g1", "g2")}})
+                  "games": {key: {"dir": key, "scenes": f"{key}.json", "perf": key == "g1"} for key in ("g1", "g2")}})
 
 
 def game_job() -> dict:

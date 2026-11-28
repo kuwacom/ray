@@ -1,7 +1,7 @@
 import json
 import math
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import TextIO
 
@@ -19,6 +19,7 @@ GL = {"gl", "iris_print", "link_time"}
 GAME_FLOWS = {"compare", "abba", "reload_time"}
 FORBIDDEN_STEPS = {"fps", "reload_shaders", "shader_pack"}
 SHOT_KEYS = {"screenshot", "burst", "shot"}
+LINK_PROGRAM_LIMIT = 4
 
 
 def load_job(stream: TextIO) -> dict:
@@ -82,6 +83,27 @@ def option_value(args: list[str], *names: str) -> str | None:
     return None
 
 
+def validate_link_filter(args: list[str], source: dict, dry: bool, *, comparison: bool = False) -> None:
+    flt = option_value(args, "--filter")
+    profile = option_value(args, "--pr", "--pro", "--prof", "--profi", "--profil", "--profile") or ""
+    world = option_value(args, "--wo", "--wor", "--worl", "--world") or "world0"
+    sections = tuple(filter(None, (option_value(args, "--se", "--sec", "--sect", "--secti", "--sectio", "--section") or "").split(",")))
+    if not flt or not flt.strip() or world not in {"world0", "world-1", "world1"} or "," in profile or flag(args, "--fu", "--ful", "--full"):
+        raise ValueError("link_time は --filter 必須。1 プロファイル・1 ディメンションに分ける")
+    repo = Path(source["repo"])
+    wrappers = f"shaders/{world}"
+    if dry and source["dirty"]:
+        files = [path.name for path in (repo / wrappers).glob("*")]
+    else:
+        files = git(repo, "ls-tree", "--name-only", source["commit"], f"{wrappers}/").decode().splitlines()
+    stems = {(path.stem, path.suffix == ".csh") for file in files if (path := PurePosixPath(file)).suffix in
+             {".vsh", ".gsh", ".fsh", ".csh"} and flt in path.stem and (not sections or path.stem.startswith(sections))}
+    if not stems and not comparison:
+        raise ValueError("link_time の --filter に該当するプログラムがない")
+    if len(stems) > LINK_PROGRAM_LIMIT:
+        raise ValueError(f"link_time の --filter を {LINK_PROGRAM_LIMIT} プログラム以下に絞る (現在 {len(stems)} 本)")
+
+
 def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: list[str]) -> tuple[dict, dict, float]:
     kind = check.get("kind")
     spec = {"kind": kind, "source": source}
@@ -100,7 +122,7 @@ def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: l
                 ("--shaders", "--compare-shaders", "--ray", "--time", "--iris-print")) for arg in args):
             raise ValueError("検査の版・Ray.txt・計測モードは args ではなく kind / tree / against / ray で指定する")
         full = flag(args, "--fu", "--ful", "--full")
-        extreme = str(option_value(args, "--pro", "--prof", "--profi", "--profil", "--profile") or "").upper() == "EXTREME"
+        extreme = "EXTREME" in (option_value(args, "--pr", "--pro", "--prof", "--profi", "--profil", "--profile") or "").upper().split(",")
         heavy = (kind in {"validate", "equiv", "iris_print"} and full) or (kind == "iris_print" and extreme)
         weight, short = (2 if heavy else 1), kind in {"gl", "check_slots"} or (kind == "validate" and not full)
         limit = config.limits[kind + ("_heavy" if heavy else "")]
@@ -114,17 +136,18 @@ def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: l
         if kind == "iris_print":
             args = ["--iris-print", "--margin", "32", *args]
         elif kind == "link_time":
+            validate_link_filter(args, source, dry)
             args = ["--time", *args]
             if "against" in check:
                 spec["against"] = tree_spec(config, check["against"], dry, warnings)
+                validate_link_filter(args, spec["against"], dry, comparison=True)
         elif kind == "equiv":
             repo = Path(source["repo"])
-            base = resolve_ref(repo, "HEAD") if source["dirty"] else source["commit"]
-            for option in ("--base", "--new"):
-                ref = option_value(args, option)
-                if ref is None and option == "--new" and source["dirty"] and not dry:
-                    raise ValueError("equiv は tree の ref または args の --new を指定する (作業ツリーは使わない)")
-                args += [option, resolve_ref(repo, ref) if ref else base]
+            base, new = option_value(args, "--base"), option_value(args, "--new")
+            if not base and not source["dirty"]:
+                raise ValueError("equiv は args に --base <比較元のコミット> を指定する")
+            args += ["--base", resolve_ref(repo, base or "HEAD"),
+                     "--new", resolve_ref(repo, new) if new else source["commit"]]
         if "ray" in check:
             if kind not in GL:
                 raise ValueError("ray は gl / iris_print / link_time にだけ指定できる")
@@ -225,6 +248,11 @@ def game_spec(config: Config, job: dict, dry: bool, warnings: list[str]) -> tupl
     if not isinstance(requested, list) or (not reload_only and not requested) or any(not isinstance(s, (str, dict)) for s in requested):
         raise ValueError("scenes は空でない場面名・場面定義の配列")
     all_games = list(config.games) if game == "any" else [game]
+    fps = 0 if reload_only else integer(job.get("fps", 8 if flow == "abba" else 0), "fps", 1 if flow == "abba" else 0)
+    if fps:
+        all_games = [key for key in all_games if config.games[key].perf]
+        if not all_games:
+            raise ValueError("frame_ms の計測は perf = true のゲームを指定する")
     scenes = {key: scene for key in all_games if (scene := game_scenes(config, key, requested, reload_only=reload_only)) is not None}
     if not scenes:
         raise ValueError("指定の場面を全部持つゲームがない")
@@ -274,7 +302,7 @@ def game_spec(config: Config, job: dict, dry: bool, warnings: list[str]) -> tupl
         spec.update(loop=loop, rounds=integer(job.get("rounds", 2), "rounds"),
                     settle=positive(job.get("settle", 6), "settle", allow_zero=True),
                     settle_frames=integer(job.get("settle_frames", 10), "settle_frames", 0),
-                    fps=integer(job.get("fps", 8 if flow == "abba" else 0), "fps", 1 if flow == "abba" else 0),
+                    fps=fps,
                     fps_wait=positive(job.get("fps_wait", 4 if flow == "abba" else 0), "fps_wait", allow_zero=True),
                     crop=crop, scale=scale)
     if dry:

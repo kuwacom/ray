@@ -26,7 +26,7 @@ def freeze(tree: Path, ref: str | None) -> dict:
         with TemporaryDirectory() as tmp:
             env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
             git(tree, "read-tree", head, env=env)
-            git(tree, "-c", "core.autocrlf=false", "add", "-A", "--", ":/", env=env)
+            git(tree, "add", "-A", "--", ":/", env=env)
             body = git(tree, "write-tree", env=env).decode()
         if body == git(tree, "rev-parse", f"{head}^{{tree}}").decode():
             commit, dirty = head, False

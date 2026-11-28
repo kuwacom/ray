@@ -19,6 +19,7 @@ class Game:
     directory: Path
     home_pack: Path
     scenes: Path
+    perf: bool = False
 
 
 class Config:
@@ -39,15 +40,18 @@ class Config:
             if key in self.check_env:
                 self.check_env[key] = str(self.path(self.check_env[key]))
         self.limits: dict[str, float] = LIMITS | data.get("limits", {})
-        self.games = {
-            key: Game(self.path(g["dir"]), self.path(g.get("home_pack", ".")), self.path(g["scenes"]))
-            for key, g in data.get("games", {}).items()
-        }
+        self.games: dict[str, Game] = {}
+        for key, game in data.get("games", {}).items():
+            perf = game.get("perf", False)
+            if not isinstance(perf, bool):
+                raise ValueError(f"games.{key}.perf は真偽値")
+            self.games[key] = Game(self.path(game["dir"]), self.path(game.get("home_pack", ".")), self.path(game["scenes"]), perf)
         directories = {os.path.normcase(str(game.directory)) for game in self.games.values()}
         if (any(not NAME.fullmatch(key) or key in ("host", "any") for key in self.games)
                 or len(directories) != len(self.games)):
             raise ValueError("games: ゲームの名前・実ディレクトリは重複不可 (host・any は予約名)")
         self.hook: ModuleType | None = None
+        # 移行中だけ使う口: held_slots / claim_slots / gate_closed / measurement / game_free / claim_game / release_game
         if "legacy_hook" in data:
             spec = importlib.util.spec_from_file_location("rig_legacy", self.path(data["legacy_hook"]))
             if spec is None or spec.loader is None:

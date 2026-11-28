@@ -35,3 +35,4 @@ equiv_heavy = 180
 # dir = "C:/example/minecraft"
 # home_pack = "."
 # scenes = "tools/scenes.json"
+# perf = false  # frame_ms の判定に使うゲームだけ true
