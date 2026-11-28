@@ -182,12 +182,7 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
         // 色付けしない時も遮光ガラスだけは光を止める (バニラでも光を通さない)
         return id == BLOCK_TINTED_GLASS ? vec3(0.0) : vec3(1.0);
     }
-    if (id < 400 || reflectorPanelId(id)) {
-        if ((flags & TRACE_SHAPES) != 0u) {
-            float tHit;
-            vec3 n;
-            return shapeIntersect(id, origin - vec3(cell), rdInv, tEnter, tLeave, false, tHit, n) ? vec3(0.0) : vec3(1.0);
-        }
+    if (isShapeBlock(id)) {
         return isShapeOccluderWithoutTrace(id) ? vec3(0.0) : vec3(1.0);
     }
     int light = getBlockLightIndex(id);
@@ -374,11 +369,6 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
         int id = fetchVoxelBlockId(cell);
         bool lastCell = cell == endCell;
         if (id != BLOCK_AIR) {
-            if (firstCell && testStartShape && (flags & TRACE_SHAPES) != 0u && isShapeBlock(id)) {
-                float tHit;
-                vec3 n;
-                if (shapeIntersect(id, fr, rdInv, 0.0, tLeave, true, tHit, n)) return vec3(0.0);
-            }
             // 界面はセルの中にあるので、光線が板を横切れば端点のセルでも透過率を見る
             bool interior = !firstCell && !lastCell;
 #ifdef TRACE_REFLECTOR_GLASS_EDGE
@@ -386,11 +376,17 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
                 && glassEdgeBlocks(cell, stepDir, entered, tMax, fromVoxel, dir, tEnter, tLeave)) return vec3(0.0);
 #endif
             bool receiverTint = firstCell && (id == BLOCK_WATER || (!lastCell && isGlassOrIceCube(id)));
-            if (interior || (testTint && (receiverTint || isGlassPaneBlock(id)))) {
+            bool testCell = interior || (testTint && (receiverTint || isGlassPaneBlock(id)));
+            // 着色点のセルと途中のセルで部分形状の交差を共有し、反射の二次ヒットの影で二重に展開しない
+            if ((flags & TRACE_SHAPES) != 0u && (interior || (firstCell && testStartShape)) && isShapeBlock(id)) {
+                float tHit;
+                vec3 n;
+                if (shapeIntersect(id, fromVoxel - vec3(cell), rdInv, tEnter, tLeave, firstCell, tHit, n)) return vec3(0.0);
+            } else if (testCell) {
                 // 光源から見れば逆順なので、着色点がガラスの中でも光が入る面がある。光源の入った立方体は含めない
                 transmit *= voxelCellTransmittance(id, cell, fromVoxel, rdInv, tEnter, tLeave, lastCell ? len : 1e9, flags, skipWaterTint);
-                if (!firstCell && maxOf(transmit) < TRACE_MIN_TRANSMITTANCE) return vec3(0.0);
             }
+            if (testCell && !firstCell && maxOf(transmit) < TRACE_MIN_TRANSMITTANCE) return vec3(0.0);
         }
 
         if (lastCell) break;
