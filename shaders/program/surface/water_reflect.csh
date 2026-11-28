@@ -549,13 +549,16 @@ void emitWaterSource(uint index, LightSample sun) {
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     if (index < waterPrimaryCount && waterSourceCutoff == float(WATER_REFLECT_RANGE)) sourceWeight = 1.0;
     CausticLod lod = causticLod(distance, float(WATER_REFLECT_RANGE));
-    int grids = lod.blend > 0.0 ? 2 : 1;
-    for (int k = 0; k < grids; k++) {
+    // 段と光源を 1 本のループにする (2 重にすると光子の重い本文のリンクが倍になる)。順は段が外、光源が内のまま
+    int firstSource = sunActive ? -1 : 0;
+    int perGrid = lamps - firstSource;
+    int entries = lod.blend > 0.0 ? 2 * perGrid : perGrid;
+    for (int entry = 0; entry < entries; entry++) {
+        int k = entry >= perGrid ? 1 : 0;
+        int s = firstSource + entry - k * perGrid;
         float w = k == 0 ? 1.0 - lod.blend : lod.blend;
-        for (int s = sunActive ? -1 : 0; s < lamps; s++) {
-            emitWaterGrid(cell, sun, s, openSky, sourceWeight * w, lod.level + k);
-            barrier();
-        }
+        emitWaterGrid(cell, sun, s, openSky, sourceWeight * w, lod.level + k);
+        barrier();
     }
 #else
     for (int s = sunActive ? -1 : 0; s < lamps; s++) {
