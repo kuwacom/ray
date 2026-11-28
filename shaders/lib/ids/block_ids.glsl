@@ -11,6 +11,7 @@
  *   200-299  : 半透明 (透過色テーブル index = id - 200)
  *   300-399  : 部分形状 (形状テーブル index = id - 300)
  *   400-432  : 染めたブロックエンティティ (ベッド・シュルカーボックス。blockEntityId でだけ来る)
+ *   440-499  : 反射する部分形状 (材質と形状の対応は reflector_ids.glsl)
  *   1001-1255: 光源 (光源インデックス = id - 1000, lib/ids/light_ids.glsl)
  *   1257-1895: 向きのある光源の東・南・西 (id - 1000 = 256 x 向き + 光源インデックス)
  *   1900-1909: 反射用の光源の形と向き (照明は元の光源番号)
@@ -93,6 +94,7 @@ const int BLOCK_LIGHT_LAST = 1895;      // 光源の ID の上限 (向きのあ�
 
 const int BLOCK_COLOR_FIRST = 2000;     // 2000 以降は色の付いた固体 (マテリアル・遮蔽は BLOCK_SOLID と同じ)
 
+const int BLOCK_METAL_PROP = 42;        // マテリアルだけ金属で、鏡面を箱として扱わない小物
 const int METAL_GATE_STRIDE = 4096;     // 一部だけ金属の ID = 元の ID + 判定の番号 x この値 (ブロック・アイテム)
 const int METAL_GATE_ALL = 1;
 const int METAL_GATE_GRAY = 2;

@@ -104,12 +104,13 @@
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/buffers/block_data.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
-#include "/lib/light/block_data.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
+#include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
@@ -211,7 +212,7 @@ int traceWaterBehindLayer(vec3 surfPlayer, vec3 dir, float maxDist, out vec3 hit
             hitPlayer = voxelToPlayer(o + dir * t);
             return 1;
         }
-        if (isVoxelOpaque(id) || (id >= BLOCK_SLAB_BOTTOM && id < 400)) return 0;
+        if (isVoxelOpaque(id) || isShapeBlock(id)) return 0;
         tEnter = tLeave;
         if (tMax.x == tLeave) { cell.x += stepDir.x; tMax.x += tDelta.x; }
         else if (tMax.y == tLeave) { cell.y += stepDir.y; tMax.y += tDelta.y; }

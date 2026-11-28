@@ -1,6 +1,6 @@
 /*
  * SSBO binding 1: ブロックデータ表 (setup.csh が起動時に 1 回だけ書く。以降は読み取り専用)
- * 確保: 69632 バイト (使用 66368、shaders.properties の bufferObject.1)
+ * 確保: 98304 バイト (shaders.properties の bufferObject.1、反射体の凹凸と抜きの追加分を含む)
  * 既定は readonly。書くプログラム (setup) は include の前に SSBO_BLOCK_DATA_WRITE を定義する
  */
 #ifndef BUFFERS_BLOCK_DATA_GLSL
@@ -13,16 +13,16 @@
 #endif
 
 const int LIGHT_TABLE_SIZE = 256;   // 光源定義の数 (光源インデックス 0-255, 0 は「光らない」)
-const int SHAPE_TABLE_SIZE = 128;   // 遮蔽形状の数 (ブロック ID 300-399 -> 形状 0-99)
+const int SHAPE_TABLE_SIZE = 200;   // 遮蔽形状 (ID 300-399 と反射用の板、添字は ID - 300)
 const int TINT_TABLE_SIZE = 128;    // 透過色の数 (ブロック ID 200-299 -> 色 0-99)
 const int ALBEDO_TABLE_SIZE = 4096; // ブロックの平均の色の数 (ボクセルの 12bit ID をそのまま引く)
 const int LIGHT_MASK_LIGHTS = 128;  // 面の光り方を持てる光源の数 (ブロック光源の帯 0-127)
 const int LIGHT_MASK_FACE_CLASSES = 4; // 面の種類: 0 = 上、1 = 下、2 = 側面 (4 面の平均)、3 = 前面 (向きのある光源だけ)
 const int LIGHT_MASK_TABLE_SIZE = LIGHT_MASK_LIGHTS * LIGHT_MASK_FACE_CLASSES;
-// 反射体の面の凹凸 (lightMasks の LIGHT_MASK_TABLE_SIZE の後ろ)。tools/gen_block_properties.py の REFLECTOR_MAP_BLOCKS / REFLECTOR_MAP_VEC4S と同じ値
-const int REFLECTOR_MAP_BLOCKS = 5;     // 鉄・ラピスラズリ・エメラルド・ダイヤモンド・金
-const int REFLECTOR_MAP_VEC4S = 55;     // 1 ブロックの uvec4 の数
+// 反射体の面の凹凸 (lightMasks の LIGHT_MASK_TABLE_SIZE の後ろ)。tools/gen_block_properties.py の REFLECTOR_MAP_VEC4S と同じ値
+const int REFLECTOR_MAP_VEC4S = 57;     // 1 ブロックの uvec4 の数
 const int REFLECTOR_MAP_BASE = LIGHT_MASK_TABLE_SIZE;
+const float PANEL_THICKNESS = 3.0 / 16.0;
 
 struct LightDef {
     vec4 color;   // rgb = 線形色 (最大成分 1), a = 明るさ倍率
@@ -37,6 +37,7 @@ struct LightDef {
  */
 const uint BOX_BARS_PLANE_X = 1u << 30u; // 面 x = 0.5 (南北の腕)
 const uint BOX_BARS_PLANE_Z = 1u << 31u; // 面 z = 0.5 (東西の腕)
+const uint SHAPE_NO_BOX = 16u; // min.x = 16/16、max.x = 0。以降の欄も空
 
 // 遮蔽形状の箱 1 個 (lib/light/light_table.glsl の packBox) を 1/16 刻みの min, max に戻す。min > max は無効な箱
 void unpackShapeBox(uint p, out vec3 bmin, out vec3 bmax) {
@@ -46,7 +47,7 @@ void unpackShapeBox(uint p, out vec3 bmin, out vec3 bmax) {
 
 layout(std430, binding = 1) SSBO_BLOCK_DATA_ACCESS buffer BlockDataBuffer {
     LightDef lightDefs[LIGHT_TABLE_SIZE];
-    uvec4 shapes[SHAPE_TABLE_SIZE]; // AABB 4 個: x/y/z/w = box0-3 (1/16 刻みの min xyz, max xyz を 5bit ずつ。min>max で無効)
+    uvec4 shapes[SHAPE_TABLE_SIZE]; // AABB 最大 4 個: 1/16 刻みの min xyz, max xyz を 5bit ずつ、使わない欄は末尾に詰める
     vec4 tints[TINT_TABLE_SIZE];    // rgb = 透過色 (線形), a = 不透明度
     /*
      * 遮蔽形状が面全体をふさぐ向き (bit i: 軸 i >> 1、i が偶数で +、奇数で -。floodfill の 6 近傍の順)
@@ -76,7 +77,7 @@ layout(std430, binding = 1) SSBO_BLOCK_DATA_ACCESS buffer BlockDataBuffer {
      * 1 ブロックは 88 語 (4 語 = 1 uvec4): 語 0-63 = 16x16、64-79 = 8x8、80-83 = 4x4、84 = 2x2 (8bit の符号付きを 4 つずつ。値 / 127 x 段の倍率が
      * テクスチャの明るさのラプラシアン。段ごとに二乗平均平方根をそろえ、ブロックの凹凸の相対の強さを掛けてある)、85 = half 2 つ (段 0 と 1 の倍率)、86 = 同 (段 2 と 3)
      * 語 88-215 = テクセルごとの小さな面 (16x16、行は v。16bit に傾き u・v の 6bit と明るさの 4bit の符号付きを 2 つずつ)、
-     * 216 = half 2 つ (傾きと明るさの 1 段の大きさ)、217 = half (ローブの半幅、傾きの単位に対する比)。全部で 220 語
+     * 216 = half 2 つ (傾きと明るさの 1 段の大きさ)、217 = half (ローブの半幅、傾きの単位に対する比)、218-219 = 明るさの正規化、220-227 = 不透明なテクセル 16x16 の bit
      */
     uvec4 lightMasks[]; // 要素数: LIGHT_MASK_TABLE_SIZE + REFLECTOR_MAP_BLOCKS * REFLECTOR_MAP_VEC4S
 } blockData;

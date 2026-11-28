@@ -1,5 +1,5 @@
 """
-反射体 (鉄・ラピスラズリ・エメラルド・ダイヤモンド・金のブロック) の面の凹凸を、テクスチャの明るさを高さとみなして
+反射体の面の凹凸を、テクスチャの明るさを高さとみなして
 ラプラシアン (面が光を集める・散らす度合い) の 4 段のミップと、テクセルごとの小さな面 (傾きと明るさ) にし、tools/reflector_maps.json に書く
 
 lib/surface/reflector_light.glsl の reflectorPattern (まっすぐの反射) と reflectorFacet (リアル) が使う (表の持ち方は gen_block_properties.py が決める)
@@ -28,13 +28,10 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from id_tables import REFLECTORS, REFLECTOR_FRAMED  # noqa: E402
 from lib.paths import ROOT  # noqa: E402
 
 OUT = ROOT / "tools" / "reflector_maps.json"
-# ブロック ID (lib/ids/block_ids.glsl の BLOCK_METAL、BLOCK_DECOR_LAPIS..GOLD) とテクスチャの対。ID 10 は銅ブロックと同じ ID
-BLOCKS = {10: "iron_block", 13: "lapis_block", 14: "emerald_block", 15: "diamond_block", 16: "gold_block"}
-# 額縁の形にするブロック (ID)
-FRAMED = {10}
 SIZE = 16
 LEVELS = 4
 # ブロックの凹凸の強さの基準: 最も細かい段のラプラシアン (明るさ / ブロック^2) の二乗平均平方根がこの値のブロックを 1 とする
@@ -102,15 +99,20 @@ def main() -> None:
     jar = Path(sys.argv[1])
     z = zipfile.ZipFile(jar)
     lines = []
-    for block_id, name in BLOCKS.items():
-        img = Image.open(io.BytesIO(z.read(f"assets/minecraft/textures/block/{name}.png"))).convert("RGB")
+    for name in dict.fromkeys(r.texture for r in REFLECTORS if r.texture):
+        img = Image.open(io.BytesIO(z.read(f"assets/minecraft/textures/block/{name}.png"))).convert("RGBA")
         if img.size != (SIZE, SIZE):
             raise SystemExit(f"{name}: {img.size} (16x16 のテクスチャだけ扱う)")
-        lum = np.asarray(img, dtype=np.float64) / 255.0 @ LUMA
+        pixels = np.asarray(img)
+        solid = pixels[:, :, 3] >= 128
+        lum = pixels[:, :, :3] / 255.0 @ LUMA
+        # 抜きの色を高さに入れると、実在しない面の境目の段差で強い集光が出る
+        if not solid.all():
+            lum = np.where(solid, lum, lum[solid].mean())
         levels = laplacian_levels(lum)
         scales = [max(float(np.abs(v).max()), 1e-3) for v in levels]
         packed = [np.rint(v / s * 127.0).astype(int).ravel().tolist() for v, s in zip(levels, scales)]
-        framed = block_id in FRAMED
+        framed = name in REFLECTOR_FRAMED
         tu, tv = facet_tilts(lum, framed)
         tilt_scale = max(float(np.abs(tu).max()), float(np.abs(tv).max()), 1e-3)
         bright = lum / lum.mean() - 1.0
@@ -122,7 +124,9 @@ def main() -> None:
                  "facet_scales": [round(tilt_scale / TILT_STEPS, 6), round(bright_scale / BRIGHT_STEPS, 6),
                                   SIGMA_FRAMED if framed else SIGMA_FACET],
                  "facets": [[int(a), int(b), int(c)] for a, b, c in zip(qu, qv, qb)]}
-        lines.append(f'  "{block_id}": ' + json.dumps(entry))
+        if not solid.all():
+            entry["opaque"] = [int(row) for row in solid @ (1 << np.arange(SIZE))]
+        lines.append(f'  "{name}": ' + json.dumps(entry))
     OUT.write_text('{\n "source": ' + json.dumps(jar.name) + f',\n "norm": {NORM},\n "maps": {{\n' + ",\n".join(lines) + "\n }\n}\n",
                    encoding="utf-8", newline="\n")
     print(f"{OUT.relative_to(ROOT)}: {len(lines)} ブロック")

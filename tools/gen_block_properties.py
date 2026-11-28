@@ -33,7 +33,7 @@ from id_tables import (  # noqa: E402
     BARS_FIRST, FACINGS, FENCE_FIRST, WALL_FIRST, LIGHT_ENTITY_FIRST, LIGHT_ENTITY_LAST, LIGHT_FACING_LAST, LIGHT_FACING_STRIDE, LIGHT_ID_BASE, LIGHT_ITEM_FIRST,
     LIGHT_ITEM_LAST, LIGHT_MODEL_STATES, LIGHTS, Light, PANEL_CLOSED_FIRST, PANEL_OPEN_FIRST, STAIRS_FIRST, STAIRS_INNER_FIRST, with_state,
     ENTITY_METAL_BASE, ITEMLESS_METAL_BLOCKS, METAL_ENTITIES, METAL_GATE_STRIDE, METAL_GATES, METAL_ITEMS, METAL_LIGHT_ITEMS,
-    metal_blocks,
+    REFLECTORS, Reflector, metal_blocks,
 )
 from lib.color import linear_to_srgb, srgb_to_linear  # noqa: E402
 from lib.generated import check as generated_check  # noqa: E402
@@ -43,9 +43,9 @@ from lib.paths import ROOT, SHADERS  # noqa: E402
 BLOCK_COLORS = ROOT / "tools" / "block_colors.json"
 LIGHT_MASKS = ROOT / "tools" / "light_masks.json"
 REFLECTOR_MAPS = ROOT / "tools" / "reflector_maps.json"
-# lib/buffers/block_data.glsl の REFLECTOR_MAP_BLOCKS / REFLECTOR_MAP_VEC4S と同じ値
-REFLECTOR_MAP_BLOCKS = 5
-REFLECTOR_MAP_VEC4S = 55
+# lib/buffers/block_data.glsl の REFLECTOR_MAP_VEC4S と同じ値
+REFLECTOR_MAP_VEC4S = 57
+REFLECTOR_MAP_FACET_PARAMS = 54  # 216-219 語: 傾き・明るさ・ローブ幅・明るさの正規化。抜きの前
 # 1 つの switch の case の数の上限 (NVIDIA は 256 を越えると全部の case が 0 を返す)
 SWITCH_CASES = 128
 
@@ -54,7 +54,7 @@ COLOR_QUANT = 4
 # 色の分からない ID (未登録の固体・MOD のブロック) の色。線形 0.3 の灰色
 DEFAULT_ALBEDO_SRGB = (149, 149, 149)
 # 番号帯ごとに表を分ける (ID がまばらなので 1 本の表にすると無駄が多い)。光源帯は 1000 + 光源インデックス
-ALBEDO_BANDS = [(0, 100), (100, 200), (200, 300), (300, 400), (1000, 1256)]
+ALBEDO_BANDS = [(0, 100), (100, 200), (200, 300), (300, 400), (440, 500), (1000, 1256)]
 
 WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak", "bamboo", "crimson", "warped"]
 # 酸化していない銅ブロックの ID は copper_block (ワックス付きは waxed_copper_block)。"copper" というブロックは無い
@@ -112,23 +112,39 @@ def stair_entries() -> list[tuple[int, str, list[str]]]:
     return out
 
 
-def door_entries() -> list[tuple[int, str, list[str]]]:
+def door_entries(doors: list[str], traps: list[str]) -> list[tuple[int, str, list[str]]]:
     """ドア・トラップドアを板の位置ごとに分ける。向きの番号は STAIR_FACINGS (時計回り)
     ドアのモデルは全部同じ板 (西の側) を回したもの。閉じると facing の反対、開くと hinge=left は反時計回りに 1 つ、right は時計回りに 1 つ
     開いたトラップドアは facing の反対の側、閉じたトラップドアは half で下か上"""
     open_names: list[list[str]] = [[] for _ in range(4)]
     closed_names: list[list[str]] = [[] for _ in range(6)]
     for f, facing in enumerate(STAIR_FACINGS):
-        for w in DOOR_TRAPDOOR:
-            closed_names[(f + 2) % 4] += [f"{w}_door:facing={facing}:open=false"]
+        for name in doors:
+            closed_names[(f + 2) % 4] += [f"{name}:facing={facing}:open=false"]
             for hinge, turn in (("left", 3), ("right", 1)):
-                open_names[(f + turn) % 4] += [f"{w}_door:facing={facing}:hinge={hinge}:open=true"]
-            open_names[(f + 2) % 4] += [f"{w}_trapdoor:facing={facing}:open=true"]
+                open_names[(f + turn) % 4] += [f"{name}:facing={facing}:hinge={hinge}:open=true"]
+        open_names[(f + 2) % 4] += [f"{name}:facing={facing}:open=true" for name in traps]
     for k, half in enumerate(["bottom", "top"]):
-        closed_names[4 + k] = [f"{w}_trapdoor:half={half}:open=false" for w in DOOR_TRAPDOOR]
+        closed_names[4 + k] = [f"{name}:half={half}:open=false" for name in traps]
     return ([(PANEL_OPEN_FIRST + s, f"open doors / trapdoors (panel on side {STAIR_FACINGS[s]})", n) for s, n in enumerate(open_names)]
             + [(PANEL_CLOSED_FIRST + s, f"closed doors (panel on side {STAIR_FACINGS[s]})", closed_names[s]) for s in range(4)]
             + [(PANEL_CLOSED_FIRST + 4 + k, f"closed trapdoors ({half})", closed_names[4 + k]) for k, half in enumerate(["bottom", "top"])])
+
+
+def reflector_entries(r: Reflector) -> list[tuple[int, str, list[str]]]:
+    if not r.blocks:
+        return []
+    label = f"{r.material} reflector ({r.shape})"
+    if r.shape.startswith("door_"):
+        half = r.shape.split("_")[1]
+        names = [with_state(n, f"half={half}") for _, _, n in door_entries(list(r.blocks), [])][:8]
+    elif r.shape == "trapdoor":
+        names = [n for _, _, n in door_entries([], list(r.blocks)) if n]
+    elif r.shape == "plate":
+        names = [with_state(list(r.blocks), "power=0"), [f"{n}:power={k}" for n in r.blocks for k in range(1, 16)]]
+    else:
+        names = [list(r.blocks)]
+    return [(r.first + k, label, n) for k, n in enumerate(names)]
 
 
 def fence_entries() -> list[tuple[int, str, list[str]]]:
@@ -193,7 +209,7 @@ if DYED_ENTITY_PROPS[-1][0] != block_const("BLOCK_DYED_ENTITY_LAST"):
 # コメントは .properties にそのまま出るので ASCII で書く (Iris は ISO-8859-1 で読み、UTF-8 の日本語は前処理を壊す)
 BLOCKS: list[tuple[int, str, list[str]]] = [
     # 暗い金属 (ネザライト・金床) はアルベドをそのまま F0 にすると黒い鏡になるので、gbuffers が暗さを持ち上げる (lib/surface/material.glsl metalReflectance)
-    (10, "metal (material hint)", ["iron_block", "netherite_block", "anvil", "chipped_anvil", "damaged_anvil", "heavy_core",
+    (10, "metal (material hint)", ["iron_block",
                                      *COPPER, *[f"waxed_{c}" for c in COPPER], *[f"{p}cut_copper" for p in COPPER_PREFIX],
                                      *[f"waxed_{p}cut_copper" for p in COPPER_PREFIX], *[f"{p}chiseled_copper" for p in COPPER_PREFIX],
                                      *[f"waxed_{p}chiseled_copper" for p in COPPER_PREFIX],
@@ -210,6 +226,7 @@ BLOCKS: list[tuple[int, str, list[str]]] = [
     (17, "decorative: redstone", ["redstone_block"]),
     (18, "decorative: amethyst", ["amethyst_block", "budding_amethyst"]),
     *GLAZED_PROPS,
+    (block_const("BLOCK_METAL_PROP"), "metal props without full cubes", ["anvil", "chipped_anvil", "damaged_anvil", "heavy_core"]),
 
     (100, "short plants (wave with fixed root)", ["short_grass", "grass", "fern", "dead_bush", "dandelion", "poppy", "blue_orchid", "allium",
                                          "azure_bluet", "red_tulip", "orange_tulip", "white_tulip", "pink_tulip", "oxeye_daisy",
@@ -265,7 +282,7 @@ BLOCKS: list[tuple[int, str, list[str]]] = [
     # 積もった雪は層の数で高さが違う (1 層 = 1/8)。遮蔽の形を高さに合わせるため層ごとに分ける (308 = 1 層, 310-316 = 2-8 層)
     (308, "snow layers (1)", ["snow:layers=1"]),
     *[(308 + k, f"snow layers ({k})", [f"snow:layers={k}"]) for k in range(2, 9)],
-    *door_entries(),
+    *door_entries([f"{w}_door" for w in DOOR_TRAPDOOR], [f"{w}_trapdoor" for w in DOOR_TRAPDOOR]),
     *stair_entries(),
     *fence_entries(),
     *connected_entries(WALL_FIRST, "walls", [f"{b}_wall" for b in WALL_BASES], ["none", "low", "tall"]),
@@ -274,6 +291,12 @@ BLOCKS: list[tuple[int, str, list[str]]] = [
                        ["false", "true"]),
     *DYED_ENTITY_PROPS,
 ]
+
+# 固体などの共有 ID から形・材質の異なる反射体だけを分ける。既存の光源 ID はそのまま使う
+REFLECTOR_ENTRIES = [entry for r in REFLECTORS for entry in reflector_entries(r)]
+REFLECTOR_BLOCK_NAMES = {n.split(":")[0] for _, _, names in REFLECTOR_ENTRIES for n in names}
+BLOCKS = [(bid, label, [n for n in names if n.split(":")[0] not in REFLECTOR_BLOCK_NAMES]) for bid, label, names in BLOCKS]
+BLOCKS += REFLECTOR_ENTRIES
 
 
 HEADER = """#
@@ -672,6 +695,7 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]]) -> str:
         " *   200-299  : 半透明 (透過色テーブル index = id - 200)",
         " *   300-399  : 部分形状 (形状テーブル index = id - 300)",
         " *   400-432  : 染めたブロックエンティティ (ベッド・シュルカーボックス。blockEntityId でだけ来る)",
+        " *   440-499  : 反射する部分形状 (材質と形状の対応は reflector_ids.glsl)",
         f" *   {LIGHT_ID_BASE + 1}-{LIGHT_ID_BASE + LIGHT_ENTITY_LAST}: 光源 (光源インデックス = id - {LIGHT_ID_BASE}, lib/ids/light_ids.glsl)",
         f" *   {LIGHT_ID_BASE + LIGHT_FACING_STRIDE + 1}-{LIGHT_FACING_LAST}: 向きのある光源の東・南・西 (id - {LIGHT_ID_BASE} = 256 x 向き + 光源インデックス)",
         f" *   {LIGHT_MODEL_STATES[0][0]}-{LIGHT_MODEL_STATES[-1][0]}: 反射用の光源の形と向き (照明は元の光源番号)",
@@ -896,8 +920,8 @@ def reflector_brightness_fit(m: dict) -> tuple[float, float, float, float]:
 
 
 def reflector_map_words(m: dict) -> list[int]:
-    """反射体 1 ブロックの 220 語 (55 uvec4): 段 0-3 の 8bit の符号付き (16x16、8x8、4x4、2x2。4 個ずつ下位から) の後に、段の倍率の half 2 組と空き 1 語 (88 語)。
-    続いてテクセルごとの小さな面 (128 語) と、その倍率 (2 語) と明るさの正規化 (2 語)"""
+    """反射体 1 ブロックの 228 語 (57 uvec4): 段 0-3 の 8bit の符号付き (16x16、8x8、4x4、2x2。4 個ずつ下位から) の後に、段の倍率の half 2 組と空き 1 語 (88 語)。
+    続いてテクセルごとの小さな面 (128 語) と、その倍率 (2 語)、明るさの正規化 (2 語)、不透明なテクセルのビット列 (8 語)"""
     def pack4(values: list[int]) -> list[int]:
         values = values + [0] * (-len(values) % 4)
         return [sum((v & 0xFF) << (8 * k) for k, v in enumerate(values[i:i + 4])) for i in range(0, len(values), 4)]
@@ -909,25 +933,132 @@ def reflector_map_words(m: dict) -> list[int]:
     s = m["scales"]
     words += [half(s[0]) | half(s[1]) << 16, half(s[2]) | half(s[3]) << 16, 0]
     # テクセルごとの小さな面 (16x16、行は v): 16bit に傾きの u (下位 6bit)・v (次の 6bit) と明るさ (上位 4bit) の符号付き、2 個ずつ下位から。
-    # 後ろに傾きと明るさの 1 段の大きさ (half 2 個)、ローブの半幅 (傾きの単位に対する比、half) と空き
+    # 後ろに傾きと明るさの 1 段の大きさ (half 2 個)、ローブの半幅 (傾きの単位に対する比、half) と明るさの正規化
     texels = [(u & 0x3F) | (v & 0x3F) << 6 | (b & 0xF) << 12 for u, v, b in m["facets"]]
     words += [texels[i] | texels[i + 1] << 16 for i in range(0, len(texels), 2)]
     t = m["facet_scales"]
     dc, start, offset, coeff = reflector_brightness_fit(m)
     words += [half(t[0]) | half(t[1]) << 16, half(t[2]), half(dc) | half(start) << 16, half(offset) | half(coeff) << 16]
+    # 抜きが無い面は全 bit 1。抜きがあればバニラの実テクセルの位置にだけ反射を出す
+    rows = m.get("opaque", [0xFFFF] * 16)
+    words += [rows[i] | rows[i + 1] << 16 for i in range(0, 16, 2)]
     if len(words) != REFLECTOR_MAP_VEC4S * 4:
         raise SystemExit(f"tools/reflector_maps.json の 1 ブロックが {len(words)} 語 (期待 {REFLECTOR_MAP_VEC4S * 4})")
     return words
 
 
+def reflector_textures() -> list[str]:
+    return list(dict.fromkeys(r.texture for r in REFLECTORS if r.texture))
+
+
+def render_reflector_ids() -> str:
+    materials = ["none", "glass", "pane", "ice", "metal", "gem", "glossy"]
+    shapes = ["cube", "cutout", "panel", "plate", "bars"]
+    textures = reflector_textures()
+    panels = [r for r in REFLECTORS if r.shape.startswith("door_") or r.shape == "trapdoor"]
+
+    def test(first: int, count: int) -> str:
+        return f"id == {first}" if count == 1 else f"uint(id - {first}) < {count}u"
+
+    def ranges(rows: list[Reflector]) -> str:
+        merged: list[tuple[int, int]] = []
+        for r in sorted(rows, key=lambda r: r.first):
+            if merged and sum(merged[-1]) == r.first:
+                lo, count = merged[-1]
+                merged[-1] = lo, count + r.count
+            else:
+                merged.append((r.first, r.count))
+        return " || ".join(test(lo, count) for lo, count in merged)
+
+    by_band: dict[int, list[Reflector]] = {}
+    for r in REFLECTORS:
+        by_band.setdefault(r.first // 100, []).append(r)
+    kinds = []
+    for _, rows in sorted(by_band.items()):
+        first = min(r.first for r in rows)
+        last = max(r.first + r.count for r in rows)
+        if len({r.material for r in rows}) == 1:
+            kinds.append(f"    if ({ranges(rows)}) return REFLECTOR_KIND_{rows[0].material.upper()};")
+            continue
+        kinds.append(f"    if ({test(first, last - first)}) {{")
+        for m in dict.fromkeys(r.material for r in rows):
+            group = [r for r in rows if r.material == m]
+            kinds.append(f"        if ({ranges(group)}) return REFLECTOR_KIND_{m.upper()};")
+        kinds.extend(("        return REFLECTOR_KIND_NONE;", "    }"))
+    panel_remap = []
+    panel_span = test(min(r.first for r in panels), max(r.first + r.count for r in panels) - min(r.first for r in panels)) if panels else "false"
+    closed_panels = []
+    for phase in dict.fromkeys(r.first % 8 for r in panels):
+        band = panel_span if all(r.first % 8 == phase for r in panels) else ranges([r for r in panels if r.first % 8 == phase])
+        closed_panels.append(f"(({band}) && ((id - {phase}) & 4) != 0)")
+    for is_trapdoor in (False, True):
+        rows = [r for r in panels if (r.shape == "trapdoor") == is_trapdoor]
+        closed = PANEL_CLOSED_FIRST + (4 if is_trapdoor else 0)
+        for phase in dict.fromkeys(r.first % 8 for r in rows):
+            group = [r for r in rows if r.first % 8 == phase]
+            panel_remap.extend((f"    if ({ranges(group)}) {{", f"        int slot = (id - {phase}) & 7;",
+                                f"        return slot < 4 ? {PANEL_OPEN_FIRST} + slot : {closed} + slot - 4;", "    }"))
+    shape = {s: ranges(panels if s == "panel" else [r for r in REFLECTORS if r.shape == s]) for s in shapes[1:]}
+    return "\n".join([
+        f"// {GENERATED_NOTE}",
+        "#ifndef IDS_REFLECTOR_IDS_GLSL",
+        "#define IDS_REFLECTOR_IDS_GLSL",
+        "",
+        *(f"const int REFLECTOR_KIND_{m.upper()} = {i};" for i, m in enumerate(materials)),
+        *(f"const int REFLECTOR_SHAPE_{s.upper()} = {i};" for i, s in enumerate(shapes)),
+        f"const int REFLECTOR_MAP_BLOCKS = {len(textures)};",
+        "",
+        "int reflectorKind(int id) {",
+        *kinds,
+        "    return REFLECTOR_KIND_NONE;",
+        "}",
+        "",
+        "int reflectorShape(int id) {",
+        *(f"    if ({tests}) return REFLECTOR_SHAPE_{s.upper()};" for s, tests in shape.items() if tests),
+        "    return REFLECTOR_SHAPE_CUBE;",
+        "}",
+        "",
+        "// 反射用の ID から従来の遮蔽形状の ID に戻す (開いた板 4 通り、閉じた板 4 または 2 通り)",
+        "int reflectorPanelBaseId(int id) {",
+        *panel_remap,
+        "    return id;",
+        "}",
+        "",
+        "// 範囲内の未使用スロットも板専用。状態の復号は setup でだけ行う",
+        f"bool reflectorPanelId(int id) {{ return {panel_span}; }}",
+        f"bool reflectorPanelClosed(int id) {{ return {' || '.join(closed_panels) or 'false'}; }}",
+        "",
+        "bool reflectorInteriorShape(int id) {",
+        f"    return {ranges(panels + [r for r in REFLECTORS if r.shape in ('plate', 'bars')])};",
+        "}",
+        "",
+        "bool reflectorPlatePressed(int id) {",
+        f"    return {' || '.join(test(r.first + 1, 1) for r in REFLECTORS if r.shape == 'plate')};",
+        "}",
+        "",
+        "// 凹凸の表がない材質・ブロックは平面として扱う",
+        "int reflectorMapIndex(int id) {",
+        *(f"    if ({ranges([r for r in REFLECTORS if r.texture == t])}) return {i};"
+          for i, t in enumerate(textures)),
+        "    return -1;",
+        "}",
+        "",
+        "#endif",
+        "",
+    ])
+
+
 def render_reflector_map_data(maps: dict[str, dict]) -> str:
-    if len(maps) != REFLECTOR_MAP_BLOCKS:
-        raise SystemExit(f"tools/reflector_maps.json が {len(maps)} ブロック (lib/buffers/block_data.glsl の REFLECTOR_MAP_BLOCKS は {REFLECTOR_MAP_BLOCKS})")
+    textures = reflector_textures()
+    if set(maps) != set(textures):
+        raise SystemExit("反射体のテクスチャの一覧が違う (tools/gen_reflector_maps.py で再生成)")
+    if len(textures) > 38:  # 反射体の表の開始位置 63408 B、bufferObject.1 は 98304 B
+        raise SystemExit("反射体の凹凸の表が bufferObject.1 に収まらない")
     lines = [
         "/*",
-        " * 反射体の面の凹凸 (テクスチャの明るさのラプラシアンの 4 段のミップと、テクセルごとの小さな面の傾きと明るさ)。ブロック x 55 uvec4。添字 j は SSBO の lightMasks の REFLECTOR_MAP_BASE からの位置",
+        f" * 反射体の面の凹凸と抜き (ラプラシアンの 4 段のミップ、テクセルごとの傾きと明るさ、アルファのビット列)。ブロック x {REFLECTOR_MAP_VEC4S} uvec4。添字 j は SSBO の lightMasks の REFLECTOR_MAP_BASE からの位置",
         f" * {GENERATED_NOTE.replace('tools/id_tables.py', 'tools/reflector_maps.json')}",
-        " * 中身の意味は lib/buffers/block_data.glsl の lightMasks。ブロックの順は lib/surface/reflector_light.glsl の reflectorMapIndex",
+        " * 中身の意味は lib/buffers/block_data.glsl の lightMasks。ブロックの順は lib/ids/reflector_ids.glsl の reflectorMapIndex",
         " */",
         "#ifndef LIGHT_REFLECTOR_MAP_DATA_GLSL",
         "#define LIGHT_REFLECTOR_MAP_DATA_GLSL",
@@ -938,8 +1069,8 @@ def render_reflector_map_data(maps: dict[str, dict]) -> str:
         "uvec4 reflectorMapStatic(int j) {",
     ]
     cases = []
-    for b, (_, m) in enumerate(sorted(maps.items(), key=lambda kv: int(kv[0]))):
-        words = reflector_map_words(m)
+    for b, texture in enumerate(textures):
+        words = reflector_map_words(maps[texture])
         for k in range(REFLECTOR_MAP_VEC4S):
             w = words[k * 4:k * 4 + 4]
             if any(w):
@@ -950,7 +1081,7 @@ def render_reflector_map_data(maps: dict[str, dict]) -> str:
         for j, words in chunk:
             head = f"            case {j}: return uvec4("
             values = [f"0x{word:08X}u" for word in words]
-            if j % REFLECTOR_MAP_VEC4S == REFLECTOR_MAP_VEC4S - 1:
+            if j % REFLECTOR_MAP_VEC4S == REFLECTOR_MAP_FACET_PARAMS:
                 lines += ["#if REFLECTOR_CAUSTIC_STRENGTH != 100", head + ", ".join(values) + ");", "#else"]
                 values[2:] = ["0x00000000u", "0x00000000u"]
                 lines += [head + ", ".join(values) + ");", "#endif"]
@@ -976,6 +1107,7 @@ def generated(shaders: Path = SHADERS) -> dict[Path, str]:
         ids / "block_albedo.glsl": render_albedo_glsl(colors, tops, palette, palette_top),
         ids / "block_ids.glsl": render_block_ids(colored),
         ids / "light_ids.glsl": render_light_ids(),
+        ids / "reflector_ids.glsl": render_reflector_ids(),
         ids / "entity_ids.glsl": render_entity_ids(),
         shaders / "lib" / "light" / "light_table_data.glsl": render_light_table_data(),
         shaders / "lib" / "light" / "light_mask_data.glsl": render_light_mask_data(

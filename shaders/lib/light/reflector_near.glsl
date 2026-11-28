@@ -18,31 +18,31 @@
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/light/glass_sprite.glsl"
 //@include "/lib/ids/block_ids.glsl"
-//@include "/lib/ids/id_decode.glsl"
-
-// 反射体の種類。パネルは面が中央にあるので別にする
-const int REFLECTOR_KIND_NONE = 0;
-const int REFLECTOR_KIND_GLASS = 1;
-const int REFLECTOR_KIND_PANE = 2;
-const int REFLECTOR_KIND_ICE = 3;
-const int REFLECTOR_KIND_METAL = 4;
-const int REFLECTOR_KIND_GEM = 5;
-
-int reflectorKind(int id) {
-    if (id < 10) return REFLECTOR_KIND_NONE;
-    if (id < 100) {
-        if (id == BLOCK_METAL || id == BLOCK_DECOR_GOLD) return REFLECTOR_KIND_METAL;
-        if (id >= BLOCK_DECOR_LAPIS && id <= BLOCK_DECOR_DIAMOND) return REFLECTOR_KIND_GEM;
-        return REFLECTOR_KIND_NONE;
-    }
-    if (id < 200 || id >= 300) return REFLECTOR_KIND_NONE;
-    if (id == BLOCK_ICE) return REFLECTOR_KIND_ICE;
-    if (isGlassBlock(id)) return REFLECTOR_KIND_GLASS;
-    if (isGlassPaneBlock(id)) return REFLECTOR_KIND_PANE;
-    return REFLECTOR_KIND_NONE;
-}
+//@include "/lib/ids/reflector_ids.glsl"
 
 #if defined REFLECTOR_LIGHT || defined GLASS_CAUSTIC
+// 形の印の bit 0 はガラス板。立っていないときは従来の板の面探しも省く
+const uint REFLECTOR_FRAME_HAS_PANE = 1u;
+const uint REFLECTOR_FRAME_HAS_BARS = 1u << 1u;
+const uint REFLECTOR_FRAME_PLATE_UP = 1u << 2u;
+const uint REFLECTOR_FRAME_PLATE_DOWN = 1u << 3u;
+const int REFLECTOR_FRAME_PANEL_SHIFT = 4;
+
+uint reflectorFrameShape(int kind, int id) {
+    if (kind == REFLECTOR_KIND_PANE) return REFLECTOR_FRAME_HAS_PANE;
+    int shape = reflectorShape(id);
+    if (shape == REFLECTOR_SHAPE_BARS) return REFLECTOR_FRAME_HAS_BARS;
+    if (shape == REFLECTOR_SHAPE_PLATE) return reflectorPlatePressed(id) ? REFLECTOR_FRAME_PLATE_DOWN : REFLECTOR_FRAME_PLATE_UP;
+    if (shape == REFLECTOR_SHAPE_PANEL) {
+        // 反射の探索は板の厚みに沿う軸にだけ中間面が要る。復号はレイではなく floodfill のセルで行う
+        int base = reflectorPanelBaseId(id);
+        int side = base >= BLOCK_PANEL_CLOSED_FIRST ? base - BLOCK_PANEL_CLOSED_FIRST : base - BLOCK_PANEL_OPEN_FIRST;
+        int axis = side >= 4 ? 1 : ((side & 1) == 0 ? 2 : 0);
+        return 1u << uint(REFLECTOR_FRAME_PANEL_SHIFT + axis);
+    }
+    return 0u;
+}
+
 // ビンの 1 辺 (ブロック)。floodfill の作業グループ (8^3) と同じ
 const int REFLECTOR_NEAR_BIN = 8;
 // ビンの格子。x の行は 2 語 (64 ビン) まで
@@ -80,7 +80,7 @@ bool reflectorCausticTarget(int kind, int id) {
     if (kind == REFLECTOR_KIND_METAL) return true;
 #endif
 #if REFLECTOR_PATTERN_MODE == 1 && defined REFLECTOR_GEM_PATTERN
-    if (kind == REFLECTOR_KIND_GEM) return true;
+    if (kind == REFLECTOR_KIND_GEM || kind == REFLECTOR_KIND_GLOSSY) return true;
 #endif
 #ifdef REFLECTOR_GLASS_CAUSTIC
     if (kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_PANE) {

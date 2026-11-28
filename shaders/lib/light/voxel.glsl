@@ -52,7 +52,8 @@ bool isVoxelOpaque(int voxelId) {
 bool isShapeOccluderWithoutTrace(int voxelId) {
     return (voxelId >= BLOCK_STAIRS_FIRST && voxelId <= BLOCK_STAIRS_LAST)
         || (voxelId >= BLOCK_STAIRS_INNER_FIRST && voxelId <= BLOCK_STAIRS_INNER_LAST)
-        || (voxelId >= BLOCK_PANEL_CLOSED_FIRST && voxelId <= BLOCK_PANEL_CLOSED_LAST);
+        || (voxelId >= BLOCK_PANEL_CLOSED_FIRST && voxelId <= BLOCK_PANEL_CLOSED_LAST)
+        || reflectorPanelClosed(voxelId);
 }
 
 /*

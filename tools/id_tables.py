@@ -110,12 +110,59 @@ class Light:
         return self.label.startswith("LIGHT_DECOR_FIRST")
 
 
+@dataclass(frozen=True)
+class Reflector:
+    first: int
+    material: str
+    texture: str = ""
+    count: int = 1
+    shape: str = "cube"
+    blocks: tuple[str, ...] = ()  # 空なら既存の ID を使い、名前があれば材質・形で分けた ID を振る
+
+
 def _lit(*names: str) -> tuple[str, ...]:
     return names
 
 
 def _copper(suffix: str) -> tuple[str, ...]:
     return tuple([f"{p}{suffix}" for p in COPPER_PREFIX] + [f"waxed_{p}{suffix}" for p in COPPER_PREFIX])
+
+
+# 反射体を足すときは、出したい材質・凹凸・形をこの表の 1 行で指定する
+REFLECTORS = [
+    Reflector(10, "metal", "iron_block"),
+    Reflector(13, "gem", "lapis_block"),
+    Reflector(14, "gem", "emerald_block"),
+    Reflector(15, "gem", "diamond_block"),
+    Reflector(16, "metal", "gold_block"),
+    Reflector(18, "gem", "amethyst_block"),
+    Reflector(36, "glossy", "obsidian", blocks=("obsidian",)),
+    Reflector(37, "glossy", "packed_ice", blocks=("packed_ice",)),
+    Reflector(38, "glossy", "blue_ice", blocks=("blue_ice",)),
+    Reflector(39, "metal", "netherite_block", blocks=("netherite_block",)),
+    Reflector(40, "metal", "copper_grate", shape="cutout", blocks=_copper("copper_grate")),
+    Reflector(41, "metal", "copper_bulb", blocks=tuple(with_state(list(_copper("copper_bulb")), "lit=false"))),
+    Reflector(201, "ice"),
+    Reflector(202, "glass"),
+    Reflector(203, "pane"),
+    Reflector(206, "glass"),
+    Reflector(210, "glass", count=16),
+    Reflector(230, "pane", count=16),
+    Reflector(BARS_FIRST, "metal", "iron_bars", count=16, shape="bars"),
+    Reflector(440, "metal", "iron_door_bottom", count=8, shape="door_lower", blocks=("iron_door",)),
+    Reflector(448, "metal", "iron_door_top", count=8, shape="door_upper", blocks=("iron_door",)),
+    Reflector(456, "metal", "copper_door_bottom", count=8, shape="door_lower", blocks=_copper("copper_door")),
+    Reflector(464, "metal", "copper_door_top", count=8, shape="door_upper", blocks=_copper("copper_door")),
+    Reflector(472, "metal", "iron_trapdoor", count=6, shape="trapdoor", blocks=("iron_trapdoor",)),
+    Reflector(480, "metal", "copper_trapdoor", count=6, shape="trapdoor", blocks=_copper("copper_trapdoor")),
+    Reflector(488, "metal", "iron_block", count=2, shape="plate", blocks=("heavy_weighted_pressure_plate",)),
+    Reflector(490, "metal", "gold_block", count=2, shape="plate", blocks=("light_weighted_pressure_plate",)),
+    Reflector(LIGHT_ID_BASE + 24, "glossy", "crying_obsidian"),
+    Reflector(LIGHT_ID_BASE + 47, "metal", "copper_bulb_lit"),
+]
+
+# 鉄は暗い縁を高さとみなすと凹面になるため、縁だけ額縁の形にする
+REFLECTOR_FRAMED = {"iron_block"}
 
 
 _FIRE_BLAZE = "mix(fire, FIRE_WARM_SRGB, 0.5)"
@@ -445,6 +492,7 @@ BLOCK_CONSTS: list[tuple] = [
     ("raw", ""),
     ("const", 40, "BLOCK_COLOR_FIRST", COLOR_BAND_FIRST, "2000 以降は色の付いた固体 (マテリアル・遮蔽は BLOCK_SOLID と同じ)", False),
     ("raw", ""),
+    ("const", 40, "BLOCK_METAL_PROP", 42, "マテリアルだけ金属で、鏡面を箱として扱わない小物", True),
     ("const", 40, "METAL_GATE_STRIDE", METAL_GATE_STRIDE, "一部だけ金属の ID = 元の ID + 判定の番号 x この値 (ブロック・アイテム)", False),
     *[("const", 40, f"METAL_GATE_{g.upper()}", i + 1, "", False) for i, g in enumerate(METAL_GATES)],
 ]

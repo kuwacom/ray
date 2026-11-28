@@ -50,17 +50,18 @@
 #include "/lib/light/light_bins.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
 #include "/lib/common/noise.glsl"
+#include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/images.glsl"
-#include "/lib/ids/entity_ids.glsl"
-#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
@@ -383,6 +384,16 @@ void markReflectorRows(ivec3 bin, int radius, int set) {
  * ワールドにそろえた格子のための各軸 1 グループ多い dispatch も要らない
  */
 void markReflectorCell(ivec3 cell, int kind, int id) {
+    uint shapeFlag = reflectorFrameShape(kind, id);
+    if (shapeFlag != 0u) {
+        atomicOr(frameData.reflectorShapeFlags, shapeFlag);
+        uint axes = shapeFlag >> REFLECTOR_FRAME_PANEL_SHIFT;
+        if ((shapeFlag & (REFLECTOR_FRAME_PLATE_UP | REFLECTOR_FRAME_PLATE_DOWN)) != 0u) axes = 7u;
+        if ((shapeFlag & REFLECTOR_FRAME_HAS_BARS) != 0u) axes = 5u;
+        for (int axis = 0; axis < 3; axis++) {
+            if ((axes & (1u << uint(axis))) != 0u) atomicOr(frameData.reflectorInnerSlices[axis], 1u << uint(cell[axis] & 31));
+        }
+    }
     ivec3 bin = cell / REFLECTOR_NEAR_BIN;
     int word = reflectorNearWord(bin);
     uint bit = 1u << uint(bin.x & 31);

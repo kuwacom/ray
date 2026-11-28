@@ -36,6 +36,9 @@ const uint TRACE_SHAPES = 8u;   // 部分形状の AABB で判定
 #ifdef TRACE_REFLECTOR_GLASS_EDGE
 const uint TRACE_GLASS_EDGE = 16u; // 反射の中心線が接するガラスの共有辺を抜けないようにする
 #endif
+#ifdef TRACE_REFLECTOR_SOURCE_PLANE
+const uint TRACE_SKIP_START_SHAPE = 32u; // 箱 1 個の鏡から外向きに出るレイは、始点の箱には当たらない
+#endif
 
 // 最大ステップ数。到達半径 15 の光源を対角に辿ると 45 セル前後、雷 (半径 30) で 90 セル前後
 // 足りないと遠い光源の影が途中で打ち切られて光が漏れる (打ち切り = 見通せる扱い)
@@ -73,9 +76,6 @@ uint blockLightTraceFlags() {
 
 // 設置光源の影の濃さ。可視率の遮られた分を LIGHT_SHADOW_STRENGTH 倍にする (1 でそのまま、0 で影なし)
 vec3 blockLightShadow(vec3 vis) { return mix(vec3(1.0), vis, LIGHT_SHADOW_STRENGTH); }
-
-// 形のあるブロック (ID 300-399)。着色点のセルでも形を判定する
-bool isShapeBlock(int voxelId) { return uint(voxelId - 300) < 100u; }
 
 #ifdef TRACE_REFLECTOR_GLASS_EDGE
 // 未使用の分岐でも NVIDIA の最適化の余裕を削るため、反射光・光子・光芒のパスだけに含める
@@ -134,9 +134,9 @@ bool shapeIntersect(int voxelId, vec3 ro, vec3 rdInv, float tEnter, float tLeave
     bool hit = false;
     for (int b = 0; b < 4; b++) {
         uint p = s[b];
+        if (p == SHAPE_NO_BOX) break;
         vec3 bmin, bmax;
         unpackShapeBox(p, bmin, bmax);
-        if (any(greaterThan(bmin, bmax))) continue;
         if (skipContaining && all(greaterThan(ro, bmin)) && all(lessThan(ro, bmax))) continue;
         vec3 t0 = (bmin - ro) * rdInv;
         vec3 t1 = (bmax - ro) * rdInv;
@@ -182,7 +182,7 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
         // 色付けしない時も遮光ガラスだけは光を止める (バニラでも光を通さない)
         return id == BLOCK_TINTED_GLASS ? vec3(0.0) : vec3(1.0);
     }
-    if (id < 400) {
+    if (id < 400 || reflectorPanelId(id)) {
         if ((flags & TRACE_SHAPES) != 0u) {
             float tHit;
             vec3 n;
@@ -326,6 +326,11 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
 
     bool testEntities = (flags & (TRACE_ENTITIES | TRACE_PLAYER)) != 0u;
     bool testTint = (flags & TRACE_TINT) != 0u;
+#ifdef TRACE_REFLECTOR_SOURCE_PLANE
+    bool testStartShape = (flags & TRACE_SKIP_START_SHAPE) == 0u;
+#else
+    const bool testStartShape = true;
+#endif
 #ifdef TRACE_REFLECTOR_GLASS_EDGE
     bool sealGlassEdge = (flags & TRACE_GLASS_EDGE) != 0u;
 #endif
@@ -369,7 +374,7 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
         int id = fetchVoxelBlockId(cell);
         bool lastCell = cell == endCell;
         if (id != BLOCK_AIR) {
-            if (firstCell && (flags & TRACE_SHAPES) != 0u && isShapeBlock(id)) {
+            if (firstCell && testStartShape && (flags & TRACE_SHAPES) != 0u && isShapeBlock(id)) {
                 float tHit;
                 vec3 n;
                 if (shapeIntersect(id, fr, rdInv, 0.0, tLeave, true, tHit, n)) return vec3(0.0);
@@ -491,7 +496,12 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         int startId = fetchVoxelBlockId(cell);
         float tHit;
         vec3 sn;
-        if (isShapeBlock(startId) && shapeIntersect(startId, fr, rdInv, 0.0, minOf(tMax), true, tHit, sn) && tHit < maxDist) {
+#if defined TRACE_REFLECTOR_SOURCE_PLANE && defined TRACE_VOXEL_RAY_VISIBILITY
+        bool testStartShape = (flags & TRACE_SKIP_START_SHAPE) == 0u;
+#else
+        const bool testStartShape = true;
+#endif
+        if (testStartShape && isShapeBlock(startId) && shapeIntersect(startId, fr, rdInv, 0.0, minOf(tMax), true, tHit, sn) && tHit < maxDist) {
             hitVoxel = originVoxel + dir * tHit;
             hitNormal = sn;
             hitBlockId = startId;

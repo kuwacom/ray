@@ -12,20 +12,19 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/buffers/block_data.glsl"
 //@include "/lib/ids/block_ids.glsl"
+//@include "/lib/ids/reflector_ids.glsl"
 //@include "/lib/light/light_def.glsl"
 //@include "/lib/light/light_table_data.glsl"
 
 /*
  * 部分形状の遮蔽 AABB (index = ブロック ID - 300)。1 ブロックの 1/16 刻みの座標を 5bit ずつ (min xyz, max xyz の 30bit) に詰めて
- * 1 個を 1 uint にし、4 個まで持つ (lib/buffers/block_data.glsl の unpackShapeBox が読む)。使わない箱は min > max で無効
+ * 1 個を 1 uint にし、4 個まで持つ (lib/buffers/block_data.glsl の unpackShapeBox が読む)。使う箱を前に詰めて、レイが空欄を辿らずに済むようにする
  */
 uint packBox(vec3 bmin, vec3 bmax) {
     uvec3 a = uvec3(bmin * 16.0 + 0.5);
     uvec3 b = uvec3(bmax * 16.0 + 0.5);
     return a.x | (a.y << 5) | (a.z << 10) | (b.x << 15) | (b.y << 20) | (b.z << 25);
 }
-
-const uint NO_BOX = 16u; // min.x = 16/16、max.x = 0
 
 // 形が面全体をふさぐ向き (lib/buffers/block_data.glsl の shapeFaces)
 // 箱の組み合わせは形ごとに決まっているので、面を 8x8 点で調べるループを setup に展開せず、形と一緒に求める
@@ -36,7 +35,11 @@ const uint SHAPE_FACE_ALL = (1u << 6) - 1u;
 const uint SHAPE_SIDE_FACES[4] = uint[4](SHAPE_FACE_NORTH, SHAPE_FACE_EAST, SHAPE_FACE_SOUTH, SHAPE_FACE_WEST);
 
 uvec4 packShape(vec3 min0, vec3 max0, vec3 min1, vec3 max1) {
-    return uvec4(packBox(min0, max0), packBox(min1, max1), NO_BOX, NO_BOX);
+    return uvec4(packBox(min0, max0), packBox(min1, max1), SHAPE_NO_BOX, SHAPE_NO_BOX);
+}
+
+uvec4 packSingleBox(vec3 bmin, vec3 bmax) {
+    return uvec4(packBox(bmin, bmax), uvec3(SHAPE_NO_BOX));
 }
 
 /*
@@ -54,10 +57,9 @@ uvec4 connectedShape(int conn, float post, float armHalf, float y0, float y1, bo
     float xHi = (conn & 2) != 0 ? 1.0 : c + post;
     bool armZ = (conn & 5) != 0;
     bool armX = (conn & 10) != 0;
-    return uvec4(packBox(pmin, pmax),
-                 armZ ? packBox(vec3(c - armHalf, y0, zLo), vec3(c + armHalf, y1, zHi)) | (bars ? BOX_BARS_PLANE_X : 0u) : NO_BOX,
-                 armX ? packBox(vec3(xLo, y0, c - armHalf), vec3(xHi, y1, c + armHalf)) | (bars ? BOX_BARS_PLANE_Z : 0u) : NO_BOX,
-                 NO_BOX);
+    uint zBox = armZ ? packBox(vec3(c - armHalf, y0, zLo), vec3(c + armHalf, y1, zHi)) | (bars ? BOX_BARS_PLANE_X : 0u) : SHAPE_NO_BOX;
+    uint xBox = armX ? packBox(vec3(xLo, y0, c - armHalf), vec3(xHi, y1, c + armHalf)) | (bars ? BOX_BARS_PLANE_Z : 0u) : SHAPE_NO_BOX;
+    return uvec4(packBox(pmin, pmax), armZ ? zBox : xBox, armZ ? xBox : SHAPE_NO_BOX, SHAPE_NO_BOX);
 }
 
 /*
@@ -98,14 +100,11 @@ uvec4 stairInnerShape(int k, out uint faces) {
     return uvec4(packBox(vec3(0.0, slabY, 0.0), vec3(1.0, slabY + 0.5, 1.0)),
                  packBox(vec3(h.x, stepY, h.y), vec3(h.z, stepY + 0.5, h.w)),
                  packBox(vec3(s.x, stepY, s.y), vec3(s.z, stepY + 0.5, s.w)),
-                 NO_BOX);
+                  SHAPE_NO_BOX);
 }
 
 // ドア・トラップドアの板 (厚さ 3/16)。side = 0-3 で北・東・南・西の縦の板、4 で下、5 で上の横の板
-const float PANEL_THICKNESS = 0.1875;
-
 uvec4 panelShape(int side, out uint faces) {
-    const vec3 NO_MIN = vec3(1.0), NO_MAX = vec3(0.0);
     const float t = PANEL_THICKNESS;
     vec3 bmin = vec3(0.0), bmax = vec3(1.0);
     if (side == 0) bmax.z = t;
@@ -115,21 +114,22 @@ uvec4 panelShape(int side, out uint faces) {
     else if (side == 4) bmax.y = t;
     else bmin.y = 1.0 - t;
     faces = side < 4 ? SHAPE_SIDE_FACES[side] : (side == 4 ? SHAPE_FACE_DOWN : SHAPE_FACE_UP);
-    return packShape(bmin, bmax, NO_MIN, NO_MAX);
+    return packSingleBox(bmin, bmax);
 }
 
 uvec4 shapeStatic(int i, out uint faces) {
-    const vec3 NO_MIN = vec3(1.0), NO_MAX = vec3(0.0);
+    // 同じ遮蔽形状を反射用の ID にも入れる。トレース内に状態の復号を展開すると、反射パスの NVIDIA の最適化が打ち切られる
+    i = reflectorPanelBaseId(i + 300) - 300;
     /*
      * 積もった雪は層の数 x 1/8 の高さ。層の数によらず 1/4 の箱にすると、自然に積もる 1 層 (1/8) では見えている面が
      * 箱の中に埋まる。面から少し浮かせたレイ (GI・反射・ブロックライトの影) が隣の雪の箱の側面に当たり、
      * 近い距離 (浮かせる量が 1/8 に届かない範囲) でだけブロックの継ぎ目に線が出る
      */
     faces = SHAPE_FACE_DOWN;
-    if (i == BLOCK_SNOW_LAYER - 300) return packShape(vec3(0.0), vec3(1.0, 0.125, 1.0), NO_MIN, NO_MAX);
+    if (i == BLOCK_SNOW_LAYER - 300) return packSingleBox(vec3(0.0), vec3(1.0, 0.125, 1.0));
     if (i >= BLOCK_SNOW_LAYER_2 - 300 && i <= BLOCK_SNOW_LAYER_8 - 300) {
         if (i == BLOCK_SNOW_LAYER_8 - 300) faces = SHAPE_FACE_ALL;
-        return packShape(vec3(0.0), vec3(1.0, float(i + 300 - BLOCK_SNOW_LAYER) / 8.0, 1.0), NO_MIN, NO_MAX);
+        return packSingleBox(vec3(0.0), vec3(1.0, float(i + 300 - BLOCK_SNOW_LAYER) / 8.0, 1.0));
     }
     if (i >= BLOCK_STAIRS_FIRST - 300 && i <= BLOCK_STAIRS_LAST - 300) return stairShape(i - (BLOCK_STAIRS_FIRST - 300), faces);
     if (i >= BLOCK_STAIRS_INNER_FIRST - 300 && i <= BLOCK_STAIRS_INNER_LAST - 300) return stairInnerShape(i - (BLOCK_STAIRS_INNER_FIRST - 300), faces);
@@ -143,16 +143,16 @@ uvec4 shapeStatic(int i, out uint faces) {
     switch (i) {
         case BLOCK_SLAB_BOTTOM - 300:
             faces = SHAPE_FACE_DOWN;
-            return packShape(vec3(0.0), vec3(1.0, 0.5, 1.0), NO_MIN, NO_MAX);
+            return packSingleBox(vec3(0.0), vec3(1.0, 0.5, 1.0));
         case BLOCK_SLAB_TOP - 300:
             faces = SHAPE_FACE_UP;
-            return packShape(vec3(0.0, 0.5, 0.0), vec3(1.0), NO_MIN, NO_MAX);
+            return packSingleBox(vec3(0.0, 0.5, 0.0), vec3(1.0));
         case BLOCK_LOW - 300:
             faces = SHAPE_FACE_DOWN;
-            return packShape(vec3(0.0), vec3(1.0, 0.5625, 1.0), NO_MIN, NO_MAX);
+            return packSingleBox(vec3(0.0), vec3(1.0, 0.5625, 1.0));
     }
     faces = SHAPE_FACE_ALL;
-    return packShape(vec3(0.0), vec3(1.0), NO_MIN, NO_MAX);
+    return packSingleBox(vec3(0.0), vec3(1.0));
 }
 
 /*
