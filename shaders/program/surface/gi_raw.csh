@@ -171,7 +171,12 @@ const float VOXEL_GI_DISTANCE = 32.0;
  */
 #if GI_EXTRA_RAYS > 1
 const int GI_RAY_SCALE_MAX = GI_EXTRA_RAYS;
-const float GI_EXTRA_HISTORY = 4.0;  // この長さより短い履歴の画素を増やす
+/*
+ * この長さより短い履歴の画素を増やす。1 = 前フレームで履歴が切れた画素 (画面に入った・陰から出た直後の 2 フレーム)。変化の検出で
+ * 縮んだ履歴は 2 以上なので数えない (4 にすると、稀な当たりで変化の検出が履歴を縮める洞窟の奥で、止まっていても RSM の点と
+ * 空のレイが倍になり、洞窟が +1.2 ms 重かった)
+ */
+const float GI_EXTRA_HISTORY = 1.5;
 const float GI_EXTRA_CV = 1.0;       // 1 フレームの揺れがこの比 (標準偏差 / 平均) を超える画素を増やす
 int giRayScale = 1;
 int giRsmScale = 1;
