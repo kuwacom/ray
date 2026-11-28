@@ -82,7 +82,7 @@ import include_deps  # noqa: E402
 import loader_checks  # noqa: E402
 from capabilities import ENVS, Env  # noqa: E402
 from gen_settings import CONST_RE, DEFINE_RE, Option  # noqa: E402
-from lib.paths import ROOT, SHADERS  # noqa: E402
+from lib.paths import CACHE, ROOT, SHADERS  # noqa: E402
 from lib.properties import disabled_programs, read_properties_logical_lines, resolve_profile  # noqa: E402
 
 
@@ -504,7 +504,7 @@ def build_source(wrapper: Path, overrides: dict[str, str | bool], options: dict[
     return "\n".join(out) + "\n", lm
 
 
-CACHE_DIR = ROOT / "tools" / ".cache"
+CACHE_DIR = CACHE
 
 
 class SuccessCache:
