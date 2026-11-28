@@ -384,22 +384,6 @@ void main() {
             color = behind * ((1.0 - translucent.a) / max(1.0 - F, 1e-4) * (1.0 - Fc)) + refl * Fc;
             sparkleLum = behindExcess * (1.0 - translucent.a);
             translucent.a = 0.0;
-            /*
-             * 窓の中の太陽の像。屈折先の画面の空は、屈折した向きが画面の外へ出ると縁へ寄せた写しになり、太陽の円盤が欠ける。
-             * 水面で屈折して目に届く向きが太陽を指す画素にだけ像を足す。表した波は画素ごとの法線で像を割って揺れるきらめきにし、
-             * 画素より細かい波は像を広げる (水から空気へは傾きの約 n - 1 倍だけ向きが曲がる)。水の中の放射輝度は n^2 倍
-             */
-            if (F < 1.0) {
-                // unshadowedSun は光を集める関数をもう 1 か所展開して composite2 が最適化の打ち切りを越えたので、FrameData の天体の光を直接読む
-                LightSample sun = getCelestialLight();
-                float spread = sqr(sun.angularSize) + sqr(WATER_IOR - 1.0) * unresolvedVar;
-                float lobe = exp(-(1.0 - dot(refrDir, sun.direction)) / spread) / (TAU * spread);
-                float open = smoothstep(0.6, 0.95, lmT.y) * getCloudShadow(surfPlayer) * getCloudSunDiscVisibility();
-                // 夜の月は空に描く円盤の明るさに合わせる (celestialDiscScale)
-                vec3 sunImage = sun.irradiance * (lobe * open * sqr(WATER_IOR) * celestialDiscScale()) * (1.0 - Fc);
-                color += sunImage;
-                sparkleLum += luminance(sparkleExcess(sunImage, getExposure()));
-            }
         }
         if (!below) {
             // 太陽・灯りの照り返しの粗さ: 表した波の斜面は法線が受け持つので、光学的に滑らかな水に、画素より細かい波と画素の中・露光の間の法線の揺れを足す
