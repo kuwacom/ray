@@ -124,7 +124,8 @@ class GameSession:
             self.write_baseline(restore.baseline)
             if result["junction_ok"] and restore.reload():
                 before = len(self.logs)
-                status, _ = self.reload(3, None, self.timeout)
+                # 後片付けで非フォーカス時の一時停止を戻した後なので、フレームは待たない
+                status, _ = self.run([{"reload_shaders": True}])
                 result["reloaded"] = True
                 if not status.get("ok") or len(self.logs) != before:
                     errors.append("復元後の再読み込みが失敗")
