@@ -648,7 +648,9 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | GI_VANILLA_SKYLIGHT | OFF | **ON** | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 | GI_SKY_RAY_DISTANCE | 48 | 48 | 48 | 48 | 48 | 48 | **96** | **64** | **128** | **128** |
 | GI_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **1** |
-| GI_DENOISE | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| GI_DENOISE | 3 | **2** | **2** | 3 | 3 | 3 | **4** | **4** | **4** | **4** |
+| GI_HISTORY_STRETCH | 4 | **1** | **1** | 4 | 4 | 4 | 4 | 4 | 4 | 4 |
+| GI_EXTRA_RAYS | 2 | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | GI_HIT_REUSE | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
 | GI_HIT_LIGHTS | 0 | 0 | 0 | 0 | 0 | 0 | **16** | **16** | **16** | **16** |
 | REFLECTOR_LIGHT | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
