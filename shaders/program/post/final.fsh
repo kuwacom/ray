@@ -34,6 +34,7 @@
 //@include "/lib/post/analog.glsl"
 //@include "/lib/post/camera_info.glsl"
 //@include "/lib/common/pre_exposure.glsl"
+//@include "/lib/common/water_waves.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -109,6 +110,7 @@
 #include "/lib/post/analog_formats.glsl"
 #include "/lib/post/analog.glsl"
 #include "/lib/post/camera_info.glsl"
+#include "/lib/common/water_waves.glsl"
 // END GENERATED includes
 
 // アナログの final は colortex8 を読まない (読むのは現像の composite27) ので、毎フレームの余分なミップを作らない
@@ -539,7 +541,11 @@ void main() {
     // ブルーミーフォグ: 遠くと雨・水中ほど広いブルームで霞ませる (全面の滲みは弱く)
     float dist = depth >= 1.0 ? far : linearizeDepth(fixHandDepth(depth));
     float fogFactor = (1.0 - exp(-dist / BLOOM_FOG_DISTANCE)) * mix(LK_BLOOM_FOG_CLEAR, 1.0, rainStrength);
-    float water = isEyeInWater == 1 ? 1.0 : 0.0;
+    /*
+     * 水中は前方散乱で遠い物ほど輪郭がにじむ。散った光の割合 1 - exp(-b_f d) で広いブルームへ寄せる (遠くは今までどおり全部)。
+     * 一様に掛けると手元の物まで同じだけ白っぽくにじみ、近くはくっきり・奥は柔らかい水中写真の奥行きが出なかった
+     */
+    float water = isEyeInWater == 1 ? 1.0 - exp(-dist * luminance(waterScattering()) * WATER_FORWARD_SCATTER) : 0.0;
     float wideAmount = LOOK_BLOOM_FOG * mix(fogFactor, 1.0, water)
                      + LOOK_BLOOM_STRENGTH * BLOOM_AMOUNT * (rainStrength * BLOOM_RAIN_BOOST + water * BLOOM_WATER_BOOST);
     hdr = mix(hdr, bands.wide, saturate(wideAmount * GLOW_GAIN));

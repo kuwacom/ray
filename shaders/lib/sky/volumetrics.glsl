@@ -43,6 +43,12 @@ const float VL_DISTRIBUTION = 3.0;
 const float VL_WATER_MAX_DIST = 48.0;
 const float VL_MIN_TRANSMITTANCE = 0.005;
 const float VL_WATER_COLUMN_DEFAULT = 4.0;
+// 水中のマーチの歩数。光芒の揺れの筋は近くの 1〜2 ブロックの中で見分けるので、空気より 1.5 倍細かく刻む
+#ifdef WATER_SHAFTS
+    const int VL_WATER_SAMPLES = VL_SAMPLES + VL_SAMPLES / 2;
+#else
+    const int VL_WATER_SAMPLES = VL_SAMPLES;
+#endif
 // 水の粒子の位相関数: Henyey-Greenstein の非対称度と、等方散乱を混ぜる割合 (海の粒子は前方に強く尖る, Petzold の g は 0.9 前後)
 const float WATER_PHASE_G = 0.75;
 const float WATER_PHASE_ISO = 0.3;
@@ -307,6 +313,91 @@ float waterPhase(float cosTheta) {
     return mix(phaseHG(cosTheta, WATER_PHASE_G), PHASE_ISOTROPIC, WATER_PHASE_ISO);
 }
 
+/*
+ * 空の光の位相。水の中の空の光はスネルの窓 (半角 48.6 度) の中から下へ進むので、前方に尖った散乱で見上げると明るく、
+ * 水平・見下ろしは暗い (澄んだ水の真上 : 水平 : 真下 の明るさの比は数十 : 1 : 1/数十, Jerlov)。窓の広がりで均した分、
+ * HG の非対称度を窓の向きの平均の cos だけ下げる。等方 (旧: 全部の向きで同じ明るさ) では水平の背景が見上げと同じだけ明るく、
+ * 一面の白っぽい青になった
+ * cosUp: 視線の上向きの cos
+ */
+const float WATER_AMBIENT_PHASE_G = WATER_PHASE_G * 0.83;
+/*
+ * 太陽 (月) の光の位相は、直達の前方の山と、多重散乱で広がった分に分ける。広がった分は太陽のまわりではなく、空の光と同じく
+ * 上から下へ進む光の分布 (見上げると明るい) になる。旧: 全部を太陽の向きの HG (g 0.75) + 等方 0.3 にしていて、太陽のまわり
+ * 十数度が霧で白く飛び、水面の窓の縁と窓の中の空が見えなかった (Petzold の測定は 30 度で HG 0.75 + 等方の 1/7 ほど)
+ * 前方の山は Petzold の 10〜30 度に近い HG 0.85。積分は旧と同じ 1 (直達 0.7 + 広がり 0.3)
+ */
+const float WATER_SUN_PHASE_G = 0.85;
+float waterAmbientPhase(float cosUp) {
+    return mix(phaseHG(cosUp, WATER_AMBIENT_PHASE_G), PHASE_ISOTROPIC, WATER_PHASE_ISO);
+}
+
+#ifdef WATER_SHAFTS
+/*
+ * 光芒の揺れ: 波の山 (凸) がレンズになって、その下の光を集める。水面の 1 点から屈折して入った光が経路 s で
+ * 横にずれる量は s (1 - 1/n) grad h なので、広がりの比 (Jacobian) は 1 + s (1 - 1/n) lap h。帯の狭い 1 層では
+ * lap h = -k^2 h (k は帯の中心の波数) なので、層の高さだけ (勾配の 3 点を取らずに) 1 回の読みで集光が求まる。
+ * 集光は光の向きに沿って同じなので、体積の中では光の向きに伸びた筋 (光芒) になり、波と一緒に揺れて動く。
+ * 視線が光の向きに近いほど筋の中を長く通り、見上げた時・太陽を背に見下ろした時に放射状の筋がはっきり出る
+ * 水底の網目 (waterCaustics) と同じ 3 層 (波長 7.8 / 2.7 / 0.93 ブロック)。風の弱い湖・川の波は 1 m 前後の層にしか無く、
+ * 粗い 2 層だけでは光芒が出なかった。深いほど波の重なりでぼけて弱まる
+ * entry: 光が水面に入った点 (ワールドの xz), path: そこから点までの水の中の経路
+ */
+const int WATER_SHAFT_FIRST = 1;
+const int WATER_SHAFT_LAST = 4;
+const float WATER_SHAFT_LENS = 1.0 - 1.0 / WATER_IOR;
+const float WATER_SHAFT_JMIN = 0.25;          // 焦点の明るさの上限 (1 / Jacobian の下限)
+const float WATER_SHAFT_FADE = 0.06;          // 深さでぼけて弱まる速さ (1/ブロック)
+
+/*
+ * 1 / |J| の平均 (J - 1 の標準偏差 sigma ごと、0 から 6 まで 0.5 刻み)。光を集めた所の明るさの分だけ平均が 1 を超え、
+ * そのままでは光芒のある水が全体に最大 1.5 倍明るくなる。集光は光を寄せるだけなので平均で割って光の量を保つ
+ * (波テクスチャの 3 層の高さの分布で数えた値。湖と海で 1% 以内で同じ。.work/underwater599/shaft_sim.py)
+ */
+const float WATER_SHAFT_MEAN[13] = float[](1.0, 1.34, 1.47, 1.32, 1.16, 1.03, 0.92, 0.835, 0.765, 0.707, 0.658, 0.615, 0.579);
+
+float waterShaftMean(float sigma) {
+    float x = sigma * 2.0;
+    if (x >= 12.0) return WATER_SHAFT_MEAN[12] * 12.0 / x;
+    int i = int(x);
+    return mix(WATER_SHAFT_MEAN[i], WATER_SHAFT_MEAN[i + 1], x - float(i));
+}
+
+/*
+ * 1 歩の間に入射点が水面を進む長さ segLen で、層ごとの模様を弱める。VL の 1 歩 (1〜12 ブロック) の中の 1 点だけで模様を引くと、
+ * 筋を横切る視線で 1 歩が何本もの筋をまたぎ、時間の積みで均しきれない斑のちらつきになる。不規則な筋を長さ L で均した揺れは
+ * 1 / sqrt(k L) の割合でしか減らないので、その割合 1 / sqrt(1 + k L / 4) を層の lap に掛ける (正弦波の包絡 1 / (1 + (k L / 2)^2) では
+ * 太陽の方の数度の外の筋が全部消えた)。光の向きに近い視線は入射点がほとんど動かず、細い筋のまま残る。平均の割り算も同じ重みで均した標準偏差で引く
+ * shaftAmp: 層ごとの lap h の標準偏差 (海の状態で決まる)
+ */
+float waterShaftFocus(WaterSea sea, vec3 shaftAmp, vec2 entry, float path, float segLen) {
+    float t = frameTimeCounter;
+    float lap = 0.0;
+    float var = 0.0;
+    for (int i = WATER_SHAFT_FIRST; i < WATER_SHAFT_LAST; i++) {
+        float k = TAU * WATER_BAND_CENTER / waterLayerTile(i);
+        float w = inversesqrt(1.0 + k * segLen * 0.25);
+        lap -= w * k * k * waterLayer(entry, i, sea.amp[i], t).x;
+        var += sqr(w * shaftAmp[i - WATER_SHAFT_FIRST]);
+    }
+    float lens = path * WATER_SHAFT_LENS;
+    float J = 1.0 + lens * lap;
+    // 焦点より深い所では光が交差して J が負になり、また広がる
+    float focus = 1.0 / (max(abs(J), WATER_SHAFT_JMIN) * waterShaftMean(lens * sqrt(var)));
+    return mix(1.0, focus, exp(-path * WATER_SHAFT_FADE) * (WATER_SHAFTS_STRENGTH / 100.0));
+}
+
+vec3 waterShaftAmp(WaterSea sea) {
+    vec3 a = vec3(0.0);
+    for (int i = WATER_SHAFT_FIRST; i < WATER_SHAFT_LAST; i++) {
+        float tile = waterLayerTile(i);
+        float k = TAU * WATER_BAND_CENTER / tile;
+        a[i - WATER_SHAFT_FIRST] = k * k * sea.amp[i] * tile * WATER_TEX_HEIGHT_SIGMA;
+    }
+    return a;
+}
+#endif
+
 #ifdef FOG_BLOCKLIGHT
 /*
  * 水中のブロックライトの前方散乱の重み (等方散乱を 1 とした倍率)
@@ -341,27 +432,41 @@ float waterBlockLightPhaseWeight(vec3 voxelPos, vec3 dir) {
 vec3 marchWaterFog(vec3 dir, float endDist, float dither) {
     LightSample celestial = getCelestialLight();
     vec3 phaseDir = celestial.direction;
-#ifdef WATER_SHADOW_WARP
+#ifdef WATER_LIGHT_REFRACTION_SUN
+    // 水の中の太陽 (月) は水面で屈折した向きから来る (水面の窓に見える太陽の位置と光の暈の中心を合わせる)
     phaseDir = waterRefractLightDir(celestial.direction);
+#endif
+#ifdef WATER_SHADOW_WARP
     vec3 warpLight = waterShadowLightDir();
     vec2 warpSlope = waterWarpSlope(warpLight);
 #endif
-    float phase = waterPhase(dot(dir, phaseDir));
-    vec3 skyUp = shEvalIrradiance(vec3(0.0, 1.0, 0.0));
+    float phase = (1.0 - WATER_PHASE_ISO) * phaseHG(dot(dir, phaseDir), WATER_SUN_PHASE_G);
+    float sunDiffuse = WATER_PHASE_ISO * waterAmbientPhase(dir.y);
+    // 空の光の等方の 2 倍 (0.5 / pi) を、窓から下へ進む光の位相に置き換える (積分は同じ 2 倍のまま)
+    vec3 skyLight = shEvalIrradiance(vec3(0.0, 1.0, 0.0)) * (2.0 * waterAmbientPhase(dir.y));
     vec3 extinction = waterExtinction();
+    vec3 lightExt = waterLightExtinction();
     vec3 scatter = waterScattering();
     float lightY = max(celestial.direction.y, 0.1);
 #ifdef WATER_LIGHT_REFRACTION_SUN
-    float refractedY = waterRefractLightDir(celestial.direction).y;
+    float refractedY = phaseDir.y;
     lightY = max(celestial.direction.y, 0.0);
+#endif
+#ifdef WATER_SHAFTS
+    WaterSea sea = waterSeaState(1.0);
+    vec3 shaftAmp = waterShaftAmp(sea);
+    // 光が水面に入った点は視線に沿って直線で動く (水の中で光源へ戻る向きの xz / y)
+    vec2 entryStep = phaseDir.xz / max(phaseDir.y, 0.05);
+    // 入射点が視線の 1 ブロックあたりに水面を進む長さ
+    float entryRate = length(dir.xz - entryStep * dir.y);
 #endif
 
     float marchEnd = min(endDist, VL_WATER_MAX_DIST);
     vec3 result = vec3(0.0);
     vec3 transmittance = vec3(1.0);
     float tPrev = 0.0;
-    for (int i = 0; i < VL_SAMPLES; i++) {
-        float tNext = vlStepDistance(float(i + 1) / float(VL_SAMPLES), marchEnd);
+    for (int i = 0; i < VL_WATER_SAMPLES; i++) {
+        float tNext = vlStepDistance(float(i + 1) / float(VL_WATER_SAMPLES), marchEnd);
         float dt = tNext - tPrev;
         float t = tPrev + dt * dither;
         tPrev = tNext;
@@ -379,16 +484,25 @@ vec3 marchWaterFog(vec3 dir, float endDist, float dither) {
         // 水中のマーチではこの直後に経路の吸収を掛けるので、色付き影には水の吸収を重ねない
         vec3 shadow = vlShadowAt(p, shadowPos, false, h, inside);
         float vertical = h > 0.0 ? h : vlWaterColumn(shadowPos) * lightY;
-        vec3 lightT = exp(-extinction * (vertical / refractedY));
-        vec3 ambientT = exp(-extinction * vertical);
+        float sunPath = vertical / refractedY;
+        vec3 lightT = exp(-lightExt * sunPath);
+        vec3 ambientT = exp(-lightExt * vertical);
 #else
         float column = vlWaterColumn(shadowPos);
+        float vertical = column * lightY;
+        float sunPath = column;
         vec3 shadow = vlShadowAt(p, shadowPos, true, h, inside);
-        vec3 lightT = exp(-extinction * column);
+        vec3 lightT = exp(-lightExt * column);
         // 空の光は水面からの深さ (光源方向の水の厚さ x 光源の高さ) だけ減衰する
-        vec3 ambientT = exp(-extinction * column * lightY);
+        vec3 ambientT = exp(-lightExt * vertical);
 #endif
-        vec3 light = celestial.irradiance * shadow * lightT * phase * optVlStrength + skyUp * ambientT * (0.5 * RCP_PI);
+#ifdef WATER_SHAFTS
+        // 波の集光は直達の山だけに掛ける (広がった光は筋を持たない)
+        float focus = waterShaftFocus(sea, shaftAmp, p.xz + cameraPosition.xz + entryStep * vertical, sunPath, entryRate * dt);
+#else
+        float focus = 1.0;
+#endif
+        vec3 light = celestial.irradiance * shadow * lightT * (phase * focus + sunDiffuse) * optVlStrength + skyLight * ambientT;
 #ifdef FOG_BLOCKLIGHT
         vec3 blockE = sampleBlockLightVolume(p);
         if (maxOf(blockE) > 1e-5 * PHYSICAL_BLOCKLIGHT) {
