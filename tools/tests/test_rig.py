@@ -2,6 +2,7 @@ import io
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -51,6 +52,13 @@ def test_freeze(repo: Path) -> None:
     assert not (path / "foo.ignore").exists()
 
 
+def test_freeze_crlf(repo: Path) -> None:
+    git(repo, "config", "core.autocrlf", "true")
+    ignore = repo / ".gitignore"
+    ignore.write_bytes(b"/state/\r\n*.ignore\r\n")
+    assert not freeze(repo, None)["dirty"]
+
+
 def job(key: str, *, game: list[str] | None = None, slots: int = 0, short: bool = False,
         task: str | None = None, now: int = 0) -> dict:
     return record({"task": task or key, "flow": "test"}, key, {},
@@ -75,6 +83,10 @@ def test_plan() -> None:
     assert allocated([same_task, *list_], [long]) == {"d": {"slots": 1}, "e": {"game": "g2", "slots": 0}}
     assert allocated(list_, [], gates=True) == {"e": {"game": "g2", "slots": 0}}
     assert allocated([short], [], outside=3) == {}
+    assert allocated([heavy, job("light", slots=1, now=40)], [long]) == {}
+    assert allocated([job("aged", game=["g1", "g2"], now=0), either], [], gates=True) == {"aged": {"game": "g2", "slots": 0}}
+    games = {"g1": {"state": "busy"}, "g2": {"state": "free"}}
+    assert plan([front, job("later", game=["g1", "g2"], now=30)], [], games, 3, 1, 0, False, 50, 30)[0][1]["game"] == "g2"
     front["after"] = ["x"]
     assert dependencies(front, {"x": "running"}) == "pending"
     assert dependencies(front, {"x": "failed"}) == "failed"
@@ -84,7 +96,7 @@ def test_plan() -> None:
 def test_verify(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     job_spec = {"task": "test1", "flow": "verify", "tree": ".", "ref": "HEAD",
                 "checks": [{"kind": "validate", "args": ["--full"]},
-                           {"kind": "iris_print", "args": ["--profile=EXTREME"]}, {"kind": "gl"}]}
+                           {"kind": "iris_print", "args": ["--profile=HIGH,EXTREME"]}, {"kind": "gl"}]}
     entries, warnings = normalize(config, job_spec, dry=True)
     assert not warnings
     assert [(need["slots"], need["short"], limit) for _, need, limit in entries] == [(2, False, 180), (2, False, 180), (1, True, 20)]
@@ -104,9 +116,106 @@ def test_verify(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
         normalize(config, job_spec | {"ref": "nonexistent"}, dry=True)
 
 
-def test_suspend_child(tmp_path: Path) -> None:
-    import time
+def test_equiv_and_link_time(config: Config) -> None:
+    spec = {"task": "test1", "flow": "verify", "tree": ".", "ref": "HEAD"}
+    with pytest.raises(ValueError, match="--base"):
+        normalize(config, spec | {"checks": [{"kind": "equiv"}]}, dry=False)
+    spec.pop("ref")
+    world = config.root / "shaders/world0"
+    world.mkdir(parents=True)
+    for i in range(5):
+        (world / f"composite{i}.csh").touch()
+    [(check, _, _)], _ = normalize(config, spec | {"checks": [{"kind": "equiv"}]}, dry=False)
+    assert check["args"][-1] == check["source"]["commit"] != check["args"][-3]
+    for args in ([], ["--filter", "composite"], ["--filter", "composite1", "--full"],
+                 ["--filter", "composite1", "--reps=5"], ["--filter", "composite1", "--fil=composite"]):
+        with pytest.raises(ValueError, match="--filter"):
+            normalize(config, spec | {"checks": [{"kind": "link_time", "args": args}]}, dry=True)
+    [(check, _, _)], _ = normalize(config, spec | {"checks": [{"kind": "link_time", "args": ["--filter=composite1"]}]}, dry=False)
+    assert check["args"][0] == "--time"
 
+
+def test_recover(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    from lib.rig import controller
+
+    rig, now = Rig(config), time.time()
+    missing, over = (job(key, slots=1, now=int(now - 700)) for key in ("missing", "over"))
+    for item, started in ((missing, now), (over, now - 661)):
+        item.update(state="running", started_at=started, limit_min=1, alloc={"game": None})
+    over.update(runner_pid=123, runner_created=42)
+    stopped = []
+    monkeypatch.setattr(controller, "identity", lambda _pid, _created: "runner")
+    monkeypatch.setattr(controller, "stop", stopped.append)
+    rig.store.save(missing)
+    rig.store.save(over)
+    assert rig.recover() == [] and stopped == ["runner"]
+    assert [rig.store.job(key)["state"] for key in ("missing", "over")] == ["lost", "timeout"]
+
+
+@pytest.mark.parametrize(("child_state", "parent_state"), [("done", "done"), ("failed", "failed"), ("cancelled", "cancelled")])
+def test_cancel_and_parent(config: Config, child_state: str, parent_state: str) -> None:
+    rig = Rig(config)
+    parent, queued, running = (job(key, slots=1) for key in ("parent", "parent.1", "parent.2"))
+    parent.update(children=[queued["id"], running["id"]])
+    running.update(state="running", started_at=time.time())
+    for item in (parent, queued, running):
+        rig.store.save(item)
+    if child_state == "cancelled":
+        rig.cancel("parent")
+        assert rig.store.job(queued["id"])["state"] == "cancelled"
+        assert rig.store.job(running["id"])["cancel"]
+    else:
+        rig.finish(queued, "done", {})
+    rig.finish(rig.store.job(running["id"]), child_state, {})
+    rig.update_parents(rig.store.jobs())
+    assert rig.store.job(parent["id"])["state"] == parent_state
+
+
+def test_notices(config: Config) -> None:
+    from lib.rig.notify import notices
+
+    rig = Rig(config)
+    config.notify_command, config.notify_after = ["send", "{session}"], 0
+    for key, session, fetched in (("new", "ses_test", None), ("read", "ses_read", time.time()), ("nobody", None, None)):
+        item = job(key)
+        item.update(session=session, fetched_at=fetched)
+        rig.finish(item, "done", {})
+    assert notices(rig) == [["send", "ses_test"]]
+    assert notices(rig) == []
+
+
+def test_gate_wait(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import ExitStack
+    from lib.rig import runner
+    from lib.rig.store import file_lock
+
+    rig = Rig(config)
+    clock = [time.time()]
+    game = job("game", game=["g"], now=int(clock[0]))
+    game.update(state="running", started_at=clock[0], alloc={"game": "g"}, limit_min=45)
+    rig.store.save(game)
+    for key, pid in (("alive", 10), ("lost", 20)):
+        check = job(key, slots=1)
+        check.update(state="running", runner_pid=pid, runner_created=1)
+        rig.store.save(check)
+    with ExitStack() as blocked:
+        assert blocked.enter_context(file_lock(rig.store.locks / "gate-host.lock"))
+
+        def advance(_seconds: float) -> None:
+            clock[0] += 46 * 60
+            blocked.close()
+
+        monkeypatch.setattr(runner.time, "sleep", advance)
+        monkeypatch.setattr(runner.time, "time", lambda: clock[0])
+        monkeypatch.setattr(runner, "identity", lambda pid, _: pid == 10)
+        monkeypatch.setattr(runner, "GATE_TIMEOUT", 0)
+        result = {}
+        with runner.measurement(rig, game, "g", result):
+            assert runner.check_stop(rig, game) == 45 * 60
+    assert result["gate_warnings"] == [{"gate": "g", "unpaused": ["alive"]}]
+
+
+def test_suspend_child(tmp_path: Path) -> None:
     import psutil
 
     from lib.rig.process import resume, suspend, tree
@@ -139,7 +248,7 @@ def test_suspend_child(tmp_path: Path) -> None:
 def game_config(repo: Path) -> Config:
     entry = repo / "shaders/lib/settings.glsl"
     entry.parent.mkdir(parents=True)
-    entry.write_text("#define TEST_MODE 0 // [0 1 2 3]\nconst float rayLoadNonce = 0.0;\n", encoding="utf-8")
+    entry.write_text("#define TEST_MODE 0 // [0 1 2 3]\n#define DEFAULT_MODE 0 // [0 1]\nconst float rayLoadNonce = 0.0;\n", encoding="utf-8")
     game1 = {"setup": [{"cmd": "setup"}], "teardown": [{"cmd": "teardown"}], "capture": [],
              "scenes": {"first": {"steps": [{"cmd": "first"}], "after": [{"cmd": "after"}]}}}
     for name, conf in (("g1", game1), ("g2", game1 | {"scenes": {}})):
@@ -163,6 +272,12 @@ def test_game_spec(game_config: Config) -> None:
     assert game["variants"]["A"]["values"] == {"BASE": "3", "TEST_MODE": "3"}
     assert game["variants"]["B"]["values"] == {"BASE": "3", "TEST_MODE": "2"}
     assert {"screenshot": "rig_dry_first_A1"} in game["first_steps"]
+    inline = game_job() | {"scenes": [{"name": "inline", "steps": []}]}
+    for changes, keys in (({}, ["g1", "g2"]), ({"fps": 2}, ["g1"]), ({"flow": "abba"}, ["g1"]),
+                          ({"flow": "reload_time"}, ["g1", "g2"])):
+        assert normalize(game_config, inline | changes, dry=True)[0][0][1]["game"] == keys
+    with pytest.raises(ValueError, match="perf"):
+        normalize(game_config, inline | {"game": "g2", "fps": 2}, dry=True)
     for bad in ({"game": "unknown"}, {"variants": {}}, {"scenes": ["unknown"]},
                 {"extra": {"before": [{"fps": 2}]}},
                 {"scenes": [{"name": "first", "steps": [{"shader_pack": "x"}]}]},
@@ -171,12 +286,12 @@ def test_game_spec(game_config: Config) -> None:
             normalize(game_config, game_job() | bad, dry=True)
 
 
-@pytest.mark.parametrize("flow", ["compare", "abba"])
+@pytest.mark.parametrize("flow", ["compare", "abba", "retry"])
 def test_game_flow(game_config: Config, monkeypatch: pytest.MonkeyPatch, flow: str) -> None:
     from contextlib import contextmanager
 
     from lib.game import session as game_session
-    from lib.rig import games
+    from lib.rig import games, runner
     from lib.rig.store import write_bytes
 
     rig = Rig(game_config)
@@ -188,10 +303,11 @@ def test_game_flow(game_config: Config, monkeypatch: pytest.MonkeyPatch, flow: s
     for file in ("full_keep.png", "2026-08-02_12.34.56.png"):
         (screens / file).touch()
     (screens / "full").mkdir()
-    original = b"# baseline\r\nTEST_MODE=1\r\n"
+    original = b"# baseline\r\nTEST_MODE=1\r\nDEFAULT_MODE=0\r\nREMOVED=1\r\n"
     write_bytes(ray, original)
     write_bytes(rig.store.baseline("g1"), original)
-    source = game_job() | {"flow": flow, "fps": 1, "extra": {"before": [{"cmd": "build"}], "after": [{"cmd": "tear"}]}}
+    source = game_job() | {"flow": "compare" if flow == "retry" else flow, "fps": 1,
+                           "extra": {"before": [{"cmd": "build"}], "after": [{"cmd": "tear"}]}}
     normalized, _ = normalize(game_config, source, dry=False)
     current = record(source, "1128-000000-f0000000", *normalized[0], 0)
     current["alloc"] = {"game": "g1"}
@@ -215,6 +331,8 @@ def test_game_flow(game_config: Config, monkeypatch: pytest.MonkeyPatch, flow: s
 
     def fake_send(_game: Path, req: dict, _timeout: float, _lines: int) -> tuple[dict, list[str]]:
         events.append(req["steps"])
+        if flow == "retry" and {"cmd": "setup"} in req["steps"]:
+            return {"timeout": True, "not_picked_up": True}, []
         for step in req["steps"]:
             assert ("fps" in step) == gated
             if "fps" in step:
@@ -231,6 +349,15 @@ def test_game_flow(game_config: Config, monkeypatch: pytest.MonkeyPatch, flow: s
     original_session = game_session.GameSession
     monkeypatch.setattr(games, "GameSession", lambda game, conf, timeout, _send, **kwargs:
                         original_session(game, conf, timeout, fake_send, **kwargs))
+    if flow == "retry":
+        current.update(state="running", started_at=time.time())
+        rig.store.save(current)
+        monkeypatch.setattr(runner, "isolate_runner", lambda: None)
+        runner.run(rig, current["id"])
+        assert rig.store.job(current["id"])["state"] == "queued"
+        assert rig.store.game_state("g1")["state"] == "hold"
+        assert ray.read_bytes() == original and target == home
+        return
     result = {}
     assert games.run_game(rig, current, result) == "done"
     assert [row["variant"] for row in result["frame_ms"]] == list("ABBA")
