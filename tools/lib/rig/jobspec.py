@@ -20,15 +20,15 @@ GAME_FLOWS = {"compare", "abba", "reload_time"}
 FORBIDDEN_STEPS = {"fps", "reload_shaders", "shader_pack"}
 SHOT_KEYS = {"screenshot", "burst", "shot"}
 LINK_PROGRAM_LIMIT = 4
+ARG_PREFIXES = {"--filter": "--fi", "--full": "--fu", "--profile": "--pr", "--jobs": "--j",
+                "--world": "--wo", "--section": "--se", "--base": "--ba", "--new": "--ne"}
 
 
 def load_job(stream: TextIO) -> dict:
     def unique(pairs: list[tuple[str, object]]) -> dict:
-        obj: dict = {}
-        for key, value in pairs:
-            if key in obj:
-                raise ValueError(f"JSON の名前が重複: {key}")
-            obj[key] = value
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("JSON の名前が重複")
         return obj
 
     job = json.load(stream, object_pairs_hook=unique)
@@ -64,15 +64,19 @@ def tree_spec(config: Config, spec: dict, dry: bool, warnings: list[str]) -> dic
     return freeze(path, ref)
 
 
-def flag(args: list[str], *names: str) -> bool:
-    return any(arg.partition("=")[0] in names for arg in args)
+def check_key(key: str) -> str:
+    return next((name for name, prefix in ARG_PREFIXES.items() if key.startswith(prefix) and name.startswith(key)), key)
+
+
+def flag(args: list[str], name: str) -> bool:
+    return any(check_key(arg.partition("=")[0]) == name for arg in args)
 
 
 def option_value(args: list[str], *names: str) -> str | None:
     for i in reversed(range(len(args))):
         arg = args[i]
         key, eq, value = arg.partition("=")
-        if key in names:
+        if check_key(key) in names:
             if eq:
                 return value
             if i + 1 >= len(args):
@@ -85,10 +89,10 @@ def option_value(args: list[str], *names: str) -> str | None:
 
 def validate_link_filter(args: list[str], source: dict, dry: bool, *, comparison: bool = False) -> None:
     flt = option_value(args, "--filter")
-    profile = option_value(args, "--pr", "--pro", "--prof", "--profi", "--profil", "--profile") or ""
-    world = option_value(args, "--wo", "--wor", "--worl", "--world") or "world0"
-    sections = tuple(filter(None, (option_value(args, "--se", "--sec", "--sect", "--secti", "--sectio", "--section") or "").split(",")))
-    if not flt or not flt.strip() or world not in {"world0", "world-1", "world1"} or "," in profile or flag(args, "--fu", "--ful", "--full"):
+    profile = option_value(args, "--profile") or ""
+    world = option_value(args, "--world") or "world0"
+    sections = tuple(filter(None, (option_value(args, "--section") or "").split(",")))
+    if not flt or not flt.strip() or world not in {"world0", "world-1", "world1"} or "," in profile or flag(args, "--full"):
         raise ValueError("link_time は --filter 必須。1 プロファイル・1 ディメンションに分ける")
     repo = Path(source["repo"])
     wrappers = f"shaders/{world}"
@@ -100,8 +104,9 @@ def validate_link_filter(args: list[str], source: dict, dry: bool, *, comparison
              {".vsh", ".gsh", ".fsh", ".csh"} and flt in path.stem and (not sections or path.stem.startswith(sections))}
     if not stems and not comparison:
         raise ValueError("link_time の --filter に該当するプログラムがない")
-    if len(stems) > LINK_PROGRAM_LIMIT:
-        raise ValueError(f"link_time の --filter を {LINK_PROGRAM_LIMIT} プログラム以下に絞る (現在 {len(stems)} 本)")
+    reps = integer(int(option_value(args, "--reps") or "1"), "--reps")
+    if len(stems) * reps > LINK_PROGRAM_LIMIT:
+        raise ValueError(f"link_time の --filter を {LINK_PROGRAM_LIMIT} 本以下に絞る (反復込み {len(stems) * reps} 本)")
 
 
 def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: list[str]) -> tuple[dict, dict, float]:
@@ -121,12 +126,12 @@ def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: l
                 blocked.startswith(arg.partition("=")[0]) for blocked in
                 ("--shaders", "--compare-shaders", "--ray", "--time", "--iris-print")) for arg in args):
             raise ValueError("検査の版・Ray.txt・計測モードは args ではなく kind / tree / against / ray で指定する")
-        full = flag(args, "--fu", "--ful", "--full")
-        extreme = "EXTREME" in (option_value(args, "--pr", "--pro", "--prof", "--profi", "--profil", "--profile") or "").upper().split(",")
+        full = flag(args, "--full")
+        extreme = "EXTREME" in (option_value(args, "--profile") or "").upper().split(",")
         heavy = (kind in {"validate", "equiv", "iris_print"} and full) or (kind == "iris_print" and extreme)
         weight, short = (2 if heavy else 1), kind in {"gl", "check_slots"} or (kind == "validate" and not full)
         limit = config.limits[kind + ("_heavy" if heavy else "")]
-        jobs = option_value(args, "-j", "--j", "--jo", "--job", "--jobs")
+        jobs = option_value(args, "-j", "--jobs")
         if jobs is None:
             args += ["--jobs", str(config.check_jobs)]
         elif not 1 <= int(jobs) <= 4:

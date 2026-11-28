@@ -2,7 +2,7 @@ import errno
 import json
 import os
 import time
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Iterator
 
@@ -72,7 +72,7 @@ class Store:
         self.state = state
         self.jobs_dir, self.locks = state / "jobs", state / "locks"
 
-    def lock(self):
+    def lock(self) -> AbstractContextManager[bool]:
         return file_lock(self.locks / "sched.lock")
 
     def job(self, job_id: str) -> dict:

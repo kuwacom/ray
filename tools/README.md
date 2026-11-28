@@ -270,10 +270,12 @@ uv run --project . tools/rig.py cancel <ID>               # 実行中は安全�
 - `settings` は `baseline` (既定)、`default`、または Ray.txt のパス。ジョブの `set`、版の `set` の順で重ねます。`compare` は `fps` を足すと撮影後に計測し、`loop: "variant"` を指定すると版ごとにまとめて場面を回ります。`abba` は撮影せずに frame_ms を計測し、`reload_time` は再読み込みを計測します (`cold` の既定は `true`、専用行のある版が必要)
 - frame_ms の判定に使うゲームだけ `[games.<名前>]` に `perf = true` を設定します (既定 `false`)。`abba` と `fps > 0` の `compare` はこの設定のあるゲームに限ります。撮影のみの `compare` と `reload_time` は制限しません
 - 検査の `kind` は `validate` / `gl` / `iris_print` / `check_slots` / `link_time` / `equiv` / `custom`。gl 系で Ray.txt を当てるには `ray` にパスか `baseline:<ゲーム名>` を指定します。`equiv` でコミットを比較するときは `args` に `--base <比較元>` を指定します。`custom` は信頼できるコマンドだけを `cmd` (引数の配列) に書き、`weight` (1 または 2)、`timeout_min`、必要なら `short` を指定します。`after` に先行ジョブの ID を並べると、その成功を待ちます
-- `link_time` は `"args": ["--filter", "deferred10"]` のように 1〜4 プログラム・1 プロファイル・1 ディメンションに分けます。比較先は `against` に `tree` / `ref` を指定します。門の待ち時間はジョブの上限に含めません。停止を確認できなかった検査は `result.json` の `gate_warnings` に記録するので、計測結果を使う前に確認してください
+- `link_time` は `"args": ["--filter", "deferred10"]` のように、反復込みで 1〜4 本・1 プロファイル・1 ディメンションに分けます。比較先は `against` に `tree` / `ref` を指定します。門の待ち時間はジョブの上限に含めません。停止を確認できなかった検査は `result.json` の `gate_warnings` に記録するので、計測結果を使う前に確認してください
 - `frame_ms`・再読み込み時間・リンク時間の計測中は検査を一時停止します。撮影だけの時間は止めません。`wait` は成功 0、失敗 1、待つ時間を `--timeout <分>` で超えた時は 2 を返します。画像・比較シート・検査ログは `tools/.rig/jobs/<ID>/` に集まります
 
 本体の `tools/rig.py` を共通で使い、管理者は本体の直下で `uv run --project . tools/rig.py tick` をタスクスケジューラなどで 5 分ごとに実行します。消えた実行役を回収し、ゲームを戻せなければ `hold` にして次の操作を止めます。原因を取り除いたら `rig restore <ゲーム名>` で復元して確認します。設定ファイルは `RAY_RIG_CONFIG` で変更できます。`session` と `notify_command` を設定した場合は、`wait` で取りに来ない結果だけ `tick` が 1 回知らせます
+
+スクリプトのテストは、ゲームや GPU を使わず `uv run pytest tools/tests` で実行できます
 
 ## リポジトリに含めないもの
 
