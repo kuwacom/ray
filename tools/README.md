@@ -64,6 +64,7 @@ uv sync
 | `run_scene.py` | `scenes.json` に書いた定点シーンを再現して撮影します |
 | `ab_scene.py` | 同じ場面に立ったまま、設定やパックのフォルダを替えて再読み込みと撮影を繰り返し、揺れの基準 (同じ版の 2 回の差)・前後の差・比較シートを出します |
 | `shader_options.py` | Iris の設定ファイル `<game>/shaderpacks/Ray.txt` を読み書きします |
+| `rig.py` | Windows で撮影・検査をジョブとして並べ、空いたゲームと検査の枠に割り当てます |
 
 ## コンパイルを検証する
 
@@ -233,6 +234,44 @@ uv run tools/ab_scene.py noon --variant "a=dir:<フォルダ>;GENERIC_LIGHT=fals
 
 `run_scene.py` は、各シーンの撮影の直前と後片付けの後に、落ちたアイテムと経験値オーブを消します (`tag=ray` のものは残す)。後片付けの間はブロックのドロップを止めるので、壊したたいまつなどが光源として写り込みません
 
+## 撮影と検査をジョブで回す
+
+Windows で同じ PC を複数人・エージェントが使うときは、ゲームを直接操作せずに `rig.py` へ JSON を渡せます。`tools/rig.example.toml` を `tools/rig.toml` にコピーし、検査の枠と、使う場合だけゲームのフォルダ・場面を設定します。`shaders/` を含むパックへの `shaderpacks/Ray` ジャンクションと常駐の `ray_agent` が必要です。ゲームが空いていてユーザーの設定・パックが読み込まれているときに `rig baseline <ゲーム名>` を 1 回実行します
+
+```powershell
+uv sync
+uv run tools/rig.py baseline example
+uv run tools/rig.py submit job.json --dry-run  # 資源・制限時間・最初の手順を表示
+uv run tools/rig.py submit job.json           # ID を受け取ったら戻る
+uv run tools/rig.py wait <ID>                 # エージェントはバックグラウンドで待つ
+uv run tools/rig.py status                    # 待ち・実行中・空き。status <ID> で個別の記録
+uv run tools/rig.py cancel <ID>               # 実行中は安全に止められるところで止める
+```
+
+検査の例 (`verify` の検査 1 つが子ジョブ 1 つ):
+
+```json
+{"task":"check1","flow":"verify","tree":".","ref":"main","checks":[
+  {"kind":"validate"},{"kind":"gl","args":["--section","final"]}
+]}
+```
+
+同じ場面の比較例 (`compare` は既定 2 周、A B B A の順):
+
+```json
+{"task":"shot1","flow":"compare","game":"any","scenes":["noon"],"variants":{
+  "A":{"tree":".","ref":"main"},"B":{"tree":"../ray-candidate","set":{"CLOUDS":0}}
+}}
+```
+
+- `tree` や撮影設定の相対パスは本体の作業ツリーが基準です。`ref` はコミットまたは枝の名前で、省略すると受け付け時点の未コミット・未追跡 (無視指定を除く) も使います。別の担当の変更がある本体では `ref` を指定してください
+- `game: "any"` は指定した場面がすべてあるゲームから空いている方を選びます。場面は `{"name":"name","steps":[...],"after":[...],"capture":[...]}` でも書けます。`extra.before` / `extra.after` は準備と片付けの手順 (配列または JSON ファイルのパス) です。版の切り替え・再読み込み・fps は手順に直接書けません
+- `settings` は `baseline` (既定)、`default`、または Ray.txt のパス。ジョブの `set`、版の `set` の順で重ねます。`compare` は `fps` を足すと撮影後に計測し、`loop: "variant"` を指定すると版ごとにまとめて場面を回ります。`abba` は撮影せずに frame_ms を計測し、`reload_time` は再読み込みを計測します (`cold` の既定は `true`、専用行のある版が必要)
+- 検査の `kind` は `validate` / `gl` / `iris_print` / `check_slots` / `link_time` / `equiv` / `custom`。gl 系で Ray.txt を当てるには `ray` にパスか `baseline:<ゲーム名>` を指定します。`link_time` の比較先は `against` に `tree` / `ref` を指定します。`custom` は信頼できるコマンドだけを `cmd` (引数の配列) に書き、`weight` (1 または 2)、`timeout_min`、必要なら `short` を指定します。`after` に先行ジョブの ID を並べると、その成功を待ちます
+- `frame_ms`・再読み込み時間・リンク時間の計測中は検査を一時停止します。撮影だけの時間は止めません。`wait` は成功 0、失敗 1、待つ時間を `--timeout <分>` で超えた時は 2 を返します。画像・比較シート・検査ログは `tools/.rig/jobs/<ID>/` に集まります
+
+本体の `tools/rig.py` を共通で使い、管理者は `uv run tools/rig.py tick` をタスクスケジューラなどで 5 分ごとに実行します。消えた実行役を回収し、ゲームを戻せなければ `hold` にして次の操作を止めます。原因を取り除いたら `rig restore <ゲーム名>` で復元して確認します。設定ファイルは `RAY_RIG_CONFIG` で変更できます。`session` と `notify_command` を設定した場合は、`wait` で取りに来ない結果だけ `tick` が 1 回知らせます
+
 ## リポジトリに含めないもの
 
 | パス | 理由 |
@@ -240,3 +279,4 @@ uv run tools/ab_scene.py noon --variant "a=dir:<フォルダ>;GENERIC_LIGHT=fals
 | `tools/glslang/` | 各自がダウンロードして置く外部ツールのため |
 | `tools/.cache/` | 検証結果のキャッシュで、環境ごとに内容が変わるため |
 | `tools/scenes.json` | 座標が自分のワールドに依存するため。雛形は `scenes.example.json` です |
+| `tools/rig.toml`、`tools/.rig/` | ゲームの場所や通知先、ジョブの状態と結果。設定の雛形は `rig.example.toml` です |

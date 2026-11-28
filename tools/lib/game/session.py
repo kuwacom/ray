@@ -1,18 +1,29 @@
 import json
 import os
+import shutil
 import sys
 import time
 import traceback
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from mc import send_job
-from shader_options import read_options, write_options
+from mc import send_job, wait_agent_idle
+from shader_options import parse_options, read_options, write_options
 
 from .pack_link import junction_target, restore_junction, same_path, set_junction
 from .scenes import DROP_CLEAR, RESTORE_TILE_DROPS, Step
 
 Send = Callable[[Path, dict, float, int], tuple[dict, list[str]]]
+
+
+@dataclass
+class Restore:
+    baseline: bytes
+    home: Path
+    reload: Callable[[], bool]
+    extra_after: list[Step] = field(default_factory=list)
+    pending: list[Step] = field(default_factory=list)
 
 
 def same_value(a: str | None, b: str | None) -> bool:
@@ -25,12 +36,25 @@ def same_value(a: str | None, b: str | None) -> bool:
 
 
 class GameSession:
-    def __init__(self, game: Path, conf: dict, timeout: float, send: Send = send_job) -> None:
+    def __init__(self, game: Path, conf: dict, timeout: float, send: Send = send_job,
+                 restore: Restore | None = None) -> None:
         self.game, self.conf, self.timeout, self.send = game, conf, timeout, send
         self.ray_txt = game / "shaderpacks/Ray.txt"
         self.link = game / "shaderpacks/Ray"
         self.logs: list[str] = []
         self.override_warnings: list[str] = []
+        self.restore = restore
+        self.restored: dict = {}
+
+    def __enter__(self) -> "GameSession":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        try:
+            self.restored = self.close()
+        except (OSError, ValueError) as error:
+            self.restored = dict(junction=str(self.restore.home), junction_ok=False, ray_txt_ok=False,
+                                 reloaded=False, errors=[str(error)])
 
     def run(self, steps: list[Step], *, timeout: float | None = None, log_lines: int = 20) -> tuple[dict, float]:
         started = time.time()
@@ -39,8 +63,10 @@ class GameSession:
         return status, time.time() - started
 
     def use(self, target: str | None, header: list[str], values: dict[str, str]) -> None:
+        if self.restore and target:
+            restore_junction(self.link, target)
         write_options(self.ray_txt, header, values)
-        if target and not same_path(junction_target(self.link), Path(target).resolve()):
+        if not self.restore and target and not same_path(junction_target(self.link), Path(target).resolve()):
             set_junction(self.link, target)
 
     def check_applied(self, name: str, sets: dict[str, str], scene_name: str, defaults: dict) -> list[str]:
@@ -54,6 +80,69 @@ class GameSession:
                 print(msg, file=sys.stderr)
         self.override_warnings.extend(warnings)
         return warnings
+
+    def collect_shots(self, prefix: str, out: Path) -> list[Path]:
+        shots = sorted(p for p in (self.game / "screenshots").glob(f"{prefix}*.png") if p.is_file())
+        if not shots:
+            return []
+        out.mkdir(parents=True, exist_ok=True)
+        return [Path(shutil.move(p, out / p.name)) for p in shots]
+
+    def reload(self, frames: int, settle: float | None, timeout: float, tail: list[Step] | None = None) -> tuple[dict, float]:
+        steps: list[Step] = [{"reload_shaders": True}, {"wait_frames": frames, "timeout": timeout}]
+        if settle is not None:
+            steps.append({"wait_frame_time": settle, "timeout": timeout})
+        return self.run(steps + (tail or []), timeout=timeout)
+
+    def fps(self, sec: int, timeout: float) -> tuple[dict, float]:
+        return self.run([{"fps": sec, "unlimited": True}], timeout=timeout)
+
+    def close(self) -> dict:
+        restore = self.restore
+        if restore is None:
+            raise ValueError("戻し先を指定する")
+        result = dict(junction=str(restore.home), junction_ok=False, ray_txt_ok=False, reloaded=False, errors=[])
+        errors = result["errors"]
+        # 既に受け取られた再読み込みの途中で、ジャンクションや Ray.txt を切り替えない
+        if not wait_agent_idle(self.game, self.timeout):
+            errors.append("ray_agent が前のジョブを実行中")
+            return result
+        cleanup = (restore.pending + restore.extra_after + self.conf.get("teardown", [])
+                   + RESTORE_TILE_DROPS + DROP_CLEAR)
+        try:
+            status, _ = self.run(cleanup, timeout=min(30, self.timeout))
+            if not status.get("ok"):
+                errors.append("場面の後片付けが失敗")
+        except OSError as error:
+            errors.append(f"場面の後片付けが失敗: {error}")
+        try:
+            restore_junction(self.link, str(restore.home))
+            result["junction_ok"] = True
+        except OSError as error:
+            errors.append(f"ジャンクションを戻せない: {error}")
+        try:
+            self.write_baseline(restore.baseline)
+            if result["junction_ok"] and restore.reload():
+                before = len(self.logs)
+                status, _ = self.reload(3, None, self.timeout)
+                result["reloaded"] = True
+                if not status.get("ok") or len(self.logs) != before:
+                    errors.append("復元後の再読み込みが失敗")
+            expected = parse_options(restore.baseline.decode("utf-8"))[1]
+            result["ray_txt_ok"] = read_options(self.ray_txt)[1] == expected
+            if result["ray_txt_ok"]:
+                # Iris がコメントや改行だけを書き直しても、ユーザーのファイルを元のバイト列に戻す
+                self.write_baseline(restore.baseline)
+            else:
+                errors.append("Ray.txt の設定が基準と一致しない")
+        except OSError as error:
+            errors.append(f"Ray.txt を戻せない: {error}")
+        return result
+
+    def write_baseline(self, data: bytes) -> None:
+        tmp = self.ray_txt.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        tmp.replace(self.ray_txt)
 
     def close_standalone(self, original_text: str | None, original_target: str | None) -> None:
         ray_txt, link = self.ray_txt, self.link

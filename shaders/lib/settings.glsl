@@ -21,4 +21,7 @@
 #define RAY_AUTHOR 1 // [1] 画面には lang の value.RAY_AUTHOR.1 (kuwacom)
 #define RAY_REPO 1 // [1] 画面には lang の value.RAY_REPO.1 (github.com/kuwacom/ray)
 
+// 冷たい再読み込みの計測では写しだけを書き換え、本文のキャッシュを外す
+const float rayLoadNonce = 0.0;
+
 #endif // SETTINGS_GLSL

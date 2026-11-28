@@ -18,13 +18,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_settings  # noqa: E402
+from lib.paths import SHADERS  # noqa: E402
 
 
-def load_defaults() -> dict:
+def load_defaults(shaders: Path = SHADERS) -> dict:
     # キー -> (既定値, 選択肢) 。bool は #define の有無、値付きは // [a b c] の選択肢を拾う
     return {
         o.name: (("true" if o.default else "false"), ["true", "false"]) if o.kind == "bool" else (o.default, o.values)
-        for o in gen_settings.parse_settings().values()
+        for o in gen_settings.parse_settings(shaders).values()
     }
 
 
@@ -37,14 +38,17 @@ def option_warning(defaults: dict, key: str, value: str) -> str | None:
 
 
 def read_options(path: Path) -> tuple[list[str], dict]:
+    return parse_options(path.read_text(encoding="utf-8") if path.exists() else "")
+
+
+def parse_options(text: str) -> tuple[list[str], dict[str, str]]:
     header, values = [], {}
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if line.startswith("#") or not line.strip():
-                header.append(line)
-            elif "=" in line:
-                k, v = line.split("=", 1)
-                values[k.strip()] = v.strip()
+    for line in text.splitlines():
+        if line.startswith("#") or not line.strip():
+            header.append(line)
+        elif "=" in line:
+            k, v = line.split("=", 1)
+            values[k.strip()] = v.strip()
     return header, values
 
 
