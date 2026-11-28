@@ -64,6 +64,13 @@ const float GI_FILTER_PLANE_REL = 0.004;    // 中心の面からの距離の許
 const float GI_FILTER_PLANE_ABS = 0.02;     // 同 (ブロック)
 const float GI_FILTER_LUM_K = 3.0;          // 明るさの差の許容 = 蓄積の後の揺れの標準偏差 x この数
 const float GI_FILTER_LUM_REL = 0.03;       // 同、輝度に対する比の分 (揺れの推定が 0 に近い所で、平らな面の小さな差は均す)
+/*
+ * 1 フレームの揺れ (速い履歴の標準偏差) が平均のこの倍を超える画素 (当たりが稀: 空の小さな開口の奥) は均さず、タップにも使わない
+ * 稀な当たりを均して履歴へ戻すと、入口の空の光だけの洞窟で床の GI が 2〜3 割暗く寄り、表示の揺れも main の 1.5〜2 倍になった
+ * (ゲーム 2、同じ回の比べ。このフィルタを外すと main と同じ程度)。タップからも外すのは、片側だけ取り込むと重みが対称でなくなるため
+ */
+const float GI_FILTER_RARE_CV = 1.0;
+bool giFilterRare(vec4 info) { return info.a > GI_FILTER_RARE_CV * info.b; }
 
 vec3 readGeoNormal(ivec2 texel) { return octDecode(unpack2x8(texelFetch(colortex2, texel, 0).b)); }
 
@@ -84,7 +91,7 @@ void main() {
     vec4 center = hdrFromStore(texelFetch(TEX_GI, texel, 0));
     // 付属の長さ 0 は空・手・履歴の無い画素 (deferred11 が書かない)
     vec4 info = texelFetch(TEX_GI_AUX, texel, 0);
-    if (info.r <= 0.0) {
+    if (info.r <= 0.0 || giFilterRare(info)) {
         outGi = hdrToStore(center);
         return;
     }
@@ -119,7 +126,7 @@ void main() {
 #endif
         ivec2 p = clamp(texel + ivec2(round(rotation * vec2(o))), ivec2(0), maxTexel);
         vec4 tapInfo = texelFetch(TEX_GI_AUX, p, 0);
-        if (tapInfo.r <= 0.0) continue;
+        if (tapInfo.r <= 0.0 || giFilterRare(tapInfo)) continue;
         vec3 q = giFilterViewRay(vec2(p) + 0.5) * tapInfo.g;
         vec3 g = hdrFromStore(texelFetch(TEX_GI, p, 0).rgb);
         float lumG = luminance(g);
