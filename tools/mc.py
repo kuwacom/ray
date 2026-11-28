@@ -50,7 +50,23 @@ def shader_log_tail(game_dir: Path, since_size: int, limit: int) -> list[str]:
     return hits[-limit:]
 
 
-def send_job(game_dir: Path, job: dict, timeout: float, log_lines: int = 15) -> tuple[dict, list[str]]:
+def wait_agent_idle(game_dir: Path, timeout: float) -> bool:
+    """前の要求を処理中なら、パックを戻しても安全になるまで待つ"""
+    status_path = game_dir / "minescript/ray/status.json"
+    deadline = time.monotonic() + timeout
+    while status_path.is_file():
+        try:
+            if json.loads(status_path.read_text(encoding="utf-8")).get("state") != "running":
+                break
+        except (OSError, ValueError):
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.3)
+    return True
+
+
+def send_job(game_dir: Path, job: dict, timeout: float, log_lines: int = 15, *, cancel_unpicked: bool = False) -> tuple[dict, list[str]]:
     """
     ### send_job
     ray_agent にジョブを渡して終わるまで待つ
@@ -59,6 +75,7 @@ def send_job(game_dir: Path, job: dict, timeout: float, log_lines: int = 15) -> 
     @param job - {"steps": [...]} か {"stop": true}。id はここで付ける
     @param timeout - 待つ秒。超えたら {"timeout": true, "last_status": ...} を返す
     @param log_lines - ジョブ中に latest.log へ出たシェーダー関連の行を何行まで返すか
+    @param cancel_unpicked - 未受領の要求を残さない (後から起動した ray_agent に古いジョブを実行させない)
     @returns (status.json の内容, シェーダー関連の行)
     """
     ray_dir = game_dir / "minescript" / "ray"
@@ -85,15 +102,20 @@ def send_job(game_dir: Path, job: dict, timeout: float, log_lines: int = 15) -> 
         try:
             status = json.loads(status_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            continue
+            if not cancel_unpicked:
+                continue
         picked = picked or status.get("id") == job_id
         if status.get("id") == job_id and status.get("state") not in ("running",):
             break
         # ray_agent は 0.5 秒ごとに cmd.json を見て、受け取るとすぐ running を書く。受け取らないまま timeout まで待たない
         if not picked and time.time() - t0 > PICKUP_SEC:
+            if cancel_unpicked:
+                cmd_path.unlink(missing_ok=True)
             return {"timeout": True, "not_picked_up": True, "last_status": status,
                     "hint": "ray_agent が受け取らない (落ちているか、前のジョブが実行中)"}, []
     else:
+        if not picked and cancel_unpicked:
+            cmd_path.unlink(missing_ok=True)
         return {"timeout": True, "last_status": status}, []
 
     logs = shader_log_tail(game_dir, log_size, log_lines) if log_path.exists() and log_lines > 0 else []

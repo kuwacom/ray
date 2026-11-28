@@ -11,8 +11,14 @@ dependencies = [
     "PyOpenGL>=3.1",
     # gen_block_colors.py がクライアント jar のブロックのテクスチャ (PNG) を読むため
     "pillow>=10",
+    "psutil>=7.2.2",
 ]
 
 [tool.uv]
 # tools/ はスクリプトの集まりでパッケージとしては配布しない
 package = false
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

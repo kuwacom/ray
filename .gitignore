@@ -33,3 +33,5 @@ docs/ideas/
 /tools/.cache/
 # 定点シーンは自分のワールドの座標で作る (雛形は tools/scenes.example.json)
 /tools/scenes.json
+/tools/rig.toml
+/tools/.rig/

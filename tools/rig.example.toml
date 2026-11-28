@@ -1,0 +1,38 @@
+# パスは本体の作業ツリーの直下が基準
+state_dir = "tools/.rig"
+aging_minutes = 30
+notify_after_minutes = 20
+# コマンドを空にすると送らない。{session} {message} {game} {reason} を置換する
+notify_command = []
+# notify_command = ["opencode", "run", "--session", "{session}", "{message}"]
+alert_command = []
+
+[host]
+slots = 3
+reserve_short = 1
+check_jobs = 2
+# check_gpu = "GPU の名前の一部"
+
+[check_env]
+# RAY_GLSLANG = "tools/glslang/bin/glslang.exe"
+# RAY_MC_DIR = "C:/example/minecraft"   # --iris-print が Iris の jar を探す先
+
+[limits]
+game = 45
+reload_time = 60
+validate = 30
+validate_heavy = 180
+gl = 20
+iris_print = 60
+iris_print_heavy = 180
+check_slots = 30
+link_time = 60
+equiv = 60
+equiv_heavy = 180
+
+# 撮影する場合だけ追加する。複数のゲームは任意で、並び順が game=any の優先順
+# [games.example]
+# dir = "C:/example/minecraft"
+# home_pack = "."
+# scenes = "tools/scenes.json"
+# perf = false  # frame_ms の判定に使うゲームだけ true

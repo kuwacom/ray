@@ -21,9 +21,9 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from lib.paths import ROOT
+from lib.paths import CACHE as TOOLS_CACHE
 
-CACHE = ROOT / "tools" / ".cache" / "iris_print"
+CACHE = TOOLS_CACHE / "iris_print"
 JAVA_SRC = Path(__file__).resolve().parent / "IrisPrint.java"
 NESTED_JARS = ("glsl-transformer", "antlr4-runtime")
 
