@@ -261,3 +261,12 @@ def test_session_restores_after_error(tmp_path: Path, monkeypatch: pytest.Monkey
             raise RuntimeError("test")
     assert not restored.restored["junction_ok"]
     assert ray.read_bytes() == b"TEST_MODE=1\n"
+
+
+def test_unpicked_command_is_not_left_for_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import mc
+
+    monkeypatch.setattr(mc, "PICKUP_SEC", 0.01)
+    status, logs = mc.send_job(tmp_path, {"steps": [{"info": True}]}, 1, cancel_unpicked=True)
+    assert status["not_picked_up"] and not logs
+    assert not (tmp_path / "minescript/ray/cmd.json").exists()
