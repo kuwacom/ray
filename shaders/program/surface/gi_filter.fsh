@@ -69,26 +69,32 @@ const float GI_FILTER_LUM_REL = 0.03;       // 同、輝度に対する比の分
 vec3 readGeoNormal(ivec2 texel) { return octDecode(unpack2x8(texelFetch(colortex2, texel, 0).b)); }
 
 // 明るさの差の許容。蓄積の後の揺れ = 1 フレームの入力の標準偏差 (付属の a、P 倍) x 指数移動平均の 1/n の標準偏差の比 (1 / sqrt(2n - 1))
-float giFilterLumTolerance(ivec2 p, float lum) {
-    vec4 info = texelFetch(TEX_GI_AUX, p, 0);
+float giFilterLumTolerance(vec4 info, float lum) {
     float sigmaAcc = hdrFromStore(vec3(info.a)).x * inversesqrt(max(2.0 * info.r - 1.0, 1.0));
     return GI_FILTER_LUM_K * sigmaAcc + GI_FILTER_LUM_REL * lum + 1e-9 * PHYSICAL_DARKEST;
+}
+
+// 画素の中心を通る視線の、視線距離 1 の点 (view 空間)。位置は付属の視線距離 (g) を掛けて作り、深度を読まない
+vec3 giFilterViewRay(vec2 pixel) {
+    vec2 ndc = pixel / viewSize() * 2.0 - 1.0 - vec2(gbufferProjection[2][0], gbufferProjection[2][1]);
+    return vec3(ndc / vec2(gbufferProjection[0][0], gbufferProjection[1][1]), -1.0);
 }
 
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     vec4 center = hdrFromStore(texelFetch(TEX_GI, texel, 0));
-    float depth = texelFetch(depthtex1, texel, 0).r;
-    if (depth >= 1.0 || isHandDepth(depth)) {
+    // 付属の長さ 0 は空・手・履歴の無い画素 (deferred11 が書かない)
+    vec4 info = texelFetch(TEX_GI_AUX, texel, 0);
+    if (info.r <= 0.0) {
         outGi = hdrToStore(center);
         return;
     }
-    vec3 viewPos = screenToView(vec3(texcoord, depth));
+    vec3 viewPos = giFilterViewRay(vec2(texel) + 0.5) * info.g;
     vec3 normal = readGeoNormal(texel);
     vec3 viewNormal = mat3(gbufferModelView) * normal;
     float lumC = luminance(center.rgb);
-    float lumTol = giFilterLumTolerance(texel, lumC);
-    float planeTol = GI_FILTER_PLANE_REL * -viewPos.z + GI_FILTER_PLANE_ABS;
+    float lumTol = giFilterLumTolerance(info, lumC);
+    float planeTol = GI_FILTER_PLANE_REL * info.g + GI_FILTER_PLANE_ABS;
     ivec2 maxTexel = ivec2(viewSize()) - 1;
 
     /*
@@ -108,9 +114,9 @@ void main() {
         if (i == 4) continue;
         ivec2 o = ivec2(i % 3, i / 3) - 1;
         ivec2 p = clamp(texel + ivec2(round(rotation * vec2(o))), ivec2(0), maxTexel);
-        float dP = texelFetch(depthtex1, p, 0).r;
-        if (dP >= 1.0 || isHandDepth(dP)) continue;
-        vec3 q = screenToView(vec3((vec2(p) + 0.5) / viewSize(), dP));
+        vec4 tapInfo = texelFetch(TEX_GI_AUX, p, 0);
+        if (tapInfo.r <= 0.0) continue;
+        vec3 q = giFilterViewRay(vec2(p) + 0.5) * tapInfo.g;
         vec3 g = hdrFromStore(texelFetch(TEX_GI, p, 0).rgb);
         float lumG = luminance(g);
         /*
@@ -120,7 +126,7 @@ void main() {
         float w = (o.x == 0 || o.y == 0 ? 2.0 : 1.0)
             * exp(-abs(dot(q - viewPos, viewNormal)) / planeTol)
             * pow(saturate(dot(normal, readGeoNormal(p))), GI_FILTER_NORMAL_POWER)
-            * exp(-abs(lumG - lumC) / max(lumTol, giFilterLumTolerance(p, lumG)));
+            * exp(-abs(lumG - lumC) / max(lumTol, giFilterLumTolerance(tapInfo, lumG)));
         sum += g * w;
         wsum += w;
     }
