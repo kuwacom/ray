@@ -603,9 +603,11 @@ float eyeBlockLight() {
 float applyEnvironmentExposure(float appliedEv, float ev, float darkEv, float lightShare) {
 #ifdef HAS_SKYLIGHT
     float outdoor = eyeOutdoor();
+    // 水の中はスカイライトが 1 ブロックごとに 1 減り、開けた海の 3 ブロック下でもう屋内の扱いになって夜の持ち上げが消えていた
+    if (isEyeInWater == 1) outdoor = max(outdoor, smoothstep(EXPOSURE_WATER_OUTDOOR_SKYLIGHT.x, EXPOSURE_WATER_OUTDOOR_SKYLIGHT.y, float(eyeBrightnessSmooth.y) / EYE_BRIGHTNESS_MAX));
     float night = nightFactor();
-    // 月が照らす夜だけ強く持ち上げる (新月・雨の夜の暗さは残す)。水中は EXPOSURE_UNDERWATER_DIM の暗さを打ち消さないよう外す
-    float moonLit = moonPhaseFactor() * (1.0 - rainStrength) * night * (isEyeInWater == 0 ? 1.0 : 0.0);
+    // 月が照らす夜だけ強く持ち上げる (新月・雨の夜の暗さは残す)。水中も同じ (外すと月夜の海の中が真っ黒で、水面の窓の月明かりも見えなかった)
+    float moonLit = moonPhaseFactor() * (1.0 - rainStrength) * night;
     // 実写の夜景のように暗い所 (水面・地面・空の暗い所) に合わせて持ち上げる (EXPOSURE_NIGHT_DARK_PERCENT)。昼・新月・雨は平均の計測のまま
     float liftEv = mix(ev, min(darkEv, ev), moonLit);
     float slope = EXPOSURE_NIGHT_SLOPE + EXPOSURE_NIGHT_MOON_SLOPE * moonLit;
