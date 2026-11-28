@@ -47,7 +47,8 @@ def isolate_runner() -> None:
     kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
     handle = kernel.CreateJobObjectW(None, None)
     info = JobInfo()
-    info.limits.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    # 次に割り当てる実行役だけは明示的な breakaway で外し、検査の子はこの Job Object に残す
+    info.limits.flags = 0x2000 | 0x0800  # KILL_ON_JOB_CLOSE | BREAKAWAY_OK
     if (not handle or not kernel.SetInformationJobObject(handle, 9, ctypes.byref(info), ctypes.sizeof(info))
             or not kernel.AssignProcessToJobObject(handle, kernel.GetCurrentProcess())):
         raise ctypes.WinError(ctypes.get_last_error())
