@@ -464,8 +464,17 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
 }
 #endif
 
+/*
+ * 水面 index を選んで準備し、積む光源の組の数を返す (0 なら積まない)。光子の本文は main の 1 本のループの 1 か所だけから呼ぶ
+ * (水面のループの中に光源のループを入れると、光子の重い本文のリンクが倍以上になる)
+ */
 #ifdef WATER_TRANSMIT_PASS
-void emitWaterSource(uint index) {
+struct WaterSource {
+    ivec3 cell;
+    float weight;
+};
+
+int prepareWaterSource(uint index, out WaterSource src) {
     uint lane = gl_LocalInvocationIndex;
     if (lane == 0u) selectWaterSource(index);
     barrier();
@@ -498,13 +507,22 @@ void emitWaterSource(uint index) {
     barrier();
     float distance = reflectorCausticSourceDistance(cell);
     float weight = (1.0 - smoothstep(max(float(waterNearEnd) - WATER_REFLECT_FADE, 0.0), float(waterNearEnd), distance)) * waterTransmitColumn.weight;
-    for (int s = 0; s < waterTransmitCount; s++) {
-        emitWaterTransmitGrid(cell, s, weight);
-        barrier();
-    }
+    src = WaterSource(cell, weight);
+    return waterTransmitCount;
 }
 #else
-void emitWaterSource(uint index, LightSample sun) {
+struct WaterSource {
+    ivec3 cell;
+    float openSky;
+    float sourceWeight;
+    int firstSource;
+    int perGrid;
+    int level;
+    float blend;
+};
+
+int prepareWaterSource(uint index, LightSample sun, out WaterSource src) {
+    src = WaterSource(ivec3(0), 0.0, 0.0, 0, 0, 0, 0.0);
     uint lane = gl_LocalInvocationIndex;
     if (lane == 0u) selectWaterSource(index);
     barrier();
@@ -528,7 +546,7 @@ void emitWaterSource(uint index, LightSample sun) {
 #ifdef WATER_REFLECT_LAMPS
     lamps = waterReflectLampCount;
 #endif
-    if (!sunActive && lamps == 0) return;
+    if (!sunActive && lamps == 0) return 0;
     float openSky = 1.0 - float(waterReflectShelter) / float(WATER_REFLECT_PROBES);
     if (lane == 0u) {
         // 水面のライトマップをボクセルに持たないので、屋根の無い割合を同じ凪の範囲へ写す
@@ -549,22 +567,17 @@ void emitWaterSource(uint index, LightSample sun) {
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     if (index < waterPrimaryCount && waterSourceCutoff == float(WATER_REFLECT_RANGE)) sourceWeight = 1.0;
     CausticLod lod = causticLod(distance, float(WATER_REFLECT_RANGE));
-    // 段と光源を 1 本のループにする (2 重にすると光子の重い本文のリンクが倍になる)。順は段が外、光源が内のまま
+#endif
+    // 段と光源は同じループに入れる。順は段が外、光源が内
     int firstSource = sunActive ? -1 : 0;
     int perGrid = lamps - firstSource;
-    int entries = lod.blend > 0.0 ? 2 * perGrid : perGrid;
-    for (int entry = 0; entry < entries; entry++) {
-        int k = entry >= perGrid ? 1 : 0;
-        int s = firstSource + entry - k * perGrid;
-        float w = k == 0 ? 1.0 - lod.blend : lod.blend;
-        emitWaterGrid(cell, sun, s, openSky, sourceWeight * w, lod.level + k);
-        barrier();
-    }
+    src = WaterSource(cell, openSky, sourceWeight, firstSource, perGrid, 0, 0.0);
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    src.level = lod.level;
+    src.blend = lod.blend;
+    return lod.blend > 0.0 ? 2 * perGrid : perGrid;
 #else
-    for (int s = sunActive ? -1 : 0; s < lamps; s++) {
-        emitWaterGrid(cell, sun, s, openSky, sourceWeight);
-        barrier();
-    }
+    return perGrid;
 #endif
 }
 #endif
@@ -608,11 +621,35 @@ void main() {
     if (gl_WorkGroupID.z >= waterSourceCount) return;
     glassCausticClearSplats(WATER_TRANSMIT_LANES);
 #endif
-    for (uint index = gl_WorkGroupID.z; index < waterSourceCount; index += gl_NumWorkGroups.z) {
+    uint index = gl_WorkGroupID.z;
+    WaterSource src;
 #ifdef WATER_TRANSMIT_PASS
-        emitWaterSource(index);
+    int entries = prepareWaterSource(index, src);
 #else
-        emitWaterSource(index, sun);
+    if (index >= waterSourceCount) return;
+    int entries = prepareWaterSource(index, sun, src);
+#endif
+    for (int entry = 0; ; entry++) {
+        if (entry >= entries) {
+            barrier();
+            index += gl_NumWorkGroups.z;
+            if (index >= waterSourceCount) break;
+#ifdef WATER_TRANSMIT_PASS
+            entries = prepareWaterSource(index, src);
+#else
+            entries = prepareWaterSource(index, sun, src);
+#endif
+            entry = -1;
+            continue;
+        }
+#ifdef WATER_TRANSMIT_PASS
+        emitWaterTransmitGrid(src.cell, entry, src.weight);
+#elif REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+        int k = entry >= src.perGrid ? 1 : 0;
+        float w = k == 0 ? 1.0 - src.blend : src.blend;
+        emitWaterGrid(src.cell, sun, src.firstSource + entry - k * src.perGrid, src.openSky, src.sourceWeight * w, src.level + k);
+#else
+        emitWaterGrid(src.cell, sun, src.firstSource + entry, src.openSky, src.sourceWeight);
 #endif
         barrier();
     }
