@@ -31,6 +31,8 @@
 //@include "/lib/light/sky_height.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/pre_exposure.glsl"
+//@include "/lib/common/temporal.glsl"
+//@include "/lib/post/velocity.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -128,6 +130,9 @@
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/light/sky_height.glsl"
+#include "/lib/common/temporal.glsl"
+#include "/lib/common/jitter.glsl"
+#include "/lib/post/velocity.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -154,6 +159,47 @@ const float VOXEL_GI_DISTANCE = float(VOXEL_RAY_LOD_GI_DISTANCE);
 #else
 const float VOXEL_GI_DISTANCE = 32.0;
 #endif
+
+/*
+ * レイを GI_EXTRA_RAYS 倍に増やす画素
+ * - 前フレームの GI の履歴が無いか短い (振り向いて画面に入った・物の陰から出た): 時間で均せない間だけ。画面に入った直後の粒は
+ *   静止時の 10〜20 倍で、空間を広げるだけでは足りない。RSM の点も増やす
+ * - 1 フレームの揺れが平均を大きく超える (光の当たりが稀: 空の小さな開口の奥、遠い光だまり): ボクセル RT のレイだけ。
+ *   当たりの確率 p の点は、本数を k 倍にしないと揺れが sqrt((1 - p) / (k p)) から減らない (時間と空間で均しても 1 つの当たりが
+ *   ぼけた塊として残る)。前フレームの速い履歴の標準偏差 / 平均 (TEX_GI_AUX の b, a。P は比で消える) で見分ける
+ * 増やすのはその画素だけなので、明るい所で止まっている時の重さは変わらない
+ */
+#if GI_EXTRA_RAYS > 1
+const int GI_RAY_SCALE_MAX = GI_EXTRA_RAYS;
+/*
+ * この長さより短い履歴の画素を増やす。1 = 前フレームで履歴が切れた画素 (画面に入った・陰から出た直後の 2 フレーム)。変化の検出で
+ * 縮んだ履歴は 2 以上なので数えない (4 にすると、稀な当たりで変化の検出が履歴を縮める洞窟の奥で、止まっていても RSM の点と
+ * 空のレイが倍になり、洞窟が +1.2 ms 重かった)
+ */
+const float GI_EXTRA_HISTORY = 1.5;
+const float GI_EXTRA_CV = 1.0;       // 1 フレームの揺れがこの比 (標準偏差 / 平均) を超える画素を増やす
+int giRayScale = 1;
+int giRsmScale = 1;
+void selectGiRayScale(vec2 uv, float depth, vec3 playerPos) {
+    bool fresh = true;
+    bool noisy = false;
+    vec2 prevUv = getPreviousUv(uv, depth);
+    if (screenHistoryValid() && reprojectionInside(prevUv)) {
+        vec4 hi = texelFetch(TEX_GI_AUX, ivec2(prevUv * viewSize()), 0);
+        vec3 prevPlayer = playerPos + (cameraPosition - previousCameraPosition);
+        float expected = -(gbufferPreviousModelView * vec4(prevPlayer, 1.0)).z;
+        fresh = hi.r < GI_EXTRA_HISTORY || abs(hi.g - expected) > expected * 0.05 + 0.1;
+        noisy = hi.a > GI_EXTRA_CV * hi.b;
+    }
+    giRayScale = fresh || noisy ? GI_EXTRA_RAYS : 1;
+    giRsmScale = fresh ? GI_EXTRA_RAYS : 1;
+}
+#else
+const int GI_RAY_SCALE_MAX = 1;
+const int giRayScale = 1;
+const int giRsmScale = 1;
+#endif// 増やした分のレイ (base 本目から) は、次のフレームの方向の列と重ならないよう半分ずらす
+vec2 giExtraRayShift(int i, int base) { return i >= base ? vec2(0.5) : vec2(0.0); }
 
 #if AO_MODE == 2
 float gtao(vec3 viewPos, vec3 viewNormal, vec2 noise) {
@@ -232,12 +278,13 @@ float ssao(vec3 viewPos, vec3 viewNormal, vec4 noise) {
 vec3 rsmIndirect(vec3 playerPos, vec3 normal, float rotation) {
     LightSample sun = getCelestialLight();
     if (maxOf(sun.irradiance) <= 0.0) return vec3(0.0);
-    const int count = GI_SAMPLES * 8;
+    int count = GI_SAMPLES * 8 * giRsmScale;
     vec3 clip = playerToShadowClip(playerPos + normal * 0.25);
     vec2 clipPerBlock = shadowClipPerBlock();
     vec3 sum = vec3(0.0);
     vec3 sumSky = vec3(0.0);
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < GI_SAMPLES * 8 * GI_RAY_SCALE_MAX; i++) {
+        if (i >= count) break;
         vec2 c = clip.xy + vogelDisk(i, count, rotation) * RSM_RADIUS * clipPerBlock;
         vec2 uv = shadowClipToUv(c);
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
@@ -327,14 +374,16 @@ vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise)
     vec3 origin = playerToVoxel(originPlayer);
     vec3 sum = vec3(0.0);
     float open = 0.0;
-    int samples = GI_SKY_RAY_SAMPLES;
+    // 空だけを見るレイ (RSM の時) は履歴の短い画素だけ増やす。揺れの大きい画素でも増やすと、洞窟で重さが +0.5 ms 増えるのに、
+    // 表示の揺れは main と同じ程度のまま変わらなかった
+    int samples = GI_SKY_RAY_SAMPLES * giRsmScale;
 #if VOXEL_FAR_RANGE > 0 && VOXEL_FAR_RAY_SCALE > 1
     // 細かい窓の外の着色点は空のレイも減らす (voxelIndirect と同じ)。遠い面は画面で小さく、時間の蓄積で埋まる
-    if (!isInVoxelVolume(origin)) samples = max(GI_SKY_RAY_SAMPLES / VOXEL_FAR_RAY_SCALE, 1);
+    if (!isInVoxelVolume(origin)) samples = max(samples / VOXEL_FAR_RAY_SCALE, 1);
 #endif
-    for (int i = 0; i < GI_SKY_RAY_SAMPLES; i++) {
+    for (int i = 0; i < GI_SKY_RAY_SAMPLES * GI_RAY_SCALE_MAX; i++) {
         if (i >= samples) break;
-        vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
+        vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i) + giExtraRayShift(i, GI_SKY_RAY_SAMPLES)));
         if (dot(dir, geoNormal) <= 0.0) continue;
         if (traceVoxelSkyRay(origin, dir, float(GI_SKY_RAY_DISTANCE))) continue;
     #ifdef GI_SKY_HEIGHT
@@ -425,10 +474,10 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
     // 細かい窓の外の着色点もレイの本数を減らす (block_light_trace.csh と同じ)
     if (!isInVoxelVolume(playerToVoxel(origin))) sampleDiv *= VOXEL_FAR_RAY_SCALE;
 #endif
-    int samples = max(GI_SAMPLES / sampleDiv, 1);
-    for (int i = 0; i < GI_SAMPLES; i++) {
+    int samples = max(GI_SAMPLES * giRayScale / sampleDiv, 1);
+    for (int i = 0; i < GI_SAMPLES * GI_RAY_SCALE_MAX; i++) {
         if (i >= samples) break;
-        vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i)));
+        vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i) + giExtraRayShift(i, GI_SAMPLES)));
         if (dot(dir, geoNormal) <= 0.0) continue;
         vec4 hit = traceVoxelRadiance(origin, dir, VOXEL_GI_DISTANCE, skyLm, false);
 #ifdef GI_RAY_SKY
@@ -478,6 +527,9 @@ void main() {
     setupGiEntityRays(playerToVoxel(voxelRayOrigin(playerPos, g.geoNormal)), isEntityMaterial(g.materialId));
 #endif
     vec4 noise = blueNoise(texel);
+#if GI_EXTRA_RAYS > 1
+    selectGiRayScale(uv, depth, playerPos);
+#endif
 
     /*
      * AO と GI の半球は幾何法線で張る。テクスチャ法線 (特に自動生成法線) はテクセルごとに向きが飛ぶので

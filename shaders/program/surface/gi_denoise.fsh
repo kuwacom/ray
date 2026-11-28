@@ -3,7 +3,7 @@
  * 出力 colortex9: rgb = 間接光の照度, a = AO。今フレームの出力と次フレームの履歴を兼ねる
  * surface モジュール (lib/surface)
  *
- * 1. 空間: 低解像度テクセルの近傍 (GI_DENOISE=2 で 5x5、それ以外 3x3) を深度・法線の差で重み付けして集める (joint bilateral)
+ * 1. 空間: 低解像度テクセルの近傍 (GI_DENOISE>=2 で 5x5、それ以外 3x3) を深度・法線の差で重み付けして集める (joint bilateral)
  *    各テクセルが表すフル解像度のピクセルは lowResOffset(frameCounter) で復元し、その深度・法線と比べる
  *    履歴が GI_SHORT_HISTORY より短い画素は、外側を 2 テクセルおき + 内側の 3x3 にして幅を 2 倍にする (再投影を先に行う)
  * 2. 時間 (GI_DENOISE>=1): 履歴の長さ n を持ち、GI は 1/n で混ぜる (上限 GI_HISTORY_MAX)
@@ -90,7 +90,7 @@ layout(location = 0) out vec4 outHistory;
 layout(location = 1) out vec4 outHistoryInfo;
 #endif
 
-#if GI_DENOISE == 2
+#if GI_DENOISE >= 2
     const int GI_FILTER_RADIUS = 2;
 #else
     const int GI_FILTER_RADIUS = 1;
@@ -113,9 +113,27 @@ const float GI_FAST_ALPHA = 0.25;
 const float GI_CHANGE_K = 2.0 / GI_RESPONSE_STRENGTH;
 const float GI_CHANGE_REL = 0.02;
 const float GI_HISTORY_MIN = 1.0;      // 変化を検出した時に残す長さの下限
+const float GI_HISTORY_STRETCH_CV = 0.25; // 上限を伸ばし始める入力の相対の揺れ (GI_HISTORY_STRETCH)
 
 // エッジ停止は幾何法線で見る (GI / AO は幾何法線で計算している。テクスチャ法線だとテクセルごとに重みが切れてノイズが残る)
 vec3 readGeoNormal(ivec2 texel) { return octDecode(unpack2x8(texelFetch(colortex2, texel, 0).b)); }
+
+#if GI_DENOISE >= 1
+/*
+ * 付属の b, a は速い履歴の輝度の平均と標準偏差を P 倍で持つ (分散のままだと、暗所の分散 (2^-25 未満) が fp16 の 0 に潰れ、
+ * 揺れの推定が 0 になって変化の検出が稀な当たりのたびに履歴を縮め、暗い所ほど蓄積が短く粒が残った)
+ * 読んだ値は b = 平均、a = 分散 (タップの混ぜは分散で行う)
+ */
+vec4 readGiHistoryInfo(ivec2 p) {
+    vec4 hi = texelFetch(TEX_GI_AUX, p, 0);
+    vec2 stat = hdrFromStorePrev(vec3(hi.ba, 0.0)).xy;
+    return vec4(hi.rg, stat.x, stat.y * stat.y);
+}
+
+vec4 storeGiHistoryInfo(float n, float linZ, float fastMean, float fastVar) {
+    return vec4(n, linZ, hdrToStore(vec3(fastMean, sqrt(fastVar), 0.0)).xy);
+}
+#endif
 
 #if GI_DENOISE >= 1 && GI_SHORT_HISTORY > 0
 /*
@@ -143,7 +161,7 @@ void reprojectGiHistory(ivec2 texel, float depth, float linZ, ivec2 screen, out 
         for (int i = 0; i < 4; i++) {
             ivec2 o = ivec2(i & 1, i >> 1);
             ivec2 p = clamp(p0 + o, ivec2(0), screen - 1);
-            vec4 hi = texelFetch(TEX_GI_AUX, p, 0);
+            vec4 hi = readGiHistoryInfo(p);
             vec2 bw = mix(1.0 - f, f, vec2(o));
             float w = bw.x * bw.y * (hi.r > 0.0 && abs(hi.g - expected) < tol ? 1.0 : 0.0);
             history += hdrFromStorePrev(texelFetch(TEX_GI_HIST, p, 0)) * w;
@@ -267,7 +285,7 @@ void main() {
         for (int i = 0; i < 4; i++) {
             ivec2 o = ivec2(i & 1, i >> 1);
             ivec2 p = clamp(p0 + o, ivec2(0), screen - 1);
-            vec4 hi = texelFetch(TEX_GI_AUX, p, 0);
+            vec4 hi = readGiHistoryInfo(p);
             vec2 bw = mix(1.0 - f, f, vec2(o));
             float w = bw.x * bw.y * (hi.r > 0.0 && abs(hi.g - expected) < tol ? 1.0 : 0.0);
             history += hdrFromStorePrev(texelFetch(TEX_GI_HIST, p, 0)) * w;
@@ -292,22 +310,38 @@ void main() {
         float delta = lumNow - info.b;
         float fastMean = info.b + af * delta;
         float fastVar = (1.0 - af) * (info.a + af * delta * delta);
-        // 入力の 1 フレームの揺れは、時間方向の推定と、空間の近傍の標準偏差 x 重みの比 (sqrt(Σw²) / Σw) の大きい方
-        float sigmaIn = max(sqrt(fastVar), luminance(sigma.rgb) * sqrt(w2sum) / max(wsum, 1e-5));
-        float tau = GI_CHANGE_K * sigmaIn * sqrt(af / (2.0 - af)) + GI_CHANGE_REL * max(fastMean, lumHist) + 1e-5;
+        /*
+         * 入力の 1 フレームの揺れは、時間方向の推定と、空間の近傍の標準偏差 x 重みの比 (sqrt(Σw²) / Σw) の大きい方
+         * 時間方向は今の差を入れる前の分散で見る。入れた後の分散では、光を置いた・消した時の段の差が同じフレームの揺れの推定を
+         * 押し上げて検出を打ち消し、GI が 2〜3 撮影 (約 0.4 秒) 動かなかった。稀な当たりの跳ねは同じフレームの空間の標準偏差が
+         * 大きくなるので検出しない (一様な段の変化は空間の標準偏差を上げない)
+         */
+        float sigmaIn = max(sqrt(info.a), luminance(sigma.rgb) * sqrt(w2sum) / max(wsum, 1e-5));
+        float tau = GI_CHANGE_K * sigmaIn * sqrt(af / (2.0 - af)) + GI_CHANGE_REL * max(fastMean, lumHist) + 1e-5 * PHYSICAL_DARKEST;
         float d = abs(fastMean - lumHist);
         float shrink = min(tau * tau / max(d * d, 1e-12), 1.0);
         n = max(n * shrink, min(n, GI_HISTORY_MIN));
-        n = min(n + 1.0, float(GI_HISTORY_MAX));
+#if GI_HISTORY_STRETCH > 1
+        /*
+         * 1 フレームの入力の相対の揺れが大きい所 (当たりが稀な暗所・空の小さな開口) は、上限の長さでも蓄積の後の揺れが
+         * 見える大きさで残る (相対の揺れは 入力の揺れ / sqrt(2n))。そこだけ上限を GI_HISTORY_STRETCH 倍まで伸ばす
+         * 光の変化は変化の検出が揺れの幅で拾うので、伸ばすのは揺れより小さい変化の追従だけ
+         */
+        float cvIn = sigmaIn / max(fastMean, 1e-9 * PHYSICAL_DARKEST);
+        float nMax = float(GI_HISTORY_MAX) * clamp(cvIn / GI_HISTORY_STRETCH_CV, 1.0, float(GI_HISTORY_STRETCH));
+#else
+        const float nMax = float(GI_HISTORY_MAX);
+#endif
+        n = min(n + 1.0, nMax);
         result.rgb = mix(history.rgb, mean.rgb, 1.0 / n);
         float aoHist = clamp(history.a, mean.a - sigma.a * GI_HISTORY_CLIP - 1e-3, mean.a + sigma.a * GI_HISTORY_CLIP + 1e-3);
         result.a = mix(aoHist, mean.a, max(1.0 / n, GI_TEMPORAL_ALPHA));
-        info = vec4(n, linZ, fastMean, fastVar);
+        info = storeGiHistoryInfo(n, linZ, fastMean, fastVar);
     } else {
-        info = vec4(1.0, linZ, lumNow, 0.0);
+        info = storeGiHistoryInfo(1.0, linZ, lumNow, 0.0);
     }
     outHistoryInfo = info;
 #endif
 
-    outHistory = hdrToStore(result);
+    outHistory = ditherHalfStore(hdrToStore(result), blueNoise(texel).w);
 }

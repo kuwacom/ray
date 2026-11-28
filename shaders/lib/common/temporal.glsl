@@ -16,6 +16,19 @@ bool reprojectionInside(vec2 prevUv) {
 vec3 momentSigma(vec3 m2, vec3 mean, float w) { return sqrt(max(m2 / w - mean * mean, 0.0)); }
 vec4 momentSigma(vec4 m2, vec4 mean, float w) { return sqrt(max(m2 / w - mean * mean, 0.0)); }
 
+/*
+ * fp16 の枠へ書く履歴の丸めを期待値で合わせる (u は [0,1) の一様で、画素とフレームで変える)
+ * NVIDIA は fp16 の描画先と image へ書く時に 0 へ向けて切り捨てる (GTX 1070 で確かめた。.work/darknoise594/round_rt.py)。
+ * 指数移動平均の履歴は毎フレーム平均 0.5 ULP ずつ暗くなり、1/n の混ぜでは今の値より n x 0.5 ULP (GI の n = 64 で約 2 %、128 で約 4 %)
+ * 暗い所で釣り合う。書く前に 1 ULP 未満の一様な揺れを足すと、切り捨てた値の期待値が元の値に戻る (足す揺れは 0.1 % 未満で見えない)
+ * 正の値だけ扱う (0 以下は足さない。負の値は切り捨ての向きが逆になる)
+ */
+const float HALF_MIN_NORMAL = 6.103515625e-5;
+vec4 ditherHalfStore(vec4 v, float u) {
+    vec4 ulp = exp2(floor(log2(max(v, vec4(HALF_MIN_NORMAL)))) - 10.0);
+    return v + u * ulp * vec4(greaterThan(v, vec4(0.0)));
+}
+
 // 近傍の min/max の箱を広げる幅。箱の幅に比例した expand と固定の pad の和 (箱が狭いとノイズで履歴が揺れる)
 // 履歴は clamp(history, lo - margin, hi + margin) で収める
 vec4 neighborBoxMargin(vec4 lo, vec4 hi, float expand, vec4 pad) { return (hi - lo) * expand + pad; }

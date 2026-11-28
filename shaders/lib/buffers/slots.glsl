@@ -19,7 +19,7 @@
 
 #define TEX_TRANSLUCENT   colortex4   // gbuffers -> composite2
 #define TEX_GI            TEX_GI_HIST // deferred11 -> composite2 / final (今フレームの出力と次フレームの履歴は同じ値。final は DEBUG_VIEW=6)
-#define TEX_GI_HIST       colortex9   // deferred11 (永続) -> deferred10 / composite
+#define TEX_GI_HIST       colortex9   // deferred11 (永続) (GI_DENOISE 3 以上は deferred12 / 13 が均して書き直す) -> deferred10 / composite
 #define TEX_CLOUD_LOW     colortex14  // deferred20 -> deferred21
 #define TEX_BLOOM         colortex14  // composite23 -> final
 #define TEX_GODRAYS       colortex4   // composite12 -> composite19 (左上 1/GODRAYS_RES、scale.composite12-14)
@@ -28,7 +28,7 @@
 #define TEX_WATER_REFR    colortex14  // composite1 -> composite2
 #define TEX_GLASS_MIRROR  TEX_WATER_REFR // composite1 -> composite2 (水の屈折と排他、P 倍)
 #define TEX_TRANSLUCENT_ALPHA colortex14 // composite2 -> composite20_a (r = 半透明の不透明度。ビーコンの光線と火花が手前の半透明を掛ける)
-#define TEX_GI_AUX        colortex10  // deferred11 (永続)
+#define TEX_GI_AUX        colortex10  // deferred11 (永続) -> deferred10 (GI_EXTRA_RAYS、前フレームの値)
 #define TEX_SURFACE_MIRROR giRawSampler         // composite1 -> composite2 (水か不透明面の鏡面 SSR、P 倍。image は TEX_GI_RAW と共用)
 #define TEX_EARLY_MIRROR   blockLightAuxSampler // composite1 -> composite1 (compute から fragment へ。ガラスの鏡面 SSR と水面のビーコンの像、P 倍)
 #define TEX_WATER_SUNVIS  blockLightRawSampler  // composite1 -> composite2 (水・ガラスの太陽の可視率。image は TEX_BLOCKLIGHT_RAW と共用)

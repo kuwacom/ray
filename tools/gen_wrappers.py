@@ -179,6 +179,9 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     # deferred10_a は反射光を GI の生値に足す (GI と 1 本にするとリンクが超線形に伸びる)
     "deferred10": ["csh", "csh_a"],
     "deferred11": fullscreen("fsh"),
+    # GI の蓄積の後の空間フィルタ。2 段目 (GI_DENOISE 4) は同じ本体を倍の間隔で
+    "deferred12": {"vsh": FULLSCREEN_VSH, "fsh": ("surface/gi_filter.fsh", ())},
+    "deferred13": {"vsh": FULLSCREEN_VSH, "fsh": ("surface/gi_filter.fsh", ("GI_FILTER_WIDE",))},
     "deferred20": fullscreen("fsh"),
     "deferred21": fullscreen("fsh"),
     "deferred30": fullscreen("fsh"),
@@ -270,6 +273,8 @@ DISABLED: list[Disable] = [
     Disable(("composite20_a",), "#ifndef FIREWORK_GLOW"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
+    Disable(("deferred12",), "#if GI_MODE == 0 || GI_DENOISE < 3"),
+    Disable(("deferred13",), "#if GI_MODE == 0 || GI_DENOISE < 4"),
     Disable(("deferred10_a",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"),
     # lib/light/reflector_near.glsl の REFLECTOR_CAUSTIC と同じ条件 (properties からは internal.glsl の #undef が見えないので親の設定も書く)
     Disable(("deferred_c",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
