@@ -54,13 +54,6 @@ const float SHADOW_LOD_DITHER_SCALE = 5.0; // 円盤の回転と同じディザ�
 const int SHADOW_LOD_SAMPLES = max(SHADOW_SAMPLES / SHADOW_LOD_SAMPLE_DIV, 4);
 #endif
 
-// 水底の網目を詳しく描くか (waterCaustics の detailed)。画面の不透明面を描くプログラム (deferred30) だけが WATER_CAUSTICS_DETAILED で選ぶ
-#ifdef WATER_CAUSTICS_DETAILED
-const bool SUN_SHADOW_CAUSTICS_DETAILED = true;
-#else
-const bool SUN_SHADOW_CAUSTICS_DETAILED = false;
-#endif
-
 struct SunShadow {
     vec3 visibility; // 直接光の色付き透過率
     float thickness; // 受け点から光源側の最寄りの不透明物までの距離 (ブロック, SSS 用。遮蔽なしなら 0)
@@ -217,7 +210,7 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
             #ifdef SHADOW_COLORED
                 float va0 = shadowCompareBilinear(shadowtex0, uv0, z0);
                 float waterDepth;
-                if (va0 < 0.999) r.visibility = mix(shadowTranslucentTint(uv0, z0, playerPos, true, true, 0.0, SUN_SHADOW_CAUSTICS_DETAILED, waterDepth), vec3(1.0), va0);
+                if (va0 < 0.999) r.visibility = mix(shadowTranslucentTint(uv0, z0, playerPos, true, true, 0.0, waterDepth), vec3(1.0), va0);
             #endif
             r.visibility *= step(0.0, NoL);
             return r;
@@ -264,7 +257,7 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
     // 不透明で遮られず半透明で遮られた割合に透過色を掛ける (透過色は中心 1 点で代表させる)
     vec3 tint = vec3(1.0);
     float waterDepth = 0.0;
-    if (vo - va > 0.001) tint = shadowTranslucentTint(uv0, z0, playerPos, true, true, columnDepth, SUN_SHADOW_CAUSTICS_DETAILED, waterDepth);
+    if (vo - va > 0.001) tint = shadowTranslucentTint(uv0, z0, playerPos, true, true, columnDepth, waterDepth);
 #ifdef WATER_LIGHT_REFRACTION_SUN
     r.waterDepth = max(columnDepth, waterDepth);
     if (columnDepth <= 0.0 && waterDepth > 0.0) NoL = dot(geoNormal, waterRefractLightDir(L));

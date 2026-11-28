@@ -459,7 +459,7 @@ void main() {
     }
 #endif
     if (skyDirect) {
-        // 太陽の円盤は合成 (composite2) が窓の中の太陽の像として足す
+        // 太陽の円盤は足さない (画面の空の写しの太陽と重なって大きすぎた)
         behind = skyReflectionFallback(refrDir, lmT.y, 0.0);
     } else if (!refrDone) {
         vec4 sColor = hdrFromStore(texture(colortex0, refrUv));
@@ -548,6 +548,24 @@ void main() {
         pathLen = selfT;
     }
 #endif
+#if WATER_DISPERSION > 0
+    /*
+     * スネルの窓の縁: 臨界角の手前でフレネルが 1 へ急に上がる角度が波長で違う (赤 48.7 度、青 48.2 度)。
+     * 縁の内側の空が赤みを帯び、外の全反射の映り込みとの境が青く縁取られる。波で割れた窓の斑の縁ごとに出る
+     * 合成 (composite2) は水中から見た水面を 屈折先 x (1 - a) + 映り込み x F で混ぜる (a は gbuffers_water が足した緑の F を含む)。
+     * 色ごとの F はここで掛けておく: 屈折先は (1 - 色ごとの F) / (1 - F) 倍、フル解像度の SSR の映り込みは 色ごとの F / F 倍
+     * (composite2 で掛けると、窓の縁の数式を足すだけで composite2 のリンクが 2 倍に延びた。半分の解像度の反射は緑の F のまま)
+     */
+    vec3 dispersionRefl = vec3(1.0);
+    if (below && refracts) {
+        float NoV = saturate(dot(N, V));
+        float F = fresnelDielectric(NoV, eta);
+        vec3 ior = WATER_IOR + WATER_IOR_DISPERSION;
+        vec3 Fc = vec3(fresnelDielectric(NoV, 1.0 / ior.r), F, fresnelDielectric(NoV, 1.0 / ior.b));
+        behind *= (1.0 - Fc) / max(1.0 - F, 1e-4);
+        dispersionRefl = Fc / F;
+    }
+#endif
     outRefraction = vec4(hdrToStore(behind), pathLen);
 
     /*
@@ -610,6 +628,9 @@ void main() {
     }
 #endif
     if (hasBeaconBeams()) outMirror.rgb += hdrFromStore(texelFetch(TEX_EARLY_MIRROR, texel, 0).rgb);
+#if WATER_DISPERSION > 0
+    outMirror.rgb *= dispersionRefl;
+#endif
     imageStore(STORE_SURFACE_MIRROR, texel, hdrToStore(outMirror));
 #endif
 }

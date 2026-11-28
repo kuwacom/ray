@@ -28,9 +28,9 @@ vec3 shadowTransmittanceColor(vec2 uv) {
 /*
  * 影マップの 1 点の透過色。半透明の透過色 (ガラス) か水の吸収 + コースティクス
  * receiverPlayer: 受け点, z: 受け点の影深度, caustics: 水の下ならコースティクスを掛ける
- * detailed: 画面の面の 1 点 (コースティクスの網目を詳しく描く)。光芒・二次の当たりは false
+ * WATER_CAUSTICS_DETAILED を書いたプログラム (画面の不透明面の deferred30) は、コースティクスの網目を詳しく描く
  */
-vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics, bool attenuateWater, float columnDepth, bool detailed, out float waterDepth) {
+vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics, bool attenuateWater, float columnDepth, out float waterDepth) {
     waterDepth = 0.0;
 #ifdef SHADOW_COLORED
     vec4 kind = texture(shadowcolor1, uv);
@@ -47,9 +47,13 @@ vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics,
         float path = depthBelow;
 #endif
         vec3 t = attenuateWater ? exp(-waterLightExtinction() * path) : vec3(1.0);
-        // 画素の大きさは画面の点の距離から (光芒・二次の当たりは見積もらない)
-        float footprint = detailed ? length(receiverPlayer) * 2.0 / (gbufferProjection[1][1] * viewHeight) : 0.0;
-        return caustics ? t * waterCaustics(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth, footprint, detailed) : t;
+#ifdef WATER_CAUSTICS_DETAILED
+        // 画素の大きさは画面の点の距離から
+        float footprint = length(receiverPlayer) * 2.0 / (gbufferProjection[1][1] * viewHeight);
+        return caustics ? t * waterCausticsDetailed(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth, footprint) : t;
+#else
+        return caustics ? t * waterCaustics(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth) : t;
+#endif
     }
     return shadowTransmittanceColor(uv);
 #else
@@ -70,7 +74,7 @@ vec3 sampleShadowVolumeScreen(vec3 playerPos, vec3 s, bool caustics, bool attenu
         float allVis = step(s.z, texture(shadowtex0, s.xy).r);
         if (opaqueVis > 0.0 && allVis < 1.0) {
             float tintDepth;
-            vec3 t = shadowTranslucentTint(s.xy, s.z, playerPos, caustics, attenuateWater, columnDepth, false, tintDepth);
+            vec3 t = shadowTranslucentTint(s.xy, s.z, playerPos, caustics, attenuateWater, columnDepth, tintDepth);
             waterDepth = max(columnDepth, tintDepth);
             return t;
         }
