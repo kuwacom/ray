@@ -302,6 +302,7 @@ void main() {
     vec3 behind = vec3(0.0);
     float behindExcess = 0.0;  // 屈折の先の白飛び分の輝度 (ボクセルで辿った水底は持たない)
     bool refrDone = false;  // 方式 D で屈折先の色と経路長が決まった
+    bool skyDirect = false;  // 水中から見上げた窓で、屈折先を画面の写しでなく屈折した向きの空で描く
     // 奥の半透明の層 (TEX_WATER_BEHIND) を読む位置と重み。ボクセルで辿った屈折先は画面の外なので、画面の像の重みの分だけ
     vec2 behindUv = texcoord;
     float behindW = 1.0;
@@ -435,6 +436,14 @@ void main() {
                     }
                     tuv = mix(texcoord, tuv, 0.5);
                 }
+                /*
+                 * 水中から見上げた窓: 屈折した向きは視線より広がり (空の半球が 97 度の窓に縮む)、窓の中ほどから画面の外を指す。
+                 * 端へ寄せた写しと元の画素への寄せ直しは、屈折していない向き (窓の外側に近い、地平線寄りの空) を読むので、
+                 * 窓の中が全反射の側より暗くなっていた。空へ抜ける向きで写しが屈折した向きを指せない時は、その向きの空を直接引く
+                 */
+                if (below && d1 >= 1.0 && refrDir.y > 0.0) {
+                    skyDirect = any(greaterThan(abs(refrUv - viewToScreen(target).xy), vec2(WATER_SKY_DIRECT_UV)));
+                }
             }
             float dr = texture(depthtex1, refrUv).r;
             if (dr >= 1.0) {
@@ -449,7 +458,10 @@ void main() {
         }
     }
 #endif
-    if (!refrDone) {
+    if (skyDirect) {
+        // 太陽の円盤は合成 (composite2) が窓の中の太陽の像として足す
+        behind = skyReflectionFallback(refrDir, lmT.y, 0.0);
+    } else if (!refrDone) {
         vec4 sColor = hdrFromStore(texture(colortex0, refrUv));
         behind = sColor.rgb;
         behindExcess = behindSparkle(sColor);
