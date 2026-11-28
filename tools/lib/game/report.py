@@ -19,6 +19,7 @@ def frame_groups(rows: list[dict]) -> dict[tuple[str, str], list[float]]:
         grouped.setdefault((row["scene"], row["variant"]), []).append(row["ms"])
     return grouped
 
+
 def wait_files(paths: list[Path], timeout: float = 30.0) -> None:
     # 撮影はゲームの側で非同期に書かれるので、大きさが止まるまで待つ
     deadline = time.time() + timeout

@@ -21,7 +21,7 @@ FORBIDDEN_STEPS = {"fps", "reload_shaders", "shader_pack"}
 SHOT_KEYS = {"screenshot", "burst", "shot"}
 LINK_PROGRAM_LIMIT = 4
 ARG_PREFIXES = {"--filter": "--fi", "--full": "--fu", "--profile": "--pr", "--jobs": "--j",
-                "--world": "--wo", "--section": "--se", "--base": "--ba", "--new": "--ne"}
+                "--world": "--wo", "--section": "--se", "--base": "--ba", "--new": "--ne", "--reps": "--rep"}
 
 
 def load_job(stream: TextIO) -> dict:
