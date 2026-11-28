@@ -12,6 +12,7 @@ from mc import send_job, wait_agent_idle
 from shader_options import parse_options, read_options, write_options
 
 from .pack_link import junction_target, restore_junction, same_path, set_junction
+from .report import wait_files
 from .scenes import DROP_CLEAR, RESTORE_TILE_DROPS, Step
 
 Send = Callable[[Path, dict, float, int], tuple[dict, list[str]]]
@@ -85,6 +86,10 @@ class GameSession:
         shots = sorted(p for p in (self.game / "screenshots").glob(f"{prefix}*.png") if p.is_file())
         if not shots:
             return []
+        try:
+            wait_files(shots)
+        except SystemExit as error:
+            raise ValueError(str(error)) from error
         out.mkdir(parents=True, exist_ok=True)
         return [Path(shutil.move(p, out / p.name)) for p in shots]
 

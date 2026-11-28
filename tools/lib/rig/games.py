@@ -95,11 +95,16 @@ def recover_game(rig: Rig, job: dict, state: str, reason: str) -> None:
         if not acquired or rig.store.job(job["id"])["state"] != "running":
             return
         result = restore_session(rig, key, job)
-        shots = GameSession(rig.config.games[key].directory, {}, RESTORE_TIMEOUT).collect_shots(f"rig_{job['id']}_", rig.store.out(job) / "shots")
+        shots_dir = rig.store.out(job) / "shots"
+        details = {"reason": reason, "restore": result}
+        try:
+            GameSession(rig.config.games[key].directory, {}, RESTORE_TIMEOUT).collect_shots(f"rig_{job['id']}_", shots_dir)
+        except (OSError, ValueError) as error:
+            details["shots_error"] = str(error)
+        details["shots"] = [f"shots/{path.name}" for path in sorted(shots_dir.glob("*.png"))]
         with rig.store.lock():
             rig.release_game(job, "; ".join(result["errors"]) or None)
-            rig.finish(job, state, {"reason": reason, "restore": result,
-                                    "shots": [f"shots/{path.name}" for path in shots]})
+            rig.finish(job, state, details)
 
 
 def run_game(rig: Rig, job: dict, result: dict) -> str:
