@@ -377,27 +377,18 @@ vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise)
     for (int i = 0; i < GI_SKY_RAY_SAMPLES * GI_RAY_SCALE_MAX; i++) {
         if (i >= samples) break;
         vec3 dir = basis * cosineHemisphere(fract(noise.xy + r2Sequence(i) + giExtraRayShift(i, GI_SKY_RAY_SAMPLES)));
-        /*
-         * 地平線より下へ向いたレイは上へ写して辿る (空は上にしか無く、壁・洞窟の天井の近くでは半分以上のレイが下を向いて
-         * 空を運ばずに終わり、稀な当たりの点が倍に粗くなっていた)。写した方向の密度は元の余弦の密度と、写す前の方向の
-         * 余弦の密度の和なので、重み cos / (cos + cos_写す前) を掛ける (床は写す前が面の裏で 1)。地平線のすぐ下の
-         * 地面へ移る帯 (giSkyMissRadiance の 0.1) の空は数えない
-         */
-        dir.y = abs(dir.y);
-        float cosDir = dot(dir, geoNormal);
-        if (cosDir <= 0.0) continue;
-        float mirrorWeight = cosDir / (cosDir + max(dot(vec3(dir.x, -dir.y, dir.z), geoNormal), 0.0));
+        if (dot(dir, geoNormal) <= 0.0) continue;
         if (traceVoxelSkyRay(origin, dir, float(GI_SKY_RAY_DISTANCE))) continue;
     #ifdef GI_SKY_HEIGHT
         // 空のレイの長さより先の遠い山・谷の壁は列の高さ場で受ける
         if (traceSkyHeight(origin, dir, float(GI_SKY_RAY_DISTANCE))) continue;
     #endif
-        open += mirrorWeight;
+        open += 1.0;
 #ifdef GI_ENTITY_OCCLUSION_ACTIVE
         // RSM / SSGI の地形用の絞りはそのままにして、エンティティで止まった空の光だけを除く
         if (traceGiEntityOcclusion(dir, float(GI_SKY_RAY_DISTANCE), 0.0)) continue;
 #endif
-        sum += giSkyMissRadiance(dir) * (giRayTint * mirrorWeight);
+        sum += giSkyMissRadiance(dir) * giRayTint;
     }
     float n = float(samples);
     return vec4(sum * (PI * edge / n), mix(lmOpen, open / n, edge));
