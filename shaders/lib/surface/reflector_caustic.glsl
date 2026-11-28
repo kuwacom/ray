@@ -6,7 +6,7 @@
  * 光が密に集まる所が明るい筋、まばらな所が暗い所になる (水の入ったコップや凹凸のガラスの模様と同じ)。受ける点の側から面の点を選ぶ作りは、
  * 傾いた面が受ける点へ光を向ける経路を偶然でしか引けず、網目にならないか点のノイズになった (.work/reflcaustic526/offline.png)
  *
- * タイル: lightBins.causticTiles の枠 (REFLECTOR_CAUSTIC_SLOTS 個のハッシュ、キー = 受ける面のセルと面の向き)。
+ * タイル: lightBinsTiles.causticTiles の枠 (REFLECTOR_CAUSTIC_SLOTS 個のハッシュ、キー = 受ける面のセルと面の向き)。
  * 見出し [0] キー、[1] 光の来る向き (明るさ 16bit と八面体 8+8bit の atomicMax)、[2] 細かい段の使用ビット。その後ろに 16x16 と 4x4 の RGB。
  * さらに細かい段は実際に当たった所だけ 16x16 ページを取る。値は受け面の照度 x 露出 (RGB ごとの固定小数点)。固定した光子の格子を使うので時間蓄積は要らない
  */
@@ -79,7 +79,7 @@ float reflectorCausticFineScale(int size) {
 int reflectorCausticPageFind(uint key) {
     for (int i = 0; i < REFLECTOR_CAUSTIC_PAGE_PROBES; i++) {
         uint slot = reflectorCausticPageSlot(key, i);
-        uint found = lightBins.causticTiles[uint(REFLECTOR_CAUSTIC_PAGE_KEYS) + slot];
+        uint found = lightBinsTiles.causticTiles[uint(REFLECTOR_CAUSTIC_PAGE_KEYS) + slot];
         if (found == key) return reflectorCausticPageData(slot);
         if (found == 0u) break;
     }
@@ -158,7 +158,7 @@ int reflectorCausticFind(uint key) {
     uint h = reflectorCausticHash(key);
     for (int i = 0; i < REFLECTOR_CAUSTIC_SLOTS; i++) {
         int base = int((h + uint(i)) & uint(REFLECTOR_CAUSTIC_SLOTS - 1)) * REFLECTOR_CAUSTIC_STRIDE;
-        uint k = lightBins.causticTiles[base];
+        uint k = lightBinsTiles.causticTiles[base];
         if (k == key) return base;
         if (k == 0u) return -1;
     }
@@ -168,7 +168,7 @@ int reflectorCausticFind(uint key) {
 vec3 reflectorCausticTexel(int base, int offset, ivec2 t, int size) {
     if (base < 0) return vec3(0.0);
     int i = base + offset + (t.y * size + t.x) * 3;
-    return vec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
+    return vec3(lightBinsTiles.causticTiles[i], lightBinsTiles.causticTiles[i + 1], lightBinsTiles.causticTiles[i + 2]);
 }
 
 /*
@@ -193,7 +193,7 @@ vec3 reflectorCausticLevel(int bases[4], ivec2 o0, int offset, vec2 uv, int size
         if (size > REFLECTOR_CAUSTIC_PAGE_SIDE) {
             uint bit = 1u << uint(reflectorCausticPageLevel(size));
             c[k] = vec3(0.0);
-            if (b < 0 || (lightBins.causticTiles[b + REFLECTOR_CAUSTIC_FINE_MASK] & bit) == 0u) continue;
+            if (b < 0 || (lightBinsTiles.causticTiles[b + REFLECTOR_CAUSTIC_FINE_MASK] & bit) == 0u) continue;
             uint key = reflectorCausticPageKey(b, size, t / REFLECTOR_CAUSTIC_PAGE_SIDE);
             if (key != lastKey) {
                 lastKey = key;
@@ -252,7 +252,7 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
         c[va] += o.y;
         bases[k] = o == ivec2(0) ? base0 : (isInVoxelVolume(c) ? reflectorCausticFind(waterCausticKey(c, axis, positive, plane)) : -1);
 #ifdef REFLECTOR_CAUSTIC_PAGES
-        if (bases[k] >= 0) fineMask |= lightBins.causticTiles[bases[k] + REFLECTOR_CAUSTIC_FINE_MASK];
+        if (bases[k] >= 0) fineMask |= lightBinsTiles.causticTiles[bases[k] + REFLECTOR_CAUSTIC_FINE_MASK];
 #endif
     }
     vec3 e = reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_HEAD, uv, 16) + reflectorCausticLevel(bases, o0, REFLECTOR_CAUSTIC_COARSE, uv, 4);
@@ -270,7 +270,7 @@ vec3 reflectorCausticAt(vec3 xs, vec3 n, out vec3 dir) {
     if (maxOf(e) > 0.0) {
         for (int k = 0; k < 4; k++) {
             if (bases[k] < 0) continue;
-            uint d = lightBins.causticTiles[bases[k] + 1];
+            uint d = lightBinsTiles.causticTiles[bases[k] + 1];
             if (d == 0u) continue;
             float w = ((k & 1) == 0 ? 1.0 - f.x : f.x) * (k < 2 ? 1.0 - f.y : f.y);
             sumDir += w * octDecode(vec2(float(d & 255u), float((d >> 8u) & 255u)) / 255.0);
