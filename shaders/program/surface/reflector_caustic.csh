@@ -683,21 +683,26 @@ void main() {
     uint index = gl_WorkGroupID.z;
     if (index >= count) return;
     CausticSource src;
-    int entries = prepareCausticSource(index, nearCount, src);
-    // 反射体と光源 (段) を 1 本のループで回す。光源の数は共有メモリの値なのでループは展開されず、本文は 1 つ
+    int entries = 0;
+    bool prepared = false;
+    // 反射体と光源 (段) を 1 本のループで回す。光源の数は共有メモリの値なのでループは展開されず、本文は 1 つ。
+    // 準備もループの中の 1 か所だけで呼ぶ (2 か所から呼ぶと点光源の遮りのトレースが 2 つリンクされる)
     for (int entry = 0; ; entry++) {
         if (entry >= entries) {
+            if (prepared) {
     #if REFLECTOR_CAUSTIC_CELLS <= 64 && REFLECTOR_CAUSTIC_LOD_LEVELS == 0
-            break;
+                break;
     #else
-            // 上限を上げた時だけ同じグループを再利用し、既定で空のグループを増やさない
-            barrier();
-            index += gl_NumWorkGroups.z;
-            if (index >= count) break;
+                // 上限を上げた時だけ同じグループを再利用し、既定で空のグループを増やさない
+                barrier();
+                index += gl_NumWorkGroups.z;
+                if (index >= count) break;
+    #endif
+            }
+            prepared = true;
             entries = prepareCausticSource(index, nearCount, src);
             entry = -1;
             continue;
-    #endif
         }
     #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
         bool coarse = entry >= src.sources;

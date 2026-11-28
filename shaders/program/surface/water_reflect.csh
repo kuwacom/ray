@@ -623,17 +623,20 @@ void main() {
 #endif
     uint index = gl_WorkGroupID.z;
     WaterSource src;
-#ifdef WATER_TRANSMIT_PASS
-    int entries = prepareWaterSource(index, src);
-#else
+#ifndef WATER_TRANSMIT_PASS
     if (index >= waterSourceCount) return;
-    int entries = prepareWaterSource(index, sun, src);
 #endif
+    int entries = 0;
+    bool prepared = false;
+    // 準備もループの中の 1 か所だけで呼ぶ (2 か所から呼ぶと光源選びや遮りの読みが 2 つリンクされる)
     for (int entry = 0; ; entry++) {
         if (entry >= entries) {
-            barrier();
-            index += gl_NumWorkGroups.z;
-            if (index >= waterSourceCount) break;
+            if (prepared) {
+                barrier();
+                index += gl_NumWorkGroups.z;
+                if (index >= waterSourceCount) break;
+            }
+            prepared = true;
 #ifdef WATER_TRANSMIT_PASS
             entries = prepareWaterSource(index, src);
 #else
