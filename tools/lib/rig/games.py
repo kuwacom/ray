@@ -36,7 +36,7 @@ def baseline(rig: Rig, key: str) -> Path:
 def reload_on_close(rig: Rig, job: dict, key: str) -> bool:
     with rig.store.lock():
         return not any(item["id"] != job["id"] and item["state"] == "queued"
-                       and item["eligible_at"] is not None and key in item["need"]["game"]
+                       and item["eligible_at"] is not None and item["need"]["game"] == [key]
                        for item in rig.store.jobs())
 
 
@@ -135,7 +135,7 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
         session.restore.pending = steps
         write_json(out / "recovery.json", {"after": steps})
 
-    context = Context(lambda: measurement(rig, job, key), lambda: check_stop(rig, job), log, pending)
+    context = Context(lambda: measurement(rig, job, key, result), lambda: check_stop(rig, job), log, pending)
     started = time.monotonic()
     try:
         with session:

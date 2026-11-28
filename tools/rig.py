@@ -54,16 +54,9 @@ def status(rig: Rig, args: argparse.Namespace) -> None:
             show(store.job(args.id))
             return
         jobs = [job for job in store.jobs() if job["state"] in ACTIVE]
-        games = {key: store.game_state(key) for key in rig.config.games}
-        hook = rig.config.hook
-        if hook:
-            for key, game in games.items():
-                if game["state"] == "free" and not hook.game_free(rig.config, key):
-                    games[key] = {"state": "busy", "reason": "外部で使用中"}
         running = [job for job in jobs if job["state"] == "running"]
         used = sum(job["need"]["slots"] for job in running)
-        own = {slot for job in running for slot in (job["alloc"] or {}).get("legacy_slots", [])}
-        external = len(rig.config.hook.held_slots(rig.config) - own) if hook else 0
+        games, external = rig.external_usage(running, set(rig.config.games))
         if args.json:
             show({"jobs": jobs, "games": games, "slots": {"used": used, "external": external, "total": rig.config.slots}})
             return

@@ -2,7 +2,6 @@ import ctypes
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import psutil
@@ -12,7 +11,7 @@ COMPUTE = re.compile(r"^(python|glslang)", re.IGNORECASE)
 
 def detached(script: Path, job_id: str, cwd: Path, env: dict[str, str], out: Path) -> subprocess.Popen:
     kwargs = {"cwd": cwd, "env": env, "stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT}
-    cmd = [sys.executable, "-u", str(script), "run", job_id]
+    cmd = ["uv", "run", "--project", str(cwd), "python", "-u", str(script), "run", job_id]
     with out.open("ab") as log:
         if os.name != "nt":
             return subprocess.Popen(cmd, stdout=log, start_new_session=True, **kwargs)

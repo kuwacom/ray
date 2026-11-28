@@ -55,9 +55,11 @@ def wait_agent_idle(game_dir: Path, timeout: float) -> bool:
     status_path = game_dir / "minescript/ray/status.json"
     deadline = time.monotonic() + timeout
     while status_path.is_file():
-        status = json.loads(status_path.read_text(encoding="utf-8"))
-        if status.get("state") != "running":
-            break
+        try:
+            if json.loads(status_path.read_text(encoding="utf-8")).get("state") != "running":
+                break
+        except (OSError, ValueError):
+            pass
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.3)
@@ -108,12 +110,12 @@ def send_job(game_dir: Path, job: dict, timeout: float, log_lines: int = 15, *, 
         # ray_agent は 0.5 秒ごとに cmd.json を見て、受け取るとすぐ running を書く。受け取らないまま timeout まで待たない
         if not picked and time.time() - t0 > PICKUP_SEC:
             if cancel_unpicked:
-                cmd_path.unlink()
+                cmd_path.unlink(missing_ok=True)
             return {"timeout": True, "not_picked_up": True, "last_status": status,
                     "hint": "ray_agent が受け取らない (落ちているか、前のジョブが実行中)"}, []
     else:
         if not picked and cancel_unpicked:
-            cmd_path.unlink()
+            cmd_path.unlink(missing_ok=True)
         return {"timeout": True, "last_status": status}, []
 
     logs = shader_log_tail(game_dir, log_size, log_lines) if log_path.exists() and log_lines > 0 else []

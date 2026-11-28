@@ -1,10 +1,7 @@
 import os
 import time
 from datetime import datetime
-from pathlib import Path
 from uuid import uuid4
-
-from lib.paths import ROOT
 
 from .config import Config
 from .jobspec import normalize
@@ -64,6 +61,16 @@ class Rig:
         return (any(locked(self.store.locks / f"gate-{key}.lock") for key in ["host", *self.config.games])
                 or bool(self.config.hook and self.config.hook.gate_closed(self.config)))
 
+    def external_usage(self, running: list[dict], keys: set[str]) -> tuple[dict[str, dict], int]:
+        games = {key: self.store.game_state(key) for key in self.config.games if key in keys}
+        if not (hook := self.config.hook):
+            return games, 0
+        own = {slot for job in running for slot in (job["alloc"] or {}).get("legacy_slots", [])}
+        for key, game in games.items():
+            if game["state"] == "free" and not hook.game_free(self.config, key):
+                games[key] = {"state": "busy", "reason": "外部で使用中"}
+        return games, len(set(hook.held_slots(self.config)) - own)
+
     def schedule(self) -> None:
         jobs = self.store.jobs()
         self.update_parents(jobs)
@@ -82,17 +89,8 @@ class Rig:
         self.update_parents(jobs)
         queued = [job for job in jobs if job["state"] == "queued"]
         running = [job for job in jobs if job["state"] == "running" and not job["children"]]
-        external = 0
         hook = self.config.hook
-        if hook:
-            own = {slot for job in running for slot in (job["alloc"] or {}).get("legacy_slots", [])}
-            external = len(set(hook.held_slots(self.config)) - own)
-        candidate_games = {name for job in queued for name in job["need"]["game"]}
-        games = {key: self.store.game_state(key) for key in self.config.games if key in candidate_games}
-        if hook:
-            for key, game in games.items():
-                if game["state"] == "free" and not hook.game_free(self.config, key):
-                    games[key] = {"state": "busy", "reason": "外部で使用中"}
+        games, external = self.external_usage(running, {name for job in queued for name in job["need"]["game"]})
         for job, alloc in plan(queued, running, games, self.config.slots, self.config.reserve,
                                external, self.gate_closed(), now, self.config.aging):
             key = alloc.get("game")
@@ -104,8 +102,9 @@ class Rig:
             out = self.store.out(job)
             out.mkdir(parents=True, exist_ok=True)
             try:
-                # 本体に導入する前の試験では、呼び出した版を実行役にも使う
-                project = self.config.root if (self.config.root / "tools/rig.py").is_file() else ROOT
+                project = self.config.root
+                if not (project / "tools/rig.py").is_file():
+                    raise FileNotFoundError(f"本体に tools/rig.py が無い: {project}")
                 worker = detached(project / "tools/rig.py", job["id"], project,
                                   {**os.environ, "RAY_RIG_CONFIG": str(self.config.file)}, out / "run.log")
                 proc = identity(worker.pid)

@@ -39,37 +39,44 @@ def check_stop(rig: Rig, job: dict) -> float:
 
 
 @contextmanager
-def measurement(rig: Rig, job: dict, key: str) -> Iterator[None]:
+def measurement(rig: Rig, job: dict, key: str, result: dict) -> Iterator[None]:
     locks = rig.store.locks
-    with ExitStack() as stack:
-        while True:
-            check_stop(rig, job)
-            with file_lock(locks / "measurement.lock"):
-                blocked = ["host"] if key != "host" else list(rig.config.games)
-                if not any(locked(locks / f"gate-{name}.lock") for name in blocked):
-                    if stack.enter_context(file_lock(locks / f"gate-{key}.lock", wait=False)):
+    blocked = ["host"] if key != "host" else list(rig.config.games)
+    mark_paused(rig, job, True)
+    try:
+        with ExitStack() as stack:
+            while True:
+                check_stop(rig, job)
+                with file_lock(locks / "measurement.lock"), ExitStack() as attempt:
+                    if (not any(locked(locks / f"gate-{name}.lock") for name in blocked)
+                            and attempt.enter_context(file_lock(locks / f"gate-{key}.lock", wait=False))):
+                        stack.enter_context(attempt.pop_all())
                         break
-            if key == "host":
-                mark_paused(rig, job, True)
-            time.sleep(0.25)
-        if key == "host":
-            mark_paused(rig, job, False)
-        hook = rig.config.hook
-        with hook.measurement(rig.config, key) if hook else nullcontext():
+                time.sleep(0.25)
+            if hook := rig.config.hook:
+                stack.enter_context(hook.measurement(rig.config, key))
             log(f"gate {key}: closed")
             try:
                 until = time.monotonic() + GATE_TIMEOUT
                 while True:
                     check_stop(rig, job)
-                    if not any(item["state"] == "running" and item["id"] != job["id"] and item["need"]["slots"]
-                               and not item["paused"] for item in rig.store.jobs()):
+                    pending = [item["id"] for item in rig.store.jobs() if item["state"] == "running"
+                               and item["id"] != job["id"] and item["need"]["slots"] and not item["paused"]
+                               and item["runner_pid"] and item["runner_created"] is not None
+                               and identity(item["runner_pid"], item["runner_created"])]
+                    if not pending:
                         break
                     if time.monotonic() >= until:
-                        raise ValueError("検査の一時停止を確認できない")
+                        log(f"gate {key}: 一時停止を確認できない: {', '.join(pending)}")
+                        result.setdefault("gate_warnings", []).append({"gate": key, "unpaused": pending})
+                        break
                     time.sleep(0.25)
+                mark_paused(rig, job, False)
                 yield
             finally:
                 log(f"gate {key}: open")
+    finally:
+        mark_paused(rig, job, False)
 
 
 def mark_paused(rig: Rig, job: dict, paused: bool) -> None:
@@ -82,7 +89,8 @@ def mark_paused(rig: Rig, job: dict, paused: bool) -> None:
             current["paused_sec"] += now - current["paused_at"]
         current.update(paused=paused, paused_at=now if paused else None)
         rig.store.save(current)
-        log("check: paused" if paused else "check: resumed")
+        where = "game" if job["alloc"].get("game") else "check"
+        log(f"{where}: {'paused' if paused else 'resumed'}")
 
 
 @contextmanager
@@ -161,9 +169,10 @@ def run_check(rig: Rig, job: dict, result: dict) -> str:
                     mark_paused(rig, job, True)
                     time.sleep(POLL_SEC)
                 mark_paused(rig, job, False)
-                with measurement(rig, job, "host") if measuring else nullcontext():
+                priority = 0 if measuring else getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+                with measurement(rig, job, "host", result) if measuring else nullcontext():
                     child = subprocess.Popen(cmd, cwd=source, env=env, stdout=stream, stderr=subprocess.STDOUT,
-                                             stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
+                                             stdin=subprocess.DEVNULL, creationflags=priority)
                     result["exit_code"] = monitor_check(rig, job, child, measuring=measuring)
             finally:
                 result["summary"] = path.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
