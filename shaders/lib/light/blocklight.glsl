@@ -24,6 +24,7 @@
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/floodfill.glsl"
+//@include "/lib/light/light_bins.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/light_table.glsl"
 //@include "/lib/light/trace.glsl"
@@ -58,6 +59,25 @@ vec3 farIndirectFromLightmap(vec3 fallback, vec3 direct) {
     float li = luminance(indirect);
     return indirect * saturate(luminance(direct) * FAR_INDIRECT_PER_DIRECT / max(li, 1e-8 * PHYSICAL_DARKEST));
 }
+
+#if LIGHT_CULL_MODE != 0 && defined LIGHT_VANILLA_BLOCKLIGHT
+vec3 floorCulledBlockLight(vec3 playerPos, vec3 voxelLight, vec3 fallback) {
+    float cutoff = globalLights.cullDistance;
+    if (cutoff <= 0.0 || cutoff >= LIGHT_CULL_NONE) return voxelLight;
+
+    float receiverDistance = length(playerPos);
+#if LIGHT_CULL_MODE == 2
+    // 間引き距離は光源の中心ではなく届く球で測る。近くの光源をまだ登録できる範囲では床を持ち上げない
+    const float reach = max(max(LIGHT_RANGE_MAJOR_MAX, LIGHT_RANGE_MINOR_MAX), max(LIGHT_RANGE_MAJOR_MIN, LIGHT_RANGE_MINOR_MIN));
+    receiverDistance = max(receiverDistance - reach, 0.0);
+#endif
+    float weight = smoothstep(cutoff - lightCullFadeWidth(cutoff), cutoff, receiverDistance);
+    float fallbackLum = luminance(fallback);
+    // 影で暗い所ではなく、総数の上限で遠い灯りを失う所だけ補う。まだ届く色付きの光に二重に足さない
+    float missing = max(fallbackLum * weight - luminance(voxelLight), 0.0);
+    return voxelLight + fallback * (missing / max(fallbackLum, 1e-8 * PHYSICAL_DARKEST));
+}
+#endif
 #endif
 
 /*
@@ -76,7 +96,11 @@ vec3 getBlockLightOpaque(ivec2 texel, vec3 playerPos, vec3 geoNormal, vec3 norma
     // 細かい窓の外も直接光は光源の影のトレース (lib/light/voxel_far.glsl)。floodfill が無いので、間接光はバニラのライトマップで代える
     vec3 fallback = blockLightmapFallback(lm);
     vec3 farLight = mix(fallback, direct + farIndirectFromLightmap(fallback, direct), voxelFarCoverage(playerToVoxel(playerPos)));
-    return mix(farLight, voxelLight, coverage);
+    vec3 light = mix(farLight, voxelLight, coverage);
+        #if LIGHT_CULL_MODE != 0 && defined LIGHT_VANILLA_BLOCKLIGHT
+    light = floorCulledBlockLight(playerPos, light, fallback);
+        #endif
+    return light;
     #endif
 #else
     vec3 voxelLight = flood;

@@ -70,4 +70,10 @@ const int LIGHT_BIN_KEYS_ALLOC = LIGHT_BINS_ALLOC * LIGHT_BIN_STRIDE_ALLOC; // b
     const float LIGHT_CULL_WIDTH = LIGHT_CULL_BUCKET_WIDTH;
 #endif
 
+// 遠い街で固定幅だと、間引きの境目が急に見える
+const float LIGHT_CULL_FADE = 8.0;
+const float LIGHT_CULL_FADE_FRACTION = 0.15;
+
+float lightCullFadeWidth(float cutoff) { return max(LIGHT_CULL_FADE, cutoff * LIGHT_CULL_FADE_FRACTION); }
+
 #endif
