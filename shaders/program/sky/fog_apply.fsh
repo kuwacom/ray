@@ -298,7 +298,7 @@ void main() {
         vec3 inscatter = upsampleVolumetrics(texel, linearizeDepth(fixedDepth)).rgb;
 #else
         vec3 ambient = shEvalIrradiance(vec3(0.0, 1.0, 0.0)) * 0.5 * RCP_PI * (1.0 - getCaveFactor() * 0.8) + getCelestialLight().irradiance * 0.05;
-        vec3 inscatter = ambient * waterScattering() / extinction * (1.0 - transmittance) * exp(-extinction * 3.0);
+        vec3 inscatter = ambient * waterScattering() / extinction * (1.0 - transmittance) * exp(-waterLightExtinction() * 3.0);
 #endif
         color = color * transmittance + inscatter * WATER_FOG_INSCATTER;
         // 媒質の内散乱は白飛び分に入れない (掛け忘れると割合が 1 に張り付き、画素全体が TAA を通らなくなる)

@@ -125,6 +125,14 @@ const int WATER_MEDIUM_SLOT = 4;
 vec3 waterAbsorption() { return frameData.surfaceParams[WATER_MEDIUM_SLOT].rgb; }
 vec3 waterScattering() { return frameData.surfaceParams[WATER_MEDIUM_SLOT + 1].rgb; }
 vec3 waterExtinction() { return waterAbsorption() + waterScattering(); }
+/*
+ * 水面から入った光が水の中の物や水を照らす時の減衰 (1/ブロック)。視線の透過 (waterExtinction) とは分ける
+ * 水の粒子の散乱は数度の前方に尖っていて (Petzold、後方は 2% ほど)、散った光の大半は同じ向きに進み続けるので、照度は
+ * a + b ではなく吸収と横・後ろへ逸れた分だけで減る (下向きの照度の減衰 Kd が a + b よりずっと小さいのと同じ)。a + b のままだと
+ * 10 ブロックの水底が青で 2 倍以上暗く、Jerlov の澄んだ外洋の 2〜4 倍の速さで暗くなっていた
+ */
+const float WATER_FORWARD_SCATTER = 0.8;
+vec3 waterLightExtinction() { return waterAbsorption() + waterScattering() * (1.0 - WATER_FORWARD_SCATTER); }
 const float WATER_MULTI_SCATTER = 2.0;         // 水の内散乱の多重散乱分の持ち上げ
 // 上から見た水の内散乱は、水面から入った光が視線側 (上) へ戻る後方散乱だけ。海の粒子の位相関数は前方に強く尖っていて
 // 後方散乱は散乱全体の数 % しかないので、等方散乱のままだと深い所が暗い紺にならず明るい水色に浮く

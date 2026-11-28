@@ -45,7 +45,7 @@ vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics,
         vec3 Lw = L;
         float path = depthBelow;
 #endif
-        vec3 t = attenuateWater ? exp(-waterExtinction() * path) : vec3(1.0);
+        vec3 t = attenuateWater ? exp(-waterLightExtinction() * path) : vec3(1.0);
         return caustics ? t * waterCaustics(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth) : t;
     }
     return shadowTransmittanceColor(uv);

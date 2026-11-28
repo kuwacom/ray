@@ -268,8 +268,8 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
 
 /*
  * 水の上から見た水中の内散乱 (水面の太陽 + 空)。水中フォグ (B) と同じ係数 (lib/common/water.glsl) を使う
- * 水面から入った光は深さ z で E0 exp(-Kd z) に弱まる (太陽は水中で屈折した向きに沿って Kd = c / mu_sun、空の光は Kd = c で、
- * 水中フォグの marchWaterFog と同じ)。屈折した視線に沿って s 進んだ点の深さは s mu_view で、そこから戻る光は exp(-c s) で弱まるので、
+ * 水面から入った光は深さ z で E0 exp(-Kd z) に弱まる (太陽は水中で屈折した向きに沿って Kd = c_L / mu_sun、空の光は Kd = c_L で、
+ * c_L は前方散乱を残す減衰 waterLightExtinction。水中フォグの marchWaterFog と同じ)。屈折した視線に沿って s 進んだ点の深さは s mu_view で、そこから戻る光は exp(-c s) で弱まるので、
  * 経路 [0, S] の積分は E0 b (1 - exp(-(c + Kd mu_view) S)) / (c + Kd mu_view) で閉じる
  * 光源の照度を深さによらず一定にすると、深い所ほど内散乱が水面の明るさのまま飽和し、浅瀬 (底の照り返し) との差が出ない
  * muView: 屈折した視線の下向きの cos (側面から入る水平の視線は 0 で深さが変わらない), pathLen: 水の中の経路長
@@ -278,12 +278,14 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
 vec3 waterInscatter(float skyLm, vec3 sunVis, vec3 localE, float muView, float pathLen) {
     LightSample sun = unshadowedSun();
     vec3 ext = waterExtinction();
+    // 入った光の深さの減衰は前方散乱を残す減衰 (水中の水底・光芒と同じ)、戻る視線は消散のまま
+    vec3 extL = waterLightExtinction();
     float sunY = saturate(sun.direction.y);
     float muSun = sqrt(max(1.0 - (1.0 - sunY * sunY) / sqr(WATER_IOR), 0.0));
     vec3 sunE = sun.irradiance * sunY * sunVis;
     vec3 skyE = secondaryHitSky(vec3(0.0, 1.0, 0.0), skyLm) + localE;
-    vec3 kSun = ext * (1.0 + muView / muSun);
-    vec3 kSky = ext * (1.0 + muView);
+    vec3 kSun = ext + extL * (muView / muSun);
+    vec3 kSky = ext + extL * muView;
     vec3 E = sunE * (1.0 - exp(-kSun * pathLen)) / kSun + skyE * (1.0 - exp(-kSky * pathLen)) / kSky;
     // 等方散乱 1/(4 pi) を多重散乱分だけ持ち上げ、上へ戻る (後方散乱の) 割合を掛ける
     return E * waterScattering() * ((0.25 * RCP_PI) * WATER_MULTI_SCATTER * WATER_BACKSCATTER);
