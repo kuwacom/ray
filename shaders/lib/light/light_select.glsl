@@ -350,11 +350,8 @@ float lightBoxFormFactors(vec3 voxelPos, vec3 boxCenter, vec3 n, int light, bool
         ivec3 nb = cell;
         nb[axis] += int(side);
         if (isVoxelOpaque(fetchVoxelBlockId(nb))) continue;
-        if (!useMask) {
-            sum += lightMaskQuad(axis, side, vec2(0.0), vec2(1.0), rel, n);
-            continue;
-        }
-        LightFaceMask f = masked ? readLightMask(light, facing >= 0 ? LIGHT_FACE_FRONT : lightFaceClass(axis, side)) : wholeLightFace();
+        // 面全体とマスクの四角で形態係数を別々に呼ぶと、反射パスで重い交差と積分が二重に展開される
+        LightFaceMask f = useMask && masked ? readLightMask(light, facing >= 0 ? LIGHT_FACE_FRONT : lightFaceClass(axis, side)) : wholeLightFace();
         if (f.ratio <= 0.0) continue;
         float ff = f.ratio * lightMaskQuad(axis, side, f.rect.xy, f.rect.zw, rel, n);
 #if LIGHT_EMISSION_MASK_MODE == 2
