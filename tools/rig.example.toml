@@ -1,7 +1,7 @@
 # パスは本体の作業ツリーの直下が基準
 state_dir = "tools/.rig"
 aging_minutes = 30
-notify_after_minutes = 20
+notify_after_minutes = 30
 # コマンドを空にすると送らない。{session} {message} {game} {reason} を置換する
 notify_command = []
 # notify_command = ["opencode", "run", "--session", "{session}", "{message}"]

@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import subprocess
 import sys
 import time
@@ -175,13 +176,59 @@ def test_notices(config: Config) -> None:
     from lib.rig.notify import notices
 
     rig = Rig(config)
-    config.notify_command, config.notify_after = ["send", "{session}"], 0
-    for key, session, fetched in (("new", "ses_test", None), ("read", "ses_read", time.time()), ("nobody", None, None)):
+    assert config.notify_after == 30 * 60
+    config.notify_command = ["send", "{session}", "{message}"]
+    now = time.time()
+    for key, session in (("a", "ses_one"), ("b", "ses_one"), ("c", "ses_two"), ("fresh", "ses_one"),
+                         ("read", "ses_one"), ("nobody", None)):
         item = job(key)
-        item.update(session=session, fetched_at=fetched)
+        item["session"] = session
         rig.finish(item, "done", {})
-    assert notices(rig) == [["send", "ses_test"]]
+        if key != "fresh":
+            item["ended_at"] = now - 31 * 60
+            rig.store.save(item)
+            if key == "read":
+                os.utime(item["result"], (now - 1, item["ended_at"]))
+    commands = notices(rig)
+    assert len(commands) == 2
+    messages = {session: message for _, session, message in commands}
+    assert messages == {"ses_one": "rig の未受け取り 2 件: a, b (メインへの転送不要)",
+                        "ses_two": "rig の未受け取り 1 件: c (メインへの転送不要)"}
+    assert rig.store.job("read")["fetched_at"]
+    assert not rig.store.job("fresh")["notified_at"]
     assert notices(rig) == []
+
+
+def test_status_and_result_acknowledge(config: Config) -> None:
+    from argparse import Namespace
+    from rig import read_result, status, wait
+
+    rig = Rig(config)
+    item, other = job("item"), job("other")
+    rig.store.save(item)
+    args = Namespace(id=item["id"], timeout=0)
+    assert wait(rig, args) == 2 and rig.store.job(item["id"])["fetched_at"] is None
+    rig.finish(item, "done", {})
+    status(rig, args)
+    assert rig.store.job(item["id"])["fetched_at"]
+    rig.finish(other, "done", {"answer": 42})
+    with rig.store.lock():
+        assert read_result(rig, other["id"])["answer"] == 42
+    assert rig.store.job(other["id"])["fetched_at"]
+
+
+def test_wait_acknowledges_verify_children(config: Config) -> None:
+    from argparse import Namespace
+    from rig import wait
+
+    rig = Rig(config)
+    parent, child = job("parent"), job("parent.1")
+    child["parent"], parent["children"] = parent["id"], [child["id"]]
+    rig.finish(child, "done", {})
+    rig.store.save(parent)
+    rig.update_parents(rig.store.jobs())
+    assert wait(rig, Namespace(id=parent["id"], timeout=0)) == 0
+    assert rig.store.job(parent["id"])["fetched_at"] == rig.store.job(child["id"])["fetched_at"] is not None
 
 
 def test_gate_wait(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:

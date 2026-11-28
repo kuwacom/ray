@@ -246,6 +246,7 @@ uv run --project . tools/rig.py submit job.json --dry-run  # 資源・制限時�
 uv run --project . tools/rig.py submit job.json           # ID を受け取ったら戻る
 uv run --project . tools/rig.py wait <ID>                 # エージェントはバックグラウンドで待つ
 uv run --project . tools/rig.py status                    # 待ち・実行中・空き。status <ID> で個別の記録
+uv run --project . tools/rig.py result <ID>               # 完了結果の JSON を読む
 uv run --project . tools/rig.py cancel <ID>               # 実行中は安全に止められるところで止める
 ```
 
@@ -273,7 +274,9 @@ uv run --project . tools/rig.py cancel <ID>               # 実行中は安全�
 - `link_time` は `"args": ["--filter", "deferred10"]` のように、反復込みで 1〜4 本・1 プロファイル・1 ディメンションに分けます。比較先は `against` に `tree` / `ref` を指定します。門の待ち時間はジョブの上限に含めません。停止を確認できなかった検査は `result.json` の `gate_warnings` に記録するので、計測結果を使う前に確認してください
 - `frame_ms`・再読み込み時間・リンク時間の計測中は検査を一時停止します。撮影だけの時間は止めません。`wait` は成功 0、失敗 1、待つ時間を `--timeout <分>` で超えた時は 2 を返します。画像・比較シート・検査ログは `tools/.rig/jobs/<ID>/` に集まります
 
-本体の `tools/rig.py` を共通で使い、管理者は本体の直下で `uv run --project . tools/rig.py tick` をタスクスケジューラなどで 5 分ごとに実行します。消えた実行役を回収し、ゲームを戻せなければ `hold` にして次の操作を止めます。原因を取り除いたら `rig restore <ゲーム名>` で復元して確認します。設定ファイルは `RAY_RIG_CONFIG` で変更できます。`session` と `notify_command` を設定した場合は、`wait` で取りに来ない結果だけ `tick` が 1 回知らせます
+本体の `tools/rig.py` を共通で使い、管理者は本体の直下で `uv run --project . tools/rig.py tick` をタスクスケジューラなどで 5 分ごとに実行します。消えた実行役を回収し、ゲームを戻せなければ `hold` にして次の操作を止めます。原因を取り除いたら `rig restore <ゲーム名>` で復元して確認します。設定ファイルは `RAY_RIG_CONFIG` で変更できます
+
+`session` と `notify_command` を設定すると、完了から既定 30 分 (`notify_after_minutes`) たっても受け取られていないジョブ ID を、tick 1 回につき担当セッションごとに 1 通で知らせます。完了後の `wait`・`status <ID>`・`result <ID>` は受け取り済みになり、親ジョブを受け取ると子も済みになります。結果ファイルを直接読む場合はファイルシステムが記録したアクセス時刻で判定します。アクセス時刻が無効・遅延する環境では `result <ID>` を使ってください
 
 スクリプトのテストは、ゲームや GPU を使わず `uv run pytest tools/tests` で実行できます
 

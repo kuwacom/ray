@@ -27,7 +27,7 @@ class Config:
         self.root, self.file = root, file
         self.state = self.path(data.get("state_dir", "tools/.rig"))
         self.aging = data.get("aging_minutes", 30) * 60
-        self.notify_after = data.get("notify_after_minutes", 20) * 60
+        self.notify_after = data.get("notify_after_minutes", 30) * 60
         self.notify_command: list[str] = data.get("notify_command", [])
         self.alert_command: list[str] = data.get("alert_command", [])
         host = data["host"]
