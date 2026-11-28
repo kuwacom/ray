@@ -321,6 +321,13 @@ float waterPhase(float cosTheta) {
  * cosUp: 視線の上向きの cos
  */
 const float WATER_AMBIENT_PHASE_G = WATER_PHASE_G * 0.83;
+/*
+ * 太陽 (月) の光の位相は、直達の前方の山と、多重散乱で広がった分に分ける。広がった分は太陽のまわりではなく、空の光と同じく
+ * 上から下へ進む光の分布 (見上げると明るい) になる。旧: 全部を太陽の向きの HG (g 0.75) + 等方 0.3 にしていて、太陽のまわり
+ * 十数度が霧で白く飛び、水面の窓の縁と窓の中の空が見えなかった (Petzold の測定は 30 度で HG 0.75 + 等方の 1/7 ほど)
+ * 前方の山は Petzold の 10〜30 度に近い HG 0.85。積分は旧と同じ 1 (直達 0.7 + 広がり 0.3)
+ */
+const float WATER_SUN_PHASE_G = 0.85;
 float waterAmbientPhase(float cosUp) {
     return mix(phaseHG(cosUp, WATER_AMBIENT_PHASE_G), PHASE_ISOTROPIC, WATER_PHASE_ISO);
 }
@@ -433,7 +440,8 @@ vec3 marchWaterFog(vec3 dir, float endDist, float dither) {
     vec3 warpLight = waterShadowLightDir();
     vec2 warpSlope = waterWarpSlope(warpLight);
 #endif
-    float phase = waterPhase(dot(dir, phaseDir));
+    float phase = (1.0 - WATER_PHASE_ISO) * phaseHG(dot(dir, phaseDir), WATER_SUN_PHASE_G);
+    float sunDiffuse = WATER_PHASE_ISO * waterAmbientPhase(dir.y);
     // 空の光の等方の 2 倍 (0.5 / pi) を、窓から下へ進む光の位相に置き換える (積分は同じ 2 倍のまま)
     vec3 skyLight = shEvalIrradiance(vec3(0.0, 1.0, 0.0)) * (2.0 * waterAmbientPhase(dir.y));
     vec3 extinction = waterExtinction();
@@ -489,9 +497,12 @@ vec3 marchWaterFog(vec3 dir, float endDist, float dither) {
         vec3 ambientT = exp(-lightExt * vertical);
 #endif
 #ifdef WATER_SHAFTS
-        lightT *= waterShaftFocus(sea, shaftAmp, p.xz + cameraPosition.xz + entryStep * vertical, sunPath, entryRate * dt);
+        // 波の集光は直達の山だけに掛ける (広がった光は筋を持たない)
+        float focus = waterShaftFocus(sea, shaftAmp, p.xz + cameraPosition.xz + entryStep * vertical, sunPath, entryRate * dt);
+#else
+        float focus = 1.0;
 #endif
-        vec3 light = celestial.irradiance * shadow * lightT * phase * optVlStrength + skyLight * ambientT;
+        vec3 light = celestial.irradiance * shadow * lightT * (phase * focus + sunDiffuse) * optVlStrength + skyLight * ambientT;
 #ifdef FOG_BLOCKLIGHT
         vec3 blockE = sampleBlockLightVolume(p);
         if (maxOf(blockE) > 1e-5 * PHYSICAL_BLOCKLIGHT) {
