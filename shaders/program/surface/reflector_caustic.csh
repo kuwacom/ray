@@ -572,16 +572,33 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
     }
 }
 
-void emitCausticSource(uint index, uint nearCount) {
+struct CausticSource {
+    ivec3 cell;
+    int id;
+    int kind;
+    int shape;
+    ReflectorRect rect;
+    float sourceWeight;
+    uint lampGroups;
+    int sources;
+    int level;
+    float blend;
+};
+
+/*
+ * 反射体 index を選び、点光源の面と遮りを先に求めて、このグループが積む光子の組の数 (段を混ぜる時は 2 倍) を返す。0 なら積まない
+ * 光子の本文 (emitCausticPhoton) は main の 1 本のループの 1 か所だけから呼ぶ (反射体のループの中に光源のループを入れるとリンクが重くなる)
+ */
+int prepareCausticSource(uint index, uint nearCount, out CausticSource src) {
     if (gl_LocalInvocationIndex == 0u) selectCausticSource(index, nearCount);
     barrier();
-    if (causticSourceCode == 0u) return;
+    if (causticSourceCode == 0u) return 0;
     ivec3 cell = causticSourceCell(causticSourceCode - 1u);
     float distance = reflectorCausticSourceDistance(cell);
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     CausticLod lod = causticLod(distance, float(REFLECTOR_CAUSTIC_RANGE));
     uint finerGroups = (causticLodSide(CAUSTIC_GROUPS_PER_SIDE * 16u, lod.level) + 15u) / 16u;
-    if (gl_WorkGroupID.x >= finerGroups * finerGroups) return;
+    if (gl_WorkGroupID.x >= finerGroups * finerGroups) return 0;
 #endif
     int id = fetchVoxelBlockId(cell);
     int kind = reflectorKind(id);
@@ -643,18 +660,14 @@ void emitCausticSource(uint index, uint nearCount) {
         barrier();
     }
 #endif
-    // 光源の数は共有メモリの値なのでループは展開されず、本文は 1 つ
+    src = CausticSource(cell, id, kind, shape, rect, sourceWeight, lampGroups, sources, 0, 0.0);
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    src.level = lod.level;
+    src.blend = lod.blend;
     // 段を別ループにすると展開で光子の重い本文が複製されるので、光源と同じループに入れる
-    int entries = lod.blend > 0.0 ? 2 * sources : sources;
-    for (int entry = 0; entry < entries; entry++) {
-        bool coarse = entry >= sources;
-        float weight = coarse ? lod.blend : 1.0 - lod.blend;
-        int s = coarse ? entry - sources : entry;
-        emitCausticPhoton(cell, id, kind, shape, rect, sourceWeight * weight, lampGroups, s, lod.level + int(coarse));
-    }
+    return lod.blend > 0.0 ? 2 * sources : sources;
 #else
-    for (int s = 0; s < sources; s++) emitCausticPhoton(cell, id, kind, shape, rect, sourceWeight, lampGroups, s);
+    return sources;
 #endif
 }
 #endif
@@ -668,14 +681,32 @@ void main() {
     count += min(lightBins.causticList[REFLECTOR_CAUSTIC_FAR_COUNT], uint(REFLECTOR_CAUSTIC_CELLS));
 #endif
     uint index = gl_WorkGroupID.z;
+    if (index >= count) return;
+    CausticSource src;
+    int entries = prepareCausticSource(index, nearCount, src);
+    // 反射体と光源 (段) を 1 本のループで回す。光源の数は共有メモリの値なのでループは展開されず、本文は 1 つ
+    for (int entry = 0; ; entry++) {
+        if (entry >= entries) {
     #if REFLECTOR_CAUSTIC_CELLS <= 64 && REFLECTOR_CAUSTIC_LOD_LEVELS == 0
-    if (index < count) emitCausticSource(index, nearCount);
+            break;
     #else
-    // 上限を上げた時だけ同じグループを再利用し、既定で空のグループを増やさない
-    for (; index < count; index += gl_NumWorkGroups.z) {
-        emitCausticSource(index, nearCount);
-        barrier();
-    }
+            // 上限を上げた時だけ同じグループを再利用し、既定で空のグループを増やさない
+            barrier();
+            index += gl_NumWorkGroups.z;
+            if (index >= count) break;
+            entries = prepareCausticSource(index, nearCount, src);
+            entry = -1;
+            continue;
     #endif
+        }
+    #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+        bool coarse = entry >= src.sources;
+        float weight = coarse ? src.blend : 1.0 - src.blend;
+        int s = coarse ? entry - src.sources : entry;
+        emitCausticPhoton(src.cell, src.id, src.kind, src.shape, src.rect, src.sourceWeight * weight, src.lampGroups, s, src.level + int(coarse));
+    #else
+        emitCausticPhoton(src.cell, src.id, src.kind, src.shape, src.rect, src.sourceWeight, src.lampGroups, entry);
+    #endif
+    }
 #endif
 }
