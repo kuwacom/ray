@@ -174,6 +174,8 @@
 #endif
 #ifdef WATER_TEXTURE
 #endif
+#ifdef WATER_SHAFTS
+#endif
 #ifdef SPECULAR_SPARKLE
 #endif
 #ifdef STARS
