@@ -164,7 +164,7 @@ const float VOXEL_GI_DISTANCE = 32.0;
  * レイを GI_EXTRA_RAYS 倍に増やす画素
  * - 前フレームの GI の履歴が無いか短い (振り向いて画面に入った・物の陰から出た): 時間で均せない間だけ。画面に入った直後の粒は
  *   静止時の 10〜20 倍で、空間を広げるだけでは足りない。RSM の点も増やす
- * - 1 フレームの揺れが平均を大きく超える (光の当たりが稀: 空の小さな開口の奥、遠い光だまり): ボクセルのレイと空のレイだけ。
+ * - 1 フレームの揺れが平均を大きく超える (光の当たりが稀: 空の小さな開口の奥、遠い光だまり): ボクセル RT のレイだけ。
  *   当たりの確率 p の点は、本数を k 倍にしないと揺れが sqrt((1 - p) / (k p)) から減らない (時間と空間で均しても 1 つの当たりが
  *   ぼけた塊として残る)。前フレームの速い履歴の標準偏差 / 平均 (TEX_GI_AUX の b, a。P は比で消える) で見分ける
  * 増やすのはその画素だけなので、明るい所で止まっている時の重さは変わらない
@@ -369,7 +369,9 @@ vec4 voxelSkyIrradiance(vec3 playerPos, vec3 geoNormal, float skyLm, vec4 noise)
     vec3 origin = playerToVoxel(originPlayer);
     vec3 sum = vec3(0.0);
     float open = 0.0;
-    int samples = GI_SKY_RAY_SAMPLES * giRayScale;
+    // 空だけを見るレイ (RSM の時) は履歴の短い画素だけ増やす。揺れの大きい画素でも増やすと、洞窟で重さが +0.5 ms 増えるのに、
+    // 表示の揺れは main と同じ程度のまま変わらなかった
+    int samples = GI_SKY_RAY_SAMPLES * giRsmScale;
 #if VOXEL_FAR_RANGE > 0 && VOXEL_FAR_RAY_SCALE > 1
     // 細かい窓の外の着色点は空のレイも減らす (voxelIndirect と同じ)。遠い面は画面で小さく、時間の蓄積で埋まる
     if (!isInVoxelVolume(origin)) samples = max(samples / VOXEL_FAR_RAY_SCALE, 1);
