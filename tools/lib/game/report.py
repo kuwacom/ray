@@ -1,5 +1,6 @@
 import statistics
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +11,13 @@ from pixdiff import VISIBLE_STEP, diff_stats
 # 差の画像は小さな差も見えるよう増幅する
 DIFF_GAIN = 8
 PANEL_WIDTH = 640
+
+
+def frame_groups(rows: list[dict]) -> dict[tuple[str, str], list[float]]:
+    grouped: dict[tuple[str, str], list[float]] = {}
+    for row in rows:
+        grouped.setdefault((row["scene"], row["variant"]), []).append(row["ms"])
+    return grouped
 
 def wait_files(paths: list[Path], timeout: float = 30.0) -> None:
     # 撮影はゲームの側で非同期に書かれるので、大きさが止まるまで待つ
@@ -56,13 +64,15 @@ def make_sheet(out: Path, scene: str, names: list[str], shots: dict, crop, scale
     sheet.save(out, quality=92)
 
 
-def write_report(out: Path, tag: str, labels: list[str], rounds: int, settle: float, names: list[str],
-                 shots: dict[str, dict[str, list[Path]]], crop: tuple | None, scale: int, fps: int,
-                 frame_ms: dict[tuple[str, str], list[float]], total: float, timing: dict[str, float],
-                 logs: list[str], override_warnings: list[str], *, title: str = "ab_scene") -> str:
-    lines = [f"# {title} {tag}", "", f"版: {', '.join(labels)}。周 {rounds}、settle {settle} 秒", "",
+def write_report(out: Path, tag: str, spec: dict, names: list[str], expected: dict[str, dict[str, list[str]]],
+                 resolve_shot: Callable[[str], Path | None], frames: list[dict], total: float, timing: dict[str, float],
+                 logs: list[str], override_warnings: list[str], *, title: str = "ab_scene", labels: list[str] | None = None) -> str:
+    lines = [f"# {title} {tag}", "", f"版: {', '.join(labels or names)}。周 {spec['rounds']}、settle {spec['settle']} 秒", "",
              f"| シーン | 組 | mean | p99 | max | >{VISIBLE_STEP}/255 % | 平均色 |", "|---|---|---|---|---|---|---|"]
-    for scene_name, per in shots.items():
+    for scene_name, per_variant in expected.items():
+        per = {n: [path for stem in per_variant.get(n, []) if (path := resolve_shot(stem)) is not None] for n in names}
+        if not all(per.values()):
+            continue
         wait_files([p for ps in per.values() for p in ps])
         rows = []
         for n in names:
@@ -74,10 +84,10 @@ def write_report(out: Path, tag: str, labels: list[str], rounds: int, settle: fl
         for label, a, b in rows:
             s = diff_stats(a, b)
             lines.append(f"| {scene_name} | {label} | {s['mean']:.2f} | {s['p99']:.1f} | {s['max']:.0f} | {s['over']:.2f} | {s['mean_color']:.2f} |")
-        make_sheet(out / f"sheet_{scene_name}.jpg", scene_name, names, {n: per[n][0] for n in names}, crop, scale)
-    if fps:
+        make_sheet(out / f"sheet_{scene_name}.jpg", scene_name, names, {n: per[n][0] for n in names}, spec["crop"], spec["scale"])
+    if spec["fps"]:
         lines += ["", "| シーン | 版 | frame_ms (撮った順) | 中央値 |", "|---|---|---|---|"]
-        for (scene_name, n), xs in frame_ms.items():
+        for (scene_name, n), xs in frame_groups(frames).items():
             lines.append(f"| {scene_name} | {n} | {' '.join(f'{x:.2f}' for x in xs)} | {statistics.median(xs):.2f} |")
     lines += ["", f"時間 {total:.0f} 秒: " + "、".join(f"{k} {v:.0f}" for k, v in timing.items()),
               "", "latest.log のエラー: " + (f"{len(logs)} 行" if logs else "なし")]

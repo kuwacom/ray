@@ -4,7 +4,7 @@ import time
 from functools import partial
 from pathlib import Path
 
-from lib.game.flows import Context, GameStepError, Variant, rig_steps, run_flow, variant_order
+from lib.game.flows import Context, GameStepError, Variant, rig_steps, run_flow
 from lib.game.pack_link import junction_target, same_path
 from lib.game.report import write_report
 from lib.game.session import GameSession, Restore
@@ -132,14 +132,13 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
         result["variants"][name] = {field: source[field] for field in ("commit", "tree", "dirty")}
 
     def pending(steps: list[dict]) -> None:
-        session.restore.pending = steps
         write_json(out / "recovery.json", {"after": steps})
 
     context = Context(lambda: measurement(rig, job, key, result), lambda: check_stop(rig, job), log, pending)
     started = time.monotonic()
     try:
         with session:
-            timing = run_flow(session, context, action, spec, tag, variants, result)
+            timing, expected = run_flow(session, context, action, spec, tag, variants, result)
         state = "done"
     except GameStepError as error:
         state = "retry" if error.not_picked_up else "timeout" if error.timed_out else "failed"
@@ -161,27 +160,11 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
     else:
         paths = []
     if state == "done" and action != "reload_time":
-        report(rig, job, result, paths, time.monotonic() - started, timing, session)
+        # 連写ではフローの撮影名に通し番号が付くので、比較シートには先頭を使う
+        def resolve_shot(stem: str) -> Path | None:
+            return next((p for p in paths if p.stem == stem or p.stem.startswith(f"{stem}_")), None)
+
+        write_report(out, job["id"], spec, list(variants), expected, resolve_shot, result["frame_ms"],
+                     time.monotonic() - started, timing, session.logs, session.override_warnings, title=f"rig {action}")
+        result["report"] = "report.md"
     return state
-
-
-def report(rig: Rig, job: dict, result: dict, paths: list[Path], sec: float, timing: dict, session: GameSession) -> None:
-    spec, key = job["spec"], job["id"]
-    names = list(spec["variants"])
-    by_scene: dict[str, dict[str, list[Path]]] = {}
-    for scene in session.conf["scenes"]:
-        per_name: dict[str, list[Path]] = {name: [] for name in names}
-        for rnd, name in variant_order(names, spec["rounds"]):
-            stem = f"rig_{key}_{scene}_{name}{rnd}"
-            match = next((p for p in paths if p.stem == stem or p.stem.startswith(f"{stem}_")), None)
-            if match:
-                per_name[name].append(match)
-        if all(per_name.values()):
-            by_scene[scene] = per_name
-    frame: dict[tuple[str, str], list[float]] = {}
-    for row in result["frame_ms"]:
-        frame.setdefault((row["scene"], row["variant"]), []).append(row["ms"])
-    write_report(rig.store.out(job), key, names, spec["rounds"], spec["settle"], names,
-                 by_scene, spec["crop"], spec["scale"], spec["fps"], frame, sec, timing,
-                 session.logs, session.override_warnings, title=f"rig {job['flow']}")
-    result["report"] = "report.md"

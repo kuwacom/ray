@@ -1,15 +1,13 @@
 import json
-import os
 import shutil
 import sys
 import time
-import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from mc import send_job, wait_agent_idle
-from shader_options import parse_options, read_options, write_options
+from shader_options import load_defaults, parse_options, read_options, write_options
 
 from .pack_link import junction_target, restore_junction, same_path, set_junction
 from .report import wait_files
@@ -20,8 +18,8 @@ Send = Callable[[Path, dict, float, int], tuple[dict, list[str]]]
 
 @dataclass
 class Restore:
-    baseline: bytes
-    home: Path
+    baseline: bytes | None
+    home: Path | None
     reload: Callable[[], bool]
     extra_after: list[Step] = field(default_factory=list)
     pending: list[Step] = field(default_factory=list)
@@ -38,13 +36,14 @@ def same_value(a: str | None, b: str | None) -> bool:
 
 class GameSession:
     def __init__(self, game: Path, conf: dict, timeout: float, send: Send = send_job,
-                 restore: Restore | None = None) -> None:
+                 restore: Restore | None = None, *, standalone: bool = False) -> None:
         self.game, self.conf, self.timeout, self.send = game, conf, timeout, send
         self.ray_txt = game / "shaderpacks/Ray.txt"
         self.link = game / "shaderpacks/Ray"
         self.logs: list[str] = []
         self.override_warnings: list[str] = []
         self.restore = restore
+        self.standalone = standalone
         self.restored: dict = {}
 
     def __enter__(self) -> "GameSession":
@@ -64,10 +63,10 @@ class GameSession:
         return status, time.time() - started
 
     def use(self, target: str | None, header: list[str], values: dict[str, str]) -> None:
-        if self.restore and target:
+        if not self.standalone and target:
             restore_junction(self.link, target)
         write_options(self.ray_txt, header, values)
-        if not self.restore and target and not same_path(junction_target(self.link), Path(target).resolve()):
+        if self.standalone and target and not same_path(junction_target(self.link), Path(target).resolve()):
             set_junction(self.link, target)
 
     def check_applied(self, name: str, sets: dict[str, str], scene_name: str, defaults: dict) -> list[str]:
@@ -106,83 +105,67 @@ class GameSession:
         restore = self.restore
         if restore is None:
             raise ValueError("戻し先を指定する")
-        result = dict(junction=str(restore.home), junction_ok=False, ray_txt_ok=False, reloaded=False, errors=[])
+        result = dict(junction=str(restore.home), junction_ok=True, ray_txt_ok=True, reloaded=False, errors=[])
         errors = result["errors"]
         # 既に受け取られた再読み込みの途中で、ジャンクションや Ray.txt を切り替えない
-        if not wait_agent_idle(self.game, self.timeout):
+        if not self.standalone and not wait_agent_idle(self.game, self.timeout):
             errors.append("ray_agent が前のジョブを実行中")
+            result.update(junction_ok=False, ray_txt_ok=False)
             return result
-        cleanup = (restore.pending + restore.extra_after + self.conf.get("teardown", [])
-                   + RESTORE_TILE_DROPS + DROP_CLEAR)
-        try:
-            status, _ = self.run(cleanup, timeout=min(30, self.timeout))
-            if not status.get("ok"):
-                errors.append("場面の後片付けが失敗")
-        except OSError as error:
-            errors.append(f"場面の後片付けが失敗: {error}")
-        try:
-            restore_junction(self.link, str(restore.home))
-            result["junction_ok"] = True
-        except OSError as error:
-            errors.append(f"ジャンクションを戻せない: {error}")
-        try:
-            self.write_baseline(restore.baseline)
-            if result["junction_ok"] and restore.reload():
-                before = len(self.logs)
-                # 後片付けで非フォーカス時の一時停止を戻した後なので、フレームは待たない
-                status, _ = self.run([{"reload_shaders": True}])
-                result["reloaded"] = True
-                if not status.get("ok") or len(self.logs) != before:
-                    errors.append("復元後の再読み込みが失敗")
-            expected = parse_options(restore.baseline.decode("utf-8"))[1]
-            result["ray_txt_ok"] = read_options(self.ray_txt)[1] == expected
-            if result["ray_txt_ok"]:
-                # Iris がコメントや改行だけを書き直しても、ユーザーのファイルを元のバイト列に戻す
-                self.write_baseline(restore.baseline)
-            else:
-                errors.append("Ray.txt の設定が基準と一致しない")
-        except OSError as error:
-            errors.append(f"Ray.txt を戻せない: {error}")
+        cleanup = self.conf.get("teardown", []) + RESTORE_TILE_DROPS + DROP_CLEAR
+
+        def finish_steps(steps: list[Step], message: str, timeout: float, *, reload: bool = False) -> None:
+            before = len(self.logs)
+            try:
+                status, _ = self.run(steps, timeout=timeout, log_lines=0 if self.standalone else 20)
+                if status.get("timeout") or not status.get("ok") or (reload and len(self.logs) != before):
+                    suffix = f": {json.dumps(status, ensure_ascii=False)[:500]}" if self.standalone else ""
+                    errors.append(message + suffix)
+            except Exception as error:
+                errors.append(f"{message}: {error}")
+
+        if not self.standalone:
+            finish_steps(restore.pending + restore.extra_after + cleanup, "場面の後片付けが失敗", min(30, self.timeout))
+            cleanup = []
+        # 単独 CLI は従来の順序で戻し、最後に再読み込みまでを 1 ジョブで送る
+        assets = ("ray_txt", "junction") if self.standalone else ("junction", "ray_txt")
+        for asset in assets:
+            try:
+                if asset == "junction" and restore.home:
+                    restore_junction(self.link, str(restore.home))
+                elif asset == "ray_txt" and restore.baseline is not None:
+                    self.write_baseline(restore.baseline)
+            except OSError as error:
+                result[f"{asset}_ok"] = False
+                message = f"{'Ray.txt' if asset == 'ray_txt' else 'ジャンクション'}を戻せない: {error}"
+                if asset == "junction" and self.standalone:
+                    message += f'。手で戻す: rmdir "{self.link}" してから mklink /J "{self.link}" "{restore.home}" '
+                    message += f'("{self.link}.abscene" が残っていれば rmdir)'
+                errors.append(message)
+        if result["junction_ok"] and restore.reload():
+            # 後片付けで非フォーカス時の一時停止を戻した後なので、フレームは待たない
+            finish_steps(cleanup + [{"reload_shaders": True}], "最後の再読み込みが失敗", self.timeout, reload=True)
+            result["reloaded"] = True
+            if not self.standalone and result["ray_txt_ok"] and restore.home and restore.baseline is not None:
+                self.verify_baseline(restore.home, restore.baseline, result)
+        elif self.standalone:
+            errors.append("最後の再読み込みはしていない (戻せていない)")
         return result
+
+    def verify_baseline(self, home: Path, baseline: bytes, result: dict) -> None:
+        defaults = load_defaults(home / "shaders")
+
+        def overrides(values: dict[str, str]) -> dict[str, str]:
+            return {key: value for key, value in values.items() if key in defaults and not same_value(value, defaults[key][0])}
+
+        expected = parse_options(baseline.decode("utf-8"))[1]
+        result["ray_txt_ok"] = overrides(read_options(self.ray_txt)[1]) == overrides(expected)
+        if not result["ray_txt_ok"]:
+            result["errors"].append("Ray.txt の設定が基準と一致しない")
+        # Iris がファイルを書き直した後も、ユーザーのファイルは元のバイト列に戻す
+        self.write_baseline(baseline)
 
     def write_baseline(self, data: bytes) -> None:
         tmp = self.ray_txt.with_suffix(".tmp")
         tmp.write_bytes(data)
         tmp.replace(self.ray_txt)
-
-    def close_standalone(self, original_text: str | None, original_target: str | None) -> None:
-        ray_txt, link = self.ray_txt, self.link
-        # 始めの Ray.txt とパックに戻して読み直す (撮影の前の状態)。どこかが失敗しても残りは続け、最後にまとめて大きくエラーにする
-        problems: list[str] = []
-        if original_text is not None:
-            try:
-                tmp = ray_txt.with_suffix(".tmp")
-                tmp.write_text(original_text, encoding="utf-8")
-                os.replace(tmp, ray_txt)
-            except OSError as e:
-                problems.append(f"Ray.txt を戻せない: {e}")
-        junction_ok = True
-        if original_target:
-            try:
-                restore_junction(link, original_target)
-            except OSError as e:
-                junction_ok = False
-                problems.append(f"{e}。手で戻す: rmdir \"{link}\" してから mklink /J \"{link}\" \"{original_target}\" "
-                                f"(\"{link}.abscene\" が残っていれば rmdir)")
-        if junction_ok:
-            try:
-                status, _ = self.send(self.game, {"steps": self.conf.get("teardown", []) + RESTORE_TILE_DROPS + DROP_CLEAR + [{"reload_shaders": True}]},
-                                     self.timeout, 0)
-                if status.get("timeout") or not status.get("ok"):
-                    problems.append(f"最後の再読み込みのジョブが失敗した: {json.dumps(status, ensure_ascii=False)[:500]}")
-            except Exception as e:
-                problems.append(f"最後の再読み込みのジョブを送れない: {e}")
-        else:
-            problems.append("最後の再読み込みはしていない (戻せていない)")
-        if problems:
-            # SystemExit が途中の例外を隠さないよう、先に出す
-            if sys.exc_info()[1] is not None:
-                traceback.print_exception(sys.exc_info()[1])
-            banner = "!" * 70
-            print("\n".join(["", banner, "ab_scene: 後始末に失敗した。ゲームの状態を確かめる", *problems, banner]), file=sys.stderr)
-            raise SystemExit(1)

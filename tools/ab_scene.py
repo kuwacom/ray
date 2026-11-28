@@ -22,15 +22,20 @@ import argparse
 import os
 import re
 import sys
+import time
+import traceback
+from contextlib import nullcontext
 from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib.game.flows import compare  # noqa: E402
+from lib.game.flows import Context, Variant, run_flow  # noqa: E402
 from lib.game.pack_link import junction_target, restore_junction, same_path, set_junction  # noqa: E402,F401
+from lib.game.report import wait_files, write_report  # noqa: E402,F401
 from lib.game.scenes import load_scenes  # noqa: E402
-from lib.game.session import GameSession  # noqa: E402
+from lib.game.session import GameSession, Restore, same_value  # noqa: E402,F401
 from mc import send_job  # noqa: E402
+from shader_options import load_defaults, option_warning, read_options  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 
@@ -95,8 +100,41 @@ def main() -> None:
         box, _, s = args.crop.partition(":")
         crop, scale = tuple(int(v) for v in box.split(",")), int(s or 1)
 
-    print(compare(GameSession(game, conf, args.timeout, send_job), args.scenes, variants, args.variant,
-                  args.tag, args.rounds, args.settle, args.settle_frames, args.fps, out, crop, scale))
+    session = GameSession(game, conf, args.timeout, send_job, standalone=True)
+    header, original = read_options(session.ray_txt)
+    baseline = (session.ray_txt.read_text(encoding="utf-8").replace("\n", os.linesep).encode()
+                if session.ray_txt.exists() else None)
+    defaults = load_defaults()
+    for name, _, values in variants:
+        for key, value in values.items():
+            if warning := option_warning(defaults, key, value):
+                print(f"{warning} ({name})", file=sys.stderr)
+    home = None
+    if any(folder for _, folder, _ in variants):
+        try:
+            home = Path(junction_target(session.link))
+        except OSError as error:
+            raise SystemExit(f"{session.link} がジャンクションでない (前の中断で消えた?): {error}。本体へ手で戻す: mklink /J <link> <本体>")
+    session.restore = Restore(baseline, home, lambda: True)
+    packs = {name: Variant(Path(folder) if folder else home, header, original | values, values)
+             for name, folder, values in variants}
+    spec = vars(args) | {"scene_order": args.scenes, "loop": "scene", "crop": crop, "scale": scale}
+    context = Context(nullcontext, lambda: args.timeout, lambda _: None, lambda _: None)
+    result = {"reloads": [], "frame_ms": []}
+    started = time.time()
+    try:
+        with session:
+            timing, expected = run_flow(session, context, "compare", spec, args.tag, packs, result)
+    finally:
+        if problems := session.restored.get("errors"):
+            # SystemExit が途中の例外を隠さないよう、先に出す
+            if sys.exc_info()[1] is not None:
+                traceback.print_exception(sys.exc_info()[1])
+            banner = "!" * 70
+            print("\n".join(["", banner, "ab_scene: 後始末に失敗した。ゲームの状態を確かめる", *problems, banner]), file=sys.stderr)
+            raise SystemExit(1)
+    print(write_report(out, args.tag, spec, names, expected, lambda stem: game / "screenshots" / f"{stem}.png",
+                       result["frame_ms"], time.time() - started, timing, session.logs, session.override_warnings, labels=args.variant))
 
 
 if __name__ == "__main__":

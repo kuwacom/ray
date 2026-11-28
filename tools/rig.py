@@ -7,6 +7,8 @@ import sys
 import time
 from pathlib import Path
 
+from lib.game.report import frame_groups
+
 from lib.rig.config import load_config
 from lib.rig.controller import Rig, active_seconds
 from lib.rig.games import baseline, recover_game, restore_game
@@ -98,10 +100,7 @@ def wait(rig: Rig, args: argparse.Namespace) -> int:
                 print(result["reason"])
             for error in result.get("restore", {}).get("errors", []):
                 print(f"復元: {error}")
-            frame: dict[tuple[str, str], list[float]] = {}
-            for row in result.get("frame_ms", []):
-                frame.setdefault((row["scene"], row["variant"]), []).append(row["ms"])
-            for (scene, variant), xs in frame.items():
+            for (scene, variant), xs in frame_groups(result.get("frame_ms", [])).items():
                 print(f"{scene} {variant}: {statistics.median(xs):.2f} ms (中央値)")
             if result.get("reloads"):
                 print("再読み込み: " + "、".join(f"{row['variant']}{row['round']} {row['sec']:.2f}s" for row in result["reloads"]))
