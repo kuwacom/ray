@@ -84,6 +84,14 @@ class Store:
     def save(self, job: dict) -> None:
         write_json(self.jobs_dir / f"{job['id']}.json", job)
 
+    def acknowledge(self, job: dict, now: float) -> None:
+        if job["state"] in ACTIVE or job["fetched_at"]:
+            return
+        job["fetched_at"] = now
+        self.save(job)
+        for key in job["children"]:
+            self.acknowledge(self.job(key), now)
+
     def out(self, job: dict) -> Path:
         return self.jobs_dir / job["id"]
 

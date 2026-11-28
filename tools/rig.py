@@ -38,6 +38,7 @@ def parser() -> argparse.ArgumentParser:
     status = sub.add_parser("status", help="待ち・実行中の一覧")
     status.add_argument("id", type=job_id, nargs="?")
     status.add_argument("--json", action="store_true")
+    sub.add_parser("result", help="結果の JSON を読む").add_argument("id", type=job_id)
     sub.add_parser("cancel", help="ジョブの取り下げ").add_argument("id", type=job_id)
     sub.add_parser("tick", help="回収・割り当て・通知")
     sub.add_parser("baseline", help="空いているゲームの Ray.txt を保存").add_argument("game")
@@ -53,7 +54,9 @@ def status(rig: Rig, args: argparse.Namespace) -> None:
     store = rig.store
     with store.lock():
         if args.id:
-            show(store.job(args.id))
+            job = store.job(args.id)
+            store.acknowledge(job, time.time())
+            show(job)
             return
         jobs = [job for job in store.jobs() if job["state"] in ACTIVE]
         running = [job for job in jobs if job["state"] == "running"]
@@ -81,15 +84,8 @@ def wait(rig: Rig, args: argparse.Namespace) -> int:
         job = rig.store.job(args.id)
         if job["state"] not in ACTIVE:
             with rig.store.lock():
-                job = rig.store.job(args.id)
-                job["fetched_at"] = time.time()
-                rig.store.save(job)
-                for key in job["children"]:
-                    child = rig.store.job(key)
-                    child["fetched_at"] = job["fetched_at"]
-                    rig.store.save(child)
+                result = read_result(rig, args.id)
             print(f"{job['state']}: {job['result']}")
-            result = read_json(Path(job["result"]))
             if result.get("summary"):
                 print(result["summary"][-1])
             for child in result.get("children", []):
@@ -111,6 +107,15 @@ def wait(rig: Rig, args: argparse.Namespace) -> int:
         time.sleep(min(left, WAIT_SEC))
 
 
+def read_result(rig: Rig, key: str) -> dict:
+    job = rig.store.job(key)
+    if job["state"] in ACTIVE:
+        raise ValueError(f"{key} はまだ終了していない")
+    result = read_json(Path(job["result"]))
+    rig.store.acknowledge(job, time.time())
+    return result
+
+
 def main() -> int:
     if len(sys.argv) == 3 and sys.argv[1] == "run":
         run(Rig(load_config()), job_id(sys.argv[2]))
@@ -128,6 +133,9 @@ def main() -> int:
             status(rig, args)
         elif args.action == "wait":
             return wait(rig, args)
+        elif args.action == "result":
+            with rig.store.lock():
+                show(read_result(rig, args.id))
         elif args.action == "cancel":
             rig.cancel(args.id)
         elif args.action == "tick":
