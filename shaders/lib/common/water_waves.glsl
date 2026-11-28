@@ -93,15 +93,19 @@ float waterKindMix(float sea, float lake, float river) { return dot(waterKindWei
  * 水の色 (WATER_TYPE / WATER_LAKE_TYPE / WATER_RIVER_TYPE) ごとの係数
  * 0: Jerlov IB 相当。純水の吸収 (Pope & Fry 1997) に少量のクロロフィルと粒子散乱を足した値
  *    散乱は外洋の粒子散乱の下限寄り (0.03-0.05 では浅瀬が底まで透けて浅いプールに見える)
- *    吸収は純水 (Pope & Fry 1997) + 少量のクロロフィル。消散は緑 0.21 / 青 0.15 で 15-25 ブロック先まで見える
- *    (緑 0.31 / 青 0.22 まで上げると水中の見通しが 10 ブロックほどしかなく、光源もすぐ水の色に埋もれる)。
+ *    吸収は純水 (Pope & Fry 1997) + 少量のクロロフィル。消散は緑 0.17 / 青 0.12 で 25-40 ブロック先まで見える (珊瑚礁の 20-40 m)
+ *    (緑 0.31 / 青 0.22 まで上げると水中の見通しが 10 ブロックほどしかなく、光源もすぐ水の色に埋もれる。緑 0.21 / 青 0.15 では
+ *    水中が暗い紺に沈み、12 ブロックの深さから水面の窓が見えず、17 ブロックの水底も見えなかった)。
  *    深い所の暗さは内散乱の光源を深さで弱める式 (composite2 の waterInscatter) で出す
  *    緑は青より強く吸わせて紺に寄せる (緑 0.09-0.10 では手前の水が底の砂の照り返しで明るいターコイズに浮く)
  * 1: 沿岸 (Jerlov 3C 寄り)。溶存有機物とプランクトンが青を吸い、粒子散乱が多いので緑に濁る
  * 2: 澄んだ水。ほぼ純水の吸収で散乱が少なく、遠くまで見通せる
+ * 3: 湖 (青緑)。溶存有機物が青を少し吸い、藻と石灰の粒の散乱が外洋より多い。浅い所は淡い底、深い所はターコイズ〜青緑
+ *    (Plitvice・山の湖の写真)。見通しは 20 ブロック前後 (緑の消散 0.2)。緑を青より強く散らすとエメラルドの緑に寄った
+ * 4: 清流 (湧水の川)。純水に近い吸収と少ない散乱で 40 ブロック先まで見え、奥は淡い青緑〜灰青に溶ける (Rio da Prata の写真)
  */
-#define WATER_TYPE_ABSORPTION(t) ((t) == 1 ? vec3(0.38, 0.085, 0.12) : (t) == 2 ? vec3(0.33, 0.05, 0.014) : vec3(0.38, 0.12, 0.05))
-#define WATER_TYPE_SCATTERING(t) ((t) == 1 ? vec3(0.075, 0.09, 0.085) : (t) == 2 ? vec3(0.010, 0.013, 0.018) : vec3(0.070, 0.085, 0.100))
+#define WATER_TYPE_ABSORPTION(t) ((t) == 1 ? vec3(0.38, 0.085, 0.12) : (t) == 2 ? vec3(0.33, 0.05, 0.014) : (t) == 3 ? vec3(0.40, 0.085, 0.075) : (t) == 4 ? vec3(0.36, 0.065, 0.045) : vec3(0.38, 0.105, 0.04))
+#define WATER_TYPE_SCATTERING(t) ((t) == 1 ? vec3(0.075, 0.09, 0.085) : (t) == 2 ? vec3(0.010, 0.013, 0.018) : (t) == 3 ? vec3(0.10, 0.115, 0.12) : (t) == 4 ? vec3(0.035, 0.04, 0.045) : vec3(0.055, 0.065, 0.080))
 const vec3 WATER_SEA_ABSORPTION_COEFF = WATER_TYPE_ABSORPTION(WATER_TYPE) * WATER_SEA_ABSORPTION;
 const vec3 WATER_LAKE_ABSORPTION_COEFF = WATER_TYPE_ABSORPTION(WATER_LAKE_TYPE) * WATER_LAKE_ABSORPTION;
 const vec3 WATER_RIVER_ABSORPTION_COEFF = WATER_TYPE_ABSORPTION(WATER_RIVER_TYPE) * WATER_RIVER_ABSORPTION;
