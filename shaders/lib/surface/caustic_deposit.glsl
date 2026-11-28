@@ -61,13 +61,13 @@ int causticClaim(ivec3 cell, int axis, bool positive CAUSTIC_WATER_PLANE_PARAM) 
     for (int i = 0; i < REFLECTOR_CAUSTIC_SLOTS; i++) {
         int base = int((h + uint(i)) & uint(REFLECTOR_CAUSTIC_SLOTS - 1)) * REFLECTOR_CAUSTIC_STRIDE;
 #ifdef CAUSTIC_WATER_WRITER
-        uint found = atomicAdd(lightBins.causticTiles[base], 0u);
+        uint found = atomicAdd(lightBinsTiles.causticTiles[base], 0u);
         if (found == key) return base;
         if (found == (key | CAUSTIC_WATER_REJECTED)) return -1;
         if (found != 0u) continue;
         // 既にある面には重ね、新規の面だけ半分を上限にする
         if (atomicAdd(lightBins.waterReflectList[WATER_REFLECT_CLAIMS], 0u) >= uint(REFLECTOR_CAUSTIC_SLOTS / 2)) {
-            found = atomicAdd(lightBins.causticTiles[base], 0u);
+            found = atomicAdd(lightBinsTiles.causticTiles[base], 0u);
             if (found == key) return base;
             if (found == (key | CAUSTIC_WATER_REJECTED)) return -1;
             if (found != 0u) continue;
@@ -75,13 +75,13 @@ int causticClaim(ivec3 cell, int axis, bool positive CAUSTIC_WATER_PLANE_PARAM) 
             return -1;
         }
 #endif
-        uint prev = atomicCompSwap(lightBins.causticTiles[base], 0u, key);
+        uint prev = atomicCompSwap(lightBinsTiles.causticTiles[base], 0u, key);
 #ifdef CAUSTIC_WATER_WRITER
         // 同じ面への光子まで仮予約に数えると、枠が余っていても光子が競合順で欠ける
         if (prev == (key | CAUSTIC_WATER_REJECTED)) return -1;
         if (prev == 0u && atomicAdd(lightBins.waterReflectList[WATER_REFLECT_CLAIMS], 1u) >= uint(REFLECTOR_CAUSTIC_SLOTS / 2)) {
             // 先に積んだ並行スレッドがいても、このキーは読む側に一致せず、探索の連鎖だけを保つ
-            atomicOr(lightBins.causticTiles[base], CAUSTIC_WATER_REJECTED);
+            atomicOr(lightBinsTiles.causticTiles[base], CAUSTIC_WATER_REJECTED);
             atomicAdd(lightBins.waterReflectList[WATER_REFLECT_CLAIMS], -1u);
             atomicOr(lightBins.waterReflectList[WATER_REFLECT_OVERFLOW], 1u);
             return -1;
@@ -102,7 +102,7 @@ int causticClaim(ivec3 cell, int axis, bool positive CAUSTIC_WATER_PLANE_PARAM) 
 int causticClaimPage(uint key) {
     for (int i = 0; i < REFLECTOR_CAUSTIC_PAGE_PROBES; i++) {
         uint slot = reflectorCausticPageSlot(key, i);
-        uint prev = atomicCompSwap(lightBins.causticTiles[uint(REFLECTOR_CAUSTIC_PAGE_KEYS) + slot], 0u, key);
+        uint prev = atomicCompSwap(lightBinsTiles.causticTiles[uint(REFLECTOR_CAUSTIC_PAGE_KEYS) + slot], 0u, key);
         if (prev == 0u || prev == key) return reflectorCausticPageData(slot);
     }
     return -1;
@@ -203,7 +203,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis CAUSTIC_WATER_PLANE_PARAM, vec3 x
             int base = causticClaim(tc, axis, positive CAUSTIC_WATER_PLANE_ARG);
             if (base < 0) continue;
             uint lum = uint(clamp(directionWeight * share, 1.0, 65535.0));
-            atomicMax(lightBins.causticTiles[base + 1], (lum << 16u) | (oct.y << 8u) | oct.x);
+            atomicMax(lightBinsTiles.causticTiles[base + 1], (lum << 16u) | (oct.y << 8u) | oct.x);
             int tileSize = size;
             vec2 al = a - vec2(start);
             vec2 bl = b - vec2(start);
@@ -223,7 +223,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis CAUSTIC_WATER_PLANE_PARAM, vec3 x
                     fine = fine && pages[p] >= 0;
                 }
                 if (fine) {
-                    atomicOr(lightBins.causticTiles[base + REFLECTOR_CAUSTIC_FINE_MASK], 1u << uint(reflectorCausticPageLevel(size)));
+                    atomicOr(lightBinsTiles.causticTiles[base + REFLECTOR_CAUSTIC_FINE_MASK], 1u << uint(reflectorCausticPageLevel(size)));
                 } else {
                     // ページ不足時はこの面にかかる足跡を丸ごと粗く積む。半分だけ足したり二重に足したりしない
                     tileSize = REFLECTOR_CAUSTIC_PAGE_SIDE;
@@ -258,9 +258,9 @@ void causticDeposit(vec3 hv, vec3 hn, int axis CAUSTIC_WATER_PLANE_PARAM, vec3 x
                         idx = pages[p.x + 2 * p.y] + (t.y * REFLECTOR_CAUSTIC_PAGE_SIDE + t.x) * 3;
                     }
 #endif
-                    if (v.r > 0u) atomicAdd(lightBins.causticTiles[idx], v.r);
-                    if (v.g > 0u) atomicAdd(lightBins.causticTiles[idx + 1], v.g);
-                    if (v.b > 0u) atomicAdd(lightBins.causticTiles[idx + 2], v.b);
+                    if (v.r > 0u) atomicAdd(lightBinsTiles.causticTiles[idx], v.r);
+                    if (v.g > 0u) atomicAdd(lightBinsTiles.causticTiles[idx + 1], v.g);
+                    if (v.b > 0u) atomicAdd(lightBinsTiles.causticTiles[idx + 2], v.b);
                 }
             }
         }

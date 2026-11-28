@@ -53,7 +53,7 @@ uint glassCausticFind(ivec3 cell, int axis, bool positive, int plane) {
     uint key = glassCausticKey(cell, axis, positive, plane);
     for (int i = 0; i < GLASS_CAUSTIC_SLOTS; i++) {
         int slot = glassCausticProbe(key, i);
-        uint k = lightBins.causticTiles[GLASS_CAUSTIC_KEYS + slot];
+        uint k = lightBinsTiles.causticTiles[GLASS_CAUSTIC_KEYS + slot];
         if ((k & GLASS_CAUSTIC_KEY_MASK) == key) return (k & ~GLASS_CAUSTIC_KEY_MASK) | uint(slot + 1);
         if (k == 0u) break;
     }
@@ -75,14 +75,14 @@ vec3 glassCausticLevel(uint tiles[4], ivec2 o0, int offset, vec2 uv, int size, u
         int i = glassCausticBase(int(tile & GLASS_CAUSTIC_KEY_MASK) - 1) + offset + (t.y * size + t.x) * 3;
         vec2 w = mix(1.0 - f, f, bvec2(corner));
 #ifdef GLASS_CAUSTIC
-        ivec3 words = ivec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
+        ivec3 words = ivec3(lightBinsTiles.causticTiles[i], lightBinsTiles.causticTiles[i + 1], lightBinsTiles.causticTiles[i + 2]);
         e += vec3(words) * (w.x * w.y);
 #endif
 #ifdef CAUSTIC_TRANSMISSION_LAMPS
 #ifdef GLASS_CAUSTIC
         i += GLASS_CAUSTIC_RGB_WORDS;
 #endif
-        ivec3 lampWords = ivec3(lightBins.causticTiles[i], lightBins.causticTiles[i + 1], lightBins.causticTiles[i + 2]);
+        ivec3 lampWords = ivec3(lightBinsTiles.causticTiles[i], lightBinsTiles.causticTiles[i + 1], lightBinsTiles.causticTiles[i + 2]);
         lampDelta += vec3(lampWords) * (w.x * w.y);
 #endif
     }

@@ -65,11 +65,11 @@ int claimTransmissionCausticTile(ivec3 cell, int axis, bool positive, int plane,
     for (int i = 0; i < GLASS_CAUSTIC_SLOTS; i++) {
         int slot = glassCausticProbe(key, i);
         int address = GLASS_CAUSTIC_KEYS + slot;
-        uint prev = lightBins.causticTiles[address];
-        if (prev == 0u) prev = atomicCompSwap(lightBins.causticTiles[address], 0u, key | level);
+        uint prev = lightBinsTiles.causticTiles[address];
+        if (prev == 0u) prev = atomicCompSwap(lightBinsTiles.causticTiles[address], 0u, key | level);
         if (prev == 0u) markTransmissionCausticTile(cell, axis);
         else if ((prev & GLASS_CAUSTIC_KEY_MASK) == key) {
-            if ((prev & level) == 0u) atomicOr(lightBins.causticTiles[address], level);
+            if ((prev & level) == 0u) atomicOr(lightBinsTiles.causticTiles[address], level);
         } else continue;
         return glassCausticBase(slot);
     }
@@ -80,9 +80,9 @@ int claimTransmissionCausticTile(ivec3 cell, int axis, bool positive, int plane,
 int causticBlockId(ivec3 cell) { return isInVoxelVolume(cell) ? fetchVoxelBlockId(cell) : BLOCK_AIR; }
 
 void glassCausticAddRgb(int index, uvec3 delta) {
-    if (delta.r != 0u) atomicAdd(lightBins.causticTiles[index], delta.r);
-    if (delta.g != 0u) atomicAdd(lightBins.causticTiles[index + 1], delta.g);
-    if (delta.b != 0u) atomicAdd(lightBins.causticTiles[index + 2], delta.b);
+    if (delta.r != 0u) atomicAdd(lightBinsTiles.causticTiles[index], delta.r);
+    if (delta.g != 0u) atomicAdd(lightBinsTiles.causticTiles[index + 1], delta.g);
+    if (delta.b != 0u) atomicAdd(lightBinsTiles.causticTiles[index + 2], delta.b);
 }
 
 #ifdef CAUSTIC_TRANSMISSION_LAMPS

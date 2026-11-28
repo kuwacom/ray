@@ -120,14 +120,14 @@ void clearCausticPages() {
     uint first = gl_WorkGroupID.x * perGroup;
     uint count = min(first + perGroup, uint(REFLECTOR_CAUSTIC_PAGE_COUNT)) - min(first, uint(REFLECTOR_CAUSTIC_PAGE_COUNT));
     uint lane = gl_LocalInvocationIndex;
-    if (lane < count) causticPreviousKeys[lane] = lightBins.causticTiles[uint(REFLECTOR_CAUSTIC_PAGE_KEYS) + first + lane];
+    if (lane < count) causticPreviousKeys[lane] = lightBinsTiles.causticTiles[uint(REFLECTOR_CAUSTIC_PAGE_KEYS) + first + lane];
     barrier();
     // ページが前のフレームで埋まった時だけ、32 スレッドで連続した領域を消す
-    if (lane < count) lightBins.causticTiles[uint(REFLECTOR_CAUSTIC_PAGE_KEYS) + first + lane] = 0u;
+    if (lane < count) lightBinsTiles.causticTiles[uint(REFLECTOR_CAUSTIC_PAGE_KEYS) + first + lane] = 0u;
     for (uint j = lane / 32u; j < count; j += gl_WorkGroupSize.x / 32u) {
         if (causticPreviousKeys[j] == 0u) continue;
         uint base = uint(REFLECTOR_CAUSTIC_PAGE_DATA) + (first + j) * uint(REFLECTOR_CAUSTIC_PAGE_WORDS);
-        for (uint k = lane % 32u; k < uint(REFLECTOR_CAUSTIC_PAGE_WORDS); k += 32u) lightBins.causticTiles[base + k] = 0u;
+        for (uint k = lane % 32u; k < uint(REFLECTOR_CAUSTIC_PAGE_WORDS); k += 32u) lightBinsTiles.causticTiles[base + k] = 0u;
     }
 }
 #endif
@@ -142,13 +142,13 @@ void clearGlassTiles() {
     uint first = gl_WorkGroupID.x * GLASS_CLEAR_TILES;
     if (first >= uint(GLASS_CAUSTIC_SLOTS)) return;
     uint lane = gl_LocalInvocationIndex;
-    if (lane < GLASS_CLEAR_TILES) glassPreviousKeys[lane] = lightBins.causticTiles[uint(GLASS_CAUSTIC_KEYS) + first + lane];
+    if (lane < GLASS_CLEAR_TILES) glassPreviousKeys[lane] = lightBinsTiles.causticTiles[uint(GLASS_CAUSTIC_KEYS) + first + lane];
     barrier();
-    if (lane < GLASS_CLEAR_TILES) lightBins.causticTiles[uint(GLASS_CAUSTIC_KEYS) + first + lane] = 0u;
+    if (lane < GLASS_CLEAR_TILES) lightBinsTiles.causticTiles[uint(GLASS_CAUSTIC_KEYS) + first + lane] = 0u;
     uint tile = lane / GLASS_CLEAR_LANES;
     if (glassPreviousKeys[tile] == 0u) return;
     uint base = uint(GLASS_CAUSTIC_DATA) + (first + tile) * uint(GLASS_CAUSTIC_STRIDE);
-    for (uint k = lane % GLASS_CLEAR_LANES; k < uint(GLASS_CAUSTIC_STRIDE); k += GLASS_CLEAR_LANES) lightBins.causticTiles[base + k] = 0u;
+    for (uint k = lane % GLASS_CLEAR_LANES; k < uint(GLASS_CAUSTIC_STRIDE); k += GLASS_CLEAR_LANES) lightBinsTiles.causticTiles[base + k] = 0u;
 }
 #endif
 
@@ -207,7 +207,7 @@ void main() {
 #endif
 #ifdef CAUSTIC_TILE_BUFFER
     // コースティクスのタイル (約 42 万 uint) はスレッドの数より多いので飛ばしながら消す
-    for (uint k = i; k < uint(REFLECTOR_CAUSTIC_DENSE_UINTS); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.causticTiles[k] = 0u;
+    for (uint k = i; k < uint(REFLECTOR_CAUSTIC_DENSE_UINTS); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBinsTiles.causticTiles[k] = 0u;
 #ifdef REFLECTOR_CAUSTIC_PAGES
     clearCausticPages();
 #endif
