@@ -119,11 +119,12 @@ def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: l
                 spec["against"] = tree_spec(config, check["against"], dry, warnings)
         elif kind == "equiv":
             repo = Path(source["repo"])
+            base = resolve_ref(repo, "HEAD") if source["dirty"] else source["commit"]
             for option in ("--base", "--new"):
                 ref = option_value(args, option)
                 if ref is None and option == "--new" and source["dirty"] and not dry:
                     raise ValueError("equiv は tree の ref または args の --new を指定する (作業ツリーは使わない)")
-                args += [option, resolve_ref(repo, ref) if ref else source["commit"]]
+                args += [option, resolve_ref(repo, ref) if ref else base]
         if "ray" in check:
             if kind not in GL:
                 raise ValueError("ray は gl / iris_print / link_time にだけ指定できる")

@@ -186,6 +186,9 @@ def run(rig: Rig, key: str) -> None:
             from .games import run_game
 
             with file_lock(rig.store.locks / f"game-{game}.lock"):
+                current = rig.store.job(key)
+                if current["state"] != "running" or current["runner_pid"] != os.getpid():
+                    return
                 state = run_game(rig, job, result)
         else:
             state = run_check(rig, job, result)
