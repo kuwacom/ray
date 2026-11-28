@@ -62,7 +62,6 @@ const int GI_FILTER_STEP = 2 * GI_RES;      // タップの間隔 (画素)。def
 // 溶岩の面 (2/16 低い) と岸のような高さの違う平行な面を混ぜない幅 (照度はそこで本当に段になる。0.01 ではネザーの溶岩の湖が 1 割暗く寄った)
 const float GI_FILTER_PLANE_REL = 0.004;    // 中心の面からの距離の許容 (視線距離に対する比)
 const float GI_FILTER_PLANE_ABS = 0.02;     // 同 (ブロック)
-const float GI_FILTER_NORMAL_POWER = 16.0;
 const float GI_FILTER_LUM_K = 3.0;          // 明るさの差の許容 = 蓄積の後の揺れの標準偏差 x この数
 const float GI_FILTER_LUM_REL = 0.03;       // 同、輝度に対する比の分 (揺れの推定が 0 に近い所で、平らな面の小さな差は均す)
 
@@ -101,10 +100,11 @@ void main() {
      * タップの格子を画素とフレームごとに回す。出力を履歴に戻すので、決まった向きの 3x3 では稀な当たり (空の小さな開口の奥) が
      * 格子の形の四角い塊に広がって見えた。回した格子は時間で均すと丸く広がる
      */
+    // 角度は 2x2 の画素で共有する (隣の画素のタップが近くにまとまり、読みのキャッシュが効く)
 #ifdef GI_FILTER_WIDE
-    float angle = blueNoise(texel).y * HALF_PI;
+    float angle = blueNoise(texel >> 1).y * HALF_PI;
 #else
-    float angle = blueNoise(texel).x * HALF_PI;
+    float angle = blueNoise(texel >> 1).x * HALF_PI;
 #endif
     mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * float(GI_FILTER_STEP);
 
@@ -113,6 +113,10 @@ void main() {
     for (int i = 0; i < 9; i++) {
         if (i == 4) continue;
         ivec2 o = ivec2(i % 3, i / 3) - 1;
+#ifdef GI_FILTER_WIDE
+        // 2 段目は十字の 4 タップ (間隔が倍で読みがばらけて重いので数を半分に。角度は毎フレーム変わり、時間で丸く埋まる)
+        if (o.x != 0 && o.y != 0) continue;
+#endif
         ivec2 p = clamp(texel + ivec2(round(rotation * vec2(o))), ivec2(0), maxTexel);
         vec4 tapInfo = texelFetch(TEX_GI_AUX, p, 0);
         if (tapInfo.r <= 0.0) continue;
@@ -123,9 +127,9 @@ void main() {
          * 許容は中心とタップの大きい方 (両側で同じ重み)。中心の側だけで決めると、稀な明るい当たりの画素は暗い周りを取り込んで
          * 暗くなるのに、揺れの小さい周りの画素はその明るい画素を取り込まず、当たりのエネルギーが消えて暗く偏る
          */
+        // 法線は読まない (帯域が主の重さで、1 タップの読みを 3 -> 2 にした)。直角の面は中心の面からの距離で、角の線の数画素の他は止まる
         float w = (o.x == 0 || o.y == 0 ? 2.0 : 1.0)
             * exp(-abs(dot(q - viewPos, viewNormal)) / planeTol)
-            * pow(saturate(dot(normal, readGeoNormal(p))), GI_FILTER_NORMAL_POWER)
             * exp(-abs(lumG - lumC) / max(lumTol, giFilterLumTolerance(tapInfo, lumG)));
         sum += g * w;
         wsum += w;
