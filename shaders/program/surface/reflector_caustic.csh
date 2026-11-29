@@ -347,12 +347,36 @@ vec3 causticNormal(vec2 t, vec3 n, vec3 u, vec3 v) {
     return normalize(n + u * t.x + v * t.y);
 }
 
+struct CausticPhoton {
+    vec3 q, o, r;
+    vec3 N, U, V, ou, ov, Lu, Lv;
+    vec2 uv, stepUv;
+    vec3 incident;
+    float cosI, cosN, bright;
+    float lampDist, lampRadius, lampNear, discRadius;
+    uint startShape;
+    ivec2 pi;
+    int face, facetFace;
+};
+
+#ifdef REFLECTOR_CAUSTIC_LAMPS
+struct CausticLampRay {
+    vec3 from, to;
+    uint flags;
+    float skipEnd;
+    bool trace;
+};
+#endif
+
 /*
- * 光源 s (0 = 天体、1 から点光源の枠) の、このグループの面の光子を積む。天体と点光源で本文を 1 つにする (呼ぶ所ごとにトレースと積み込みが展開される)
+ * 光源 s (0 = 天体、1 から点光源の枠) の、このグループの面の光子を積む準備。天体と点光源で本文を 1 つにする (呼ぶ所ごとにトレースと積み込みが展開される)
  * 点光源: 光子ごとに光の来る向きが違い、隣の光子もそれぞれの向きで反射させるので、光源からの広がりも足跡に入る。
  * 面の点の照度は光源の減衰と片面の門、面から光源へのトレースの遮り
  */
-void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect rect, float sourceWeight, uint lampGroups, int s
+bool prepareCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect rect, uint lampGroups, int s, out CausticPhoton photon
+#ifdef REFLECTOR_CAUSTIC_LAMPS
+    , inout CausticLampRay ray
+#endif
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     , int lodLevel
 #endif
@@ -364,10 +388,12 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
     LightInstance lamp;
     lamp.posRadius = vec4(0.0);
     lamp.colorSize = vec4(0.0);
-    bool hand = false;
     uint groups = CAUSTIC_GROUPS_PER_SIDE;
+#ifdef REFLECTOR_CAUSTIC_LAMPS
+    bool hand = false;
     // 点光源の遮りを光子ごとに辿るか (面の 5 本が割れた時だけ)
     bool traceLamp = false;
+#endif
     int face = -1;
     if (directional) {
 #ifdef CAUSTIC_EMIT_SUN
@@ -376,7 +402,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
         sunIrr = sun.irradiance * REFLECTOR_SUN_STRENGTH;
         sunSize = sun.angularSize * REFLECTOR_CAUSTIC_SUN_BLUR;
 #endif
-        if (maxOf(sunIrr) <= 0.0) return;
+        if (maxOf(sunIrr) <= 0.0) return false;
     } else {
 #ifdef REFLECTOR_CAUSTIC_LAMPS
         lamp.posRadius = causticLampPos[s - 1];
@@ -385,7 +411,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
         groups = lampGroups;
         face = causticLampFace[s - 1];
         uint vis = causticLampVis[s - 1];
-        if ((vis >> CAUSTIC_LAMP_BLOCKED_SHIFT) == CAUSTIC_LAMP_VIS_ALL) return;
+        if ((vis >> CAUSTIC_LAMP_BLOCKED_SHIFT) == CAUSTIC_LAMP_VIS_ALL) return false;
         traceLamp = (vis & CAUSTIC_LAMP_VIS_ALL) != CAUSTIC_LAMP_VIS_ALL;
 #endif
     }
@@ -405,10 +431,10 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
         groups = (side + 15u) / 16u;
     }
 #endif
-    if (gl_WorkGroupID.x >= groups * groups) return;
+    if (gl_WorkGroupID.x >= groups * groups) return false;
     vec3 center = vec3(cell) + 0.5;
     if (directional) face = causticLitFace(true, lightDir, vec3(0.0), center, rect, shape, id);
-    if (face < 0) return;
+    if (face < 0) return false;
     vec3 N = reflectorFaceNormal(face);
     int axis = reflectorFaceAxis(face);
     if (shape == REFLECTOR_SHAPE_BARS) rect = reflectorRect(id, shape, axis);
@@ -418,9 +444,9 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
     int frontId = BLOCK_AIR;
     if (!causticPane && (facePos == 0.0 || facePos == 1.0)) {
         frontId = reflectorBlockId(front);
-        if (reflectorCausticFullBlock(frontId)) return;
+        if (reflectorCausticFullBlock(frontId)) return false;
 #ifdef REFLECTOR_GLASS_CAUSTIC
-        if (kind == REFLECTOR_KIND_GLASS && isGlassOrIceCube(frontId)) return;
+        if (kind == REFLECTOR_KIND_GLASS && isGlassOrIceCube(frontId)) return false;
 #endif
     }
 
@@ -433,7 +459,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
 #endif
     ivec2 pi = ivec2(gl_WorkGroupID.x % groups, gl_WorkGroupID.x / groups) * 16 + ivec2(gl_LocalInvocationID.xy);
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0 || defined REFLECTOR_GLASS_CAUSTIC
-    if (any(greaterThanEqual(uvec2(pi), uvec2(side)))) return;
+    if (any(greaterThanEqual(uvec2(pi), uvec2(side)))) return false;
 #endif
     float du = 1.0 / float(side);
     vec2 uv = (vec2(pi) + 0.5) * du;
@@ -458,13 +484,13 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
     }
 #endif
     vec3 q = center + faceOffset * N + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
-    if (shape != REFLECTOR_SHAPE_CUBE && shape != REFLECTOR_SHAPE_PLATE && !reflectorFaceMask(id, shape, axis, N[axis], q - vec3(cell), rect)) return;
+    if (shape != REFLECTOR_SHAPE_CUBE && shape != REFLECTOR_SHAPE_PLATE && !reflectorFaceMask(id, shape, axis, N[axis], q - vec3(cell), rect)) return false;
 #ifdef REFLECTOR_GLASS_CAUSTIC
     // 板と接する幅だけ出射しない。残りの面積で光束を再正規化しない
-    if (kind == REFLECTOR_KIND_GLASS && glassContactAt(frontId, front, axis, q)) return;
+    if (kind == REFLECTOR_KIND_GLASS && glassContactAt(frontId, front, axis, q)) return false;
 #endif
     ReflectorFacet f = causticFacet(kind, id, cell, facetFace, uv, U);
-    if (f.bright <= 0.0) return;
+    if (f.bright <= 0.0) return false;
     vec3 n = causticNormal(f.tilt, N, U, V);
     // 隣の光子の線 (足跡)。同じ面の上の u, v に 1 つ先
     vec3 ou = q + U * stepUv.x;
@@ -475,14 +501,14 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
     float lampDist = 0.0;
     if (!directional) {
         lampDist = length(lamp.posRadius.xyz - q);
-        if (lampDist >= lamp.posRadius.w) return;
+        if (lampDist >= lamp.posRadius.w) return false;
         L = normalize(lamp.posRadius.xyz - q);
         Lu = normalize(lamp.posRadius.xyz - ou);
         Lv = normalize(lamp.posRadius.xyz - ov);
     }
     float cosI = dot(n, L);
     float cosN = dot(N, L);
-    if (cosI <= 0.0 || cosN <= 0.0) return;
+    if (cosI <= 0.0 || cosN <= 0.0) return false;
 #if REFLECTOR_CAUSTIC_STRENGTH == 100
     vec3 r = reflect(-L, n);
 #else
@@ -490,7 +516,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
     const float contrast = REFLECTOR_CAUSTIC_STRENGTH / 100.0;
     vec3 r = reflect(-L, causticNormal(f.tilt * contrast, N, U, V));
 #endif
-    if (dot(r, N) <= REFLECTOR_MIN_COS) return;
+    if (dot(r, N) <= REFLECTOR_MIN_COS) return false;
     vec3 o = q + N * reflectorFaceTraceOffset(shape, axis);
     // 入射と出射の両方が板の表側へ進むと分かっている。セル内に残るときにも、その板の箱を引き直さない
     uint startShape = shape == REFLECTOR_SHAPE_PANEL && all(equal(ivec3(floor(o)), cell)) ? TRACE_SKIP_START_SHAPE : 0u;
@@ -506,32 +532,51 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
 #endif
     } else {
         incident = lamp.colorSize.rgb * (lightFalloff(lampDist, lamp.posRadius.w) * lightOneSidedGate(lamp, q) * REFLECTOR_BLOCKLIGHT_STRENGTH);
-        if (maxOf(incident) <= 0.0) return;
+        if (maxOf(incident) <= 0.0) return false;
+#ifdef REFLECTOR_CAUSTIC_LAMPS
         if (traceLamp) {
             float skipEnd;
             uint flags = reflectorLampTraceFlags(lamp, hand, skipEnd) | TRACE_GLASS_EDGE | startShape;
-            incident *= traceVisibilityNear(o, lamp.posRadius.xyz, flags, 0.5, 0.0, skipEnd);
+            ray = CausticLampRay(o, lamp.posRadius.xyz, flags, skipEnd, true);
         }
+#endif
         discRadius = lightSourceSize(lamp) / lampNear;
     }
+    photon = CausticPhoton(q, o, r, N, U, V, ou, ov, Lu, Lv, uv, stepUv, incident, cosI, cosN, f.bright,
+                           lampDist, lamp.posRadius.w, lampNear, discRadius, startShape, pi, face, facetFace);
+    return true;
+}
+
+void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, int s, CausticPhoton p
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+    , int lodLevel
+#endif
+) {
+    vec3 incident = p.incident;
     if (maxOf(incident) <= 0.0) return;
-    vec2 tiltU = causticFacet(kind, id, cell, facetFace, uv + vec2(stepUv.x, 0.0), U).tilt;
-    vec2 tiltV = causticFacet(kind, id, cell, facetFace, uv + vec2(0.0, stepUv.y), U).tilt;
+    vec3 q = p.q, o = p.o, r = p.r, ou = p.ou, ov = p.ov;
+    vec3 U = p.U, V = p.V;
+    vec3 N = p.N;
+    vec2 stepUv = p.stepUv;
+    vec2 tiltU = causticFacet(kind, id, cell, p.facetFace, p.uv + vec2(stepUv.x, 0.0), U).tilt;
+    vec2 tiltV = causticFacet(kind, id, cell, p.facetFace, p.uv + vec2(0.0, stepUv.y), U).tilt;
 #if REFLECTOR_CAUSTIC_STRENGTH != 100
+    const float contrast = REFLECTOR_CAUSTIC_STRENGTH / 100.0;
     tiltU *= contrast;
     tiltV *= contrast;
 #endif
-    vec3 ru = reflect(-Lu, causticNormal(tiltU, N, U, V));
-    vec3 rv = reflect(-Lv, causticNormal(tiltV, N, U, V));
-    vec3 e = reflectorReflectance(kind, id, cell, cosI) * incident * (cosN * stepUv.x * stepUv.y * f.bright * reflectorCausticUnit());
+    vec3 ru = reflect(-p.Lu, causticNormal(tiltU, N, U, V));
+    vec3 rv = reflect(-p.Lv, causticNormal(tiltV, N, U, V));
+    vec3 e = reflectorReflectance(kind, id, cell, p.cosI) * incident * (p.cosN * stepUv.x * stepUv.y * p.bright * reflectorCausticUnit());
     // 点光源は届く距離の残りまで。鏡像の距離 (光源 -> 面 -> 受ける面) が届く距離を越えると平面の経路も 0
-    float maxPath = directional ? REFLECTOR_CAUSTIC_DISTANCE : min(REFLECTOR_CAUSTIC_DISTANCE, lamp.posRadius.w - lampDist);
-    float falloffAtFace = directional ? 1.0 : lightFalloff(lampDist, lamp.posRadius.w);
+    bool directional = s == 0;
+    float maxPath = directional ? REFLECTOR_CAUSTIC_DISTANCE : min(REFLECTOR_CAUSTIC_DISTANCE, p.lampRadius - p.lampDist);
+    float falloffAtFace = directional ? 1.0 : lightFalloff(p.lampDist, p.lampRadius);
     float path = 0.0;
     for (int hop = 0; hop < REFLECTOR_CAUSTIC_HOPS; hop++) {
         vec3 hv, hn, transmit;
         int hb;
-        uint traceFlags = reflectorTraceFlags() | TRACE_GLASS_EDGE | (hop == 0 ? startShape : 0u);
+        uint traceFlags = reflectorTraceFlags() | TRACE_GLASS_EDGE | (hop == 0 ? p.startShape : 0u);
         if (!traceVoxelRayWithVisibility(o, r, maxPath - path, traceFlags, transmit, hv, hn, hb)) return;
         int a = reflectorCausticAxis(hn);
         if (a < 0 || !reflectorCausticFullBlock(hb)) return;
@@ -542,7 +587,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
          * 点光源の光子の広がりは逆二乗 ((D + d) / D)^2 で、平面の経路は鏡像の距離の減衰 lightFalloff(D + d) を使う。
          * 着いた所で比を掛けて、平面の帯と同じ明るさにそろえる (lightFalloff は遠くを持ち上げた形で、逆二乗より緩い)
          */
-        float spread = directional ? 1.0 : lightFalloff(lampDist + path, lamp.posRadius.w) / falloffAtFace * sqr((lampNear + path) / lampNear);
+        float spread = directional ? 1.0 : lightFalloff(p.lampDist + path, p.lampRadius) / falloffAtFace * sqr((p.lampNear + path) / p.lampNear);
         vec3 xu = causticOnPlane(ou, ru, a, hv[a]);
         vec3 xv = causticOnPlane(ov, rv, a, hv[a]);
         float weight = sourceWeight * pathWeight * voxelEdgeFade(hv, REFLECTOR_VOLUME_FADE) * spread;
@@ -552,9 +597,9 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect re
 #if REFLECTOR_CAUSTIC_PHOTONS > 64 || REFLECTOR_CAUSTIC_LOD_LEVELS > 0
         uvec3 worldCell = uvec3(getCameraBlock() - VOXEL_HALF + cell);
         uint sourceSeed = pcgHash(worldCell.x ^ pcgHash(worldCell.y ^ pcgHash(worldCell.z)));
-        photonSeed = pcgHash(sourceSeed ^ (uint(face + 6 * s) << 16u) ^ (uint(pi.y) << 8u) ^ uint(pi.x));
+        photonSeed = pcgHash(sourceSeed ^ (uint(p.face + 6 * s) << 16u) ^ (uint(p.pi.y) << 8u) ^ uint(p.pi.x));
 #endif
-        causticDeposit(hv, hn, a, xu, xv, e * weight, -r, 2.0 * discRadius * path, photonSeed CAUSTIC_BLUR_ARG(kind) CAUSTIC_LOD_ARG);
+        causticDeposit(hv, hn, a, xu, xv, e * weight, -r, 2.0 * p.discRadius * path, photonSeed CAUSTIC_BLUR_ARG(kind) CAUSTIC_LOD_ARG);
         if (hop + 1 == REFLECTOR_CAUSTIC_HOPS) break;
 
         int hitKind = reflectorKind(hb);
@@ -585,8 +630,46 @@ struct CausticSource {
     float blend;
 };
 
+#ifdef REFLECTOR_CAUSTIC_LAMPS
+CausticLampRay prepareCausticLampSample(CausticSource src, int s, int k) {
+    if (s < causticLampCount) {
+        LightInstance lamp;
+        lamp.posRadius = causticLampPos[s];
+        lamp.colorSize = causticLampColor[s];
+        vec3 center = vec3(src.cell) + 0.5;
+        int face = causticLitFace(false, vec3(0.0), lamp.posRadius.xyz, center, src.rect, src.shape, src.id);
+        if (k == 0) {
+            if (face >= 0 && src.shape == REFLECTOR_SHAPE_PANEL && causticPanelLampBlocked(src.cell, src.rect, face, lamp.posRadius.xyz)) face = -1;
+            causticLampFace[s] = face;
+        }
+        // 5 本で抜きや薄板の遮蔽を近似すると、残った細い面の影を誤る
+        if (face >= 0 && src.shape == REFLECTOR_SHAPE_CUBE) {
+            vec3 N = reflectorFaceNormal(face);
+            vec3 U, V;
+            reflectorFaceBasis(reflectorFaceAxis(face), N[reflectorFaceAxis(face)], U, V);
+            vec2 corner = k == 0 ? vec2(0.0) : vec2((k & 1) == 0 ? -1.0 : 1.0, k < 3 ? -1.0 : 1.0) * CAUSTIC_LAMP_VIS_INSET;
+            float faceOffset = 0.5;
+#ifdef REFLECTOR_GLASS_CAUSTIC
+            if (causticPane) {
+                int axis = reflectorFaceAxis(face);
+                GlassPaneFace pane = glassPaneFace(causticPaneConnections, axis, N[axis]);
+                if (U.x + U.z < 0.0) pane.bounds = 1.0 - pane.bounds.yx;
+                corner.x = glassPaneFaceSample(pane, corner.x + 0.5, glassPaneFaceWidth(pane)) - 0.5;
+                faceOffset = GLASS_PANE_HALF_THICKNESS;
+            }
+#endif
+            vec3 p = center + (faceOffset + REFLECTOR_FACE_OFFSET) * N + corner.x * U + corner.y * V;
+            float skipEnd;
+            uint flags = reflectorLampTraceFlags(lamp, ((causticLampHands >> uint(s)) & 1u) != 0u, skipEnd) | TRACE_GLASS_EDGE;
+            return CausticLampRay(p, lamp.posRadius.xyz, flags, skipEnd, true);
+        }
+    }
+    return CausticLampRay(vec3(0.0), vec3(0.0), 0u, 0.0, false);
+}
+#endif
+
 /*
- * 反射体 index を選び、点光源の面と遮りを先に求めて、このグループが積む光子の組の数 (段を混ぜる時は 2 倍) を返す。0 なら積まない
+ * 反射体 index を選び、このグループが積む光子の組の数 (段を混ぜる時は 2 倍) を返す。0 なら積まない
  * 光子の本文 (emitCausticPhoton) は main の 1 本のループの 1 か所だけから呼ぶ (反射体のループの中に光源のループを入れるとリンクが重くなる)
  */
 int prepareCausticSource(uint index, uint nearCount, out CausticSource src) {
@@ -615,48 +698,11 @@ int prepareCausticSource(uint index, uint nearCount, out CausticSource src) {
         lampGroups = (lampSide + 15u) / 16u;
     }
 #endif
-    // 点光源の区画のグループだけが、面と遮りの 5 本を先に求める (グループの番号で決まるので barrier はグループの全員が通る)
+    // 点光源の区画のグループだけが、面の 5 本の判定を集める共有のマスクを初期化する
     if (gl_WorkGroupID.x < lampGroups * lampGroups) {
         sources += causticLampCount;
         uint t = gl_LocalInvocationIndex;
         if (t < uint(CAUSTIC_LAMP_SLOTS)) causticLampVis[t] = 0u;
-        barrier();
-        int s = int(t) / CAUSTIC_LAMP_VIS_SAMPLES;
-        int k = int(t) % CAUSTIC_LAMP_VIS_SAMPLES;
-        if (s < causticLampCount) {
-            LightInstance lamp;
-            lamp.posRadius = causticLampPos[s];
-            lamp.colorSize = causticLampColor[s];
-            vec3 center = vec3(cell) + 0.5;
-            int face = causticLitFace(false, vec3(0.0), lamp.posRadius.xyz, center, rect, shape, id);
-            if (k == 0) {
-                if (face >= 0 && shape == REFLECTOR_SHAPE_PANEL && causticPanelLampBlocked(cell, rect, face, lamp.posRadius.xyz)) face = -1;
-                causticLampFace[s] = face;
-            }
-            // 5 本で抜きや薄板の遮蔽を近似すると、残った細い面の影を誤る
-            if (face >= 0 && shape == REFLECTOR_SHAPE_CUBE) {
-                vec3 N = reflectorFaceNormal(face);
-                vec3 U, V;
-                reflectorFaceBasis(reflectorFaceAxis(face), N[reflectorFaceAxis(face)], U, V);
-                vec2 corner = k == 0 ? vec2(0.0) : vec2((k & 1) == 0 ? -1.0 : 1.0, k < 3 ? -1.0 : 1.0) * CAUSTIC_LAMP_VIS_INSET;
-                float faceOffset = 0.5;
-#ifdef REFLECTOR_GLASS_CAUSTIC
-                if (causticPane) {
-                    int axis = reflectorFaceAxis(face);
-                    GlassPaneFace pane = glassPaneFace(causticPaneConnections, axis, N[axis]);
-                    if (U.x + U.z < 0.0) pane.bounds = 1.0 - pane.bounds.yx;
-                    corner.x = glassPaneFaceSample(pane, corner.x + 0.5, glassPaneFaceWidth(pane)) - 0.5;
-                    faceOffset = GLASS_PANE_HALF_THICKNESS;
-                }
-#endif
-                vec3 p = center + (faceOffset + REFLECTOR_FACE_OFFSET) * N + corner.x * U + corner.y * V;
-                float skipEnd;
-                uint flags = reflectorLampTraceFlags(lamp, ((causticLampHands >> uint(s)) & 1u) != 0u, skipEnd) | TRACE_GLASS_EDGE;
-                vec3 vis = traceVisibilityNear(p, lamp.posRadius.xyz, flags, 0.5, 0.0, skipEnd);
-                if (minOf(vis) >= 1.0) atomicOr(causticLampVis[s], 1u << uint(k));
-                else if (maxOf(vis) <= 0.0) atomicOr(causticLampVis[s], 1u << (CAUSTIC_LAMP_BLOCKED_SHIFT + uint(k)));
-            }
-        }
         barrier();
     }
 #endif
@@ -686,7 +732,7 @@ void main() {
     int entries = 0;
     bool prepared = false;
     // 反射体と光源 (段) を 1 本のループで回す。光源の数は共有メモリの値なのでループは展開されず、本文は 1 つ。
-    // 準備もループの中の 1 か所だけで呼ぶ (2 か所から呼ぶと点光源の遮りのトレースが 2 つリンクされる)
+    // 準備と遮りのトレースも 1 か所だけにし、面の試射と光子で同じトレースを使う
     for (int entry = 0; ; entry++) {
         if (entry >= entries) {
             if (prepared) {
@@ -702,16 +748,49 @@ void main() {
             prepared = true;
             entries = prepareCausticSource(index, nearCount, src);
             entry = -1;
+    #ifdef REFLECTOR_CAUSTIC_LAMPS
+            if (entries > 0 && gl_WorkGroupID.x < src.lampGroups * src.lampGroups) entry = -2;
+    #endif
             continue;
         }
+        int s = entry;
+        float weight = src.sourceWeight;
     #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
         bool coarse = entry >= src.sources;
-        float weight = coarse ? src.blend : 1.0 - src.blend;
-        int s = coarse ? entry - src.sources : entry;
-        emitCausticPhoton(src.cell, src.id, src.kind, src.shape, src.rect, src.sourceWeight * weight, src.lampGroups, s, src.level + int(coarse));
-    #else
-        emitCausticPhoton(src.cell, src.id, src.kind, src.shape, src.rect, src.sourceWeight, src.lampGroups, entry);
+        weight *= coarse ? src.blend : 1.0 - src.blend;
+        s = coarse ? entry - src.sources : entry;
+        int lodLevel = src.level + int(coarse);
     #endif
+        CausticPhoton photon;
+        bool emit = false;
+    #ifdef REFLECTOR_CAUSTIC_LAMPS
+        bool testingFace = entry < 0;
+        int sampleSource = int(gl_LocalInvocationIndex) / CAUSTIC_LAMP_VIS_SAMPLES;
+        int samplePoint = int(gl_LocalInvocationIndex) % CAUSTIC_LAMP_VIS_SAMPLES;
+        CausticLampRay ray = CausticLampRay(vec3(0.0), vec3(0.0), 0u, 0.0, false);
+        if (testingFace) ray = prepareCausticLampSample(src, sampleSource, samplePoint);
+        else
+    #endif
+        emit = prepareCausticPhoton(src.cell, src.id, src.kind, src.shape, src.rect, src.lampGroups, s, photon
+    #ifdef REFLECTOR_CAUSTIC_LAMPS
+            , ray
+    #endif
+            CAUSTIC_LOD_ARG);
+    #ifdef REFLECTOR_CAUSTIC_LAMPS
+        vec3 vis = vec3(1.0);
+        if (ray.trace) vis = traceVisibilityNear(ray.from, ray.to, ray.flags, 0.5, 0.0, ray.skipEnd);
+        if (testingFace) {
+            if (ray.trace) {
+                if (minOf(vis) >= 1.0) atomicOr(causticLampVis[sampleSource], 1u << uint(samplePoint));
+                else if (maxOf(vis) <= 0.0) atomicOr(causticLampVis[sampleSource], 1u << (CAUSTIC_LAMP_BLOCKED_SHIFT + uint(samplePoint)));
+            }
+            // 光子が面の判定を読む前に、全スレッドの試射を終える
+            barrier();
+            continue;
+        }
+        if (ray.trace) photon.incident *= vis;
+    #endif
+        if (emit) emitCausticPhoton(src.cell, src.id, src.kind, weight, s, photon CAUSTIC_LOD_ARG);
     }
 #endif
 }
