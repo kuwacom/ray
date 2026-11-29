@@ -265,26 +265,49 @@ float entityTriHitT(uint index, vec3 ro, vec3 dir, float t0, float t1, bool incl
  * ボクセル空間のレイ ro + dir * t (dir は単位ベクトル) が区間 [t0, t1] でエンティティの三角形に当たるか
  * player: 自分 (current_player) の三角形, others: それ以外のエンティティの三角形
  */
+/*
+ * 領域 -> グループ -> クラスタの入れ子を 1 本のループで辿り (1 回の反復で箱を 1 つ判定する。判定の順は入れ子と同じ)、
+ * クラスタの中の三角形だけをその内側のループにする
+ * 4 重の入れ子のままだと、手持ち光源のループの中で深い入れ子になり、NVIDIA のリンクが本体の数倍に延びた。
+ * 三角形まで 1 本にすると、三角形ごとに状態の分岐が付いて描画が少し遅くなった
+ */
 bool traceEntityTriangles(vec3 ro, vec3 dir, float t0, float t1, bool player, bool others, bool includeGiOnly) {
     if (t1 <= t0) return false;
     vec3 rdInv = sign(dir + 1e-20) / max(abs(dir), vec3(1e-7));
-    for (int region = 0; region < 3; region++) {
-        if (region == 0 ? !player : !others) continue;
-        uint n = min(entityTris.counts[region], entityTriRegionCap(region));
-        if (n == 0u) continue;
-        uint start = entityTriRegionStart(region);
-        uint end = start + n;
-        for (uint g = start / uint(ENTITY_TRI_GROUP); g * uint(ENTITY_TRI_GROUP) < end; g++) {
-            if (!entityTriRayBox(true, g, ro, rdInv, t0, t1)) continue;
-            uint gEnd = min(end, (g + 1u) * uint(ENTITY_TRI_GROUP));
-            for (uint c = g * uint(ENTITY_TRI_GROUP / ENTITY_TRI_CLUSTER); c * uint(ENTITY_TRI_CLUSTER) < gEnd; c++) {
-                if (!entityTriRayBox(false, c, ro, rdInv, t0, t1)) continue;
+    int region = -1;
+    // 今の領域の終わり、次のグループ、今のグループの終わり、次のクラスタ
+    uint end = 0u;
+    uint g = 0u;
+    uint gEnd = 0u;
+    uint c = 0u;
+    while (true) {
+        // 箱の種類はリテラルで渡す (実行時の値にすると両方の表を読む)
+        if (c * uint(ENTITY_TRI_CLUSTER) < gEnd) {
+            if (entityTriRayBox(false, c, ro, rdInv, t0, t1)) {
                 uint cEnd = min(gEnd, (c + 1u) * uint(ENTITY_TRI_CLUSTER));
                 for (uint i = c * uint(ENTITY_TRI_CLUSTER); i < cEnd; i++) {
                     if (entityTriHitT(i, ro, dir, t0, t1, includeGiOnly) >= 0.0) return true;
                 }
             }
+            c++;
+            continue;
         }
+        if (g * uint(ENTITY_TRI_GROUP) < end) {
+            if (entityTriRayBox(true, g, ro, rdInv, t0, t1)) {
+                c = g * uint(ENTITY_TRI_GROUP / ENTITY_TRI_CLUSTER);
+                gEnd = min(end, (g + 1u) * uint(ENTITY_TRI_GROUP));
+            }
+            g++;
+            continue;
+        }
+        region++;
+        if (region >= 3) break;
+        if (region == 0 ? !player : !others) continue;
+        uint n = min(entityTris.counts[region], entityTriRegionCap(region));
+        if (n == 0u) continue;
+        uint start = entityTriRegionStart(region);
+        end = start + n;
+        g = start / uint(ENTITY_TRI_GROUP);
     }
     return false;
 }
