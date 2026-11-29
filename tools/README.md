@@ -28,10 +28,11 @@ uv sync
 |---|---|
 | `gen_wrappers.py` | `shaders/world0`, `world-1`, `world1` のラッパー (ディメンションと本体のマクロを定義して、本体を直接 include するだけ) と、`shaders/shaders.properties` の `program.*.enabled` (`BEGIN GENERATED program enables` と `END GENERATED program enables` の間。ディメンションごとのフォルダ付きの名前で、ASCII のみ)。プログラムと本体の対応は `PROGRAMS` / `BODIES`、設定で止めるプログラムは `DISABLED` の表にあり、追加・削除・変更したときに実行します。`--check` で過不足と本文の一致、生成ブロックの古さ、表のプログラム名と条件の設定名の誤りの確認だけもできます (`validate_shaders.py` も確認します) |
 | `gen_includes.py` | 本体 (`shaders/program/`) の `#include` を、本体と lib の `//@include` の宣言から生成します (本体の `BEGIN GENERATED includes` と `END GENERATED includes` の間)。lib を足したり依存を変えたりしたときに実行します。`--check` で生成が最新かの確認だけもできます |
-| `gen_block_properties.py` | `shaders/block.properties`、`item.properties`、`entity.properties`、ID の定数 `shaders/lib/ids/{block,light,entity}_ids.glsl`、ブロックの平均の色の表 `block_albedo.glsl`、光源の表のデータ `shaders/lib/light/light_table_data.glsl`、光源の面の光り方 `light_mask_data.glsl` (`light_masks.json` から)。光源・エンティティ・ID の定数の表は `id_tables.py`、光源でないブロックの表はこのスクリプトの中にあります。光源の追加は `id_tables.py` の `LIGHTS` に 1 行足すだけです。表に無いブロックは `block_colors.json` の色ごとに 2000 番台の ID にまとめます。`--check` で生成物が最新かの確認だけもできます (`validate_shaders.py` も確認します) |
+| `gen_block_properties.py` | `shaders/block.properties`、`item.properties`、`entity.properties`、ID の定数 `shaders/lib/ids/{block,light,entity,reflector}_ids.glsl`、ブロックの平均の色の表 `block_albedo.glsl`、光源の表 `light_table_data.glsl`、光る面の表 `light_mask_data.glsl`、反射体の模様の表 `reflector_map_data.glsl`。光源・エンティティ・反射体・ID の定数は `id_tables.py`、光源でも反射体でもないブロックの表はこのスクリプトにあります。光源は `LIGHTS`、反射体は `REFLECTORS` に足します。表に無いブロックは `block_colors.json` の色ごとに 2000 番台の ID にまとめます。`--check` で生成物が最新かの確認だけもできます (`validate_shaders.py` も確認します) |
 | `gen_settings.py` | `shaders/lib/settings/bool_refs.glsl` (Iris がブールの設定を認識するための参照) と、`shaders/shaders.properties` の `sliders` (`BEGIN GENERATED sliders` と `END GENERATED sliders` の間。値がすべて数値で 4 個以上の設定がスライダーになり、例外は `gen_settings.py` の `NOT_SLIDER` / `FORCE_SLIDER`)、プロファイルで値の変わる設定の表 (`docs/architecture.md` の `BEGIN GENERATED settings` と `END GENERATED settings` の間)、全設定の一覧 `docs/settings.md`。設定の解析は `validate_shaders.py` と `shader_options.py` もここを使います。設定を追加・削除したときに実行します。`--check` で生成物が最新かの確認だけもできます |
 | `gen_capabilities.py` | `shaders/lib/settings/capabilities.glsl` (ローダーの能力 `CAP_*` と、本体が見る機能 `FX_*` の `#define`。使うファイルが `//@include` で宣言します) と、`shaders/shaders.properties` の `BEGIN GENERATED capabilities` と `END GENERATED capabilities` の間 (`FX_*` で決まる項目。式は展開して書きます)。表は `capabilities.py` にあり、検出は未定義のマクロでは「能力なし」になる式だけで書きます。`--check` で生成物が最新かの確認だけもできます (`validate_shaders.py` も確認します) |
 | `gen_block_colors.py <client.jar>` | `tools/block_colors.json` (ブロックごとの平均の色) と `tools/light_masks.json` (光るブロックの面ごとの光る範囲の四角と 4x4 のマス。測るブロックは `id_tables.py` の `Light.mask`)。Minecraft のクライアント jar のブロックモデルとテクスチャを読むだけで、jar は変更しません (クライアント jar のパスを引数で渡します)。バージョンを上げたときに実行し、続けて `gen_block_properties.py` を実行します。リポジトリに入るのは数値だけです |
+| `gen_reflector_maps.py <client.jar>` | `tools/reflector_maps.json`。`id_tables.py` の `REFLECTORS` が参照するテクスチャから、反射体の面の凹凸と透明な穴を採取します。テクスチャの追加や更新時に実行し、続けて `gen_block_properties.py` を実行します。jar は読み取りだけです |
 | `gen_blue_noise.py` | `shaders/textures/blue_noise.png` |
 | `gen_cloud_noise.py` | `shaders/textures/cloud_*.dat` |
 | `gen_water_waves.py` | `shaders/textures/water_waves.dat` |
@@ -53,6 +54,8 @@ uv sync
 | `image_style.py` | 写真・参考画像のトーン・色・質感・構図を測って CSV と集計にし、コンタクトシートも作ります。下の「画像の画づくりを測る」 |
 
 `tools/lib/` はスクリプト共通の部品です (リポジトリの場所 `paths.py`、sRGB の変換 `color.py`、PNG と .mcmeta の書き出し `textures.py`、生成物の書き込みと `--check` `generated.py`、shaders.properties の読み取りと `#if` の評価 `properties.py`、GLSL の `#if` の評価 `cpp.py`)。スクリプトを足すときは、同じ処理を書き直さずここを使ってください
+
+`tools/lib/game/` は `run_scene.py`・`ab_scene.py`・`rig.py` が共有するゲーム操作と撮影の処理、`tools/lib/rig/` は `rig.py` のジョブの受け付け・割り当て・実行・復元です
 
 ### ゲーム内デバッグ
 
@@ -192,6 +195,8 @@ uv run tools/image_style.py sheet --from-csv <出力フォルダ>/metrics.csv --
 ## ゲーム内で撮影する
 
 Minescript を使うと、ゲームの外から「設定を変える -> シェーダーを再読み込み -> 決まった場所で撮影 -> ログを確認」を繰り返せます
+
+以下はゲームを単独で使うときの直接操作です。共有のゲームは [rig.py](#撮影と検査をジョブで回す) にジョブを出してください
 
 1. Minescript を導入し、`tools/minescript/ray_agent.py` と `ray_steps.py` をゲームディレクトリの `minescript/` にコピーします
 2. ワールドに入り、チャットで `\ray_agent` と打って常駐させます
