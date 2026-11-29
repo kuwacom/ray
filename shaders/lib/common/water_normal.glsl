@@ -324,7 +324,15 @@ const vec2 CAUSTICS_BLUR = vec2(0.05, 0.012);
  * 網目の分散の倍率。網目の線の幅は波のテクスチャの細かさで決まり、実際の線 (太陽の円盤で水深 x 0.007) より数倍太いので、
  * 色ごとの線のずれと線の幅の比を実写 (浅い砂底・プールの線の縁の青と橙、線の幅の 3〜10 割) に合わせて広げる
  */
-const float CAUSTICS_DISPERSION_GAIN = 7.0;
+const float CAUSTICS_DISPERSION_GAIN = 16.0;
+const float CAUSTICS_FLAT_DISPERSION_GAIN = 5.8;
+const float CAUSTICS_FLAT_DISPERSION_CAP_GAIN = 7.0;
+const float CAUSTICS_FLAT_DISPERSION_CAP_SIN = 0.5; // 旧版の昼 (天頂から 30 度) の角度
+const float CAUSTICS_FLAT_DISPERSION_CAP_SIN2 = CAUSTICS_FLAT_DISPERSION_CAP_SIN * CAUSTICS_FLAT_DISPERSION_CAP_SIN;
+const vec3 CAUSTICS_FLAT_DISPERSION_CAP_IOR = WATER_IOR
+    + (WATER_IOR_SPECTRAL - WATER_IOR_SPECTRAL.g) * CAUSTICS_FLAT_DISPERSION_CAP_GAIN;
+const vec3 CAUSTICS_FLAT_DISPERSION_CAP = inversesqrt(CAUSTICS_FLAT_DISPERSION_CAP_IOR * CAUSTICS_FLAT_DISPERSION_CAP_IOR
+    - CAUSTICS_FLAT_DISPERSION_CAP_SIN2) - inversesqrt(WATER_IOR * WATER_IOR - CAUSTICS_FLAT_DISPERSION_CAP_SIN2);
 
 vec2 causticsSlope(vec2 p, WaterSea sea, float t) {
     vec4 sum = vec4(0.0);
@@ -375,7 +383,8 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
     // 受け点へ届く光が出る水面の点 (平らな水面なら p0)
     vec3 np = causticsNormal(causticsSlope(p0, sea, t));
     vec2 hit = causticsHit(p0, np, L, WATER_IOR, vertical);
-    vec2 s = p0 - (hit - causticsHit(p0, vec3(0.0, 1.0, 0.0), L, WATER_IOR, vertical));
+    vec2 hitFlat = causticsHit(p0, vec3(0.0, 1.0, 0.0), L, WATER_IOR, vertical);
+    vec2 s = p0 - (hit - hitFlat);
     float blur = CAUSTICS_BLUR.x + CAUSTICS_BLUR.y * path;
 #if WATER_DISPERSION > 0
     /*
@@ -384,14 +393,28 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
      * 色の縁が出なかった。ずれには平らな水面の分 (太陽が斜めだと網目全体が色ごとに横へずれる) と波の傾きの分の両方が入る
      * (傾きは出どころを探した時の p0 の法線で代える。ずれは線の幅より小さいので、s で引き直すほどの差は出ない)
      * 色と 3 点の二重のループにすると、波の層のループと合わせて三重になり NVIDIA のリンクが 3 割延びたので、9 点を 1 本で回す
+     * 色ごとの着地は、波の傾きと平らな水面の分を別々に広げる。平らな水面の分は昼の縁を残しつつ、低い太陽で網目が
+     * 色ごとに離れて虹色にならないよう、色ごとの水底でのずれを旧版の昼 (天頂から 30 度、倍率 7) の大きさで止める
+     * 波の分も太陽が低いほど水底で 1 / cos^2 (水の中の光の角) に伸びるので、倍率の上乗せに cos^2 を掛けて伸びは実際の大きさにする
      */
-    vec3 ior = WATER_IOR + WATER_IOR_DISPERSION * CAUSTICS_DISPERSION_GAIN;
+    float sinTheta2 = 1.0 - L.y * L.y;
+    float cosT2 = 1.0 - sinTheta2 / (WATER_IOR * WATER_IOR);
+    float waveGain = 1.0 + (CAUSTICS_DISPERSION_GAIN * max(WATER_DISPERSION / 100.0, 1.0) - 1.0) * cosT2;
+    vec3 ior = WATER_IOR + WATER_IOR_DISPERSION_REAL * waveGain;
+    const vec3 iorFlat = WATER_IOR + WATER_IOR_DISPERSION * CAUSTICS_FLAT_DISPERSION_GAIN;
+    float greenSlope = inversesqrt(WATER_IOR * WATER_IOR - sinTheta2);
+    vec3 flatSlopeDelta = inversesqrt(iorFlat * iorFlat - sinTheta2) - greenSlope;
+    // ずれは L.xz の長さにも比例するので、上限を掛ける前にその長さの分を割り戻す
+    vec3 flatCap = CAUSTICS_FLAT_DISPERSION_CAP * (CAUSTICS_FLAT_DISPERSION_CAP_SIN / max(length(L.xz), CAUSTICS_FLAT_DISPERSION_CAP_SIN));
+    vec3 flatSlope = greenSlope + clamp(flatSlopeDelta, min(flatCap, 0.0), max(flatCap, 0.0));
     vec3 ratio;
     vec2 h0, a;
     for (int i = 0; i < 9; i++) {
         int c = i / 3;
         int k = i - 3 * c;
-        vec2 p = s - (causticsHit(p0, np, L, ior[c], vertical) - hit) + CAUSTICS_EPS * vec2(k == 1, k == 2);
+        // 波の計算に含まれる平らな水面の分を、別に決めた着地に差し替える
+        vec2 flatFix = L.xz * vertical * (inversesqrt(ior[c] * ior[c] - sinTheta2) - flatSlope[c]);
+        vec2 p = s - (causticsHit(p0, np, L, ior[c], vertical) + flatFix - hit) + CAUSTICS_EPS * vec2(k == 1, k == 2);
         vec2 h = causticsHit(p, causticsNormal(causticsSlope(p, sea, t)), L, ior[c], vertical);
         if (k == 0) h0 = h;
         else if (k == 1) a = h - h0;

@@ -28,6 +28,13 @@ const vec3 WATER_IOR_SPECTRAL = vec3(1.3311, 1.3345, 1.3430);
  * 関数にしない: 使わない関数でも、素の本文に 1 つ足すだけで composite2 のリンクが 2 倍に延びた (Iris の印字は消すが、検査の本文は消さない)
  */
 const vec3 WATER_IOR_DISPERSION = (WATER_IOR_SPECTRAL - WATER_IOR_SPECTRAL.g) * (WATER_DISPERSION / 100.0);
+/*
+ * 赤・緑・青の画素が受ける波長の帯の重心 (610 nm, 546 nm, 460 nm) の屈折率。実際の大きさの色ずれに使う
+ * 帯の両端の波長で 1 つずつ描くと、連続したスペクトルなら帯の中で薄く広がる色が、色ごとにくっきり離れた写しになる
+ */
+const vec3 WATER_IOR_CHANNEL = vec3(1.3324, 1.3345, 1.3390);
+// 実際の幅を超えない分散 (倍率を掛ける前の波の傾きや、視線の角度で決まる色ずれに使う。100% より上は実際の幅で止める)
+const vec3 WATER_IOR_DISPERSION_REAL = (WATER_IOR_CHANNEL - WATER_IOR_CHANNEL.g) * min(WATER_DISPERSION / 100.0, 1.0);
 const float WATER_GRAVITY = 9.81;
 // 横向きの面 (滝・流れの側面) には海のスペクトルを貼らず、側面専用の落ちる水の乱れ (waterFallNormal) を使う
 
