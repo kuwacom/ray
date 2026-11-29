@@ -154,7 +154,10 @@ void clearGlassTiles() {
 
 void main() {
     uint i = gl_GlobalInvocationID.x;
-#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+#if RAY_REFLECTION_VOXEL_TEXTURE > 0
+    // 反射の窓 (最大 78 万面) はスレッドの数より多いので飛ばしながら消す
+    for (uint k = i; k < uint(WATER_FACE_COUNT); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) waterVoxelFace.faces[k] = uvec4(0u);
+#elif RAY_VOXEL_FACE_TABLE
     if (i < uint(WATER_FACE_COUNT)) waterVoxelFace.faces[i] = uvec4(0u);
 #endif
     if (i < uint(LIGHT_BINS_ALLOC)) {

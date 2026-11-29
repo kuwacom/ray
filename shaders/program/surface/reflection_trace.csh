@@ -12,6 +12,8 @@
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_REFLECTION
 #define TRACE_EMISSIVE_REFLECTION
+// 画面外のボクセルの当たりの模様 (lib/surface/water_voxel_face.glsl、REFLECTION_VOXEL_TEXTURE)
+#define REFLECTION_VOXEL_FACE_READ
 // ボクセル補完では空気の小区画まで探さない。反射の本文に水中の光源形状の探索を展開すると NVIDIA の打ち切りを越える
 #define WATER_LAMP_REFLECTION_HIT_LITE
 //@include "/lib/common/common.glsl"
@@ -128,6 +130,8 @@
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/surface/surface_lights.glsl"
+#include "/lib/buffers/surface_scratch.glsl"
+#include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/common/joint_bilateral.glsl"
 #include "/lib/surface/reflection.glsl"
@@ -157,6 +161,8 @@ const float REFLECTION_ALPHA_MIN = 0.12;     // 最も粗い面の時間蓄積�
  * (0.3-0.4) では半分の解像度の砂目が残った
  */
 const float WATER_REFLECTION_ALPHA = 0.12;
+// 反射の向きの広がり (ラジアン) と GGX の α の比。反射の向きは法線の傾きの 2 倍振れる
+const float REFLECT_FACE_SPREAD_PER_ALPHA = 2.0;
 #if REFLECTIONS == 1 || RAY_BLOCK_REFLECTIONS == 1
     const float SSR_ROUGHNESS_LIMIT = 0.3;   // SSR のみの設定では粗い面は空のフォールバックで済ませる
 #else
@@ -237,6 +243,13 @@ void main() {
         R.y = abs(R.y);
         skyDir = waterRoughReflectDir(R, waterReflectLiftVar(waterSlopeVar, waterRough));
     }
+#if RAY_REFLECTION_VOXEL_TEXTURE > 0
+    /*
+     * 散らした向きの広がりで、ボクセルの当たりの模様のミップを上げる。水面の画素より細かい波の傾きは、散らしの設定
+     * (湖・川は既定 0 で鏡) を通した粗さの分だけ入る (傾きをそのまま足すと湖の映り込みが平均の色まで均された)
+     */
+    if (s.perceptualRoughness >= MIRROR_ROUGHNESS) reflectionFaceSpread = REFLECT_FACE_SPREAD_PER_ALPHA * sqr(s.perceptualRoughness);
+#endif
     /*
      * テクスチャ法線 (特に自動生成法線) の反射と VNDF のサンプルは幾何面の下を向くことがある。そのまま辿ると SSR は
      * 始点のすぐ先の自分の面に、ボクセルは隣の床ブロックに当たり、少しずれた自分のテクスチャを映して

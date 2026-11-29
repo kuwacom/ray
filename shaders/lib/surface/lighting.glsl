@@ -43,6 +43,7 @@
 //@include "/lib/surface/sun_shadow.glsl"
 //@include "/lib/surface/surface_lights.glsl"
 //@include "/lib/surface/visible_emission.glsl"
+//@include "/lib/surface/water_voxel_face.glsl"
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/buffers/slots.glsl"
@@ -698,6 +699,17 @@ float emissiveScreenImageGain(ivec2 texel, float gain, float hitDist, bool place
     return 1.0;
 }
 
+#if defined REFLECTION_VOXEL_FACE_READ && RAY_REFLECTION_VOXEL_TEXTURE > 0
+// 反射は半分の解像度なので画素 2 つ分、かすめる面で足跡が無限に伸びないよう cos の下限
+const float REFLECTION_FACE_FOOTPRINT_SCALE = 2.0;
+const float REFLECTION_FACE_MIN_COS = 0.05;
+/*
+ * 粗い反射 (VNDF の 1 本と時間の蓄積) のローブの広がり (当たりまでの 1 ブロックあたり)。呼び出し側が反射ごとに入れる
+ * 細かいミップのまま読むと、フレームごとに散る向きで模様の 1 テクセルを拾い、蓄積しきれない砂目が水面に残った
+ */
+float reflectionFaceSpread = 0.0;
+#endif
+
 vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm, bool useSceneColor
 #if defined TRACE_EMISSIVE_REFLECTION && RAY_HAS_VOXEL_ONLY_REFLECTIONS
         , bool voxelOnly
@@ -810,12 +822,33 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     }
     // useSceneColor = false は GI (多重反射込み)、true は反射
     if (useSceneColor) {
+#if defined REFLECTION_VOXEL_FACE_READ && RAY_REFLECTION_VOXEL_TEXTURE > 0
+        /*
+         * 近くの単位面は、影パスが記録したアトラスの UV で当たりの点の模様を読み、その面のスカイライトで照らす
+         * 足跡は鏡に映った経路の長さ (カメラ -> 反射面 -> 当たり) で、反射の半分の解像度の画素の大きさ
+         * 画面から借りる処理 (shadeSecondaryHitBorrowing) は展開しない。両方を入れると反射の compute が NVIDIA の最適化の
+         * 打ち切りを越え、数 ms 遅くなった (窓の外の当たりは面の平均の色)
+         */
+        float hitLen = distance(hitVoxel, originVoxel);
+        float footprint = (REFLECTION_FACE_FOOTPRINT_SCALE * (length(originPlayer) + hitLen)
+            * maxOf(texelSize() / vec2(gbufferProjection[0][0], gbufferProjection[1][1])) + reflectionFaceSpread * hitLen)
+            / max(dot(-dir, hitNormal), REFLECTION_FACE_MIN_COS);
+        vec4 pattern;
+        float faceSky;
+        if (readVoxelFacePattern(hitCell, hitVoxel, hitNormal, footprint, pattern, faceSky)) {
+            // 葉などの抜けたテクセルは面の平均の色のまま (レイは葉のセルを固体として止まる)
+            albedo = mix(albedo, min(albedo * pattern.rgb, 1.0), pattern.a);
+            skyLm = faceSky;
+        }
+        vec3 unitE = shadeSecondaryHit(hitPlayer, hitNormal, vec3(1.0), skyLm, false);
+#else
         // 借りる処理と代わりのアルベドの照明で、ヒット点の照明 (重い) を共有する
         vec3 unitE, borrowed;
 #if defined TRACE_EMISSIVE_REFLECTION && RAY_HAS_VOXEL_ONLY_REFLECTIONS
         if (shadeSecondaryHitBorrowing(hitPlayer, hitNormal, hitBlock, skyLm, unitE, borrowed, voxelOnly)) return vec4(borrowed, 1.0);
 #else
         if (shadeSecondaryHitBorrowing(hitPlayer, hitNormal, hitBlock, skyLm, unitE, borrowed)) return vec4(borrowed, 1.0);
+#endif
 #endif
         // 画面内は照明済みの色を返したので、ここで残る発光は溶岩だけ。GI 用の登録光源の除外を展開する必要はない
         return vec4(shadeSecondaryHitReflectedFrom(unitE, hitPlayer, hitNormal, albedo, screenTexel)
