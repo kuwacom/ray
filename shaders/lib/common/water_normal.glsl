@@ -291,19 +291,23 @@ vec3 waterParallax(WaterSea sea, WaterLod lod, vec3 worldPos, vec3 viewDir) {
  * 水底のコースティクス (集光率)。receiverWorld: 受け面のワールド座標, depth: 光の方向に測った水面までの距離, L: 光源方向,
  * Lw: 平らな水面で屈折した光の向き, waterDepth: 鉛直の水深
  * 水面の 3 点で屈折した光が水底でどれだけ広がるか (面積比 J) の逆数。平らな水面なら厳密に 1
- * 光芒・二次の当たりの安い版 (waterCaustics) は、受け点の真上の水面の 3 点の J をそのまま受け点に置く (最小の層を除く 3 層)
+ * 光芒・二次の当たりの安い版 (waterCaustics) は、受け点に対応する平水面の 3 点の J をそのまま受け点に置く。光芒では最小の層を除く
  * 詳しい版 (waterCausticsDetailed、色ごと) は WATER_CAUSTICS_DETAILED を書いたプログラム (deferred30) だけに入れる。光芒・反射の当たり・
  * 水面の照り返しの影のパスまで詳しい版の本文を持つと、composite と composite1 が NVIDIA の最適化の打ち切りを越えた。
  * 安い版は色ごとにしない (戻り値を vec3 にして引数を足すだけで、composite2 のリンクが 2 倍に延びた)
  */
 const float CAUSTICS_EPS = 0.06;
 const float CAUSTICS_MAX = 5.0;
+const float CAUSTICS_FINE_DEPTH = 0.6;
+const float CAUSTICS_FOCUS = 1.6;
+// 層を消す画素の大きさ (層の波長に対する割合)
+const vec2 CAUSTICS_LOD = vec2(0.03, 0.12);
 
 #ifdef WATER_CAUSTICS_DETAILED
 /*
  * 詳しい版: 受け点へ届く光の出どころ (水面の点) を 1 回の不動点の反復で探してから J を測る。真上の点の J を受け点に置くと
  * 曲がりの大きい所がそのまま明るい斑になるだけで、実写の細く鋭い線の網目にならない (光が寄った先に明るさを置くと線に縮む)
- * footprint: 受け面の画素の大きさ (ブロック。網目の線が画素より細くなる層を消す)
+ * footprint: 受け面の画素の大きさ (ブロック。網目の線が画素より細かくなる層を消す)
  */
 const float CAUSTICS_DETAILED_MAX = 12.0;
 /*
@@ -311,15 +315,13 @@ const float CAUSTICS_DETAILED_MAX = 12.0;
  * レンズの焦点) 前後で線が最も鋭くなり、それより深いといくつもの線が重なって細かく乱れる。乱れた網目は実写では太陽の円盤と水の散乱で
  * ならされて見えないので、深さに合わせて層の傾きを弱める (浅い水底は短い波の細かい網目、深い水底は長い波の大きな網目になる)
  */
-const float CAUSTICS_LAYER_DEPTH[WATER_LAYERS] = float[](2.0, 2.0, 2.0, 2.0, 0.6);
-const float CAUSTICS_FOCUS = 1.6;
-// 層を消す画素の大きさ (層の波長に対する割合)
-const vec2 CAUSTICS_LOD = vec2(0.03, 0.12);
+const float CAUSTICS_LAYER_DEPTH[WATER_LAYERS] = float[](2.0, 2.0, 2.0, 2.0, CAUSTICS_FINE_DEPTH);
 /*
  * 1/J の頭打ち (無次元)。網目の線の幅は太陽の円盤 (水の中で 0.4 度) で水深に比例して広がり、線の明るさの山はその分低くなる
  * x: 浅い所の下限 (画素の中の平均と露光の間の揺れ), y: 光の道のり 1 ブロックあたりの増え
  */
 const vec2 CAUSTICS_BLUR = vec2(0.05, 0.012);
+
 /*
  * 網目の分散の倍率。網目の線の幅は波のテクスチャの細かさで決まり、実際の線 (太陽の円盤で水深 x 0.007) より数倍太いので、
  * 色ごとの線のずれと線の幅の比を実写 (浅い砂底・プールの線の縁の青と橙、線の幅の 3〜10 割) に合わせて広げる
@@ -436,7 +438,7 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
 }
 #endif
 
-float waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, float waterDepth) {
+float waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, float waterDepth, float footprint) {
 #if defined WATER_CAUSTICS && defined WATER_WAVES && WATER_CAUSTICS_STRENGTH != 0
     if (L.y <= 0.05) return 1.0;
     WaterSea sea = waterSeaState(1.0);
@@ -451,10 +453,24 @@ float waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, float wate
     vec2 p0 = receiverWorld.xz + L.xz / L.y * depth;
     float path = depth;
 #endif
+#ifdef WATER_CAUSTICS_SECONDARY
+    // 二次ヒットも浅い網目を拾うが、光芒と面自身の影は従来の読み取り数のままにする
+    int lastLayer = WATER_LAYERS - 1;
+    if (footprint > 0.0) {
+        float lambda = waterLayerTile(WATER_LAYERS - 1) / WATER_BAND_CENTER;
+        float amp = sea.amp[WATER_LAYERS - 1];
+        float focus = lambda * (CAUSTICS_FINE_DEPTH / CAUSTICS_FOCUS);
+        float resolved = 1.0 - smoothstep(CAUSTICS_LOD.x, CAUSTICS_LOD.y, footprint / lambda);
+        sea.amp[WATER_LAYERS - 1] = amp * resolved / (1.0 + sqr(path * amp * (WATER_CAUSTICS_STRENGTH / 100.0) / focus));
+        lastLayer = WATER_LAYERS;
+    }
+#else
+    const int lastLayer = WATER_LAYERS - 1;
+#endif
     vec2 hit[3];
     for (int i = 0; i < 3; i++) {
         vec2 p = p0 + (i == 1 ? vec2(CAUSTICS_EPS, 0.0) : (i == 2 ? vec2(0.0, CAUSTICS_EPS) : vec2(0.0)));
-        vec2 g = waterChoppy(waterWaveSum(sea, p, 1, WATER_LAYERS - 1, 0.0)).yz;
+        vec2 g = waterChoppy(waterWaveSum(sea, p, 1, lastLayer, 0.0)).yz;
 #if WATER_CAUSTICS_STRENGTH != 100
         g *= WATER_CAUSTICS_STRENGTH / 100.0;
 #endif

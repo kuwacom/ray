@@ -19,6 +19,7 @@
 #define IMG_GI_RAW
 #define IMG_BLOCKLIGHT_RAW
 #define WATER_VOXEL_FACE_READ
+#define WATER_CAUSTICS_SECONDARY
 #define SSBO_SPARK_SCREEN
 //@include "/lib/common/common.glsl"
 //@include "/lib/surface/surface.glsl"
@@ -322,6 +323,8 @@ void main() {
     vec3 behind = vec3(0.0);
     float behindExcess = 0.0;  // 屈折の先の白飛び分の輝度 (ボクセルで辿った水底は持たない)
     bool refrDone = false;  // 方式 D で屈折先の色と経路長が決まった
+    bool shadeVoxel = false;
+    WaterRefractHit voxelHit;
     bool skyDirect = false;  // 水中から見上げた窓で、屈折先を画面の写しでなく屈折した向きの空で描く
     // 奥の半透明の層 (TEX_WATER_BEHIND) を読む位置と重み。ボクセルで辿った屈折先は画面の外なので、画面の像の重みの分だけ
     vec2 behindUv = texcoord;
@@ -375,13 +378,12 @@ void main() {
                 }
             }
             float wS = sValid ? waterRefractScreenWeight(sUv) : 0.0;
-            vec3 vColor;
             float vPath, vExcess;
-            int vStatus = wS < 1.0 ? waterRefractVoxel(surfPlayer, refrDir, floorPlayer, d1, lmT.y, vColor, vPath, vExcess) : WATER_VOXEL_OUTSIDE;
+            int vStatus = wS < 1.0 ? waterRefractVoxel(surfPlayer, refrDir, voxelHit, vPath, vExcess) : WATER_VOXEL_OUTSIDE;
             // 両方不明で窓内のときの着地は変えず、有限の床だけは未知の距離で吸収しない
             if (vStatus == WATER_VOXEL_HIT || (vStatus == WATER_VOXEL_MISS && !sValid)) {
                 // ボクセルの枝で同じ交点の画面色まで決めるので、異なる深さの色と距離は混ぜない
-                behind = vColor;
+                shadeVoxel = vStatus == WATER_VOXEL_HIT;
                 behindExcess = vExcess;
                 pathLen = vPath;
                 behindUv = sUv;
@@ -490,6 +492,61 @@ void main() {
         behindUv = refrUv;
         screenUv = refrUv;
     }
+#ifdef WATER_SELF_REFRACTION
+    /*
+     * 水に入った自分 (lib/surface/water_self.glsl): 屈折した視線を、影のパスで毎フレーム持っている自分の三角形に当てる
+     * 自分の水の中の画素は gbuffers_entities_translucent が捨てるので、ここで水底の代わりに描く。色は三角形ごとの平均のアルベドを
+     * 当たった点で照らしたもの (水の中の太陽の影・コースティクス・空)。体を描かない一人称では当てない
+     * カメラが水の中の時は、水面の上へ屈折した視線を水面より上の体 (半透明の層が捨てた所) に当てる。全反射の画素は
+     * 反射した視線を水の中の体に当て、鏡面の映り込み (STORE_SURFACE_MIRROR) に重ねる (画面の像に体が無く、SSR では映らない)
+     */
+    #if REFLECTIONS > 0 && REFLECTIONS != 4
+    bool selfMirror = below && !refracts;
+    #else
+    const bool selfMirror = false;
+    #endif
+    vec3 selfAlbedo = vec3(0.0);
+    vec3 selfColor = vec3(0.0);
+    float selfT = -1.0;
+    if ((refracts || selfMirror) && !firstPersonCamera) {
+        vec3 selfDir = selfMirror ? reflect(-V, N) : refrDir;
+        vec3 eye = getEyePlayerPos();
+        vec3 boxT0 = (eye + WATER_SELF_BOX_LO - surfPlayer) / selfDir;
+        vec3 boxT1 = (eye + WATER_SELF_BOX_HI - surfPlayer) / selfDir;
+        float reach = selfMirror ? WATER_SELF_TRACE_MAX : min(pathLen, WATER_SELF_TRACE_MAX);
+        if (max(maxOf(min(boxT0, boxT1)), 0.0) <= min(minOf(max(boxT0, boxT1)), reach)) {
+            float tHit;
+            uint tri = traceEntityTrianglesClosest(playerToVoxel(surfPlayer), selfDir, 0.0, reach, 0, tHit);
+            vec3 hitPlayer = surfPlayer + selfDir * tHit;
+            /*
+             * 半透明の層が捨てた所だけ描く (同じ判定。捨てずに残した体と二重にならない)
+             * 全反射は水面から下へ戻った視線なので、当たるのは水の中の体だけ (判定は要らない)
+             */
+            bool drawn = selfMirror || (below ? waterSelfHeight(hitPlayer) > 0.0 : waterSelfDepth(hitPlayer) > 0.0);
+            if (tri != ENTITY_TRI_NONE && drawn) {
+                vec3 n = entityTriNormal(tri);
+                vec3 hitNormal = dot(n, selfDir) > 0.0 ? -n : n;
+                voxelHit = WaterRefractHit(hitPlayer, hitNormal, vec3(0.0), ivec3(0), BLOCK_AIR, vec3(0.0), 0.0);
+                selfAlbedo = entityTriAlbedo(tri);
+                selfT = tHit;
+            }
+        }
+    }
+    bool selfHit = selfT >= 0.0;
+#else
+    const bool selfHit = false;
+    const vec3 selfAlbedo = vec3(0.0);
+#endif
+#if (WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2) || defined WATER_SELF_REFRACTION
+    if (shadeVoxel || selfHit) {
+        vec3 hitColor = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lmT.y, selfHit, selfAlbedo);
+    #ifdef WATER_SELF_REFRACTION
+        if (selfHit) selfColor = hitColor;
+        else
+    #endif
+        behind = hitColor;
+    }
+#endif
 #if defined WATER_CHROMATIC_ABERRATION && WATER_REFRACTION >= 1
     /*
      * 水の色収差: 青は赤より強く曲がるので、屈折先の像が色ごとにずれる。平らな水面で曲がる分 (水底が浅く見える分) のずれは
@@ -552,42 +609,6 @@ void main() {
     vec4 behindRefr = behindW > 0.0 ? texture(TEX_WATER_BEHIND, behindUv) * behindW : vec4(0.0);
     outTranslucent = refractBehindLayer(translucent, texelFetch(TEX_WATER_BEHIND, texel, 0), behindRefr);
 #ifdef WATER_SELF_REFRACTION
-    /*
-     * 水に入った自分 (lib/surface/water_self.glsl): 屈折した視線を、影のパスで毎フレーム持っている自分の三角形に当てる
-     * 自分の水の中の画素は gbuffers_entities_translucent が捨てるので、ここで水底の代わりに描く。色は三角形ごとの平均のアルベドを
-     * 当たった点で照らしたもの (水の中の太陽の影・コースティクス・空)。体を描かない一人称では当てない
-     * カメラが水の中の時は、水面の上へ屈折した視線を水面より上の体 (半透明の層が捨てた所) に当てる。全反射の画素は
-     * 反射した視線を水の中の体に当て、鏡面の映り込み (STORE_SURFACE_MIRROR) に重ねる (画面の像に体が無く、SSR では映らない)
-     */
-    #if REFLECTIONS > 0 && REFLECTIONS != 4
-    bool selfMirror = below && !refracts;
-    #else
-    const bool selfMirror = false;
-    #endif
-    vec3 selfColor = vec3(0.0);
-    float selfT = -1.0;
-    if ((refracts || selfMirror) && !firstPersonCamera) {
-        vec3 selfDir = selfMirror ? reflect(-V, N) : refrDir;
-        vec3 eye = getEyePlayerPos();
-        vec3 boxT0 = (eye + WATER_SELF_BOX_LO - surfPlayer) / selfDir;
-        vec3 boxT1 = (eye + WATER_SELF_BOX_HI - surfPlayer) / selfDir;
-        float reach = selfMirror ? WATER_SELF_TRACE_MAX : min(pathLen, WATER_SELF_TRACE_MAX);
-        if (max(maxOf(min(boxT0, boxT1)), 0.0) <= min(minOf(max(boxT0, boxT1)), reach)) {
-            float tHit;
-            uint tri = traceEntityTrianglesClosest(playerToVoxel(surfPlayer), selfDir, 0.0, reach, 0, tHit);
-            vec3 hitPlayer = surfPlayer + selfDir * tHit;
-            /*
-             * 半透明の層が捨てた所だけ描く (同じ判定。捨てずに残した体と二重にならない)
-             * 全反射は水面から下へ戻った視線なので、当たるのは水の中の体だけ (判定は要らない)
-             */
-            bool drawn = selfMirror || (below ? waterSelfHeight(hitPlayer) > 0.0 : waterSelfDepth(hitPlayer) > 0.0);
-            if (tri != ENTITY_TRI_NONE && drawn) {
-                vec3 n = entityTriNormal(tri);
-                selfColor = shadeSecondaryHit(hitPlayer, dot(n, selfDir) > 0.0 ? -n : n, entityTriAlbedo(tri), lmT.y);
-                selfT = tHit;
-            }
-        }
-    }
     if (selfT >= 0.0 && !selfMirror) {
         behind = selfColor;
         behindExcess = 0.0;

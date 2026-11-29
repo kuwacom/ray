@@ -75,7 +75,7 @@ vec3 vlShadowAt(vec3 playerPos, vec3 s, bool attenuateWater, float depth, out bo
     if (!inside) return vec3(1.0);
     #ifdef VL_COLORED_SHADOWS
         float waterDepth;
-        return sampleShadowVolumeScreen(playerPos, s, true, attenuateWater, depth, waterDepth);
+        return sampleShadowVolumeScreen(playerPos, s, true, attenuateWater, depth, 0.0, waterDepth);
     #else
         return vec3(step(s.z, texture(shadowtex1, s.xy).r));
     #endif

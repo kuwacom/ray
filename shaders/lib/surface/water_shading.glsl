@@ -105,7 +105,18 @@ vec2 softClampRefractUv(vec2 uv, vec2 tuv) {
     return uv + sign(d) * room * tanh(abs(d) / room);
 }
 
-#if WATER_REFRACTION_MODE == 2 && defined WATER_VOXEL_FACE_READ
+#ifdef WATER_VOXEL_FACE_READ
+struct WaterRefractHit {
+    vec3 player;
+    vec3 normal;
+    vec3 voxel;
+    ivec3 cell;
+    int block;
+    vec3 screenColor;
+    float screenWeight;
+};
+
+#if WATER_REFRACTION_MODE == 2
 const int WATER_VOXEL_OUTSIDE = -1;
 const int WATER_VOXEL_MISS = 0;
 const int WATER_VOXEL_HIT = 1;
@@ -153,9 +164,7 @@ bool waterRefractScreenHit(vec3 hitPlayer, vec3 hitNormal, ivec3 hitCell, int hi
  * (まっすぐ見た水底の像そのものを使うと、屈折先が画面に無い所が屈折していない像になる)
  * 窓内の無ヒットでも水の深さは分からないので、有限深度の画面ヒットと混ぜない
  */
-int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, float skyLm,
-                      out vec3 color, out float pathLen, out float excess) {
-    color = vec3(0.0);
+int waterRefractVoxel(vec3 surfPlayer, vec3 dir, out WaterRefractHit hit, out float pathLen, out float excess) {
     pathLen = WATER_SKY_PATH;
     excess = 0.0;
     // 水面のすぐ下 (水のセル) から辿る。traceVoxelRay は始点セルの部分形状だけを判定する
@@ -180,17 +189,23 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
         wS = waterRefractScreenWeight(hitUv);
         excess = behindSparkle(s) * wS;
     }
-    if (wS >= 1.0) {
-        color = screenColor;
-        return WATER_VOXEL_HIT;
-    }
+    hit = WaterRefractHit(hitPlayer, hitNormal, hitVoxel, hitCell, hitBlock, screenColor, wS);
+    return WATER_VOXEL_HIT;
+}
+#endif
 
+#if (WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2) || defined WATER_SELF_REFRACTION
+// 地形と水に入った自分は同じ照明を使い、重い影・網目の本文を別々に展開しない
+vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
+                          bool self, vec3 selfAlbedo) {
+#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+    if (!self && hit.screenWeight >= 1.0) return hit.screenColor;
     // 画面外でも屈折先の面で着色する。画面上の別セルから模様や照度を借りると、目印の色も置き換わる
-    float footprint = 2.0 * length(hitPlayer) * maxOf(texelSize() / vec2(gbufferProjection[0][0], gbufferProjection[1][1]))
-        / max(dot(-dir, hitNormal), 0.05);
+    float footprint = 2.0 * length(hit.player) * maxOf(texelSize() / vec2(gbufferProjection[0][0], gbufferProjection[1][1]))
+        / max(dot(-dir, hit.normal), 0.05);
     vec3 hitAlbedo;
     float hitSky;
-    bool textured = readWaterVoxelFace(hitCell, hitVoxel, hitNormal, footprint, hitBlock, hitAlbedo, hitSky);
+    bool textured = !self && readWaterVoxelFace(hit.cell, hit.voxel, hit.normal, footprint, hit.block, hitAlbedo, hitSky);
 
     /*
      * 水底の点はコースティクス (1 点に波テクスチャ 9 回) が照明の費用の大半を占め、画面の外を指す近景の下端と遠景の帯の
@@ -205,17 +220,17 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
     vec3 q;
     ivec2 qt;
     // 未登録のブロックはすべて BLOCK_SOLID なので、ID だけでは同じ模様か分からない
-    bool found = !textured && hitBlock != BLOCK_SOLID && findVoxelBorrowPoint(hitPlayer, hitNormal, hitBlock, true, q, qt);
-    bool wantFloor = !textured && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
+    bool found = !self && !textured && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, true, q, qt);
+    bool wantFloor = !self && !textured && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
     vec3 voxelColor = vec3(0.0);
     vec3 Efloor = vec3(0.0);
     vec3 Ehit = vec3(0.0);
     bool hasRef = false;
     for (int i = found ? 0 : 2; i < (wantFloor ? 4 : 3); i++) {
-        vec3 P = i == 1 ? q : hitPlayer;
-        vec3 N = hitNormal;
+        vec3 P = i == 1 ? q : hit.player;
+        vec3 N = hit.normal;
         float sky = textured ? hitSky : skyLm;
-        int block = hitBlock;
+        int block = self ? BLOCK_AIR : hit.block;
         if (i == 3) {
             GBufferData g = readGBuffer(ivec2(gl_FragCoord.xy));
             P = floorPlayer;
@@ -227,6 +242,7 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
         }
         // 水底の基準 (3) は 5 タップの平均でコースティクスの模様がならされているので、基準の側もコースティクス抜きで照らす
         vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2);
+        if (self) return E * selfAlbedo;
         if (i == 0) {
             Ehit = E;
         } else if (i == 1) {
@@ -237,7 +253,7 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
         } else {
             // まっすぐ見た水底の像をそのまま使うと、屈折先が画面に無い所が屈折していない像になった
             // 像は明るさの基準にだけ使い、色はブロックの表の色を照らして作る (模様は写さない)
-            ivec3 cell = i == 2 ? hitCell : ivec3(floor(playerToVoxel(P - N * VOXEL_HIT_INSET)));
+            ivec3 cell = i == 2 ? hit.cell : ivec3(floor(playerToVoxel(P - N * VOXEL_HIT_INSET)));
             vec3 albedo = textured ? hitAlbedo : readVoxelAlbedo(readVoxelBlock(cell), block, N);
             vec3 lit = shadeSecondaryHitReflectedFrom(E, P, N, albedo, ivec2(-1));
             if (i == 2) voxelColor = lit;
@@ -264,9 +280,12 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, vec3 floorPlayer, float d1, flo
             voxelColor *= tone;
         }
     }
-    color = mix(voxelColor, screenColor, wS);
-    return WATER_VOXEL_HIT;
+    return mix(voxelColor, hit.screenColor, hit.screenWeight);
+#else
+    return shadeSecondaryHit(hit.player, hit.normal, selfAlbedo, skyLm);
+#endif
 }
+#endif
 #endif
 
 /*

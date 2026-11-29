@@ -137,7 +137,7 @@ vec3 giHistoryAtPlayer(vec3 playerPos) {
  * - 画面に映っているヒット点 (screenTexel.x >= 0): deferred2 のデノイズ済みの直接光 (colortex6, 影込み)
  * - 画面外: ビンで一番強い光源を 1 本だけボクセルでトレースし、その可視率をビンの全光源の影なし照度に掛ける
  *   (光源ごとに追うと GI のレイ数 x 光源数のトレースになる。壁越しの光源を影なしで足すと光が漏れる)
- * 手持ち光は影を追わず、幾何法線で光源の裏を向く面だけ除く (光源は自分の手元なので、遮られるのは大抵自分の体)
+ * 手持ち光も直接見える二次ヒットでは地形の遮りを辿る。GI の当たりでは光源の裏を向く面だけ除く
  * 1 回の照り返しだけでは洞窟の壁の反射率 (0.2 前後) で光の当たる面の数 % にしかならず、影の側はまだ真っ黒だった。
  * 閉じた洞窟・部屋の多重反射 (反射率 rho で 1 / (1 - rho) 倍) と、ヒット点の floodfill (近距離しか届かない) の不足を
  * まとめて SECONDARY_BLOCKLIGHT_GAIN で補う (GI だけ。反射に映る面は直接光そのまま)
@@ -236,6 +236,11 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
                 int level = mainHand ? heldBlockLightValue : heldBlockLightValue2;
                 if (level <= 0) continue;
                 h = handLightAt(mainHand);
+                // 手の影を辿っても、直接見る面には不透明面と同じく手の照り返しを残す
+                if (nearField) {
+                    E += h.emission * lightFalloff(distance(h.handPos, playerPos), h.range)
+                        * (HAND_LIGHT_FILL * HAND_LIGHT_BRIGHTNESS * handLightIndirectScale());
+                }
                 toLight = h.pos - playerPos;
                 dist = length(toLight);
                 if (dist >= h.range) continue;
@@ -244,18 +249,17 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
         #ifdef WATER_LAMP_REFRACTION
             vec3 source = placed ? voxelToPlayer(lamp.xyz) : lamp.xyz;
             WaterLampPath path = waterLampPath(playerPos, source, normal, lamp.w);
+            bool skipWaterTint = path.absorbed;
+        #else
+            const bool skipWaterTint = false;
         #endif
+            vec3 handE = vec3(0.0);
             if (placed) {
-                uint flags = blockLightTraceFlags() & ~(TRACE_ENTITIES | TRACE_PLAYER);
             #ifdef WATER_LAMP_REFRACTION
-                bool skipWaterTint = path.absorbed;
                 if (path.absorbed) {
                     E *= path.transport * waterLampDiffuseRatio(normal, normalize(source - playerPos), path.direction);
                 }
-            #else
-                const bool skipWaterTint = false;
             #endif
-                E *= luminance(blockLightShadow(traceVisibility(fromVoxel, lamp.xyz, flags, 0.5, 0.0, 0.0, skipWaterTint)));
             } else {
                 vec3 emission = h.emission * h.flicker;
             #ifdef WATER_LAMP_REFRACTION
@@ -265,8 +269,24 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
                 vec3 direction = toLight / max(dist, EPS);
             #endif
                 float ndl = sphereLightNdotL(normal, direction, dist, h.radius);
-                E += emission * lightFalloff(dist, h.range) * (ndl * HAND_LIGHT_BRIGHTNESS * handScale);
+                handE = emission * lightFalloff(dist, h.range) * (ndl * HAND_LIGHT_BRIGHTNESS * handScale);
             }
+        #if defined HAND_LIGHT && defined HAND_LIGHT_RAYS
+            bool traceHand = !placed && nearField && maxOf(handE) > 0.0 && isInVoxelVolume(fromVoxel);
+        #else
+            const bool traceHand = false;
+        #endif
+            // 手持ちの遮りを別の呼び出しにすると、設置光と同じトレースがもう一度展開される
+            if (placed || traceHand) {
+                vec3 target = placed ? lamp.xyz : playerToVoxel(lamp.xyz);
+                uint flags = blockLightTraceFlags() & ~(TRACE_ENTITIES | TRACE_PLAYER);
+                vec3 vis = traceVisibility(fromVoxel, target, flags, 0.5, 0.0, 0.0, skipWaterTint);
+                if (placed) E *= luminance(blockLightShadow(vis));
+            #if defined HAND_LIGHT && defined HAND_LIGHT_RAYS
+                else handE *= mix(vec3(1.0), vis, HAND_DIRECT_SHADOW_STRENGTH);
+            #endif
+            }
+            if (!placed) E += handE;
         }
         if (placed && nearField) E += sumBinBoxIrradiance(fromVoxel, normal);
     }
