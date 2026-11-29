@@ -317,7 +317,8 @@ void main() {
     if (!below && side && refracts) exitDist = waterExitDistance(insidePlayer, refrDir, exitOutward);
 
     vec2 refrUv = texcoord;
-    float pathLen = d1 >= 1.0 ? WATER_SKY_PATH : distance(floorPlayer, surfPlayer);
+    float floorDist = d1 >= 1.0 ? WATER_SKY_PATH : distance(floorPlayer, surfPlayer);
+    float pathLen = floorDist;
     if (exitDist > 0.0) pathLen = min(pathLen, exitDist);
     vec3 behind = vec3(0.0);
     float behindExcess = 0.0;  // 屈折の先の白飛び分の輝度 (ボクセルで辿った水底は持たない)
@@ -431,7 +432,7 @@ void main() {
     #endif
             if (!found) {
                 // 曲げた向きは視線とほぼ同じなので、まっすぐ見た水底までの距離で投影する
-                float reach = checkHeight ? (d1 >= 1.0 ? WATER_SKY_PATH : distance(floorPlayer, surfPlayer)) : pathLen;
+                float reach = checkHeight ? floorDist : pathLen;
                 vec3 target = surfView + refrView * min(reach, WATER_REFRACT_MAX_DISTANCE);
                 if (exitDist > 0.0) {
                     /*
@@ -441,14 +442,15 @@ void main() {
                     vec3 exitPos = surfPlayer + refrDir * exitDist;
                     vec3 exitDir = refract(refrDir, -exitOutward, WATER_IOR);
                     if (dot(exitDir, exitDir) < 0.5) exitDir = refrDir;
-                    float rest = d1 >= 1.0 ? WATER_SKY_PATH : max(distance(floorPlayer, surfPlayer) - exitDist, 0.0);
+                    float rest = d1 >= 1.0 ? WATER_SKY_PATH : max(floorDist - exitDist, 0.0);
                     target = playerToView(exitPos + exitDir * min(rest, WATER_REFRACT_MAX_DISTANCE));
                 }
                 // 画面の外は描けないので、ずれを画面の内側に収まるまで縮める (端の画素を引き伸ばさない)
+                vec2 targetUv = viewToScreen(target).xy;
     #if WATER_REFRACTION_MODE == 1
-                vec2 tuv = softClampRefractUv(texcoord, viewToScreen(target).xy);
+                vec2 tuv = softClampRefractUv(texcoord, targetUv);
     #else
-                vec2 tuv = clampRefractUv(texcoord, viewToScreen(target).xy);
+                vec2 tuv = clampRefractUv(texcoord, targetUv);
     #endif
                 // 水の外を指したら元の画素の側へ寄せ直す (水際でも少しは歪み、岸の水面より上は拾わない)
                 for (int k = 0; k < WATER_REFRACT_RETRY; k++) {
@@ -464,7 +466,7 @@ void main() {
                  * 窓の中が全反射の側より暗くなっていた。空へ抜ける向きで写しが屈折した向きを指せない時は、その向きの空を直接引く
                  */
                 if (below && d1 >= 1.0 && refrDir.y > 0.0) {
-                    skyDirect = any(greaterThan(abs(refrUv - viewToScreen(target).xy), vec2(WATER_SKY_DIRECT_UV)));
+                    skyDirect = any(greaterThan(abs(refrUv - targetUv), vec2(WATER_SKY_DIRECT_UV)));
                 }
             }
             float dr = texture(depthtex1, refrUv).r;
@@ -515,8 +517,8 @@ void main() {
     }
 #endif
     if (behindDir != vec3(0.0)) {
-        float floorDist = d1 >= 1.0 ? WATER_BEHIND_TRACE_DISTANCE : max(pathLen, distance(floorPlayer, surfPlayer)) + 1.0;
-        float traceDist = min(floorDist, WATER_BEHIND_TRACE_DISTANCE);
+        float layerReach = d1 >= 1.0 ? WATER_BEHIND_TRACE_DISTANCE : max(pathLen, floorDist) + 1.0;
+        float traceDist = min(layerReach, WATER_BEHIND_TRACE_DISTANCE);
         if (!waterBehindLayerNearby(surfView, behindDir, traceDist, behindUv, dither)) {
             // どこにも奥の層が無いので、読んでも 0。辿らない
             behindW = 0.0;
@@ -531,7 +533,7 @@ void main() {
                 // ボクセルの範囲外・画面の外は屈折させずに重ねる (読む所が無くて消えるよりよい)
                 behindUv = texcoord;
                 behindW = 1.0;
-            } else if (layerHit == 0 || floorDist <= WATER_BEHIND_TRACE_DISTANCE) {
+            } else if (layerHit == 0 || layerReach <= WATER_BEHIND_TRACE_DISTANCE) {
                 // 水底までに半透明のブロックが無い。水底の屈折先の奥の層は別の所のもの (読むと水の中に無い氷が出る)
                 behindW = 0.0;
             }
