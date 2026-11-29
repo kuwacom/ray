@@ -341,6 +341,9 @@ def normalize(config: Config, job: dict, *, dry: bool) -> tuple[list[tuple[dict,
         raise ValueError("session は ses_ で始まる OpenCode セッション ID")
     if any(not JOB_ID.fullmatch(key) for key in strings(job.get("after", []), "after")):
         raise ValueError("after はジョブ ID の配列")
+    priority = job.get("priority", 0)
+    if type(priority) is not int or not -2 <= priority <= 2:
+        raise ValueError("priority は -2〜2 の整数")
     warnings: list[str] = []
     if job.get("flow") in GAME_FLOWS:
         return [game_spec(config, job, dry, warnings)], warnings

@@ -94,8 +94,24 @@ def test_plan() -> None:
     assert dependencies(front, {"x": "done"}) == "ready"
 
 
+def test_priority_and_long_wait() -> None:
+    running = job("current", slots=2)
+    regular = job("regular", slots=2, now=31)
+    urgent = job("urgent", slots=2, now=40) | {"priority": 2}
+    aged = job("aged", slots=2, now=10) | {"priority": -2}
+    short = job("short", slots=1, short=True, now=35)
+
+    def order(queued: list[dict], active: list[dict]) -> list[str]:
+        return [item["id"] for item, _ in plan(queued, active, {}, 5, 2, 0, False, 50, 30)]
+
+    assert order([regular, urgent], []) == ["urgent"]
+    assert order([regular, urgent, short], [running]) == ["short"]
+    assert order([regular, urgent, short, aged], [running]) == ["aged", "short"]
+    assert order([regular, urgent, aged], []) == ["aged"]
+
+
 def test_verify(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
-    job_spec = {"task": "test1", "flow": "verify", "tree": ".", "ref": "HEAD",
+    job_spec = {"task": "test1", "flow": "verify", "priority": 2, "tree": ".", "ref": "HEAD",
                 "checks": [{"kind": "validate", "args": ["--full"]},
                            {"kind": "iris_print", "args": ["--profile=HIGH,EXTREME"]}, {"kind": "gl"}]}
     entries, warnings = normalize(config, job_spec, dry=True)
@@ -106,6 +122,10 @@ def test_verify(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     parent, _ = rig.submit(job_spec, dry=False)
     assert parent["children"] == [f"{parent['id']}.{i}" for i in (1, 2, 3)]
     assert [rig.store.job(key)["spec"]["kind"] for key in parent["children"]] == ["validate", "iris_print", "gl"]
+    assert all(rig.store.job(key)["priority"] == 2 for key in [parent["id"], *parent["children"]])
+    for priority in (True, 3, -3, 1.5):
+        with pytest.raises(ValueError, match="priority"):
+            normalize(config, job_spec | {"priority": priority}, dry=True)
     for check in ({"kind": "nonsense"}, {"kind": "custom", "cmd": ["example"]},
                   {"kind": "custom", "cmd": ["example"], "weight": 1}, {"kind": "gl", "args": ["--time"]},
                   {"kind": "validate", "args": ["--jobs=9"]}):

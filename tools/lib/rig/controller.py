@@ -21,6 +21,7 @@ def active_seconds(job: dict, now: float) -> float:
 
 def record(job: dict, job_id: str, spec: dict, need: dict, limit: float, now: float, parent: str | None = None) -> dict:
     return dict(id=job_id, task=job["task"], session=job.get("session"), flow=job["flow"], note=job.get("note", ""),
+                priority=job.get("priority", 0),
                 parent=parent, children=[], after=job.get("after", []), spec=spec, need=need, limit_min=limit,
                 state="queued", submitted_at=now, eligible_at=None if job.get("after") else now,
                 started_at=None, ended_at=None, paused_sec=0., paused=False, paused_at=None,
@@ -38,7 +39,8 @@ class Rig:
         if dry:
             for dep in job.get("after", []):
                 self.store.job(dep)
-            return {"jobs": [{"spec": spec, "need": need, "limit_min": limit} for spec, need, limit in entries]}, warnings
+            return {"priority": job.get("priority", 0),
+                    "jobs": [{"spec": spec, "need": need, "limit_min": limit} for spec, need, limit in entries]}, warnings
         with self.store.lock():
             for dep in job.get("after", []):
                 self.store.job(dep)

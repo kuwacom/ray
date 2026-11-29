@@ -1,6 +1,7 @@
-def job_order(job: dict) -> tuple:
+def job_order(job: dict, now: float, aging: float) -> tuple:
     parent, _, child = job["id"].partition(".")
-    return job["eligible_at"], job["submitted_at"], parent, int(child or 0)
+    aged = now - job["eligible_at"] >= aging
+    return not aged, 0 if aged else -job.get("priority", 0), job["eligible_at"], job["submitted_at"], parent, int(child or 0)
 
 
 def dependencies(job: dict, states: dict[str, str]) -> str:
@@ -23,7 +24,7 @@ def plan(queued: list[dict], running: list[dict], games: dict[str, dict], slots:
     reserved_games: set[str] = set()
     reserved_short = reserved_long = 0
     result = []
-    for job in sorted((job for job in queued if job["eligible_at"] is not None), key=job_order):
+    for job in sorted((job for job in queued if job["eligible_at"] is not None), key=lambda job: job_order(job, now, aging)):
         need = job["need"]
         aged = now - job["eligible_at"] >= aging
         if need["game"]:
@@ -39,7 +40,10 @@ def plan(queued: list[dict], running: list[dict], games: dict[str, dict], slots:
             total = free - reserved_short - reserved_long
             if short:
                 total = max(total, min(free, reserve_short - short_used) - reserved_short)
-            if weight <= total and (short or weight <= long_free - reserved_long):
+            # 短い検査の経路を 1 枠残し、余る取り置きは長く待った重い検査に貸す
+            short_headroom = int(reserve_short > 0 and short_used == 0)
+            borrow = aged and weight > 1 and free - weight >= short_headroom
+            if weight <= total and (short or borrow or weight <= long_free - reserved_long):
                 result.append((job, {"slots": weight}))
                 free -= weight
                 if short:

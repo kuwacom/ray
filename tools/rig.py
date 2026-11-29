@@ -74,7 +74,7 @@ def status(rig: Rig, args: argparse.Namespace) -> None:
             need = job["need"]["game"] or job["need"]["slots"]
             elapsed = active_seconds(job, now) if started else 0
             paused = job["paused_sec"] + (now - job["paused_at"] if job["paused_at"] else 0)
-            print(f"{job['id']} {job['task']} {job['flow']} {job['state']} {need} "
+            print(f"{job['id']} {job['task']} {job['flow']} {job['state']} {need} priority={job.get('priority', 0)} "
                   f"待ち {(started or now) - job['submitted_at']:.0f}s 実行 {elapsed:.0f}s 停止 {paused:.0f}s {job['note']}")
 
 
