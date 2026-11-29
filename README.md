@@ -19,9 +19,11 @@ Rayは元々私が欲しかった他のシェーダーにない機能を全て�
 
 <p align="center">
   <img src="images/full_2026-11-13_16.23.29.jpg" width="49%" alt="夜の水辺に映るランタンの光">
+  <img src="images/full_2026-11-27_15.08.56.jpg" width="49%" alt="雲の上から見下ろした夜の街の灯り">
+  <img src="images/full_2026-11-27_17.27.01.jpg" width="49%" alt="夕日の光芒が差し込む雲の下の森">
+  <img src="images/full_2026-11-29_18.35.14.jpg" width="49%" alt="雲の中から見た太陽とレンズフレア">
   <img src="images/full_2026-11-13_15.49.47.jpg" width="49%" alt="夕日の光芒と水面に浮かぶボート">
   <img src="images/full_2026-11-13_17.21.17.jpg" width="49%" alt="魚眼レンズで見上げた桜の木と太陽">
-  <img src="images/full_2026-11-13_17.45.38.jpg" width="49%" alt="夕方の桜並木と雲">
 </p>
 
 ## 特徴

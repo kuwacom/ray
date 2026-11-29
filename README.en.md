@@ -19,9 +19,11 @@ The look is currently tuned toward a natural style
 
 <p align="center">
   <img src="images/full_2026-11-13_16.23.29.jpg" width="49%" alt="Lantern light reflected on the water at night">
+  <img src="images/full_2026-11-27_15.08.56.jpg" width="49%" alt="City lights at night seen from above the clouds">
+  <img src="images/full_2026-11-27_17.27.01.jpg" width="49%" alt="Sunset light shafts over a forest beneath the clouds">
+  <img src="images/full_2026-11-29_18.35.14.jpg" width="49%" alt="The sun and lens flare seen from inside the clouds">
   <img src="images/full_2026-11-13_15.49.47.jpg" width="49%" alt="Sunset light shafts and a boat on the water">
   <img src="images/full_2026-11-13_17.21.17.jpg" width="49%" alt="A cherry tree and the sun seen from below through a fisheye lens">
-  <img src="images/full_2026-11-13_17.45.38.jpg" width="49%" alt="A row of cherry trees and clouds in the evening">
 </p>
 
 ## Features
