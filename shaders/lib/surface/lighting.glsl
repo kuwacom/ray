@@ -137,7 +137,7 @@ vec3 giHistoryAtPlayer(vec3 playerPos) {
  * - 画面に映っているヒット点 (screenTexel.x >= 0): deferred2 のデノイズ済みの直接光 (colortex6, 影込み)
  * - 画面外: ビンで一番強い光源を 1 本だけボクセルでトレースし、その可視率をビンの全光源の影なし照度に掛ける
  *   (光源ごとに追うと GI のレイ数 x 光源数のトレースになる。壁越しの光源を影なしで足すと光が漏れる)
- * 手持ち光も直接見える二次ヒットでは地形の遮りを辿る。GI の当たりでは光源の裏を向く面だけ除く
+ * SECONDARY_HAND_SHADOWS を指定した水の屈折は手持ち光も地形の遮りを辿る。GI・反射では光源の裏を向く面だけ除く
  * 1 回の照り返しだけでは洞窟の壁の反射率 (0.2 前後) で光の当たる面の数 % にしかならず、影の側はまだ真っ黒だった。
  * 閉じた洞窟・部屋の多重反射 (反射率 rho で 1 / (1 - rho) 倍) と、ヒット点の floodfill (近距離しか届かない) の不足を
  * まとめて SECONDARY_BLOCKLIGHT_GAIN で補う (GI だけ。反射に映る面は直接光そのまま)
@@ -236,11 +236,13 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
                 int level = mainHand ? heldBlockLightValue : heldBlockLightValue2;
                 if (level <= 0) continue;
                 h = handLightAt(mainHand);
+            #ifdef SECONDARY_HAND_SHADOWS
                 // 手の影を辿っても、直接見る面には不透明面と同じく手の照り返しを残す
                 if (nearField) {
                     E += h.emission * lightFalloff(distance(h.handPos, playerPos), h.range)
                         * (HAND_LIGHT_FILL * HAND_LIGHT_BRIGHTNESS * handLightIndirectScale());
                 }
+            #endif
                 toLight = h.pos - playerPos;
                 dist = length(toLight);
                 if (dist >= h.range) continue;
@@ -249,16 +251,31 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
         #ifdef WATER_LAMP_REFRACTION
             vec3 source = placed ? voxelToPlayer(lamp.xyz) : lamp.xyz;
             WaterLampPath path = waterLampPath(playerPos, source, normal, lamp.w);
-            bool skipWaterTint = path.absorbed;
-        #else
-            const bool skipWaterTint = false;
         #endif
+        #ifdef SECONDARY_HAND_SHADOWS
+            #ifdef WATER_LAMP_REFRACTION
+            bool skipWaterTint = path.absorbed;
+            #else
+            const bool skipWaterTint = false;
+            #endif
             vec3 handE = vec3(0.0);
+        #endif
             if (placed) {
+            #ifndef SECONDARY_HAND_SHADOWS
+                uint flags = blockLightTraceFlags() & ~(TRACE_ENTITIES | TRACE_PLAYER);
+                #ifdef WATER_LAMP_REFRACTION
+                bool skipWaterTint = path.absorbed;
+                #else
+                const bool skipWaterTint = false;
+                #endif
+            #endif
             #ifdef WATER_LAMP_REFRACTION
                 if (path.absorbed) {
                     E *= path.transport * waterLampDiffuseRatio(normal, normalize(source - playerPos), path.direction);
                 }
+            #endif
+            #ifndef SECONDARY_HAND_SHADOWS
+                E *= luminance(blockLightShadow(traceVisibility(fromVoxel, lamp.xyz, flags, 0.5, 0.0, 0.0, skipWaterTint)));
             #endif
             } else {
                 vec3 emission = h.emission * h.flicker;
@@ -269,8 +286,13 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
                 vec3 direction = toLight / max(dist, EPS);
             #endif
                 float ndl = sphereLightNdotL(normal, direction, dist, h.radius);
+            #ifdef SECONDARY_HAND_SHADOWS
                 handE = emission * lightFalloff(dist, h.range) * (ndl * HAND_LIGHT_BRIGHTNESS * handScale);
+            #else
+                E += emission * lightFalloff(dist, h.range) * (ndl * HAND_LIGHT_BRIGHTNESS * handScale);
+            #endif
             }
+        #ifdef SECONDARY_HAND_SHADOWS
         #if defined HAND_LIGHT && defined HAND_LIGHT_RAYS
             bool traceHand = !placed && nearField && maxOf(handE) > 0.0 && isInVoxelVolume(fromVoxel);
         #else
@@ -287,6 +309,7 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
             #endif
             }
             if (!placed) E += handE;
+        #endif
         }
         if (placed && nearField) E += sumBinBoxIrradiance(fromVoxel, normal);
     }
@@ -849,7 +872,11 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
          * 画面から借りる処理 (shadeSecondaryHitBorrowing) は展開しない。両方を入れると反射の compute が NVIDIA の最適化の
          * 打ち切りを越え、数 ms 遅くなった (窓の外の当たりは面の平均の色)
          */
+#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
+        float hitLen = hitDist;
+#else
         float hitLen = distance(hitVoxel, originVoxel);
+#endif
         float footprint = (REFLECTION_FACE_FOOTPRINT_SCALE * (length(originPlayer) + hitLen)
             * maxOf(texelSize() / vec2(gbufferProjection[0][0], gbufferProjection[1][1])) + reflectionFaceSpread * hitLen)
             / max(dot(-dir, hitNormal), REFLECTION_FACE_MIN_COS);

@@ -414,7 +414,7 @@ void main() {
     // 反射に映る景色にも、反射面から反射の先までのフォグを掛ける (辿った反射だけ。水中の全反射と、composite2 が空を引き直す鏡の水面は除く)
     if (traced && !underside && !skyMiss && isEyeInWater == 0) radiance = applyReflectionFog(radiance, playerPos, R, dist, reflLen);
     // 水面の裏の全反射は、水面から当たりまでの水を通す (外れは描画距離の水で水の色になる)
-    if (underside) radiance = waterUndersideReflection(radiance, R, reflLen, s.skyLm);
+    if (underside) radiance = waterUndersideReflection(radiance, R, reflLen, s.skyLm, 1.0);
 
     if (s.perceptualRoughness >= MIRROR_ROUGHNESS) {
         float maxLum = REFLECTION_MAX_EXPOSED / getExposure();

@@ -20,6 +20,7 @@
 #define IMG_BLOCKLIGHT_RAW
 #define WATER_VOXEL_FACE_READ
 #define WATER_CAUSTICS_SECONDARY
+#define SECONDARY_HAND_SHADOWS
 #define SSBO_SPARK_SCREEN
 //@include "/lib/common/common.glsl"
 //@include "/lib/surface/surface.glsl"
@@ -32,6 +33,7 @@
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/surface/water_shading.glsl"
 //@include "/lib/surface/water_self.glsl"
+//@include "/lib/surface/water_underside.glsl"
 //@include "/lib/light/entity_tri.glsl"
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/buffers/slots.glsl"
@@ -146,6 +148,7 @@
 #include "/lib/surface/composite_specular.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_self.glsl"
+#include "/lib/surface/water_underside.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"
 #if REFLECTIONS > 0 && defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     #include "/lib/buffers/firework_light.glsl"
@@ -687,10 +690,10 @@ void main() {
         }
     #endif
         /*
-         * 水面の裏の映り込みは、遠い当たりほど重みを下げて半分の解像度の反射 (composite が水の減衰と内散乱を掛けた) へ譲る
-         * 減衰と内散乱の式をここにも入れると、極限で composite1 が最適化の打ち切りを越えた
+         * 半分の解像度の映り込みへ溶かす重みは、反射先が見つかった画素の被覆率。水の減衰とは別で、光路の式は共有する
+         * 減衰と内散乱の式は SSR と自分の体で別々に展開しない (極限の最適化の打ち切りを避ける)
          */
-        if (below) outMirror *= exp(-luminance(waterExtinction()) * hitLen);
+        if (below && outMirror.a > 0.0) outMirror.rgb = waterUndersideReflection(outMirror.rgb, R0, hitLen, lmT.y, outMirror.a);
     #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
         if (!below && !side && hasFireworkLight() && fireworkLight.sparkDraw.x != 0u) {
             // 背景の当たりより近い火花は背景に消されず、水面の鏡面の像に残る

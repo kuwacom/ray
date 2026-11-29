@@ -455,22 +455,25 @@ float waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, float wate
 #endif
 #ifdef WATER_CAUSTICS_SECONDARY
     // 二次ヒットも浅い網目を拾うが、光芒と面自身の影は従来の読み取り数のままにする
-    int lastLayer = WATER_LAYERS - 1;
+    const int fineLayer = WATER_LAYERS - 1;
+    float fineAmp = 0.0;
     if (footprint > 0.0) {
-        float lambda = waterLayerTile(WATER_LAYERS - 1) / WATER_BAND_CENTER;
-        float amp = sea.amp[WATER_LAYERS - 1];
+        float lambda = waterLayerTile(fineLayer) / WATER_BAND_CENTER;
+        float amp = sea.amp[fineLayer];
         float focus = lambda * (CAUSTICS_FINE_DEPTH / CAUSTICS_FOCUS);
         float resolved = 1.0 - smoothstep(CAUSTICS_LOD.x, CAUSTICS_LOD.y, footprint / lambda);
-        sea.amp[WATER_LAYERS - 1] = amp * resolved / (1.0 + sqr(path * amp * (WATER_CAUSTICS_STRENGTH / 100.0) / focus));
-        lastLayer = WATER_LAYERS;
+        fineAmp = amp * resolved / (1.0 + sqr(path * amp * (WATER_CAUSTICS_STRENGTH / 100.0) / focus));
     }
-#else
-    const int lastLayer = WATER_LAYERS - 1;
 #endif
     vec2 hit[3];
     for (int i = 0; i < 3; i++) {
         vec2 p = p0 + (i == 1 ? vec2(CAUSTICS_EPS, 0.0) : (i == 2 ? vec2(0.0, CAUSTICS_EPS) : vec2(0.0)));
-        vec2 g = waterChoppy(waterWaveSum(sea, p, 1, lastLayer, 0.0)).yz;
+        vec4 wave = waterWaveSum(sea, p, 1, WATER_LAYERS - 1, 0.0);
+    #ifdef WATER_CAUSTICS_SECONDARY
+        // 層の上限を固定し、既存の波のループを動的な回数にしない
+        if (fineAmp > 0.0) wave += waterLayer(p, fineLayer, fineAmp, frameTimeCounter);
+    #endif
+        vec2 g = waterChoppy(wave).yz;
 #if WATER_CAUSTICS_STRENGTH != 100
         g *= WATER_CAUSTICS_STRENGTH / 100.0;
 #endif
