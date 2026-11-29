@@ -513,7 +513,37 @@ void main() {
      */
     float roughWeight = 1.0 - smoothstep(BLOCK_SPECULAR_TRACE_ROUGHNESS.x, BLOCK_SPECULAR_TRACE_ROUGHNESS.y, m.perceptualRoughness);
     sp.specOcclusion = plant ? 0.0 : max(max(m.metalness, roughWeight), puddleWeight);
+#if defined FIREWORK_LIGHT && defined SL_BLOCK_SPECULAR_EXTRA_TRACE
+    /*
+     * 花火の光の遮り (lib/light/firework_shadow.glsl) は鏡面の光源の遮りと始点・フラグが同じなので、同じループで辿る
+     * (別に traceVisibility を呼ぶとトレースの本体がもう 1 つ展開され、リンクが延びる)。一人称の手は体のボクセルの中から辿るので掛けない
+     */
+    bool fireworkLit = hasFireworkLight();
+    LightSample firework = noLight();
+    SurfacePoint specPoint = sp;
+    if (fireworkLit) {
+        firework = evalFireworkLight(playerPos, g.lightmap.y);
+        if (!hand) {
+            vec3 fireworkNormal = plant ? firework.direction : g.geoNormal;
+            int fireworkShadow = fireworkShadowSetup(firework, playerPos, fireworkNormal, dither, specPoint.extraTraceTarget);
+            if (fireworkShadow == FIREWORK_SHADOW_BACK) firework = noLight();
+    #if defined FIREWORK_FAR_SHADOWS && VOXEL_FAR_RANGE > 0
+            vec3 fireworkFrom = playerToVoxel(playerPos + fireworkNormal * TRACE_NORMAL_OFFSET);
+            if (fireworkShadow == FIREWORK_SHADOW_TRACE && !isInVoxelVolume(fireworkFrom)) {
+                firework = shadowFireworkLightFar(firework, fireworkFrom, dither);
+                fireworkShadow = FIREWORK_SHADOW_PASS;
+            }
+    #endif
+            specPoint.extraTrace = fireworkShadow == FIREWORK_SHADOW_TRACE;
+            // 植物は光源ごとの鏡面を捨てるので、始点の法線を花火の向きにしてよい
+            if (plant && specPoint.extraTrace) specPoint.geoNormal = fireworkNormal;
+        }
+    }
+    SurfaceLights S = gatherSurfaceLights(specPoint, SL_SUN_NONE, SL_BLOCK_NONE, SL_BLOCK_SPECULAR);
+    firework.irradiance *= S.extraVis;
+#else
     SurfaceLights S = gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_BLOCK_SPECULAR);
+#endif
     int blockSpecCount = plant ? 0 : S.blockSpecCount;
     for (int j = 0; j < blockSpecCount; j++) directSpecular(m, g.normal, V, S.blockSpec[j], puddleVar, SPECULAR_BLOCK_STRENGTH, specSum);
 #ifdef REFLECTOR_LIGHT
@@ -589,10 +619,14 @@ void main() {
 #ifdef FIREWORK_LIGHT
     // 花火の爆発の光 (lib/light/firework_light.glsl)。拡散と鏡面 (濡れた地面・金属の照り返し)
     // 遮蔽はスカイライトの近似なので、ほかの環境光と同じく AO を掛ける
+    #ifdef SL_BLOCK_SPECULAR_EXTRA_TRACE
+    if (fireworkLit) {
+    #else
     if (hasFireworkLight()) {
         LightSample firework = evalFireworkLight(playerPos, g.lightmap.y);
         // 遮るものの裏を照らさない (lib/light/firework_shadow.glsl)。一人称の手は体のボクセルの中から辿るので掛けない
         if (!hand) firework = shadowFireworkLight(firework, playerPos, plant ? firework.direction : g.geoNormal, dither);
+    #endif
         firework.irradiance *= ao;
         if (plant) color += evalDiffuseIrradiance(m, firework.irradiance * PLANT_LIGHT_NDOTL);
         else {
