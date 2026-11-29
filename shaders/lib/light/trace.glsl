@@ -127,7 +127,11 @@ bool barsPlaneBlocks(uint box, vec3 ro, vec3 rdInv, float tn, float tf) {
  * 部分形状の AABB (最大 4 個) とレイ区間 [tEnter, tLeave] の交差。ro はセルローカルの原点。箱の詰め方は lib/light/light_table.glsl の packBox
  * skipContaining: ro を含む箱は無視する (着色点のセルの判定用。面から押し出した点が、腕でふさがれた柱の面や横木の間の箱の中に入る)
  */
+#ifdef TRACE_SHAPE_ANY_HIT
+bool shapeIntersect(int voxelId, vec3 ro, vec3 rdInv, float tEnter, float tLeave, bool skipContaining, out float tHit, out vec3 hitNormal, bool anyHit) {
+#else
 bool shapeIntersect(int voxelId, vec3 ro, vec3 rdInv, float tEnter, float tLeave, bool skipContaining, out float tHit, out vec3 hitNormal) {
+#endif
     uvec4 s = getShape(getShapeIndex(voxelId));
     tHit = 1e9;
     hitNormal = vec3(0.0);
@@ -146,6 +150,10 @@ bool shapeIntersect(int voxelId, vec3 ro, vec3 rdInv, float tEnter, float tLeave
         float tf = min(minOf(tmax), tLeave);
         if (tn < tf && tn < tHit) {
             if ((p & (BOX_BARS_PLANE_X | BOX_BARS_PLANE_Z)) != 0u && !barsPlaneBlocks(p, ro, rdInv, tn, tf)) continue;
+#ifdef TRACE_SHAPE_ANY_HIT
+            // 可視率だけなら、最も近い箱を探すための値を箱のループで持ち回らない
+            if (anyHit) return true;
+#endif
             tHit = tn;
             hit = true;
             // 入射面の法線 = tmin が最大の軸の逆向き
@@ -155,6 +163,12 @@ bool shapeIntersect(int voxelId, vec3 ro, vec3 rdInv, float tEnter, float tLeave
     }
     return hit;
 }
+
+#ifdef TRACE_SHAPE_ANY_HIT
+bool shapeIntersect(int voxelId, vec3 ro, vec3 rdInv, float tEnter, float tLeave, bool skipContaining, out float tHit, out vec3 hitNormal) {
+    return shapeIntersect(voxelId, ro, rdInv, tEnter, tLeave, skipContaining, tHit, hitNormal, false);
+}
+#endif
 
 /*
  * ブロックボクセル 1 セルの透過率 (rgb)。lightT は光が進む向きの始点で、DDA の始点とは限らない
@@ -381,7 +395,11 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
             if ((flags & TRACE_SHAPES) != 0u && (interior || (firstCell && testStartShape)) && isShapeBlock(id)) {
                 float tHit;
                 vec3 n;
+#ifdef TRACE_SHAPE_ANY_HIT
+                if (shapeIntersect(id, fromVoxel - vec3(cell), rdInv, tEnter, tLeave, firstCell, tHit, n, true)) return vec3(0.0);
+#else
                 if (shapeIntersect(id, fromVoxel - vec3(cell), rdInv, tEnter, tLeave, firstCell, tHit, n)) return vec3(0.0);
+#endif
             } else if (testCell) {
                 // 光源から見れば逆順なので、着色点がガラスの中でも光が入る面がある。光源の入った立方体は含めない
                 transmit *= voxelCellTransmittance(id, cell, fromVoxel, rdInv, tEnter, tLeave, lastCell ? len : 1e9, flags, skipWaterTint);

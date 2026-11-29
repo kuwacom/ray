@@ -11,6 +11,9 @@
  * 半透明エンティティ / ブロックエンティティ: Iris 26.1 はプレイヤー (スキンが entityTranslucent)・文字・旗の模様などを
  *     deferred の後 (renderTranslucentFeatures) に描くので G バッファに書いても照明されない。ここで前方シェーディングする
  */
+#ifdef GBUF_ENTITIES_TRANSLUCENT
+    #define TRACE_SHAPE_ANY_HIT 1
+#endif
 #ifdef GBUF_WATER
     #define SSBO_CLEAR_GLASS
     #define SSBO_SURFACE_LAYERS_WRITE
