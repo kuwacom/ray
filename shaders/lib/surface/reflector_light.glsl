@@ -268,7 +268,7 @@ ivec3 reflectorFacetTexel(int base, ivec2 t) {
  * テクセルの中心の間を双線形で補う (ブロックの縁で折り返さない)。テクセルごとに一定の傾きでは、受ける面に四角い像がずれて並ぶだけで、
  * 傾きがなめらかに変わる面の光が集まる筋・網目 (コップの水やガラスのコースティクスと同じ模様) にならない
  * ブロックの縁の半テクセルは隣のテクセルとの差で延ばす。縁で一定の傾きのままだと、鉄の額縁の外側が平らな細い鏡になり、
- * 離れた所に明るい棒の像ができた (延ばすと丸い縁として扇に薄く広がる。.work/reflcaustic526/offline.png)
+ * 離れた所に明るい棒の像ができた (延ばすと丸い縁として扇に薄く広がる)
  * blur: 反射のぼけの半径 (ブロック)。ぼけるほど明るさの模様を弱める
  */
 ReflectorFacet reflectorFacet(int kind, int id, vec2 uv, float blur) {
@@ -838,7 +838,7 @@ vec3 reflectorCoreDirection = vec3(0.0);
  * - REFLECTOR_CAUSTIC (リアルな模様) の金属・鉱物の太陽の光と、鏡のセルの近くの点光源 (reflectorCausticLamp) は、
  *   光の側から積むコースティクス (lib/surface/reflector_caustic.glsl) が受け持つので、
  *   受ける面・反射体・距離を共有する反射は、コースティクスの重みに応じて平面の割合を下げる。受ける点の側から傾いた面を選ぶと到達する経路を偶然でしか引けず、
- *   網目にならないか点のノイズになった (.work/reflcaustic526/offline.png)
+ *   網目にならないか点のノイズになった
  */
 vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
     reflectorCoreIrradiance = vec3(0.0);
@@ -1125,7 +1125,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
             }
             /*
              * 細かい窓の中だけで辿る (受ける点と鏡の点は窓の中。窓の外の光源への区間は、窓を出た先を遮りなしとみなす)。
-             * 窓の外の分岐を持つ traceVisibility はリンクが伸びる (GTX 1070、ユーザーの設定で deferred10 の反射光の分の約 2 割)
+             * 窓の外の分岐を持つ traceVisibility はリンクが伸びる (GTX 1070、重い設定で deferred10 の反射光の分の約 2 割)
              */
             float skipEnd = 0.0;
             uint flags = find ? reflectorTraceFlags() : reflectorLampTraceFlags(L, handPath, skipEnd);

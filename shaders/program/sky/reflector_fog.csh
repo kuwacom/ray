@@ -4,7 +4,7 @@
  *
  * 結果はこのフレームに composite1_a (fog_march.csh) が書く VL の枠 (偶数フレームは colorimg12、奇数フレームは fogHistoryImg の左上) に置き、
  * composite1_a が同じ画素を読んで内散乱に足してから時間蓄積する。その枠は前々フレームの値で、composite1_a が上書きするまで誰も読まない
- * fog_march と 1 本にすると反射光の本体の分だけリンクが伸びた (GTX 1070、ユーザーの設定で composite1_a が 1.4 -> 11.8 s。.work/loaddesign520)
+ * fog_march と 1 本にすると反射光の本体の分だけリンクが伸びた (GTX 1070、重い設定で composite1_a が 1.4 -> 11.8 s)
  * VL の画素はすべて毎フレーム書く (反射光の無い画素は 0)。composite1_a は読む条件をこのプログラムが動く条件 (gen_wrappers.py) とそろえる
  */
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
