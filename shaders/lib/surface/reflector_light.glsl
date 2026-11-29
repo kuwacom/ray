@@ -585,22 +585,30 @@ bool reflectorWalk(vec3 from, vec3 target, bool directional, int a, float side, 
     uint internalPlanes = extra | pane;
     uint slices = extra != 0u ? frameData.reflectorInnerSlices[a] : 0u;
     // 板が受け手や光源と同じセルの奥にあれば、最初の整数面より手前で反射できる
-    for (int i = internalPlanes != 0u ? -1 : 0; i < count; i++) {
-        float plane = start + side * float(i);
-        // セル内の面の候補がない軸位置では鏡像の交点を引かない。折り返しの衝突は候補が増えるだけ
-        int cellPlane = int(plane) - int(side < 0.0);
-        uint localExtra = (slices & (1u << uint(cellPlane & 31))) != 0u ? extra : 0u;
-        uint planes = localExtra | pane | uint(i >= 0);
-        while (planes != 0u) {
-            int step = findLSB(planes);
-            uint bit = 1u << uint(step);
-            planes ^= bit;
-            float pos = plane + side * (float(step) / float(REFLECTOR_SUBDIV));
-            if (bit == pane && reflectorProbePane(from, target, directional, a, side, pos, hn, h) != 0) return true;
-            if (step != 0 && (bit & localExtra) == 0u) continue;
-            int st = reflectorProbe(from, target, directional, a, side, pos, step != 0, hn, h);
-            if (st != 0) return st == 1;
+    int i = internalPlanes != 0u ? -1 : 0;
+    float plane = start;
+    uint localExtra = 0u;
+    uint planes = 0u;
+    // 面探しをセルとセル内の二重ループに入れるとリンクが重くなる
+    while (true) {
+        if (planes == 0u) {
+            if (i >= count) break;
+            plane = start + side * float(i);
+            // セル内の面の候補がない軸位置では鏡像の交点を引かない。折り返しの衝突は候補が増えるだけ
+            int cellPlane = int(plane) - int(side < 0.0);
+            localExtra = (slices & (1u << uint(cellPlane & 31))) != 0u ? extra : 0u;
+            planes = localExtra | pane | uint(i >= 0);
+            i++;
+            if (planes == 0u) continue;
         }
+        int step = findLSB(planes);
+        uint bit = 1u << uint(step);
+        planes ^= bit;
+        float pos = plane + side * (float(step) / float(REFLECTOR_SUBDIV));
+        if (bit == pane && reflectorProbePane(from, target, directional, a, side, pos, hn, h) != 0) return true;
+        if (step != 0 && (bit & localExtra) == 0u) continue;
+        int st = reflectorProbe(from, target, directional, a, side, pos, step != 0, hn, h);
+        if (st != 0) return st == 1;
     }
     return false;
 }
