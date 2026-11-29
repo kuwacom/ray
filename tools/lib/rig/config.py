@@ -1,11 +1,9 @@
-import importlib.util
 import os
 import re
 import subprocess
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
 
 from lib.paths import ROOT
 
@@ -24,6 +22,8 @@ class Game:
 
 class Config:
     def __init__(self, root: Path, file: Path, data: dict) -> None:
+        if "legacy_hook" in data:
+            raise ValueError("legacy_hook は廃止。旧手順を止めてから設定より取り除く")
         self.root, self.file = root, file
         self.state = self.path(data.get("state_dir", "tools/.rig"))
         self.aging = data.get("aging_minutes", 30) * 60
@@ -50,14 +50,6 @@ class Config:
         if (any(not NAME.fullmatch(key) or key in ("host", "any") for key in self.games)
                 or len(directories) != len(self.games)):
             raise ValueError("games: ゲームの名前・実ディレクトリは重複不可 (host・any は予約名)")
-        self.hook: ModuleType | None = None
-        # 移行中だけ使う口: held_slots / claim_slots / gate_closed / measurement / game_free / claim_game / release_game
-        if "legacy_hook" in data:
-            spec = importlib.util.spec_from_file_location("rig_legacy", self.path(data["legacy_hook"]))
-            if spec is None or spec.loader is None:
-                raise ValueError("legacy_hook は Python ファイルを指定する")
-            self.hook = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(self.hook)
 
     def path(self, path: str | Path) -> Path:
         return (self.root / path).resolve()

@@ -66,9 +66,9 @@ def job(key: str, *, game: list[str] | None = None, slots: int = 0, short: bool 
                   {"game": game or [], "slots": slots, "short": short}, 30, now)
 
 
-def allocated(queued: list[dict], running: list[dict], *, gates: bool = False, outside: int = 0) -> dict:
+def allocated(queued: list[dict], running: list[dict], *, gates: bool = False) -> dict:
     games = {"g1": {"state": "busy"}, "g2": {"state": "free"}, "g3": {"state": "hold"}}
-    return {job["id"]: alloc for job, alloc in plan(queued, running, games, 3, 1, outside, gates, 50, 30)}
+    return {job["id"]: alloc for job, alloc in plan(queued, running, games, 3, 1, gates, 50, 30)}
 
 
 def test_plan() -> None:
@@ -83,11 +83,10 @@ def test_plan() -> None:
     same_task = job("x", slots=1, short=True, task=long["task"])
     assert allocated([same_task, *list_], [long]) == {"d": {"slots": 1}, "e": {"game": "g2", "slots": 0}}
     assert allocated(list_, [], gates=True) == {"e": {"game": "g2", "slots": 0}}
-    assert allocated([short], [], outside=3) == {}
     assert allocated([heavy, job("light", slots=1, now=40)], [long]) == {}
     assert allocated([job("aged", game=["g1", "g2"], now=0), either], [], gates=True) == {"aged": {"game": "g2", "slots": 0}}
     games = {"g1": {"state": "busy"}, "g2": {"state": "free"}}
-    assert plan([front, job("later", game=["g1", "g2"], now=30)], [], games, 3, 1, 0, False, 50, 30)[0][1]["game"] == "g2"
+    assert plan([front, job("later", game=["g1", "g2"], now=30)], [], games, 3, 1, False, 50, 30)[0][1]["game"] == "g2"
     front["after"] = ["x"]
     assert dependencies(front, {"x": "running"}) == "pending"
     assert dependencies(front, {"x": "failed"}) == "failed"
@@ -102,7 +101,7 @@ def test_priority_and_long_wait() -> None:
     short = job("short", slots=1, short=True, now=35)
 
     def order(queued: list[dict], active: list[dict]) -> list[str]:
-        return [item["id"] for item, _ in plan(queued, active, {}, 5, 2, 0, False, 50, 30)]
+        return [item["id"] for item, _ in plan(queued, active, {}, 5, 2, False, 50, 30)]
 
     assert order([regular, urgent], []) == ["urgent"]
     assert order([regular, urgent, short], [running]) == ["short"]

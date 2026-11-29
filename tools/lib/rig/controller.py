@@ -60,18 +60,7 @@ class Rig:
             return {"id": job_id, "children": parent["children"]}, warnings
 
     def gate_closed(self) -> bool:
-        return (any(locked(self.store.locks / f"gate-{key}.lock") for key in ["host", *self.config.games])
-                or bool(self.config.hook and self.config.hook.gate_closed(self.config)))
-
-    def external_usage(self, running: list[dict], keys: set[str]) -> tuple[dict[str, dict], int]:
-        games = {key: self.store.game_state(key) for key in self.config.games if key in keys}
-        if not (hook := self.config.hook):
-            return games, 0
-        own = {slot for job in running for slot in (job["alloc"] or {}).get("legacy_slots", [])}
-        for key, game in games.items():
-            if game["state"] == "free" and not hook.game_free(self.config, key):
-                games[key] = {"state": "busy", "reason": "外部で使用中"}
-        return games, len(set(hook.held_slots(self.config)) - own)
+        return any(locked(self.store.locks / f"gate-{key}.lock") for key in ["host", *self.config.games])
 
     def schedule(self) -> None:
         jobs = self.store.jobs()
@@ -91,13 +80,11 @@ class Rig:
         self.update_parents(jobs)
         queued = [job for job in jobs if job["state"] == "queued"]
         running = [job for job in jobs if job["state"] == "running" and not job["children"]]
-        hook = self.config.hook
-        games, external = self.external_usage(running, {name for job in queued for name in job["need"]["game"]})
+        candidates = {name for job in queued for name in job["need"]["game"]}
+        games = {name: self.store.game_state(name) for name in candidates}
         for job, alloc in plan(queued, running, games, self.config.slots, self.config.reserve,
-                               external, self.gate_closed(), now, self.config.aging):
+                               self.gate_closed(), now, self.config.aging):
             key = alloc.get("game")
-            if key and hook and not hook.claim_game(self.config, key, job):
-                continue
             job.update(state="running", started_at=time.time(), alloc=alloc)
             if key:
                 self.store.set_game(key, "busy", job=job["id"])
@@ -121,8 +108,6 @@ class Rig:
         game = (job["alloc"] or {}).get("game")
         if game:
             self.store.set_game(game, "hold", reason=reason, job=job["id"]) if reason else self.store.set_game(game, "free")
-            if self.config.hook:
-                self.config.hook.release_game(self.config, game, job, reason)
 
     def finish(self, job: dict, state: str, result: dict) -> None:
         now = time.time()

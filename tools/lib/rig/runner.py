@@ -53,8 +53,6 @@ def measurement(rig: Rig, job: dict, key: str, result: dict) -> Iterator[None]:
                         stack.enter_context(attempt.pop_all())
                         break
                 time.sleep(0.25)
-            if hook := rig.config.hook:
-                stack.enter_context(hook.measurement(rig.config, key))
             log(f"gate {key}: closed")
             try:
                 until = time.monotonic() + GATE_TIMEOUT
@@ -91,25 +89,6 @@ def mark_paused(rig: Rig, job: dict, paused: bool) -> None:
         rig.store.save(current)
         where = "game" if job["alloc"].get("game") else "check"
         log(f"{where}: {'paused' if paused else 'resumed'}")
-
-
-@contextmanager
-def check_slots(rig: Rig, job: dict) -> Iterator[None]:
-    hook = rig.config.hook
-    while hook:
-        check_stop(rig, job)
-        if not rig.gate_closed():
-            with hook.claim_slots(rig.config, job["need"]["slots"]) as slots:
-                if slots:
-                    with rig.store.lock():
-                        current = rig.store.job(job["id"])
-                        current["alloc"]["legacy_slots"] = slots
-                        rig.store.save(current)
-                    yield
-                    return
-        mark_paused(rig, job, rig.gate_closed())
-        time.sleep(POLL_SEC)
-    yield
 
 
 def check_command(rig: Rig, job: dict, source: Path) -> tuple[list[str], dict[str, str]]:
@@ -154,28 +133,32 @@ def monitor_check(rig: Rig, job: dict, child: subprocess.Popen, *, measuring: bo
         mark_paused(rig, job, False)
 
 
+def wait_check_gate(rig: Rig, job: dict) -> None:
+    while rig.gate_closed():
+        check_stop(rig, job)
+        mark_paused(rig, job, True)
+        time.sleep(POLL_SEC)
+    mark_paused(rig, job, False)
+
+
 def run_check(rig: Rig, job: dict, result: dict) -> str:
     check_stop(rig, job)
-    with check_slots(rig, job):
-        source = extract(job["spec"]["source"], rig.config.state)
-        cmd, env = check_command(rig, job, source)
-        result.update(command=cmd, source=job["spec"]["source"], exit_code=None, log="check.log")
-        path = rig.store.out(job) / "check.log"
-        measuring = job["spec"]["kind"] == "link_time"
-        with path.open("wb") as stream:
-            try:
-                while rig.gate_closed():
-                    check_stop(rig, job)
-                    mark_paused(rig, job, True)
-                    time.sleep(POLL_SEC)
-                mark_paused(rig, job, False)
-                priority = 0 if measuring else getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
-                with measurement(rig, job, "host", result) if measuring else nullcontext():
-                    child = subprocess.Popen(cmd, cwd=source, env=env, stdout=stream, stderr=subprocess.STDOUT,
-                                             stdin=subprocess.DEVNULL, creationflags=priority)
-                    result["exit_code"] = monitor_check(rig, job, child, measuring=measuring)
-            finally:
-                result["summary"] = path.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
+    wait_check_gate(rig, job)
+    source = extract(job["spec"]["source"], rig.config.state)
+    cmd, env = check_command(rig, job, source)
+    result.update(command=cmd, source=job["spec"]["source"], exit_code=None, log="check.log")
+    path = rig.store.out(job) / "check.log"
+    measuring = job["spec"]["kind"] == "link_time"
+    with path.open("wb") as stream:
+        try:
+            wait_check_gate(rig, job)
+            priority = 0 if measuring else getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+            with measurement(rig, job, "host", result) if measuring else nullcontext():
+                child = subprocess.Popen(cmd, cwd=source, env=env, stdout=stream, stderr=subprocess.STDOUT,
+                                          stdin=subprocess.DEVNULL, creationflags=priority)
+                result["exit_code"] = monitor_check(rig, job, child, measuring=measuring)
+        finally:
+            result["summary"] = path.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
     return "done" if result["exit_code"] == 0 else "failed"
 
 
