@@ -1,15 +1,20 @@
 # Ray - English
 
-profile.LOW=Low
+profile.MINIMAL=Minimal
+profile.LITE=Lite
+profile.LITE_PLUS=Lite+
+profile.MINIMAL_RT=Minimal RT
+profile.LITE_RT=Lite RT
+profile.LITE_PLUS_RT=Lite+ RT
 profile.MEDIUM=Medium
+profile.MEDIUM_PLUS=Medium+
 profile.HIGH=High
-profile.ULTRA=Ultra
+profile.HIGH_PLUS=High+
+profile.HIGH_PLUS2=High++
 profile.EXTREME=Extreme
-profile.HIGH_FASTEST=High (Fastest)
-profile.HIGH_FAST=High (Fast)
-profile.EXTREME_LITE=Extreme (Lite)
-profile.EXTREME_BALANCED=Extreme (Balanced)
-profile.comment=Lightest first. Low: floodfill light only. Medium: traced light shadows (partial blocks and entities included) and hand light rays. High (Fastest) / High (Fast): the High look with lower internal resolutions and fewer samples, filled in by temporal accumulation and denoising. High (default): contact shadows, RSM GI, more light traces, DoF. Ultra: SSGI, more samples. Extreme (Lite): voxel GI and voxel reflections with the Ultra ranges and resolutions. Extreme (Balanced): Extreme at half resolution for light tracing, GI, clouds and volumetric light. Extreme: voxel GI and full resolution everything. Clouds look the same from Medium up; only their cost changes.
+profile.EXTREME_PLUS=Extreme+
+profile.EXTREME_PLUS2=Extreme++
+profile.comment=Lightest first, each level a little heavier and a little nicer. Minimal: floodfill light only. Lite / Lite+: RSM GI, clouds, SSAO, SSR, then volumetric light and softer shadows. Minimal RT: traced block light shadows. Lite RT / Lite+ RT: voxel ray-traced GI, then more traced lights, light shafts and depth of field. Medium / Medium+: atmosphere LUT, PCSS, rough reflections, then entity and contact shadows, weather fog, motion blur. High (default): water reflected light and caustics, reflectors, voxel GI with 2 samples. High+ / High++: finer light tracing, ray-traced water refraction, longer shadows, then GI at 4 samples and POM. Extreme: voxel reflections, light and shadow water refraction, lamp caustics. Extreme+: the largest ranges. Extreme++: everything at full resolution, for screenshots.
 
 screen.LIGHTING=Block Lighting
 screen.LIGHT_APPEARANCE_OPTIONS=Light Source Look
@@ -535,7 +540,7 @@ option.REFLECTOR_DISTANCE.comment=How far to look for reflected sun and moon lig
 option.REFLECTOR_BLOCKLIGHT_COUNT=Reflected Lights
 option.REFLECTOR_BLOCKLIGHT_COUNT.comment=How many lights get their reflection computed (brightest first in the lit point's bin). More adds reflections where there are many lights but costs more.
 option.REFLECTOR_BOUNCE=Reflection Bounce
-option.REFLECTOR_BOUNCE.comment=Surfaces lit by reflected light light up their surroundings like any other light (the wall and ceiling next to a window's reflected patch get a little brighter). The bounce follows the GI strength and color settings. On Ultra and Extreme, GI multi-bounce already handles surfaces on screen, so this only adds the ones off screen.
+option.REFLECTOR_BOUNCE.comment=Surfaces lit by reflected light light up their surroundings like any other light (the wall and ceiling next to a window's reflected patch get a little brighter). The bounce follows the GI strength and color settings. With SSGI and voxel ray-traced GI, GI multi-bounce already handles surfaces on screen, so this only adds the ones off screen.
 option.REFLECTOR_REREFLECT=Re-reflection
 option.REFLECTOR_REREFLECT.comment=Reflected sun and moon light reflects again off a second reflecting face (two faces at a corner, glass buildings facing each other). Block light reflects only once.
 option.REFLECTOR_BOUNCES=Bounce & Re-reflection Count

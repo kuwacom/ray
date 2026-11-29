@@ -22,7 +22,7 @@
 #define CLOUD_S_LOBE_SHADE 0.3 // [0.0 0.05 0.1 0.15 0.2 0.25 0.3 0.35 0.4 0.45 0.5 0.55 0.6 0.65 0.7] カスタム: こぶの陰の深さ
 #define CLOUD_S_MULTISCATTER 1.0 // [0.5 0.6 0.7 0.75 0.8 0.9 1.0 1.1 1.2 1.25 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0] カスタム: 多重散乱 (日向の明るさ)
 #define CLOUD_QUALITY 1 // [0 1 2 3]
-#define CLOUD_RES 2 // [1 2 4] 雲解像度の分母
+#define CLOUD_RES 4 // [1 2 4] 雲解像度の分母
 #define CLOUD_TEMPORAL // チェッカーボード + 時間アップスケール
 //#define CLOUD_CHECKERBOARD // フル解像度 (CLOUD_RES 1) で毎フレーム半分の画素を描く (チェッカーの片方を交互に)
 //#define CLOUD_LIGHT_EARLY_EXIT // 日が高い時、雲の光源方向の積分を雲の外に出た所で打ち切る (上の雲が下の雲に落とす陰が薄くなる)

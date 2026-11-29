@@ -5,7 +5,7 @@
 - 対象: Iris 1.7.x (Minecraft 1.20.1) 〜 Iris 1.11.x (Minecraft 26.1)、Oculus 1.8.0 (Forge 1.20.1)。OptiFine 非対応 (SSBO・カスタムイメージ・compute・`currentRenderedItemId` を前提)。Oculus はコンパイルとリンクの確認だけで、実機では読み込んでいない。1.20.1 は Iris 1.7.6 + Sodium 0.5.13 で実機確認済み
 - ローダーの差は能力 (`CAP_*`) と機能 (`FX_*`) の表 (`tools/capabilities.py`、生成物は `lib/settings/capabilities.glsl`) で吸収し、本体は `FX_*` だけを見る。新しい Iris ではどの分岐もコンパイルで外れる
 - GLSL: gbuffers / composite 系は `#version 460 compatibility`、compute は `#version 460`
-- 画質優先 + 9 段階プリセット (LOW / MEDIUM / HIGH_FASTEST / HIGH_FAST / HIGH / ULTRA / EXTREME_LITE / EXTREME_BALANCED / EXTREME, 軽い順)。素の既定値 = HIGH
+- 画質優先 + 14 段階プリセット (MINIMAL / LITE / LITE_PLUS / MINIMAL_RT / LITE_RT / LITE_PLUS_RT / MEDIUM / MEDIUM_PLUS / HIGH / HIGH_PLUS / HIGH_PLUS2 / EXTREME / EXTREME_PLUS / EXTREME_PLUS2, 軽い順)。素の既定値 = HIGH
 
 ## 目次
 
@@ -528,7 +528,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | 雲の中 (体積の層) | 体積の層 (低層・中層) の中では霧を掛けず、雲のマーチがカメラの手前を細かく歩く (`cloudStepsSetup`)。区間が 0 から始まる視線は、手前 `CLOUD_NEAR_LENGTH` (雲の品質で 128〜256 ブロック) を、歩数の `CLOUD_NEAR_SHARE` (品質で 0.15〜0.3) 以上 (手前の区間が視線に占める割合まで) で距離の平方根に沿って歩き、残りを等間隔で歩く。中の見通しも外から見た雲と同じ密度と光の積分で決まり、縁で薄く、芯で濃く、隙間は見通せる。`CLOUD_INTERIOR_VISIBILITY` は既定の 64 で倍率 1 で、小さいほど手前の雲の消散を 64 / 視程 倍にする (`cloudNearBoost`。カメラの周りの濃さで入れ、手前の区間の奥で 1 に戻す)。見通しは雲の濃さ (`CLOUD_LOW_DENSITY`) にも比例する。雲の履歴は、層の中では手前の区間の中ほどの距離で再投影する。prepare2 はカメラの周り 19 点 (中心・上下・水平の 2 つの輪。外側の輪の半径 12 ブロック) の平均の濃さを `skyParams[4].a` に書き、手前の消散の倍率と、画面の外の光源の見え具合 (フレア・光芒) に使う。ガラスの向こうの地形には、ガラスから奥の分の雲 (`cloudBackPart`) を translucent_composite が掛ける | sky |
 | 雲の中の霧 (バニラの形) | バニラの形の板の中は一様な霧として fog_apply で掛ける (`CLOUD_INTERIOR_FOG`、`CLOUD_INTERIOR_VISIBILITY`、既定 64 ブロック、0 で無効)。霧の消散係数は 3 / 視程 x 濃さ / 0.25 (既定の濃さでその距離で 5% まで霞む) で、距離に比例して濃くなる。prepare2 の 1 スレッドが濃さ・雲のマーチと同じ光 (`cloudInscatter`) を求めて `skyParams[4]` `[5]` に書く。濃さは半径 8 ブロックの円盤 48 点 (`cloudInteriorSlabCover`) の平均の濃さ (縁の外 4 ブロックで 0.14、縁で 0.44、縁を 3 ブロック越えて 0.66、8 ブロック越えて 1) を、0.12〜0.8 の間で 2 乗して立ち上げる (頭・底の面から 3 ブロックまで滑らかに立ち上がる)。fog_apply は `exp(-濃さ x min(距離, 霧の長さ) x 消散係数)` (`cloudInteriorFog`)。霧の長さは板の上面・下面を抜けるまでの距離 (prepare2 が `skyParams[7]` に書くカメラから上面・下面までの高さ。真横に近い視線は視程の 2 倍で打ち切る)。雲のマーチが描く壁の消散を同じ円盤の濃さが 0.14〜0.55 の間 (縁の外 4 ブロックから縁を 1.5 ブロック越えるまで) に指数で弱め (倍率は prepare2 が `skyParams[7].z` に書く)、面から 3 ブロック内側では 0 にして、霧が視程どおりの消散を全部持つ。壁は縁の手前から透けて中の霧へつながり、縁で画面が白く閉じない。半透明 (ガラス) の向こうの背景には、ガラスから奥の面までの分を translucent_composite が先に掛け、ガラスまでの分は fog_apply が全体に掛ける。空の光は彩度を落として白灰にし、光源の光は `cloudInteriorPhase` で向きによる差を付ける。手の深度には掛けない | sky |
 | AO | GTAO (AO_MODE=2), 軽量は SSAO | surface |
-| GI | LOW/MED: なし、HIGH: RSM (shadowcolor0/1)、ULTRA: SSGI、EXTREME: ボクセル RT (light の `traceVoxelRay` + floodfill でヒット点を照らす。ボクセル体積の端では GI と空の環境光の置き換えを `GI_VOXEL_FADE` ブロックの幅で外の空の環境光へ `voxelEdgeFade` で溶かす) + SVGF 系デノイズ | surface |
+| GI | MINIMAL: なし、LITE〜MINIMAL_RT: RSM (shadowcolor0/1)、LITE_RT から上: ボクセル RT (SSGI はどのプリセットでも使わず、設定で選べる。light の `traceVoxelRay` + floodfill でヒット点を照らす。ボクセル体積の端では GI と空の環境光の置き換えを `GI_VOXEL_FADE` ブロックの幅で外の空の環境光へ `voxelEdgeFade` で溶かす) + SVGF 系デノイズ | surface |
 | GI のエンティティ遮蔽 | `GI_ENTITY_OCCLUSION` は RSM の面光源・SSGI の画面の当たり・ボクセル RT の地形の当たり、空、反射光の拡散の照り返しのレイの最初の 4 ブロックを遮る。`LIGHT_ENTITY_OCCLUSION` / `LIGHT_PLAYER_OCCLUSION` と `LIGHT_OCCLUSION_MODE` に従う。近くのエンティティがない受け面は、影パスが SSBO 4 に付けた 8³ 格子の印 1 回の読みで省く。遮られたレイは地面や空の代用光を返さない。額縁は GI のレイだけで遮る。floodfill の伝搬、平面反射光の可視性、鏡面の映り込みはこの設定では変えない | surface / light |
 | 空 / 大気 | Hillaire 2020 の 3 LUT (透過率・多重散乱・SkyView)。照度と空の SH を FrameData に書いて全パスで共有。薄明は SkyView を太陽が ±10 度の間 48 歩にし、成層圏のエアロゾル (20 km) で紫の光を出す。TWILIGHT_STRETCH は空の LUT と夜の度合いに使う太陽の高さだけ地平線より下を縮める (`atmoSkySunMu`)。ATMOSPHERE_MODE=0 は解析近似 | sky |
 | 雲 | 3D 体積雲: Kappa の天気マップ事前計算 + 指数ライトマーチ + Nostalgia の 1 マーチ多重散乱近似 (位相の OD 依存非対称性) + チェッカーボード時間アップスケール。動き・雲の中の履歴 (CLOUD_MOTION、0 = 従来 / 1 = 自動 (既定) / 2 = 常に弱める): 雲は距離が 1 つに決まらず、履歴は単一の距離 D (層の入口から 3 割、層の中は手前の歩く長さの半分) で前フレームへ戻すので、カメラが動くと本当の距離 s との食い違いで 1 フレームあたり f_px x |移動の垂直成分| x |1/D - 1/s| 画素ずれ (`parallaxPx`)、重み w で混ぜ続けた履歴の平均のずれは eps (1 - w) / w 画素になる (雲の中は s が視程の 1/3 ほどで、歩きでも数画素)。1 は画素ごとに eps を求め、今フレームの重みの下限を eps / (G + eps) (G = 許す遅れの画素数、CLOUD_RES 1 は 1.5・2 は 3.0・4 は 4.0。近傍クランプが遅れを頭打ちにするので粗いほど多め。CLOUD_RES 2 以上は計算画素が CLOUD_RES^2 フレームに 1 回強く入れ替わるので、補間画素の重みは巡回の実効の重みが eps / (G + eps) になるよう解く (`cloudBlend`)) に上げる (deferred21 の `cloudHistoryTrust`)。止まっている時は eps = 0 で従来と同じ。CLOUD_RES 2 以上は、層の中と層の入口が手前の歩く区間 (CLOUD_NEAR_LENGTH) の中の視線では上げない (雲の中は一様で従来でも残像が見えず、上げると低解像度のノイズが粒立つだけ)。CLOUD_RES 1 は上げる。近い雲までの距離は prepare2 が skyParams[1].zw に書く (z = 層までの高さ、w = 層の中の見積もり距離 (層の外は CLOUD_NEAR_LENGTH)。`cloudLayerGap`)。履歴は双線形でなく Catmull-Rom (`sampleCatmullRom4`。双線形は動くたびに分散 d (1 - d) のぼけが溜まる)。TAA は雲を無限遠で戻すので、雲の被覆 (colortex11.a) の画素の今フレームの重みを、同じ式 (D = 無限遠) で上限 TAA_CLOUD_ALPHA_MAX まで上げる (`taaCloudAlpha`、許す遅れは CLOUD_RES 1 が 1.0・2 が 3.0・4 が 4.0)。2 は履歴を使わず、TAA の重みを上限にする。0 は新しいコードがすべて外れる。2D 押し出し (CLOUDS=2) は平面の被覆を縦に伸ばし、断面を角の丸い箱にする (`cloud2dShoulder`)。既定は被覆 1.1・スケール 3.0。見上げた体積雲の底 (バニラの形の段は対象外): 地面の照り返しの日向分は光源方向の厚みの透過率で遮り (`groundSunShare`、雲の真下の地面は自分の影の中)、底の暗さは `CLOUD_BASE_SHADE_GAIN` 倍、底のちぎれの振れ幅は `CLOUD_BASE_RAGGED_GAIN` 倍、近い雲 (`cloudDetailLod` の細かい側) の縁の浸食には周期 `CLOUD_DETAIL_PERIOD / 9` のオクターブを `CLOUD_DETAIL_FINEST` の振れ幅で足す | sky |
@@ -569,13 +569,13 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 
 以下の表はプロファイルで値の変わる設定を載せる。全設定の既定値と候補は [settings.md](settings.md)、定義は `lib/settings/` と shaders.properties (設定画面と `profile.*`) にある。
 
-- 全設定は `lib/settings/` の `#define` / `const`。プロファイルは shaders.properties の `profile.*` (ULTRA = HIGH + 差分、EXTREME = ULTRA + 差分、HIGH_FAST = HIGH + 差分、HIGH_FASTEST = HIGH_FAST + 差分、EXTREME_LITE / EXTREME_BALANCED = EXTREME + 差分の継承)。Iris は設定の数でプロファイルを並べ替えてから巡回するので、宣言順 (軽い順) で巡回させるために全プロファイルが同じ設定の組を持つ (新しいプロファイルは全部入りのプロファイルを継承して値だけ上書きする)
-- HIGH_FASTEST / HIGH_FAST: 内部の解像度とサンプル数を下げて時間方向の積み重ねとデノイズで補う。水面の反射光の候補セル数と屈折する影の範囲も HIGH より小さい
-- EXTREME_LITE / EXTREME_BALANCED: EXTREME と同じボクセル RT の GI・ボクセル補完の反射・水の屈折を使うが、`GI_ENTITY_OCCLUSION` は OFF。EXTREME_LITE はボクセルの体積・LOD 範囲と影の距離・解像度を ULTRA にそろえる。EXTREME_BALANCED は範囲を EXTREME のまま光源トレース・GI・雲・VL を半解像度にする
+- 全設定は `lib/settings/` の `#define` / `const`。プロファイルは shaders.properties の `profile.*` (MINIMAL と HIGH は全部の設定を書き、MINIMAL から MEDIUM_PLUS と、HIGH から EXTREME_PLUS2 は、1 つ下の段 + 差分の継承)。Iris は設定の数でプロファイルを並べ替えてから巡回するので、宣言順 (軽い順) で巡回させるために全プロファイルが同じ設定の組を持つ (新しいプロファイルは全部入りのプロファイルを継承して値だけ上書きする)
+- 段の並び: どの設定も 1 つ下の段より軽い・粗い・簡素な値にしない (GI の方式も なし < RSM < ボクセル RT の順)。RT の名の段 (MINIMAL_RT から) はブロックライトのレイの影、LITE_RT からボクセル RT の GI。水面の反射光とコースティクス・反射体は HIGH から、光と影の水面の屈折「すべて」と灯りのコースティクスは EXTREME から。レンズの見た目はプロファイルに含めない (LENS_QUALITY だけ)
+- EXTREME_PLUS2 はスクリーンショット向け (光源トレース 16 本・GI 8 サンプル・雲と VL のフル解像度)。EXTREME_PLUS とほとんど同じ見た目で 2 倍以上重い
 - 素の既定値 = HIGH (iterationT 方式。`tools/validate_shaders.py` が不一致を検出する)
 - 個別スイッチ (プロファイルと独立に ON/OFF 可): LIGHT_SHADOWS (光源シャドウ) / LIGHT_ENTITY_OCCLUSION / LIGHT_PLAYER_OCCLUSION (エンティティ遮蔽) / HAND_LIGHT・HAND_LIGHT_RAYS・HAND_LIGHT_SS_SHADOWS (手持ちレイ) / ENTITY_LIGHTS と ITEM_LIGHTS・PROJECTILE_LIGHTS・BURNING_ENTITY_LIGHTS・GLOWING_ENTITY_LIGHTS (ドロップ等の光源)
 - shadowDistance は常にボクセル半径 (voxelDistance) 以上 (reversed culling の制約)
-- 雲の形と陰影は MEDIUM 以上で同じ。CLOUD_QUALITY は視線方向の歩数だけを変え (光源方向・真上方向の歩数は品質 0 でも 1 と同じ)、中層は全品質で描く。CLOUD_MULTISCATTER が 8 より少ない時は残りのオクターブの寄与 (等比の和) を最後のオクターブにまとめる
+- 雲の形と陰影は LITE 以上で同じ。CLOUD_QUALITY は視線方向の歩数だけを変え (光源方向・真上方向の歩数は品質 0 でも 1 と同じ)、中層は全品質で描く。CLOUD_MULTISCATTER が 8 より少ない時は残りのオクターブの寄与 (等比の和) を最後のオクターブにまとめる
 
 太字は既定値 (= HIGH) と異なる値。
 
@@ -599,167 +599,167 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 <!-- BEGIN GENERATED settings (tools/gen_settings.py) -->
 #### light (`lib/settings/light.glsl`)
 
-| 設定 | 既定 | LOW | MEDIUM | HIGH_FASTEST | HIGH_FAST | HIGH | ULTRA | EXTREME_LITE | EXTREME_BALANCED | EXTREME |
-|---|---|---|---|---|---|---|---|---|---|---|
-| VOXEL_VOLUME | 2 | **0** | **1** | 2 | 2 | 2 | 2 | 2 | **4** | **4** |
-| VOXEL_LOD | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| VOXEL_FAR_RANGE | 128 | **0** | 128 | 128 | 128 | 128 | **256** | **256** | **512** | **512** |
-| VOXEL_RAY_LOD_MODE | 1 | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| FLOODFILL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
-| GLASS_CAUSTIC_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| GLASS_CAUSTIC_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
-| GLASS_LENS_FOCUS | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 |
-| GLASS_CAUSTIC_CLEAR | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
-| GLASS_CAUSTIC_STAINED | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
-| GLASS_CAUSTIC_PANES | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
-| LIGHT_RANGE_MAJOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |
-| LIGHT_RANGE_MINOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |
-| LIGHT_SHADOWS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| LIGHT_TRACE_COUNT | 4 | **1** | **2** | **2** | 4 | 4 | 4 | 4 | **8** | **16** |
-| LIGHT_TRACE_SPLIT | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | OFF | OFF |
-| LIGHT_TRACE_RES | 2 | **4** | 2 | **4** | **4** | 2 | **1** | 2 | 2 | **1** |
-| LIGHT_SHAPE_TRACE | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| LIGHT_EMISSION_MASK_MODE | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **2** | **2** | **2** |
-| LIGHT_TRANSLUCENT_TINT | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| LIGHT_SPECULAR | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| LIGHT_SPECULAR_OCCLUSION | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| LIGHT_DENOISE | 2 | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| LIGHT_ENTITY_OCCLUSION | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| LIGHT_PLAYER_OCCLUSION | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| LIGHT_OCCLUSION_MODE | 1 | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| LIGHT_ENTITY_TRIANGLES | 4096 | **2048** | **2048** | 4096 | 4096 | 4096 | **8192** | **8192** | **16384** | **16384** |
-| LIGHT_CONTACT_SHADOWS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| LIGHT_MAX_COUNT | 4096 | **2048** | 4096 | 4096 | 4096 | 4096 | 4096 | 4096 | **8192** | **8192** |
-| LIGHT_BIN_LIGHTS | 64 | **24** | **48** | **48** | **48** | 64 | 64 | 64 | 64 | **96** |
-| LIGHT_TRACE_STEPS | 96 | **64** | 96 | 96 | 96 | 96 | 96 | 96 | **128** | **128** |
-| LIGHT_SPECULAR_COUNT | 4 | **2** | **2** | **2** | **2** | 4 | 4 | 4 | 4 | 4 |
-| LIGHT_CONTACT_SHADOW_COUNT | 4 | **1** | **2** | **2** | **2** | 4 | 4 | 4 | 4 | 4 |
-| HAND_LIGHT | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
-| HAND_LIGHT_RAYS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| HAND_LIGHT_SS_SHADOWS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| ENTITY_LIGHTS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| FIREWORK_FAR_SHADOWS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
+| 設定 | 既定 | MINIMAL | LITE | LITE_PLUS | MINIMAL_RT | LITE_RT | LITE_PLUS_RT | MEDIUM | MEDIUM_PLUS | HIGH | HIGH_PLUS | HIGH_PLUS2 | EXTREME | EXTREME_PLUS | EXTREME_PLUS2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| VOXEL_VOLUME | 2 | **0** | **0** | **0** | **1** | **1** | **1** | **1** | **1** | 2 | 2 | 2 | 2 | **4** | **4** |
+| VOXEL_LOD | ON | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| VOXEL_FAR_RANGE | 128 | **0** | **0** | **0** | 128 | 128 | 128 | 128 | 128 | 128 | **256** | **256** | **256** | **512** | **512** |
+| VOXEL_RAY_LOD_MODE | 1 | **0** | **0** | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| FLOODFILL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| GLASS_CAUSTIC_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| GLASS_CAUSTIC_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| GLASS_LENS_FOCUS | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 |
+| GLASS_CAUSTIC_CLEAR | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| GLASS_CAUSTIC_STAINED | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| GLASS_CAUSTIC_PANES | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| LIGHT_RANGE_MAJOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |
+| LIGHT_RANGE_MINOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |
+| LIGHT_SHADOWS | ON | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| LIGHT_TRACE_COUNT | 4 | **1** | **1** | **1** | **1** | **1** | **2** | **2** | **2** | 4 | 4 | 4 | 4 | 4 | **16** |
+| LIGHT_TRACE_SPLIT | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
+| LIGHT_TRACE_RES | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | **2** | **1** | **1** | **1** | **1** |
+| LIGHT_SHAPE_TRACE | ON | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| LIGHT_EMISSION_MASK_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **2** | **2** | **2** |
+| LIGHT_TRANSLUCENT_TINT | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| LIGHT_SPECULAR | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| LIGHT_SPECULAR_OCCLUSION | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| LIGHT_DENOISE | 2 | **1** | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| LIGHT_ENTITY_OCCLUSION | ON | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| LIGHT_PLAYER_OCCLUSION | ON | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| LIGHT_OCCLUSION_MODE | 1 | **0** | **0** | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| LIGHT_ENTITY_TRIANGLES | 4096 | **2048** | **2048** | **2048** | **2048** | **2048** | **2048** | **2048** | 4096 | 4096 | **8192** | **8192** | **8192** | **16384** | **16384** |
+| LIGHT_CONTACT_SHADOWS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| LIGHT_MAX_COUNT | 4096 | **2048** | **2048** | 4096 | 4096 | 4096 | 4096 | 4096 | 4096 | 4096 | 4096 | 4096 | 4096 | **8192** | **8192** |
+| LIGHT_BIN_LIGHTS | 48 | **24** | **24** | 48 | 48 | 48 | 48 | 48 | 48 | 48 | **64** | **64** | **64** | **64** | **96** |
+| LIGHT_TRACE_STEPS | 96 | **64** | **64** | 96 | 96 | 96 | 96 | 96 | 96 | 96 | 96 | 96 | 96 | **128** | **128** |
+| LIGHT_SPECULAR_COUNT | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **4** | **4** | **4** | **4** | **4** |
+| LIGHT_CONTACT_SHADOW_COUNT | 2 | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **4** | **4** | **4** | **4** | **4** |
+| HAND_LIGHT | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| HAND_LIGHT_RAYS | ON | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| HAND_LIGHT_SS_SHADOWS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| ENTITY_LIGHTS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| FIREWORK_FAR_SHADOWS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 
 #### surface (`lib/settings/surface.glsl`)
 
-| 設定 | 既定 | LOW | MEDIUM | HIGH_FASTEST | HIGH_FAST | HIGH | ULTRA | EXTREME_LITE | EXTREME_BALANCED | EXTREME |
-|---|---|---|---|---|---|---|---|---|---|---|
-| shadowMapResolution | 4096 | **1024** | **2048** | 4096 | 4096 | 4096 | 4096 | 4096 | **8192** | **8192** |
-| shadowDistance | 192.0 | **96.0** | **128.0** | 192.0 | 192.0 | 192.0 | **256.0** | **256.0** | **512.0** | **512.0** |
-| SHADOW_FILTER | 2 | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| SHADOW_SAMPLES | 16 | **4** | **8** | **8** | **12** | 16 | **24** | **24** | **32** | **32** |
-| SHADOW_COLORED | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| ENTITY_SHADOWS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| BLOCK_ENTITY_SHADOWS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| SCREEN_SPACE_SHADOWS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| AO_MODE | 2 | **0** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| GI_MODE | 1 | **0** | **0** | 1 | 1 | 1 | **2** | **3** | **3** | **3** |
-| GI_ENTITY_OCCLUSION | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** |
-| GI_SAMPLES | 2 | **1** | **1** | **1** | **1** | 2 | **4** | **4** | **4** | **8** |
-| GI_VANILLA_SKYLIGHT | OFF | **ON** | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
-| GI_SKY_RAY_DISTANCE | 48 | 48 | 48 | 48 | 48 | 48 | **96** | **64** | **128** | **128** |
-| GI_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **1** |
-| GI_DENOISE | 3 | **2** | **2** | 3 | 3 | 3 | **4** | **4** | **4** | **4** |
-| GI_HISTORY_STRETCH | 4 | **1** | **1** | 4 | 4 | 4 | 4 | 4 | 4 | 4 |
-| GI_EXTRA_RAYS | 2 | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| GI_HIT_REUSE | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
-| GI_HIT_LIGHTS | 0 | 0 | 0 | 0 | 0 | 0 | **16** | **16** | **16** | **16** |
-| REFLECTOR_LIGHT | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| REFLECTOR_SUN | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| REFLECTOR_BLOCKLIGHT | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| REFLECTOR_SUN_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
-| REFLECTOR_BLOCKLIGHT_STRENGTH | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 |
-| REFLECTOR_GEM_PATTERN | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| REFLECTOR_GEM_PATTERN_BLUR | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
-| REFLECTOR_METAL_PATTERN | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| REFLECTOR_METAL_PATTERN_BLUR | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
-| REFLECTOR_CAUSTIC_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
-| REFLECTOR_CAUSTIC_RANGE | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 |
-| REFLECTOR_CAUSTIC_CELLS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
-| REFLECTOR_CAUSTIC_PHOTONS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
-| REFLECTOR_CAUSTIC_RESOLUTION | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
-| REFLECTOR_CAUSTIC_LOD_LEVELS | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
-| REFLECTOR_CAUSTIC_LOD_DISTANCE | 80 | 80 | 80 | 80 | 80 | 80 | 80 | 80 | 80 | 80 |
-| REFLECTOR_CAUSTIC_LOD_REDUCTION | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| REFLECTOR_GLASS_CAUSTIC_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| REFLECTOR_CAUSTIC_TILES | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 |
-| REFLECTOR_CAUSTIC_SUN_BLUR | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 |
-| WATER_REFLECT_LIGHT | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| WATER_REFLECT_LIGHT_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
-| WATER_REFLECT_PHOTONS | 16 | 16 | 16 | 16 | 16 | 16 | 16 | **32** | **32** | **32** |
-| WATER_REFLECT_CELLS | 128 | 128 | 128 | **64** | **64** | 128 | **256** | **256** | **256** | **256** |
-| WATER_REFLECT_RANGE | 16 | 16 | 16 | 16 | 16 | 16 | 16 | **24** | **24** | **24** |
-| WATER_REFLECT_DISTANCE | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 |
-| REFLECTOR_DISTANCE | 32 | **16** | **16** | 32 | 32 | 32 | 32 | **48** | **48** | **48** |
-| REFLECTOR_BOUNCE | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
-| REFLECTOR_BLOCKLIGHT_COUNT | 2 | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| REFLECTOR_GLINT | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
-| GENERATED_NORMALS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| POM | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
-| SSS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| RAIN_PUDDLES | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| WATER_GLITTER | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| WATER_PARALLAX | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| WATER_REFRACTION | 1 | **0** | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** |
-| WATER_REFRACTION_MODE | 2 | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| WATER_CAUSTICS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| WATER_CAUSTICS_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
-| WATER_DISPERSION | 100 | **0** | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
-| WATER_CHROMATIC_ABERRATION | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| WATER_CHROMATIC_ABERRATION_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
-| WATER_LIGHT_REFRACTION_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **2** |
-| WATER_LIGHT_REFRACTION_RANGE | 128 | 128 | 128 | **64** | **64** | 128 | 128 | **256** | **256** | **256** |
-| WATER_LIGHT_REFRACTION_LAMPS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** |
-| WATER_LAMP_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
-| WATER_LAMP_IN_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
-| WATER_SHAFTS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| WATER_SHAFTS_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
-| REFLECTIONS | 2 | **0** | **1** | 2 | 2 | 2 | 2 | **3** | **3** | **3** |
-| BLOCK_REFLECTIONS | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 |
-| SSR_STEPS | 24 | **8** | **12** | **16** | 24 | 24 | **32** | **32** | **48** | **48** |
-| EMISSIVE_REFLECTION_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| 設定 | 既定 | MINIMAL | LITE | LITE_PLUS | MINIMAL_RT | LITE_RT | LITE_PLUS_RT | MEDIUM | MEDIUM_PLUS | HIGH | HIGH_PLUS | HIGH_PLUS2 | EXTREME | EXTREME_PLUS | EXTREME_PLUS2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| shadowMapResolution | 4096 | **1024** | **1024** | **2048** | **2048** | **2048** | **2048** | **2048** | 4096 | 4096 | 4096 | 4096 | 4096 | **8192** | **8192** |
+| shadowDistance | 192.0 | **96.0** | **96.0** | **128.0** | **128.0** | **128.0** | **128.0** | **128.0** | 192.0 | 192.0 | **256.0** | **256.0** | **256.0** | **512.0** | **512.0** |
+| SHADOW_FILTER | 2 | **1** | **1** | **1** | **1** | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| SHADOW_SAMPLES | 12 | **4** | **4** | **8** | **8** | **8** | **8** | **8** | 12 | 12 | **24** | **24** | **24** | **32** | **32** |
+| SHADOW_COLORED | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| ENTITY_SHADOWS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| BLOCK_ENTITY_SHADOWS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| SCREEN_SPACE_SHADOWS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| AO_MODE | 2 | **0** | **1** | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| GI_MODE | 3 | **0** | **1** | **1** | **1** | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| GI_ENTITY_OCCLUSION | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** |
+| GI_SAMPLES | 2 | **1** | **1** | **1** | **1** | **1** | **1** | **1** | **1** | 2 | 2 | **4** | **4** | **4** | **8** |
+| GI_VANILLA_SKYLIGHT | OFF | **ON** | **ON** | **ON** | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
+| GI_SKY_RAY_DISTANCE | 48 | 48 | 48 | 48 | 48 | 48 | 48 | 48 | 48 | 48 | **64** | **96** | **96** | **128** | **128** |
+| GI_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **1** |
+| GI_DENOISE | 3 | **2** | **2** | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | **4** | **4** | **4** | **4** |
+| GI_HISTORY_STRETCH | 4 | **1** | **1** | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 |
+| GI_EXTRA_RAYS | 2 | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| GI_HIT_REUSE | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
+| GI_HIT_LIGHTS | 16 | **8** | **8** | **8** | **8** | **8** | **8** | **8** | **8** | 16 | 16 | 16 | 16 | 16 | 16 |
+| REFLECTOR_LIGHT | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
+| REFLECTOR_SUN | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
+| REFLECTOR_BLOCKLIGHT | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
+| REFLECTOR_SUN_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| REFLECTOR_BLOCKLIGHT_STRENGTH | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 |
+| REFLECTOR_GEM_PATTERN | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
+| REFLECTOR_GEM_PATTERN_BLUR | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
+| REFLECTOR_METAL_PATTERN | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
+| REFLECTOR_METAL_PATTERN_BLUR | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
+| REFLECTOR_CAUSTIC_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
+| REFLECTOR_CAUSTIC_RANGE | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 |
+| REFLECTOR_CAUSTIC_CELLS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
+| REFLECTOR_CAUSTIC_PHOTONS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
+| REFLECTOR_CAUSTIC_RESOLUTION | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
+| REFLECTOR_CAUSTIC_LOD_LEVELS | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| REFLECTOR_CAUSTIC_LOD_DISTANCE | 80 | 80 | 80 | 80 | 80 | 80 | 80 | 80 | 80 | 80 | 80 | 80 | 80 | 80 | 80 |
+| REFLECTOR_CAUSTIC_LOD_REDUCTION | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| REFLECTOR_GLASS_CAUSTIC_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| REFLECTOR_CAUSTIC_TILES | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 | 512 |
+| REFLECTOR_CAUSTIC_SUN_BLUR | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 | 0.65 |
+| WATER_REFLECT_LIGHT | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
+| WATER_REFLECT_LIGHT_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| WATER_REFLECT_PHOTONS | 16 | 16 | 16 | 16 | 16 | 16 | 16 | 16 | 16 | 16 | 16 | 16 | **32** | **32** | **32** |
+| WATER_REFLECT_CELLS | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | **256** | **256** | **256** | **256** | **256** |
+| WATER_REFLECT_RANGE | 16 | 16 | 16 | 16 | 16 | 16 | 16 | 16 | 16 | 16 | 16 | 16 | **24** | **24** | **24** |
+| WATER_REFLECT_DISTANCE | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8 |
+| REFLECTOR_DISTANCE | 32 | **16** | **16** | **16** | **16** | **16** | **16** | **16** | **16** | 32 | 32 | 32 | **48** | **48** | **48** |
+| REFLECTOR_BOUNCE | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
+| REFLECTOR_BLOCKLIGHT_COUNT | 2 | **1** | **1** | **1** | **1** | **1** | **1** | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 |
+| REFLECTOR_GLINT | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
+| GENERATED_NORMALS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| POM | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
+| SSS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| RAIN_PUDDLES | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| WATER_GLITTER | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| WATER_PARALLAX | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| WATER_REFRACTION | 1 | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** | **2** |
+| WATER_REFRACTION_MODE | 2 | **0** | **0** | **0** | **0** | **0** | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| WATER_CAUSTICS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
+| WATER_CAUSTICS_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
+| WATER_DISPERSION | 100 | **0** | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
+| WATER_CHROMATIC_ABERRATION | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| WATER_CHROMATIC_ABERRATION_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
+| WATER_LIGHT_REFRACTION_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **2** |
+| WATER_LIGHT_REFRACTION_RANGE | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | **128** | **128** | **256** | **256** | **256** |
+| WATER_LIGHT_REFRACTION_LAMPS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** |
+| WATER_LAMP_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** |
+| WATER_LAMP_IN_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** |
+| WATER_SHAFTS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
+| WATER_SHAFTS_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
+| REFLECTIONS | 2 | **0** | **1** | **1** | **1** | **1** | **1** | 2 | 2 | 2 | 2 | 2 | **3** | **3** | **3** |
+| BLOCK_REFLECTIONS | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 |
+| SSR_STEPS | 24 | **8** | **12** | **12** | **12** | **12** | **12** | **16** | **16** | 24 | **32** | **32** | **32** | **48** | **48** |
+| EMISSIVE_REFLECTION_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 
 #### sky (`lib/settings/sky.glsl`)
 
-| 設定 | 既定 | LOW | MEDIUM | HIGH_FASTEST | HIGH_FAST | HIGH | ULTRA | EXTREME_LITE | EXTREME_BALANCED | EXTREME |
-|---|---|---|---|---|---|---|---|---|---|---|
-| ATMOSPHERE_MODE | 1 | **0** | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| CLOUDS | 3 | **0** | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
-| CLOUD_QUALITY | 1 | **0** | **0** | 1 | 1 | 1 | **2** | **2** | **3** | **3** |
-| CLOUD_RES | 2 | **4** | **4** | **4** | 2 | 2 | 2 | 2 | 2 | **1** |
-| CLOUD_TEMPORAL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
-| CLOUD_MOTION | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| CLOUD_MULTISCATTER | 4 | **2** | 4 | 4 | 4 | 4 | **8** | **8** | **8** | **8** |
-| CLOUD_CIRRUS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| CLOUD_SHADOWS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| CLOUD_FIREWORK_LIGHT | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
-| FOG_LAYER | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| FOG_MOUNTAIN | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
-| FOG_WEATHER | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| FOG_MIST | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| FOG_SEA | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| FOG_MULTISCATTER | 2 | 2 | 2 | 2 | 2 | 2 | **3** | **3** | **3** | **3** |
-| VL | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| VL_SAMPLES | 8 | **4** | **6** | **6** | 8 | 8 | **12** | **12** | **16** | **16** |
-| VL_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **1** |
-| VL_COLORED_SHADOWS | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
-| FOG_BLOCKLIGHT | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| FOG_CLOUD_SHADOWS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| VL_FAR | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| GODRAYS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| GODRAYS_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| GODRAYS_SAMPLES | 8 | **6** | **6** | **6** | 8 | 8 | **12** | **12** | **16** | **16** |
+| 設定 | 既定 | MINIMAL | LITE | LITE_PLUS | MINIMAL_RT | LITE_RT | LITE_PLUS_RT | MEDIUM | MEDIUM_PLUS | HIGH | HIGH_PLUS | HIGH_PLUS2 | EXTREME | EXTREME_PLUS | EXTREME_PLUS2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ATMOSPHERE_MODE | 1 | **0** | **0** | **0** | **0** | **0** | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| CLOUDS | 3 | **0** | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| CLOUD_QUALITY | 1 | **0** | **0** | **0** | **0** | **0** | **0** | 1 | 1 | 1 | 1 | **2** | **2** | **3** | **3** |
+| CLOUD_RES | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | **2** | **2** | **2** | **2** | **1** |
+| CLOUD_TEMPORAL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| CLOUD_MOTION | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| CLOUD_MULTISCATTER | 4 | **2** | **2** | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | **8** | **8** | **8** | **8** |
+| CLOUD_CIRRUS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| CLOUD_SHADOWS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| CLOUD_FIREWORK_LIGHT | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
+| FOG_LAYER | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| FOG_MOUNTAIN | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
+| FOG_WEATHER | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| FOG_MIST | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| FOG_SEA | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| FOG_MULTISCATTER | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **3** | **3** | **3** | **3** |
+| VL | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| VL_SAMPLES | 8 | **4** | **4** | **6** | **6** | **6** | **6** | **6** | **6** | 8 | 8 | **12** | **12** | **16** | **16** |
+| VL_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **1** |
+| VL_COLORED_SHADOWS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
+| FOG_BLOCKLIGHT | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| FOG_CLOUD_SHADOWS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| VL_FAR | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| GODRAYS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| GODRAYS_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| GODRAYS_SAMPLES | 8 | **6** | **6** | **6** | **6** | **6** | **6** | **6** | **6** | 8 | 8 | **12** | **12** | **16** | **16** |
 
 #### post (`lib/settings/post.glsl`)
 
-| 設定 | 既定 | LOW | MEDIUM | HIGH_FASTEST | HIGH_FAST | HIGH | ULTRA | EXTREME_LITE | EXTREME_BALANCED | EXTREME |
-|---|---|---|---|---|---|---|---|---|---|---|
-| TAA | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
-| DOF | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
-| DOF_QUALITY | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **2** | **2** |
-| MOTION_BLUR | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| LENS_QUALITY | 2 | **0** | **1** | **1** | 2 | 2 | 2 | 2 | **3** | **3** |
-| BLOOM | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
+| 設定 | 既定 | MINIMAL | LITE | LITE_PLUS | MINIMAL_RT | LITE_RT | LITE_PLUS_RT | MEDIUM | MEDIUM_PLUS | HIGH | HIGH_PLUS | HIGH_PLUS2 | EXTREME | EXTREME_PLUS | EXTREME_PLUS2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| TAA | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| DOF | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| DOF_QUALITY | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **2** | **2** |
+| MOTION_BLUR | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| LENS_QUALITY | 2 | **0** | **1** | **1** | **1** | **1** | **1** | **1** | **1** | 2 | 2 | 2 | 2 | **3** | **3** |
+| BLOOM | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 <!-- END GENERATED settings -->
 
 DEBUG_VIEW の値 (0-12) と表示内容の対応は `shaders/lang/ja_JP.lang` / `en_US.lang` の `value.DEBUG_VIEW.*` にあり、表示の実装は `shaders/program/post/final.fsh` の `#if DEBUG_VIEW == N` の分岐。

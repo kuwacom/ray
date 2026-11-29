@@ -12,7 +12,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 // 0.7 (使う面積 49%) は、影の距離 2048・解像度 6144 で 1.0 より 1〜1.7 ms 軽い。0.5 にしても軽くなるのは 0.3〜0.7 ms で、128〜2048 ブロックの影が 0.7 の 1.4〜1.5 倍粗くなる
 #define SHADOW_LOD_MAP_SCALE 0.7 // [0.5 0.6 0.7 0.8 0.9 1.0] LOD の時に影マップを使う幅 (SHADOW_DISTORT_MODE 1)。足元の細かさは変えず、真ん中のこの幅だけを使い、外は描かないので影パスが軽くなる。小さいほど軽く、中間から遠くが粗い
 #define SHADOW_FILTER 2 // [0 1 2] 0=ハード 1=PCF 2=PCSS
-#define SHADOW_SAMPLES 16 // [4 8 12 16 24 32]
+#define SHADOW_SAMPLES 12 // [4 8 12 16 24 32]
 #define SHADOW_SOFTNESS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0]
 #define SHADOW_LOD // 影と GI の LOD の総スイッチ (OFF は SHADOW_PROP_LOD・SHADOW_BACK_FACE_LOD・GI_SKY_COARSE も外す、lib/settings/internal.glsl)。遠い画素の影の読みの LOD: テクセルの粗い画素は PCSS の探索をやめ、少ない点の PCF にする (SHADOW_FILTER が PCF か PCSS の時)
 #define SHADOW_LOD_TEXEL 0.25 // [0.1 0.15 0.25 0.35 0.5 0.75 1.0] 影の読みの LOD を始める影マップのテクセルの大きさ (ブロック)。小さいほど近くから省く
@@ -30,7 +30,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define SCREEN_SPACE_SHADOWS // 太陽影のスクリーンスペース接触影
 #define AO_MODE 2 // [0 1 2] 0=なし 1=SSAO 2=GTAO
 #define AO_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0]
-#define GI_MODE 1 // [0 1 2 3] 0=なし 1=RSM 2=SSGI 3=ボクセル RT
+#define GI_MODE 3 // [0 1 2 3] 0=なし 1=RSM 2=SSGI 3=ボクセル RT
 //#define GI_ENTITY_OCCLUSION // エンティティが近距離の照り返しと空のレイを遮る
 #define GI_SAMPLES 2 // [1 2 4 8]
 #define GI_STRENGTH 2.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0 8.0] 既定 2 は、地面の照り返しを GI に置き換える (GI_GROUND_REPLACE) と暗くなる日陰・地面を向く面の明るさを補うため。方式ごとの効きは lib/surface/gi.glsl GI_MODE_GAIN
@@ -56,7 +56,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define GI_SHORT_HISTORY 8 // [0 4 8 16] 履歴がこのフレーム数より短い所 (画面の外から入った直後など) は GI を 2 倍の幅でぼかす。0=しない
 #define GI_VOXEL_FADE 32 // [8 16 24 32 48 64] ボクセル RT (GI_MODE=3) の範囲の端で GI を外の空の環境光へ溶かす幅 (ブロック)。体積の各軸の長さの 3/8 まで
 //#define GI_HIT_REUSE // SSGI / ボクセル RT で、画面に映る GI の当たりの設置光源の光を、光源を数え直さずに着色点の直接光から求める
-#define GI_HIT_LIGHTS 0 // [0 8 16 24 32] SSGI / ボクセル RT で、画面の外の GI の当たりが数える設置光源の数の上限 (多いビンは等間隔に拾って比で戻す) 0=全部
+#define GI_HIT_LIGHTS 16 // [0 8 16 24 32] SSGI / ボクセル RT で、画面の外の GI の当たりが数える設置光源の数の上限 (多いビンは等間隔に拾って比で戻す) 0=全部
 
 // 反射体の反射光 (ガラス・氷・金属・鉱物のブロックが太陽・月・ブロックライトを周りへ跳ね返す)。GI のパスに載る (GI と AO が両方 0 なら無効)
 #define REFLECTOR_LIGHT // 反射体の反射光: 窓の形の明るい帯が隣の地面に落ち、金属・鉱物のブロックの色が周りを照らす
@@ -91,7 +91,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define WATER_REFLECT_LIGHT // 水面で反射した天体光や点光源の光を天井や壁に映す
 #define WATER_REFLECT_LIGHT_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0] 水面の反射光の倍率
 #define WATER_REFLECT_PHOTONS 16 // [16 32] 水面 1 ブロックの 1 辺の光子の数
-#define WATER_REFLECT_CELLS 128 // [64 128 256] 光子を出す水面のセルの上限 (近い順)
+#define WATER_REFLECT_CELLS 64 // [64 128 256] 光子を出す水面のセルの上限 (近い順)
 #define WATER_REFLECT_RANGE 16 // [8 12 16 24] カメラから水面までの範囲 (ブロック)
 #define WATER_REFLECT_DISTANCE 8 // [4 6 8 12 16 24 32 48 64] 水面から受け面までの光路長 (ブロック)。長いほど遠い壁・天井に届くが、光子のレイが長くなり重い
 #define REFLECTOR_DISTANCE 32 // [16 24 32 48 64] 太陽・月の反射光が届く距離 (ブロック)。窓の高さ = 地面に落ちる距離 (太陽高度 45 度)
@@ -190,7 +190,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define WATER_CHROMATIC_ABERRATION // 水の色収差 (水面越しの景色が波の縁で色ごとにずれる)
 #define WATER_CHROMATIC_ABERRATION_STRENGTH 100 // [25 50 100 150 200 300] 水の色収差の強さ (%)
 #define WATER_LIGHT_REFRACTION_MODE 1 // [0 1 2]
-#define WATER_LIGHT_REFRACTION_RANGE 128 // [64 128 256]
+#define WATER_LIGHT_REFRACTION_RANGE 64 // [64 128 256]
 //#define WATER_LIGHT_REFRACTION_LAMPS
 //#define WATER_LAMP_CAUSTICS // 水中の点光源の屈折を波で揺らす
 //#define WATER_LAMP_IN_CAUSTICS // 水面から入る点光源の屈折を波で揺らす
