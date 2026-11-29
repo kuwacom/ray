@@ -344,19 +344,22 @@ struct ReflectorHit {
 vec3 reflectorFootprint(ReflectorHit h, int axis, float outward, float edgeRadius, float focus, float path, float lightSpread, float cosI) {
     if (h.kind == REFLECTOR_KIND_NONE) return vec3(0.0);
 #ifdef REFLECTOR_FACET_PATTERN
-    if ((h.kind == REFLECTOR_KIND_METAL || h.kind == REFLECTOR_KIND_GEM || h.kind == REFLECTOR_KIND_GLOSSY) && reflectorMapIndex(h.id) >= 0) {
+    bool facet = (h.kind == REFLECTOR_KIND_METAL || h.kind == REFLECTOR_KIND_GEM || h.kind == REFLECTOR_KIND_GLOSSY) && reflectorMapIndex(h.id) >= 0;
+    float bright = 1.0;
+    if (facet) {
         // 芯の縁は粗さ全体の広がりより狭いローブでぼかす (金属は REFLECTOR_SPREAD_METAL の代わりに REFLECTOR_CORE_SPREAD_METAL)
         if (h.kind == REFLECTOR_KIND_METAL) edgeRadius *= REFLECTOR_CORE_SPREAD_METAL / REFLECTOR_SPREAD_METAL;
-        float bright = reflectorFacet(h.kind, h.id, reflectorFaceUv(axis, outward, h.q), edgeRadius).bright;
+        bright = reflectorFacet(h.kind, h.id, reflectorFaceUv(axis, outward, h.q), edgeRadius).bright;
         if (bright <= 0.0) return vec3(0.0);
-        float c = reflectorCoverage(h.cell, axis, h.q, edgeRadius);
-        if (c <= 0.0) return vec3(0.0);
-        return reflectorReflectance(h.kind, h.id, h.cell, cosI) * (c * bright);
     }
 #endif
+    // 模様の種類によらず、隣のセルを調べる縁のぼかしと材質の反射率は 1 か所で評価する
     float cover = reflectorCoverage(h.cell, axis, h.q, edgeRadius);
     if (cover <= 0.0) return vec3(0.0);
-#ifndef REFLECTOR_LIGHT_LITE
+#if defined REFLECTOR_FACET_PATTERN
+    // 小さな面を使わない材質・表の無い ID では平面の模様も 1 なので、旧方式の本文を展開しない
+    cover *= bright;
+#elif !defined REFLECTOR_LIGHT_LITE
     cover *= reflectorPattern(h.kind, h.id, axis, outward, h.q, focus, path, lightSpread);
 #endif
     return reflectorReflectance(h.kind, h.id, h.cell, cosI) * cover;
