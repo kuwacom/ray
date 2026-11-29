@@ -243,18 +243,21 @@ def game_scenes(config: Config, key: str, requested: list, *, reload_only: bool)
 
 
 def game_spec(config: Config, job: dict, dry: bool, warnings: list[str]) -> tuple[dict, dict, float]:
-    game, flow = job.get("game"), job["flow"]
+    flow = job["flow"]
+    reload_only = flow == "reload_time"
+    fps = 0 if reload_only else integer(job.get("fps", 8 if flow == "abba" else 0), "fps", 1 if flow == "abba" else 0)
+    game = job.get("game", "any" if flow == "compare" and not fps else None)
+    if game is None:
+        raise ValueError("game にゲーム名か any を指定する")
     if game != "any" and game not in config.games:
         raise ValueError(f"知らないゲーム: {game}")
     variants = job.get("variants")
     if not isinstance(variants, dict) or not variants:
         raise ValueError("variants は空でないオブジェクト")
-    reload_only = flow == "reload_time"
     requested = [] if reload_only else job.get("scenes")
     if not isinstance(requested, list) or (not reload_only and not requested) or any(not isinstance(s, (str, dict)) for s in requested):
         raise ValueError("scenes は空でない場面名・場面定義の配列")
     all_games = list(config.games) if game == "any" else [game]
-    fps = 0 if reload_only else integer(job.get("fps", 8 if flow == "abba" else 0), "fps", 1 if flow == "abba" else 0)
     if fps:
         all_games = [key for key in all_games if config.games[key].perf]
         if not all_games:
@@ -262,8 +265,11 @@ def game_spec(config: Config, job: dict, dry: bool, warnings: list[str]) -> tupl
     scenes = {key: scene for key in all_games if (scene := game_scenes(config, key, requested, reload_only=reload_only)) is not None}
     if not scenes:
         raise ValueError("指定の場面を全部持つゲームがない")
-    if not dry and any(not Store(config.state).baseline(key).is_file() for key in scenes):
-        raise ValueError("使うゲームは先に rig baseline で Ray.txt を保存する")
+    if not dry:
+        store = Store(config.state)
+        scenes = {key: scene for key, scene in scenes.items() if store.baseline(key).is_file()}
+        if not scenes:
+            raise ValueError("使うゲームは先に rig baseline で Ray.txt を保存する")
     extra: dict = job.get("extra", {})
     if not isinstance(extra, dict) or set(extra) - {"before", "after"}:
         raise ValueError("extra は before / after のオブジェクト")

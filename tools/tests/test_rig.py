@@ -226,7 +226,7 @@ def test_status_and_result_acknowledge(config: Config) -> None:
     rig = Rig(config)
     item, other = job("item"), job("other")
     rig.store.save(item)
-    args = Namespace(id=item["id"], timeout=0)
+    args = Namespace(id=item["id"], timeout_min=0)
     assert wait(rig, args) == 2 and rig.store.job(item["id"])["fetched_at"] is None
     rig.finish(item, "done", {})
     status(rig, args)
@@ -247,7 +247,7 @@ def test_wait_acknowledges_verify_children(config: Config) -> None:
     rig.finish(child, "done", {})
     rig.store.save(parent)
     rig.update_parents(rig.store.jobs())
-    assert wait(rig, Namespace(id=parent["id"], timeout=0)) == 0
+    assert wait(rig, Namespace(id=parent["id"], timeout_min=0)) == 0
     assert rig.store.job(parent["id"])["fetched_at"] == rig.store.job(child["id"])["fetched_at"] is not None
 
 
@@ -324,6 +324,20 @@ def game_config(repo: Path) -> Config:
                   "games": {key: {"dir": key, "scenes": f"{key}.json", "perf": key == "g1"} for key in ("g1", "g2")}})
 
 
+def test_idle_game_status(game_config: Config, capsys: pytest.CaptureFixture) -> None:
+    from argparse import Namespace
+    from rig import status
+
+    rig = Rig(game_config)
+    rig.store.save(job("ready", game=["g1"]))
+    rig.store.save(job("blocked", game=["g1"]) | {"eligible_at": None})
+    status(rig, Namespace(id=None, json=True))
+    assert json.loads(capsys.readouterr().out)["games"] == {
+        "g1": {"state": "free", "ready": ["ready"], "blocked": ["blocked"]},
+        "g2": {"state": "free", "ready": [], "blocked": []},
+    }
+
+
 def game_job() -> dict:
     return {"task": "test1", "flow": "compare", "game": "any", "scenes": ["first"],
             "variants": {"A": {"tree": "."}, "B": {"tree": ".", "set": {"TEST_MODE": 2}}}}
@@ -343,6 +357,17 @@ def test_game_spec(game_config: Config) -> None:
     for changes, keys in (({}, ["g1", "g2"]), ({"fps": 2}, ["g1"]), ({"flow": "abba"}, ["g1"]),
                           ({"flow": "reload_time"}, ["g1", "g2"])):
         assert normalize(game_config, inline | changes, dry=True)[0][0][1]["game"] == keys
+    inline.pop("game")
+    assert normalize(game_config, inline, dry=True)[0][0][1]["game"] == ["g1", "g2"]
+    assert normalize(game_config, inline | {"game": "g1"}, dry=True)[0][0][1]["game"] == ["g1"]
+    with pytest.raises(ValueError, match="game"):
+        normalize(game_config, inline | {"fps": 2}, dry=True)
+    with pytest.raises(ValueError, match="baseline"):
+        normalize(game_config, inline, dry=False)
+    baseline = rig.store.baseline("g2")
+    baseline.parent.mkdir(parents=True)
+    baseline.touch()
+    assert normalize(game_config, inline, dry=False)[0][0][1]["game"] == ["g2"]
     with pytest.raises(ValueError, match="perf"):
         normalize(game_config, inline | {"game": "g2", "fps": 2}, dry=True)
     for bad in ({"game": "unknown"}, {"variants": {}}, {"scenes": ["unknown"]},

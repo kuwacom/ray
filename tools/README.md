@@ -266,19 +266,20 @@ uv run --project . tools/rig.py cancel <ID>               # 実行中は安全�
 同じ場面の比較例 (`compare` は既定 2 周、A B B A の順):
 
 ```json
-{"task":"shot1","flow":"compare","game":"any","scenes":["noon"],"variants":{
+{"task":"shot1","flow":"compare","scenes":["noon"],"variants":{
   "A":{"tree":".","ref":"main"},"B":{"tree":"../ray-candidate","set":{"CLOUDS":0}}
 }}
 ```
 
 - `tree` や撮影設定の相対パスは本体の作業ツリーが基準です。`ref` はコミットまたは枝の名前で、省略すると受け付け時点の未コミット・未追跡 (無視指定を除く) も使います。別の担当の変更がある本体では `ref` を指定してください
-- `game: "any"` は指定した場面がすべてあるゲームから空いている方を選びます。場面は `{"name":"name","steps":[...],"after":[...],"capture":[...]}` でも書けます。`extra.before` / `extra.after` は準備と片付けの手順 (配列または JSON ファイルのパス) です。版の切り替え・再読み込み・fps は手順に直接書けません
+- 撮影のみの `compare` (`fps` が省略か 0) は `game: "any"` が既定です。`any` は指定した場面がすべてあり、基準を保存済みのゲームから空いている方を選びます。ワールドを固定したいときはゲーム名を指定してください。ほかの撮影・計測フローは `game` を明示します。場面は `{"name":"name","steps":[...],"after":[...],"capture":[...]}` でも書けます。`extra.before` / `extra.after` は準備と片付けの手順 (配列または JSON ファイルのパス) です。版の切り替え・再読み込み・fps は手順に直接書けません
 - `settings` は `baseline` (既定)、`default`、または Ray.txt のパス。ジョブの `set`、版の `set` の順で重ねます。`compare` は `fps` を足すと撮影後に計測し、`loop: "variant"` を指定すると版ごとにまとめて場面を回ります。`abba` は撮影せずに frame_ms を計測し、`reload_time` は再読み込みを計測します (`cold` の既定は `true`、専用行のある版が必要)
 - frame_ms の判定に使うゲームだけ `[games.<名前>]` に `perf = true` を設定します (既定 `false`)。`abba` と `fps > 0` の `compare` はこの設定のあるゲームに限ります。撮影のみの `compare` と `reload_time` は制限しません
 - 検査の `kind` は `validate` / `gl` / `iris_print` / `check_slots` / `link_time` / `equiv` / `custom`。gl 系で Ray.txt を当てるには `ray` にパスか `baseline:<ゲーム名>` を指定します。`equiv` でコミットを比較するときは `args` に `--base <比較元>` を指定します。`custom` は信頼できるコマンドだけを `cmd` (引数の配列) に書き、`weight` (1 または 2)、`timeout_min`、必要なら `short` を指定します。`after` に先行ジョブの ID を並べると、その成功を待ちます
 - `priority` は -2〜2 の整数 (既定 0、高い方が先、`verify` の子にも適用)。同じ優先度なら実行可能になった順です。`aging_minutes` (既定 30 分) 以上待ったジョブは優先度にかかわらず先に並び、必要な資源を空けて待ちます。この時、重さ 2 の検査は、短い検査に使用中か空きの 1 枠を残せるなら `reserve_short` の未使用分も借りられます。既に走っているジョブは追い越しのために止めません
 - `link_time` は `"args": ["--filter", "deferred10"]` のように、反復込みで 1〜4 本・1 プロファイル・1 ディメンションに分けます。比較先は `against` に `tree` / `ref` を指定します。門の待ち時間はジョブの上限に含めません。停止を確認できなかった検査は `result.json` の `gate_warnings` に記録するので、計測結果を使う前に確認してください
-- `frame_ms`・再読み込み時間・リンク時間の計測中は検査を一時停止します。撮影だけの時間は止めません。`wait` は成功 0、失敗 1、待つ時間を `--timeout <分>` で超えた時は 2 を返します。画像・比較シート・検査ログは `tools/.rig/jobs/<ID>/` に集まります
+- `frame_ms`・再読み込み時間・リンク時間の計測中は検査を一時停止します。撮影だけの時間は止めません。`wait` は成功 0、失敗 1、`--timeout-min <分>` (例: `--timeout-min 3` は 180 秒) を超えた時は 2 を返します。この上限は `wait` 自体にだけ適用されます。画像・比較シート・検査ログは `tools/.rig/jobs/<ID>/` に集まります
+- `status` は空きゲームごとに、実行可能な待ちと依存待ちを区別して表示します。空いていても対象ジョブが無ければ異常ではありません。空きについての通知は送りません
 
 本体の `tools/rig.py` を共通で使い、管理者は本体の直下で `uv run --project . tools/rig.py tick` をタスクスケジューラなどで 5 分ごとに実行します。消えた実行役を回収し、ゲームを戻せなければ `hold` にして次の操作を止めます。原因を取り除いたら `rig restore <ゲーム名>` で復元して確認します。設定ファイルは `RAY_RIG_CONFIG` で変更できます
 
