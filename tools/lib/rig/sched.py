@@ -12,11 +12,11 @@ def dependencies(job: dict, states: dict[str, str]) -> str:
 
 
 def plan(queued: list[dict], running: list[dict], games: dict[str, dict], slots: int, reserve_short: int,
-         external: int, gates_closed: bool, now: float, aging: float) -> list[tuple[dict, dict]]:
+         gates_closed: bool, now: float, aging: float) -> list[tuple[dict, dict]]:
     """開始可能なジョブだけを渡し、待ちの長い先行ジョブには必要な資源を残す"""
     checks = [job for job in running if job["need"]["slots"]]
     tasks = {job["task"] for job in checks}
-    free = slots - external - sum(job["need"]["slots"] for job in checks)
+    free = slots - sum(job["need"]["slots"] for job in checks)
     short_used = sum(job["need"]["slots"] for job in checks if job["need"]["short"])
     long_free = slots - reserve_short - sum(job["need"]["slots"] for job in checks if not job["need"]["short"])
     used_games = {job["alloc"]["game"] for job in running if job["alloc"] and job["alloc"].get("game")}

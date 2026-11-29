@@ -23,8 +23,7 @@ RESTORE_TIMEOUT = 600
 def baseline(rig: Rig, key: str) -> Path:
     game = rig.config.games[key]
     with rig.store.lock():
-        hook = rig.config.hook
-        if rig.store.game_state(key)["state"] != "free" or (hook and not hook.game_free(rig.config, key)):
+        if rig.store.game_state(key)["state"] != "free":
             raise ValueError(f"{key} が空いていない")
         if not same_path(junction_target(game.directory / "shaderpacks/Ray"), game.home_pack):
             raise ValueError(f"{key} の Ray ジャンクションを home_pack に戻してから基準を取る")
@@ -70,8 +69,6 @@ def restore_game(rig: Rig, key: str) -> dict:
             rig.store.baseline(key).stat()
             job_key = game_state.get("job", "manual")
             owner = {"id": job_key, "alloc": {"game": key}, "task": "restore"}
-            if game_state["state"] == "free" and rig.config.hook and not rig.config.hook.claim_game(rig.config, key, owner):
-                raise ValueError(f"{key} が外部で使用中")
             rig.store.set_game(key, "hold", job=job_key, reason="手動で復元中")
         prior = rig.store.job(job_key) if job_key != "manual" else None
         result = restore_session(rig, key, prior)

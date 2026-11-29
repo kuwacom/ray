@@ -61,7 +61,7 @@ def status(rig: Rig, args: argparse.Namespace) -> None:
         jobs = [job for job in store.jobs() if job["state"] in ACTIVE]
         running = [job for job in jobs if job["state"] == "running"]
         used = sum(job["need"]["slots"] for job in running)
-        games, external = rig.external_usage(running, set(rig.config.games))
+        games = {key: store.game_state(key) for key in rig.config.games}
         for key, game in games.items():
             if game["state"] != "free":
                 continue
@@ -69,9 +69,9 @@ def status(rig: Rig, args: argparse.Namespace) -> None:
             games[key] = {**game, "ready": [job["id"] for job in waiting if job["eligible_at"] is not None],
                           "blocked": [job["id"] for job in waiting if job["eligible_at"] is None]}
         if args.json:
-            show({"jobs": jobs, "games": games, "slots": {"used": used, "external": external, "total": rig.config.slots}})
+            show({"jobs": jobs, "games": games, "slots": {"used": used, "total": rig.config.slots}})
             return
-        print(f"検査の枠: {used}/{rig.config.slots}" + (f" (外部使用 {external})" if external else ""))
+        print(f"検査の枠: {used}/{rig.config.slots}")
         for key, game in games.items():
             detail = game.get("reason", game.get("job", ""))
             if game["state"] == "free":
