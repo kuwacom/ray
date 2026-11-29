@@ -15,7 +15,7 @@ glslangValidator は仕様の文法しか見ないので、ドライバ固有の
     uv run tools/gl_compile_check.py                    # 高速: 既定値 x world0 + 前回成功から変わったプログラムだけ
     uv run tools/gl_compile_check.py --full             # 既定値 x 3 ディメンション + 全プロファイル (world0)
     uv run tools/gl_compile_check.py --no-cache         # キャッシュ (tools/.cache/gl_compile.json) を使わない
-    uv run tools/gl_compile_check.py --profile LOW      # 指定プロファイルのみ (DEFAULT で既定値)
+    uv run tools/gl_compile_check.py --profile MINIMAL  # 指定プロファイルのみ (DEFAULT で既定値)
     uv run tools/gl_compile_check.py --filter deferred  # プログラム名に文字列を含むものだけ
     uv run tools/gl_compile_check.py --gpu 1070         # 描画 GPU を選ぶ (ゲームを動かしていない GPU で回す)
     uv run tools/gl_compile_check.py --section shadow,gbuffers --world world-1  # プログラム名の先頭とディメンションで区切る

@@ -94,7 +94,7 @@ If you use a clone of the repository, put the folder that directly contains `sha
 ## Settings and Quick Reference
 
 Settings are changed on the in-game settings screen  
-At the top of the screen, first pick a quality preset (9 levels, default "High") and a look (10 options including Custom, default "Vivid")
+At the top of the screen, first pick a quality preset (14 levels, default "High") and a look (10 options including Custom, default "Vivid")
 
 The usage guides are written in Japanese only. Start from [docs/guides/README.md](docs/guides/README.md) (Japanese), which has one page per settings screen
 
@@ -117,20 +117,27 @@ The defaults and allowed values of every setting are listed in [docs/settings.md
 
 ### Quality Presets
 
-The presets are ordered from lightest to heaviest, and you can still change individual options after choosing one  
-The relative cost is from an earlier benchmark: average frame times across 4 scenes on an RTX 2080 Ti at 1297x803, with "High" as 1.0. These figures have not been remeasured for the current presets
+The presets are ordered from lightest to heaviest, and each level is a little heavier and a little nicer than the one below. You can still change individual options after choosing one  
+The relative cost is an estimate with "High" as 100, built from benchmarks of the earlier presets and of individual features (RTX 2080 Ti). Cost scales roughly with the GPU and the screen size, so the relative values carry over to other setups. The 14 levels themselves have not been remeasured
 
-| Preset | Relative cost | What it does |
+| Preset | Relative cost | What it adds over the level below |
 |---|---|---|
-| Low | - | Lit by floodfill light only. Light source shadows, GI, reflections, clouds, and volumetric light are turned off |
-| Medium | 0.55 | Adds light source shadows (with partial block shapes and entity occlusion) and handheld light rays |
-| High (Fastest) | 0.83 | The same techniques and look as High, with the lowest internal resolutions and sample counts |
-| High (Fast) | 0.94 | A little closer to High than Fastest |
-| High (default) | 1.00 | Contact shadows, RSM GI, 4 traced lights per pixel, underwater caustics, and light reflected from waves |
-| Ultra | 0.99 | High plus screen-space GI, more samples, ray traced water refraction, lamp caustics, and POM |
-| Extreme (Lite) | 1.02 | Voxel ray traced GI and voxel fill-in for reflections, with the same voxel ranges as Ultra |
-| Extreme (Balanced) | 1.57 | The Extreme ranges, with light tracing, GI, clouds, and volumetric light at half resolution |
-| Extreme | 2.48 | Voxel ray traced GI with everything at full resolution. The heaviest |
+| Minimal | ~20 | Lit by floodfill light only. No GI, reflections, clouds, or volumetric light |
+| Lite | ~28 | RSM GI, volumetric clouds at 1/4 resolution, SSAO, SSR, screen-space water refraction, ground fog, bloom |
+| Lite+ | ~38 | Volumetric light, generated normals, subsurface scattering, colored shadows (2048), cirrus |
+| Minimal RT | ~46 | Ray traced block light shadows (1 light, 1/4 resolution, partial blocks and entities), handheld light rays |
+| Lite RT | ~56 | Voxel ray traced GI (1/2 resolution, 1 sample), GTAO |
+| Lite+ RT | ~65 | 2 traced lights, light shafts, far volumetric light, depth of field |
+| Medium | ~75 | Atmosphere LUT, finer clouds, PCSS, rough reflections |
+| Medium+ | ~87 | Entity and contact shadows, light specular and tint, weather fog, cloud shadows, motion blur, puddles, water glitter, parallax, and chromatic aberration |
+| High (default) | 100 | Light reflected from water, underwater caustics, reflector blocks, 4 traced lights, voxel GI with 2 samples |
+| High+ | ~118 | Finer light tracing, ray traced water refraction, more water reflection cells, clouds at 1/2, voxel LOD 256, shadow distance 256 |
+| High++ | ~135 | Full resolution light tracing, GI with 4 samples, POM, more cloud and fog samples, colored volumetric light |
+| Extreme | ~150 | Voxel fill-in for reflections, light and shadow refraction through water, lamp caustics in and out of water |
+| Extreme+ | ~185 | The largest ranges (voxels 256x256x256, voxel LOD 512, shadows 8192 / 512) and the most samples |
+| Extreme++ | ~400 | For screenshots: 16 traced lights, GI and clouds at full resolution. Looks almost the same as Extreme+ |
+
+Other packs measured in the same scenes came out at about 20-30 (Complementary Unbound, Bliss, BSL) and about 40-45 (rethinking-voxels). Some light packs hit a 144 fps cap, so their values are upper bounds
 
 The per-preset values of the main options are in the Japanese guide [Presets and Looks](docs/guides/profiles.md)  
 If performance is too heavy, [Performance](docs/guides/performance.md) (Japanese) lists the settings that skip a whole pass when turned off, such as light source shadows, GI, volumetric clouds, reflections, volumetric light, TAA, motion blur, depth of field, and bloom
