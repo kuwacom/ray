@@ -96,6 +96,8 @@
 #include "/lib/sky/sh.glsl"
 #include "/lib/sky/sky_color.glsl"
 #include "/lib/surface/surface_lights.glsl"
+#include "/lib/buffers/surface_scratch.glsl"
+#include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/surface/reflection.glsl"

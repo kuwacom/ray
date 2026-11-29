@@ -3,12 +3,16 @@
 
 //@include "/lib/settings.glsl"
 
-// binding 6 は前半の屈折と、composite26 以降の CCD の縦スミアで共用する
-#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+// binding 6 は前半の近くの面の UV の表 (水の屈折・反射の当たり) と、composite26 以降の CCD の縦スミアで共用する
+#if RAY_VOXEL_FACE_TABLE
+#if RAY_REFLECTION_VOXEL_TEXTURE > 0
+const int WATER_FACE_COUNT = 4 * RAY_REFLECTION_VOXEL_TEXTURE * RAY_REFLECTION_VOXEL_TEXTURE * RAY_REFLECTION_VOXEL_TEXTURE * 6;
+#else
 const int WATER_FACE_COUNT = 32 * 8 * 32 * 5;
+#endif
 const int SURFACE_SCRATCH_VEC4_COUNT = WATER_FACE_COUNT;
 
-#if defined WATER_VOXEL_FACE_WRITE || defined WATER_VOXEL_FACE_READ
+#if defined WATER_VOXEL_FACE_WRITE || defined WATER_VOXEL_FACE_READ || defined REFLECTION_VOXEL_FACE_READ
     #ifdef WATER_VOXEL_FACE_WRITE
         #define WATER_VOXEL_FACE_ACCESS
     #else

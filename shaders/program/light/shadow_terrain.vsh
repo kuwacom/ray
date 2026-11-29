@@ -11,10 +11,9 @@
 // 窓の外の光源の表 (lib/light/far_lights.glsl)。古い Iris の shadow.gsh (shadow_fallback.gsh) も書くので、readonly を食い違わせない
 #define SSBO_LIGHT_BINS_WRITE
 #define GLASS_SPRITE_WRITE
-#if defined PROGRAM_SHADOW_SOLID || defined PROGRAM_SHADOW_FALLBACK
-    #define WATER_VOXEL_FACE_WRITE
-    #define WATER_VOXEL_FACE_VERTEX
-#endif
+// 反射のテクスチャでは切り抜きの段も記録する。shadow_cutout と shadow_water は同じ本文のまま (本文が分かれるとリンクが 1 本増える)
+#define WATER_VOXEL_FACE_WRITE
+#define WATER_VOXEL_FACE_VERTEX
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/ids/id_decode.glsl"
@@ -178,7 +177,13 @@ void main() {
         ivec3 terrainCell = playerToVoxelCell(playerPos + midOffset);
         if (!waterloggedLight) voxelizeTerrainVertex(terrainCell, voxelBlockId, emission, texcoord, mc_midTexCoord,
                                                      glcolor.rgb, normalPlayer.y > VOXEL_COLOR_UP_NORMAL_Y, renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT);
-    #if defined WATER_VOXEL_FACE_VERTEX && WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+    #if RAY_REFLECTION_VOXEL_TEXTURE > 0
+        // 反射には草ブロック・葉 (cutout の段) も映る
+        if (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT
+                || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED) {
+            storeWaterVoxelFace(terrainCell, midOffset, normalPlayer, texcoord, glcolor.rgb, skyLight);
+        }
+    #elif RAY_VOXEL_FACE_TABLE && (defined PROGRAM_SHADOW_SOLID || defined PROGRAM_SHADOW_FALLBACK)
         if (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID) {
             storeWaterVoxelFace(terrainCell, midOffset, normalPlayer, texcoord, glcolor.rgb, skyLight);
         }

@@ -4,6 +4,8 @@
 #define TRACE_EMISSIVE_REFLECTION
 // SSR のある方式では画面外の非発光面を描かないので、水中を含む二次ヒットの照明をコンパイルにも入れない
 #define TRACE_EMISSIVE_REFLECTION_ONLY
+// ボクセルのみの反射の当たりの模様 (lib/surface/water_voxel_face.glsl、REFLECTION_VOXEL_TEXTURE)
+#define REFLECTION_VOXEL_FACE_READ
 //@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/polarizer.glsl"
@@ -102,6 +104,8 @@
 #include "/lib/sky/sh.glsl"
 #include "/lib/sky/sky_color.glsl"
 #include "/lib/surface/surface_lights.glsl"
+#include "/lib/buffers/surface_scratch.glsl"
+#include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/surface/reflection.glsl"

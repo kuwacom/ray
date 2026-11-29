@@ -128,6 +128,8 @@
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/surface/surface_lights.glsl"
+#include "/lib/buffers/surface_scratch.glsl"
+#include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/light/sky_height.glsl"
 #include "/lib/common/temporal.glsl"
