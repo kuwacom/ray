@@ -137,6 +137,7 @@ vec3 giHistoryAtPlayer(vec3 playerPos) {
  * - 画面に映っているヒット点 (screenTexel.x >= 0): deferred2 のデノイズ済みの直接光 (colortex6, 影込み)
  * - 画面外: ビンで一番強い光源を 1 本だけボクセルでトレースし、その可視率をビンの全光源の影なし照度に掛ける
  *   (光源ごとに追うと GI のレイ数 x 光源数のトレースになる。壁越しの光源を影なしで足すと光が漏れる)
+ *   屈折や反射で直接見る面では、ガラスを通る影の色を可視率に残す
  * SECONDARY_HAND_SHADOWS を指定した水の屈折は手持ち光も地形の遮りを辿る。GI・反射では光源の裏を向く面だけ除く
  * 1 回の照り返しだけでは洞窟の壁の反射率 (0.2 前後) で光の当たる面の数 % にしかならず、影の側はまだ真っ黒だった。
  * 閉じた洞窟・部屋の多重反射 (反射率 rho で 1 / (1 - rho) 倍) と、ヒット点の floodfill (近距離しか届かない) の不足を
@@ -275,7 +276,8 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
                 }
             #endif
             #ifndef SECONDARY_HAND_SHADOWS
-                E *= luminance(blockLightShadow(traceVisibility(fromVoxel, lamp.xyz, flags, 0.5, 0.0, 0.0, skipWaterTint)));
+                vec3 vis = blockLightShadow(traceVisibility(fromVoxel, lamp.xyz, flags, 0.5, 0.0, 0.0, skipWaterTint));
+                E *= nearField ? vis : vec3(luminance(vis));
             #endif
             } else {
                 vec3 emission = h.emission * h.flicker;
@@ -303,7 +305,7 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
                 vec3 target = placed ? lamp.xyz : playerToVoxel(lamp.xyz);
                 uint flags = blockLightTraceFlags() & ~(TRACE_ENTITIES | TRACE_PLAYER);
                 vec3 vis = traceVisibility(fromVoxel, target, flags, 0.5, 0.0, 0.0, skipWaterTint);
-                if (placed) E *= luminance(blockLightShadow(vis));
+                if (placed) E *= blockLightShadow(vis);
             #if defined HAND_LIGHT && defined HAND_LIGHT_RAYS
                 else handE *= mix(vec3(1.0), vis, HAND_DIRECT_SHADOW_STRENGTH);
             #endif
