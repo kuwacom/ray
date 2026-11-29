@@ -94,8 +94,24 @@ def test_plan() -> None:
     assert dependencies(front, {"x": "done"}) == "ready"
 
 
+def test_priority_and_long_wait() -> None:
+    running = job("current", slots=2)
+    regular = job("regular", slots=2, now=31)
+    urgent = job("urgent", slots=2, now=40) | {"priority": 2}
+    aged = job("aged", slots=2, now=10) | {"priority": -2}
+    short = job("short", slots=1, short=True, now=35)
+
+    def order(queued: list[dict], active: list[dict]) -> list[str]:
+        return [item["id"] for item, _ in plan(queued, active, {}, 5, 2, 0, False, 50, 30)]
+
+    assert order([regular, urgent], []) == ["urgent"]
+    assert order([regular, urgent, short], [running]) == ["short"]
+    assert order([regular, urgent, short, aged], [running]) == ["aged", "short"]
+    assert order([regular, urgent, aged], []) == ["aged"]
+
+
 def test_verify(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
-    job_spec = {"task": "test1", "flow": "verify", "tree": ".", "ref": "HEAD",
+    job_spec = {"task": "test1", "flow": "verify", "priority": 2, "tree": ".", "ref": "HEAD",
                 "checks": [{"kind": "validate", "args": ["--full"]},
                            {"kind": "iris_print", "args": ["--profile=HIGH,EXTREME"]}, {"kind": "gl"}]}
     entries, warnings = normalize(config, job_spec, dry=True)
@@ -106,6 +122,10 @@ def test_verify(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     parent, _ = rig.submit(job_spec, dry=False)
     assert parent["children"] == [f"{parent['id']}.{i}" for i in (1, 2, 3)]
     assert [rig.store.job(key)["spec"]["kind"] for key in parent["children"]] == ["validate", "iris_print", "gl"]
+    assert all(rig.store.job(key)["priority"] == 2 for key in [parent["id"], *parent["children"]])
+    for priority in (True, 3, -3, 1.5):
+        with pytest.raises(ValueError, match="priority"):
+            normalize(config, job_spec | {"priority": priority}, dry=True)
     for check in ({"kind": "nonsense"}, {"kind": "custom", "cmd": ["example"]},
                   {"kind": "custom", "cmd": ["example"], "weight": 1}, {"kind": "gl", "args": ["--time"]},
                   {"kind": "validate", "args": ["--jobs=9"]}):
@@ -155,19 +175,29 @@ def test_recover(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize(("child_state", "parent_state"), [("done", "done"), ("failed", "failed"), ("cancelled", "cancelled")])
 def test_cancel_and_parent(config: Config, child_state: str, parent_state: str) -> None:
+    import psutil
+
     rig = Rig(config)
     parent, queued, running = (job(key, slots=1) for key in ("parent", "parent.1", "parent.2"))
     parent.update(children=[queued["id"], running["id"]])
-    running.update(state="running", started_at=time.time())
+    running.update(state="running", started_at=time.time(), alloc={"slots": 1})
     for item in (parent, queued, running):
         rig.store.save(item)
     if child_state == "cancelled":
-        rig.cancel("parent")
+        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as worker:
+            try:
+                running.update(runner_pid=worker.pid, runner_created=psutil.Process(worker.pid).create_time())
+                rig.store.save(running)
+                rig.cancel("parent")
+                assert worker.poll() is not None
+            finally:
+                if worker.poll() is None:
+                    worker.kill()
         assert rig.store.job(queued["id"])["state"] == "cancelled"
-        assert rig.store.job(running["id"])["cancel"]
+        assert rig.store.job(running["id"])["state"] == "cancelled"
     else:
         rig.finish(queued, "done", {})
-    rig.finish(rig.store.job(running["id"]), child_state, {})
+        rig.finish(running, child_state, {})
     rig.update_parents(rig.store.jobs())
     assert rig.store.job(parent["id"])["state"] == parent_state
 
@@ -206,7 +236,7 @@ def test_status_and_result_acknowledge(config: Config) -> None:
     rig = Rig(config)
     item, other = job("item"), job("other")
     rig.store.save(item)
-    args = Namespace(id=item["id"], timeout=0)
+    args = Namespace(id=item["id"], timeout_min=0)
     assert wait(rig, args) == 2 and rig.store.job(item["id"])["fetched_at"] is None
     rig.finish(item, "done", {})
     status(rig, args)
@@ -227,7 +257,7 @@ def test_wait_acknowledges_verify_children(config: Config) -> None:
     rig.finish(child, "done", {})
     rig.store.save(parent)
     rig.update_parents(rig.store.jobs())
-    assert wait(rig, Namespace(id=parent["id"], timeout=0)) == 0
+    assert wait(rig, Namespace(id=parent["id"], timeout_min=0)) == 0
     assert rig.store.job(parent["id"])["fetched_at"] == rig.store.job(child["id"])["fetched_at"] is not None
 
 
@@ -304,6 +334,20 @@ def game_config(repo: Path) -> Config:
                   "games": {key: {"dir": key, "scenes": f"{key}.json", "perf": key == "g1"} for key in ("g1", "g2")}})
 
 
+def test_idle_game_status(game_config: Config, capsys: pytest.CaptureFixture) -> None:
+    from argparse import Namespace
+    from rig import status
+
+    rig = Rig(game_config)
+    rig.store.save(job("ready", game=["g1"]))
+    rig.store.save(job("blocked", game=["g1"]) | {"eligible_at": None})
+    status(rig, Namespace(id=None, json=True))
+    assert json.loads(capsys.readouterr().out)["games"] == {
+        "g1": {"state": "free", "ready": ["ready"], "blocked": ["blocked"]},
+        "g2": {"state": "free", "ready": [], "blocked": []},
+    }
+
+
 def game_job() -> dict:
     return {"task": "test1", "flow": "compare", "game": "any", "scenes": ["first"],
             "variants": {"A": {"tree": "."}, "B": {"tree": ".", "set": {"TEST_MODE": 2}}}}
@@ -323,6 +367,17 @@ def test_game_spec(game_config: Config) -> None:
     for changes, keys in (({}, ["g1", "g2"]), ({"fps": 2}, ["g1"]), ({"flow": "abba"}, ["g1"]),
                           ({"flow": "reload_time"}, ["g1", "g2"])):
         assert normalize(game_config, inline | changes, dry=True)[0][0][1]["game"] == keys
+    inline.pop("game")
+    assert normalize(game_config, inline, dry=True)[0][0][1]["game"] == ["g1", "g2"]
+    assert normalize(game_config, inline | {"game": "g1"}, dry=True)[0][0][1]["game"] == ["g1"]
+    with pytest.raises(ValueError, match="game"):
+        normalize(game_config, inline | {"fps": 2}, dry=True)
+    with pytest.raises(ValueError, match="baseline"):
+        normalize(game_config, inline, dry=False)
+    baseline = rig.store.baseline("g2")
+    baseline.parent.mkdir(parents=True)
+    baseline.touch()
+    assert normalize(game_config, inline, dry=False)[0][0][1]["game"] == ["g2"]
     with pytest.raises(ValueError, match="perf"):
         normalize(game_config, inline | {"game": "g2", "fps": 2}, dry=True)
     for bad in ({"game": "unknown"}, {"variants": {}}, {"scenes": ["unknown"]},

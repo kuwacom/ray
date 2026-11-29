@@ -51,6 +51,9 @@ def archive(snapshot: dict, path: Path, *files: str) -> None:
         except tarfile.TarError as error:
             proc.stdout.close()
             raise ValueError(f"git archive を展開できない: {snapshot['commit']}: {error}") from error
+        # tar は終端を見つけると読むのをやめるので、Git が残りをパイプに書けるようにする
+        while proc.stdout.read(64 * 1024):
+            pass
         if proc.wait():
             raise ValueError(f"git archive に失敗: {snapshot['commit']}")
 

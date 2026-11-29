@@ -34,7 +34,7 @@ def parser() -> argparse.ArgumentParser:
     submit.add_argument("--dry-run", action="store_true")
     wait = sub.add_parser("wait", help="結果を受け取る")
     wait.add_argument("id", type=job_id)
-    wait.add_argument("--timeout", type=float, help="待つ上限 (分)")
+    wait.add_argument("--timeout-min", "--timeout", metavar="MIN", type=float, help="待つ上限 (分、3 なら 180 秒)")
     status = sub.add_parser("status", help="待ち・実行中の一覧")
     status.add_argument("id", type=job_id, nargs="?")
     status.add_argument("--json", action="store_true")
@@ -62,24 +62,36 @@ def status(rig: Rig, args: argparse.Namespace) -> None:
         running = [job for job in jobs if job["state"] == "running"]
         used = sum(job["need"]["slots"] for job in running)
         games, external = rig.external_usage(running, set(rig.config.games))
+        for key, game in games.items():
+            if game["state"] != "free":
+                continue
+            waiting = [job for job in jobs if job["state"] == "queued" and key in job["need"]["game"]]
+            games[key] = {**game, "ready": [job["id"] for job in waiting if job["eligible_at"] is not None],
+                          "blocked": [job["id"] for job in waiting if job["eligible_at"] is None]}
         if args.json:
             show({"jobs": jobs, "games": games, "slots": {"used": used, "external": external, "total": rig.config.slots}})
             return
         print(f"検査の枠: {used}/{rig.config.slots}" + (f" (外部使用 {external})" if external else ""))
         for key, game in games.items():
-            print(f"{key}: {game['state']} {game.get('reason', game.get('job', ''))}")
+            detail = game.get("reason", game.get("job", ""))
+            if game["state"] == "free":
+                parts = [f"実行可能な待ち: {', '.join(game['ready'])}"] if game["ready"] else []
+                if game["blocked"]:
+                    parts.append(f"依存待ち: {', '.join(game['blocked'])}")
+                detail = " / ".join(parts) or "対象ジョブなし"
+            print(f"{key}: {game['state']} {detail}")
         now = time.time()
         for job in jobs:
             started = job["started_at"]
             need = job["need"]["game"] or job["need"]["slots"]
             elapsed = active_seconds(job, now) if started else 0
             paused = job["paused_sec"] + (now - job["paused_at"] if job["paused_at"] else 0)
-            print(f"{job['id']} {job['task']} {job['flow']} {job['state']} {need} "
+            print(f"{job['id']} {job['task']} {job['flow']} {job['state']} {need} priority={job.get('priority', 0)} "
                   f"待ち {(started or now) - job['submitted_at']:.0f}s 実行 {elapsed:.0f}s 停止 {paused:.0f}s {job['note']}")
 
 
 def wait(rig: Rig, args: argparse.Namespace) -> int:
-    end = time.monotonic() + args.timeout * 60 if args.timeout is not None else float("inf")
+    end = time.monotonic() + args.timeout_min * 60 if args.timeout_min is not None else float("inf")
     while True:
         job = rig.store.job(args.id)
         if job["state"] not in ACTIVE:
