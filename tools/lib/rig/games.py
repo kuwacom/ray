@@ -84,6 +84,9 @@ def restore_game(rig: Rig, key: str) -> dict:
 
 def restore_session(rig: Rig, key: str, job: dict | None) -> dict:
     try:
+        if job:
+            # 実行役の停止で残った未受領の撮影指示を、復元の後に実行させない
+            (rig.config.games[key].directory / "minescript/ray/cmd.json").unlink(missing_ok=True)
         return get_session(rig, key, job, recovery=True).close()
     except (OSError, ValueError) as error:
         return {"errors": [str(error)], "junction_ok": False, "ray_txt_ok": False, "reloaded": False}

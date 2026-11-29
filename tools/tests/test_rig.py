@@ -175,19 +175,29 @@ def test_recover(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize(("child_state", "parent_state"), [("done", "done"), ("failed", "failed"), ("cancelled", "cancelled")])
 def test_cancel_and_parent(config: Config, child_state: str, parent_state: str) -> None:
+    import psutil
+
     rig = Rig(config)
     parent, queued, running = (job(key, slots=1) for key in ("parent", "parent.1", "parent.2"))
     parent.update(children=[queued["id"], running["id"]])
-    running.update(state="running", started_at=time.time())
+    running.update(state="running", started_at=time.time(), alloc={"slots": 1})
     for item in (parent, queued, running):
         rig.store.save(item)
     if child_state == "cancelled":
-        rig.cancel("parent")
+        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as worker:
+            try:
+                running.update(runner_pid=worker.pid, runner_created=psutil.Process(worker.pid).create_time())
+                rig.store.save(running)
+                rig.cancel("parent")
+                assert worker.poll() is not None
+            finally:
+                if worker.poll() is None:
+                    worker.kill()
         assert rig.store.job(queued["id"])["state"] == "cancelled"
-        assert rig.store.job(running["id"])["cancel"]
+        assert rig.store.job(running["id"])["state"] == "cancelled"
     else:
         rig.finish(queued, "done", {})
-    rig.finish(rig.store.job(running["id"]), child_state, {})
+        rig.finish(running, child_state, {})
     rig.update_parents(rig.store.jobs())
     assert rig.store.job(parent["id"])["state"] == parent_state
 

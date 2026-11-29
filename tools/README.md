@@ -252,7 +252,7 @@ uv run --project . tools/rig.py submit job.json           # ID を受け取っ�
 uv run --project . tools/rig.py wait <ID>                 # エージェントはバックグラウンドで待つ
 uv run --project . tools/rig.py status                    # 待ち・実行中・空き。status <ID> で個別の記録
 uv run --project . tools/rig.py result <ID>               # 完了結果の JSON を読む
-uv run --project . tools/rig.py cancel <ID>               # 実行中は安全に止められるところで止める
+uv run --project . tools/rig.py cancel <ID>               # 次の tick を待たず実行役を止める
 ```
 
 検査の例 (`verify` の検査 1 つが子ジョブ 1 つ):
@@ -282,6 +282,8 @@ uv run --project . tools/rig.py cancel <ID>               # 実行中は安全�
 - `status` は空きゲームごとに、実行可能な待ちと依存待ちを区別して表示します。空いていても対象ジョブが無ければ異常ではありません。空きについての通知は送りません
 
 本体の `tools/rig.py` を共通で使い、管理者は本体の直下で `uv run --project . tools/rig.py tick` をタスクスケジューラなどで 5 分ごとに実行します。消えた実行役を回収し、ゲームを戻せなければ `hold` にして次の操作を止めます。原因を取り除いたら `rig restore <ゲーム名>` で復元して確認します。設定ファイルは `RAY_RIG_CONFIG` で変更できます
+
+実行中の撮影・計測を `cancel` すると、実行役をその場で止め、ゲームを復元します。ゲームがすでに受け取った操作は中断せず、終わってから設定を戻すため、復元には時間がかかることがあります
 
 `session` と `notify_command` を設定すると、完了から既定 30 分 (`notify_after_minutes`) たっても受け取られていないジョブ ID を、tick 1 回につき担当セッションごとに 1 通で知らせます。完了後の `wait`・`status <ID>`・`result <ID>` は受け取り済みになり、親ジョブを受け取ると子も済みになります。結果ファイルを直接読む場合はファイルシステムが記録したアクセス時刻で判定します。アクセス時刻が無効・遅延する環境では `result <ID>` を使ってください
 

@@ -154,8 +154,11 @@ class Rig:
                 self.store.save(parent)
 
     def cancel(self, key: str) -> None:
+        from .games import recover_game
+
         with self.store.lock():
             job = self.store.job(key)
+            running = set()
             if job["children"] and job["state"] in ACTIVE:
                 job["cancel"] = True
                 self.store.save(job)
@@ -165,6 +168,11 @@ class Rig:
                 elif item["state"] == "running":
                     item["cancel"] = True
                     self.store.save(item)
+                    running.add(item["id"])
+            recovery = self.recover(running) if running else []
+        for job, state, reason in recovery:
+            recover_game(self, job, state, reason)
+        with self.store.lock():
             self.schedule()
             self.clean_snapshots()
 
@@ -182,22 +190,23 @@ class Rig:
                 live.update(f"{job['id']}-{name}" for name in variants)
         clean(self.store.state, live)
 
-    def recover(self) -> list[tuple[dict, str, str]]:
+    def recover(self, only: set[str] | None = None) -> list[tuple[dict, str, str]]:
         now = time.time()
         recovered = []
         for job in self.store.jobs():
-            if job["state"] != "running" or job["children"]:
+            if job["state"] != "running" or job["children"] or (only is not None and job["id"] not in only):
                 continue
             elapsed = active_seconds(job, now)
             over = elapsed >= job["limit_min"] * 60
             pid = job["runner_pid"]
             proc = identity(pid, job["runner_created"]) if pid and job["runner_created"] is not None else None
-            if proc and elapsed < job["limit_min"] * 60 + GRACE_SEC:
+            cancelled = job["cancel"]
+            if proc and not cancelled and elapsed < job["limit_min"] * 60 + GRACE_SEC:
                 continue
             if proc:
                 stop(proc)
-            state = "timeout" if over else "lost"
-            reason = "実行役の強制回収" if proc else "実行役が終了"
+            state = "cancelled" if cancelled else "timeout" if over else "lost"
+            reason = "取り下げ" if cancelled else "実行役の強制回収" if proc else "実行役が終了"
             if job["alloc"].get("game"):
                 recovered.append((job, state, reason))
             else:
