@@ -28,6 +28,7 @@
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
+//@include "/lib/surface/water_underside.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -131,6 +132,7 @@
 #include "/lib/surface/lighting.glsl"
 #include "/lib/common/joint_bilateral.glsl"
 #include "/lib/surface/reflection.glsl"
+#include "/lib/surface/water_underside.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -360,7 +362,8 @@ void main() {
                     // 同じ距離の当たりは SSR 優先。別の物を画面が拾った時はレイ上で手前の発光形状を残す
                     if (hitEmissive && found && voxelLen + REFLECT_LIGHT_SSR_TOLERANCE < screenLen) edge *= 1.0 - v.a;
                     radiance = mix(radiance, v.rgb, v.a);
-                    reflLen = hitEmissive ? mix(reflLen, voxelLen, v.a) : 0.5 * voxelDist;
+                    // 水面の裏は当たりまでの長さで水の減衰を掛ける (水は空気のフォグより濃く、探索距離の半分で代えると近い海底まで水の色に沈む)
+                    reflLen = hitEmissive || underside ? mix(reflLen, voxelLen, v.a) : 0.5 * voxelDist;
                     if (hitEmissive) clampGain = imageGain;
                     found = true;
                 }
@@ -396,6 +399,8 @@ void main() {
 
     // 反射に映る景色にも、反射面から反射の先までのフォグを掛ける (辿った反射だけ。水中の全反射と、composite2 が空を引き直す鏡の水面は除く)
     if (traced && !underside && !skyMiss && isEyeInWater == 0) radiance = applyReflectionFog(radiance, playerPos, R, dist, reflLen);
+    // 水面の裏の全反射は、水面から当たりまでの水を通す (外れは描画距離の水で水の色になる)
+    if (underside) radiance = waterUndersideReflection(radiance, R, reflLen, s.skyLm);
 
     if (s.perceptualRoughness >= MIRROR_ROUGHNESS) {
         float maxLum = REFLECTION_MAX_EXPOSED / getExposure();
