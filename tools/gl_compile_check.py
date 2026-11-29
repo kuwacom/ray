@@ -1038,7 +1038,7 @@ def iris_stages(stages: list[StageSource], printer: iris_print.IrisPrinter, glsl
     return [StageSource(s.path, s.stage, t, []) for s, t in zip(stages, printer.print_sources(pres))]
 
 
-def cliff_check(stages: list[StageSource], st: str, margin: int) -> tuple[str, str | None]:
+def cliff_check(stages: list[StageSource], st: str, margin: int) -> tuple[str, str | None, bool]:
     """
     ### cliff_check
     NVIDIA のコンパイラの最適化の打ち切りを見る。本文が限度を越えるとプログラム全体でループの回数の解析と
@@ -1047,31 +1047,32 @@ def cliff_check(stages: list[StageSource], st: str, margin: int) -> tuple[str, s
     @param stages - Iris の印字の後のステージ
     @param st - asm_stats の結果
     @param margin - 0 より大きければ、打ち切りの手前のプログラムに無害な式を 1, 2, 4.. 個 (margin まで) 足し、越える数を測る
-    @returns (表示に足す文字列, 打ち切り側なら警告の文。手前なら None)
+    @returns (表示に足す文字列, 打ち切り側なら警告の文, 測定した余裕が指定未満か)
     """
     m = next((ASM_FIELD_RE.match(x) for x in st.split("; ") if ASM_FIELD_RE.match(x)), None)
     main_stage = next((s for s in stages if s.stage in ("frag", "comp")), None)
     if not m or main_stage is None:
-        return "", None
+        return "", None, False
     loops = iris_print.const_loops(main_stage.source)
     rep, rep_n = int(m.group(3)), int(m.group(4))
     # 打ち切り側では展開もされないので、ループは本文の定数のループ以上の数が残る (小さなプログラムで全部展開されて回数の分かる REP が無いのと分ける)
     if loops and rep >= loops and not rep_n:
         return f"cliff (定数のループ {loops}、REP.S {{n}} 0/{rep}、lmem {m.group(2)})", \
-            f"最適化の打ち切り側 (回数が定数のループ {loops} 個があるのに REP.S {{n}} が 0/{rep}、lmem {m.group(2)})"
+            f"最適化の打ち切り側 (回数が定数のループ {loops} 個があるのに REP.S {{n}} が 0/{rep}、lmem {m.group(2)})", False
     if margin <= 0 or not rep_n:
-        return f"loops={loops}", None
+        return f"loops={loops}", None, False
     k = 1
-    while k <= margin:
+    while True:
         padded = iris_print.pad_source(main_stage.source, main_stage.stage, k)
         if padded is None:
-            return f"loops={loops}", None
+            return f"loops={loops}", None, False
         ps = asm_stats([StageSource(s.path, s.stage, padded, []) if s is main_stage else s for s in stages])
         pm = next((ASM_FIELD_RE.match(x) for x in (ps or "").split("; ") if ASM_FIELD_RE.match(x)), None)
         if pm and int(pm.group(4)) == 0:
-            return f"余裕 <{k} (足すと lmem {m.group(2)} -> {pm.group(2)})", None
-        k *= 2
-    return f"余裕 >={margin}", None
+            return f"余裕 <{k} (足すと lmem {m.group(2)} -> {pm.group(2)})", None, True
+        if k == margin:
+            return f"余裕 >={margin}", None, False
+        k = min(k * 2, margin)
 
 
 def read_ray_settings(path: str) -> dict[str, str]:
@@ -1105,6 +1106,7 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
     total = 0.0
     count = failed = 0
     cliffs: list[str] = []
+    margin_failures: list[str] = []
     tmpdir = Path(tempfile.mkdtemp(prefix="ray_glcheck_"))
     t_all = time.perf_counter()
     if printer:
@@ -1141,7 +1143,9 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
                     st = asm_stats(stages, all_stages, show_errors=True) if asm and ok else None
                     ok &= not asm or st is not None
                     comp, link = (statistics.median(comps), statistics.median(links)) if reps else (0.0, 0.0)
-                    note, warn = cliff_check(stages, st, margin) if printer and st else ("", None)
+                    note, warn, margin_short = cliff_check(stages, st, margin) if printer and st else ("", None, False)
+                    if margin_short:
+                        margin_failures.append(f"[{cfg_name}] {prog_key}: {note}")
                     seen[key] = comp, link, links, ok, st, note, warn
                     total += comp + link
                     count += 1
@@ -1173,9 +1177,11 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
     shutil.rmtree(tmpdir, ignore_errors=True)
     for c in cliffs:
         print(f"[warn] {c}")
+    for m in margin_failures:
+        print(f"[warn] {m}")
     print(f"\n{count} programs, cold sum {total:.1f}s, wall {time.perf_counter() - t_all:.1f}s, {failed} failed"
-          + (f", {len(cliffs)} cliff" if printer else ""))
-    return 1 if failed else 0
+          + (f", {len(cliffs)} cliff, {len(margin_failures)} below margin" if printer else ""))
+    return 1 if failed or (margin > 0 and (cliffs or margin_failures)) else 0
 
 
 def select_configs(args: argparse.Namespace, worlds: list[str]) -> list[tuple[str, dict, list[str]]]:
@@ -1214,7 +1220,7 @@ def main() -> int:
                     help="Iris の glsl-transformer で印字し直した本文 (ゲームと同じ形) で --asm を取り、NVIDIA の最適化の打ち切りの印があれば警告 "
                          "(Iris の jar は RAY_IRIS_JAR か $RAY_MC_DIR/mods、JDK は RAY_JAVA_HOME か JAVA_HOME)")
     ap.add_argument("--margin", type=int, default=0, metavar="N",
-                    help="--iris-print で、打ち切りの手前のプログラムに無害な式を N 個まで足して、越えるまでの余裕を測る")
+                    help="--iris-print で無害な式を N 個まで足して余裕を測り、打ち切りまたは余裕不足なら失敗する")
     ap.add_argument("--ray", nargs="?", const="", metavar="Ray.txt", help="既定値の代わりに保存した設定 (Ray.txt) を当てる (パス省略で $RAY_MC_DIR/shaderpacks/Ray.txt)")
     ap.add_argument("--shaders", type=Path, help="検査するシェーダーのフォルダ (既定: このリポジトリの shaders/)")
     ap.add_argument("--env", help=f"ローダー (tools/capabilities.py の ENVS の名前。既定 {vs.ENVS[0].name})")
