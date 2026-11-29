@@ -187,6 +187,8 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define WATER_CAUSTICS // 水中のコースティクス
 #define WATER_CAUSTICS_STRENGTH 100 // [0 25 50 75 100 125 150 200 300] 水のコースティクスの模様の濃さ (%)
 #define WATER_DISPERSION 100 // [0 50 100 150 200 300] 水の分散 (波長で屈折率が違う) の強さ (%)。水底の網目の線の縁と、水中から見た水面の窓の縁が青と橙に分かれる
+#define WATER_CHROMATIC_ABERRATION // 水の色収差 (水面越しの景色が波の縁で色ごとにずれる)
+#define WATER_CHROMATIC_ABERRATION_STRENGTH 100 // [25 50 100 150 200 300] 水の色収差の強さ (%)
 #define WATER_LIGHT_REFRACTION_MODE 1 // [0 1 2]
 #define WATER_LIGHT_REFRACTION_RANGE 128 // [64 128 256]
 //#define WATER_LIGHT_REFRACTION_LAMPS
