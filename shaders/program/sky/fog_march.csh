@@ -9,6 +9,7 @@
 #define IMG_COLORIMG12
 #define IMG_FOG_HISTORY
 //@include "/lib/common/common.glsl"
+//@include "/lib/common/front_depth.glsl"
 //@include "/lib/common/temporal.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -32,6 +33,10 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/common/front_depth.glsl"
 #include "/lib/common/temporal.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/sky/sh.glsl"
@@ -39,7 +44,6 @@
 #include "/lib/common/phase.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/sky/atmosphere.glsl"
-#include "/lib/common/transforms.glsl"
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/sky/celestial.glsl"
@@ -55,10 +59,8 @@
 #include "/lib/sky/fog_styles.glsl"
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/sky.glsl"
-#include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/ids/block_ids.glsl"
-#include "/lib/ids/material_ids.glsl"
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
 #include "/lib/common/voxel_space.glsl"
@@ -144,7 +146,8 @@ void main() {
     float depth = texelFetch(depthtex0, texel, 0).r;
     vec2 uv = (vec2(texel) + 0.5) / viewSize();
     bool isSky = depth >= 1.0;
-    vec3 playerPos = screenToPlayer(vec3(uv, isSky ? 1.0 : fixHandDepth(depth)));
+    bool hand = isFrontHandDepth(depth, texel);
+    vec3 playerPos = screenToPlayer(vec3(uv, hand ? fixHandDepth(depth) : depth));
     vec3 dir = normalize(playerPos);
     // 空は描画距離までフォグを積む (描画距離端で地形が溶ける先と同じ量)
     float dist = isSky ? fogRenderDistance() : length(playerPos);
@@ -191,7 +194,7 @@ void main() {
     }
 
     vec2 prevUv;
-    if (isHandDepth(depth)) {
+    if (hand) {
         prevUv = uv;
     } else if (isSky) {
         vec3 prevView = mat3(gbufferPreviousModelView) * dir;

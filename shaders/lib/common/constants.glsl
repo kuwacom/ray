@@ -101,4 +101,7 @@ const float LIGHTMAP_RANGE = 30.0;
 // 深度がこれ未満なら手持ちアイテム (Iris は手を near 寄りの深度で描く)
 const float HAND_DEPTH_THRESHOLD = 0.56;
 
+// 上に水のない平らな水源の水面 (ブロック内の高さ)。波は形を動かさず法線で描く
+const float WATER_SELF_SURFACE = 8.0 / 9.0;
+
 #endif

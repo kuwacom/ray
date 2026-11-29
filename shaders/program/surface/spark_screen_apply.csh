@@ -67,6 +67,7 @@
 #include "/lib/sky/sky.glsl"
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
+#include "/lib/common/front_depth.glsl"
 #include "/lib/common/joint_bilateral.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/surface/gi.glsl"

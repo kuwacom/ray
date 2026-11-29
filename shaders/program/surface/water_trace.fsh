@@ -27,6 +27,7 @@
 //@include "/lib/common/water_normal.glsl"
 //@include "/lib/surface/screen_trace.glsl"
 //@include "/lib/surface/reflection.glsl"
+//@include "/lib/common/front_depth.glsl"
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/surface/water_shading.glsl"
 //@include "/lib/surface/water_self.glsl"
@@ -133,6 +134,7 @@
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
 #include "/lib/surface/screen_trace.glsl"
+#include "/lib/common/front_depth.glsl"
 #include "/lib/common/joint_bilateral.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/surface/surface_lights.glsl"
@@ -275,7 +277,7 @@ void main() {
     decodeTranslucentData(texelFetch(colortex5, texel, 0), nT, lmT, matT);
     vec4 translucent = texelFetch(TEX_TRANSLUCENT, texel, 0);
     outTranslucent = translucent;
-    bool hasSurface = d0 < d1 && !isHandDepth(d0) && isReflectiveTranslucent(matT);
+    bool hasSurface = d0 < d1 && !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
     bool water = hasSurface && matT == MAT_WATER;
     outRefraction = vec4(0.0);
     if (!hasSurface) return;

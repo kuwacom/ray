@@ -17,6 +17,9 @@
 //@include "/lib/common/jitter.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/surface/surface.glsl"
+#ifdef GBUF_WATER
+    //@include "/lib/common/voxel_space.glsl"
+#endif
 #ifdef GBUF_ENTITIES_TRANSLUCENT
     //@include "/lib/light/light.glsl"
 #endif
@@ -79,6 +82,8 @@
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
+#ifdef GBUF_WATER
+#endif
 #ifdef GBUF_ENTITIES_TRANSLUCENT
     #include "/lib/buffers/global_lights.glsl"
     #include "/lib/light/light_bins.glsl"
@@ -126,6 +131,8 @@
 #ifdef GBUF_WATER
     in vec2 mc_Entity;
     in vec4 at_midBlock;
+    const float WATER_RASTER_NEAR_SCALE = 1.0 / 1024.0;
+    const float WATER_EYE_MESH_TOLERANCE = 0.0015;
 #endif
 #if defined GBUF_ENTITIES_TRANSLUCENT || defined GBUF_BLOCK_TRANSLUCENT
     in vec2 mc_midTexCoord;
@@ -167,6 +174,18 @@ void main() {
     tileHalf = vec2(0.5);
 #endif
     viewPos = (gl_ModelViewMatrix * gl_Vertex).xyz;
+#ifdef GBUF_WATER
+    // メッシュの上面は媒質判定の高さより約 0.001 低いので、目とほぼ同じ高さで表裏が食い違う時だけ判定に合わせる
+    if (blockId == BLOCK_WATER && isEyeInWater <= 1) {
+        float surfaceY = viewToPlayer(viewPos).y;
+        if (abs(surfaceY) < WATER_EYE_MESH_TOLERANCE
+            && abs(surfaceY + getCameraFract().y - WATER_SELF_SURFACE) < WATER_EYE_MESH_TOLERANCE) {
+            float side = isEyeInWater == 1 ? 1.0 : -1.0;
+            float minGap = 2.0 * near * WATER_RASTER_NEAR_SCALE;
+            viewPos += playerToViewDir(vec3(0.0, side * max(side * surfaceY, minGap) - surfaceY, 0.0));
+        }
+    }
+#endif
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
     glowCorner = particleCorner(gl_VertexID);
     glowGain = 0.0;
@@ -187,5 +206,9 @@ void main() {
     if ((gl_VertexID & 3) == 0) injectEntityLight(viewToPlayer(viewPos), entityId, currentRenderedItemId, entityColor);
 #endif
     gl_Position = gl_ProjectionMatrix * vec4(viewPos, 1.0);
+#ifdef GBUF_WATER
+    // 水面は目のすぐ前でも空気と水を分けるので、遠面と画面位置を保ったままラスタライズの近面だけを手前に寄せる
+    if (blockId == BLOCK_WATER) gl_Position.z = mix(gl_Position.w, gl_Position.z, WATER_RASTER_NEAR_SCALE);
+#endif
     applyTaaJitter(gl_Position);
 }
