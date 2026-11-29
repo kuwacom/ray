@@ -124,7 +124,7 @@ struct SurfacePoint {
     float specOcclusion;
     // 法線を上向きに固定した植物 (isUpNormalPlant)。SL_HAND の影の始点と画面空間の影を植物用にする (点の値)
     bool plant;
-    // SL_EXTRA_TRACE で辿るか (点の値) と終点 (ボクセル座標)。dither は p.dither を使う
+    // SL_EXTRA_TRACE (と SL_BLOCK_SPECULAR の遮りのトレース) で辿るか (点の値) と終点 (ボクセル座標)。dither は p.dither を使う
     bool extraTrace;
     vec3 extraTraceTarget;
 };
@@ -301,37 +301,55 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
  * トレースは光源の中心へ 1 本で揺らさないので、見える / 隠れるの境は光源ごとの硬い影になる。本数は最大 LIGHT_SPECULAR_COUNT、
  * 1 本の歩数は光源までの距離で決まり (到達半径 15 で 45 セル前後)、LIGHT_TRACE_STEPS で止まる
  * 確かめ方: 金属のブロックの上から、角の先の発光ブロック (エメラルド・グロウストーン) が直接見えない配置で四角が映らないか
+ * p.extraTrace の点は、呼ぶ側の終点 (花火の光など) への遮りも同じループで辿って extraVis に返す (始点・フラグが同じなので、
+ * 別に traceVisibility を呼んでトレースの本体をもう 1 つ展開しない)。鏡面の光源の有無や比の条件によらず辿る
  */
-int getBlockLightSpecularOccluded(SurfacePoint p, out LightSample s[BLOCKLIGHT_SPECULAR_LIGHTS]) {
+#define SL_BLOCK_SPECULAR_EXTRA_TRACE
+int getBlockLightSpecularOccluded(SurfacePoint p, out LightSample s[BLOCKLIGHT_SPECULAR_LIGHTS], inout vec3 extraVis) {
     for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) s[j] = noLight();
     vec3 fromVoxel = playerToVoxel(p.playerPos + p.geoNormal * TRACE_NORMAL_OFFSET);
-    if (!isInLightVolume(fromVoxel)) return 0;
-    int bin = lightBinIndex(ivec3(fromVoxel));
-    uint n = lightBinCount(bin);
+    int bin = 0;
     int topIdx[BLOCKLIGHT_SPECULAR_LIGHTS];
-    selectBlockSpecularLights(bin, n, fromVoxel, p.geoNormal, topIdx);
-    float sharedVis = blockSpecularSharedVisibility(p.texel);
-    vec3 voxelPos = playerToVoxel(p.playerPos);
-    float scale = sharedVis * blockDirectCoverage(p.playerPos);
     int count = 0;
-    for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) {
-        if (topIdx[j] < 0) break;
-        uint slot = uint(topIdx[j]);
-        LightInstance source = lightBinLight(bin, slot);
-        s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, p.emissiveReflection, p.dynamicReflection));
-        count++;
+    int specTraces = 0;
+    float traceWeight = 0.0;
+    if (isInLightVolume(fromVoxel)) {
+        bin = lightBinIndex(ivec3(fromVoxel));
+        uint n = lightBinCount(bin);
+        selectBlockSpecularLights(bin, n, fromVoxel, p.geoNormal, topIdx);
+        float sharedVis = blockSpecularSharedVisibility(p.texel);
+        vec3 voxelPos = playerToVoxel(p.playerPos);
+        float scale = sharedVis * blockDirectCoverage(p.playerPos);
+        for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) {
+            if (topIdx[j] < 0) break;
+            uint slot = uint(topIdx[j]);
+            LightInstance source = lightBinLight(bin, slot);
+            s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, p.emissiveReflection, p.dynamicReflection));
+            count++;
+        }
+        // ビンの光源が 1 つなら比がその光源の可視率なのでトレースしない (LIGHT_SPECULAR_COUNT = 1 でもビンに別の光源があればトレースする)
+        traceWeight = p.specOcclusion * (1.0 - smoothstep(BLOCK_SPECULAR_TRACE_VIS.x, BLOCK_SPECULAR_TRACE_VIS.y, sharedVis));
+        if (traceWeight > 0.0 && scale > 0.0 && n >= 2u) specTraces = count;
     }
-    // ビンの光源が 1 つなら比がその光源の可視率なのでトレースしない (LIGHT_SPECULAR_COUNT = 1 でもビンに別の光源があればトレースする)
-    float traceWeight = p.specOcclusion * (1.0 - smoothstep(BLOCK_SPECULAR_TRACE_VIS.x, BLOCK_SPECULAR_TRACE_VIS.y, sharedVis));
-    if (traceWeight <= 0.0 || scale <= 0.0 || n < 2u) return count;
+    int extraCount = p.extraTrace ? 1 : 0;
     // 半影の揺らぎとエンティティの遮蔽は使わない (gatherBlockTracedLights と同じ)。トレースを呼ぶ所は 1 つにして、回数は実行時の値にする (展開させない)
     uint flags = blockLightTraceFlags() & ~(TRACE_ENTITIES | TRACE_PLAYER);
-    for (int t = 0; t < count; t++) {
-        int slot = 0;
-        for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) if (j == t) slot = topIdx[j];
-        vec3 w = blockLightShadow(traceVisibility(fromVoxel, lightBinLight(bin, uint(slot)).posRadius.xyz, flags, 0.5, 0.0, 0.0));
-        vec3 k = mix(vec3(1.0), w, traceWeight);
-        for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) if (j == t) s[j].irradiance *= k;
+    for (int t = 0; t < extraCount + specTraces; t++) {
+        bool isExtra = t < extraCount;
+        int u = t - extraCount;
+        vec3 target = p.extraTraceTarget;
+        if (!isExtra) {
+            int slot = 0;
+            for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) if (j == u) slot = topIdx[j];
+            target = lightBinLight(bin, uint(slot)).posRadius.xyz;
+        }
+        vec3 w = blockLightShadow(traceVisibility(fromVoxel, target, flags, 0.5, 0.0, 0.0));
+        if (isExtra) {
+            extraVis = w;
+        } else {
+            vec3 k = mix(vec3(1.0), w, traceWeight);
+            for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) if (j == u) s[j].irradiance *= k;
+        }
     }
     return count;
 }
@@ -441,7 +459,7 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
     }
     if ((terms & SL_BLOCK_SPECULAR) != 0u) {
 #if defined LIGHT_SPECULAR && defined LIGHT_SHADOWS && defined LIGHT_SPECULAR_OCCLUSION
-        L.blockSpecCount = getBlockLightSpecularOccluded(p, L.blockSpec);
+        L.blockSpecCount = getBlockLightSpecularOccluded(p, L.blockSpec, L.extraVis);
 #else
         L.blockSpecCount = getBlockLightSpecular(p.texel, p.playerPos, p.geoNormal, p.emissiveReflection, p.dynamicReflection, L.blockSpec);
 #endif

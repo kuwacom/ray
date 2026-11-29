@@ -123,6 +123,18 @@ float traceFireworkFarShadow(vec3 fromVoxel, vec3 toVoxel) {
     }
     return 1.0;
 }
+
+// 始点 (fromVoxel) が細かい窓の外の時の遮り (shadowFireworkLight の窓の外の分)
+LightSample shadowFireworkLightFar(LightSample s, vec3 fromVoxel, float dither) {
+    float intensity = maxOf(s.irradiance);
+    const float cutoff = FIREWORK_FAR_SHADOW_MIN_IRRADIANCE * PHYSICAL_DARKEST;
+    if (intensity > cutoff && isInVoxelFarRange(fromVoxel)) {
+        float strength = smoothstep(cutoff, 2.0 * cutoff, intensity);
+        float visible = traceFireworkFarShadow(fromVoxel, fireworkShadowTarget(s, dither));
+        s.irradiance *= 1.0 - strength * LIGHT_SHADOW_STRENGTH * (1.0 - visible);
+    }
+    return s;
+}
 #endif
 
 /*
@@ -135,16 +147,7 @@ LightSample shadowFireworkLight(LightSample s, vec3 playerPos, vec3 geoNormal, f
     if (dot(geoNormal, s.direction) <= 0.0) return noLight();
     vec3 fromVoxel = playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET);
 #if defined FIREWORK_FAR_SHADOWS && VOXEL_FAR_RANGE > 0
-    if (!isInVoxelVolume(fromVoxel)) {
-        float intensity = maxOf(s.irradiance);
-        const float cutoff = FIREWORK_FAR_SHADOW_MIN_IRRADIANCE * PHYSICAL_DARKEST;
-        if (intensity > cutoff && isInVoxelFarRange(fromVoxel)) {
-            float strength = smoothstep(cutoff, 2.0 * cutoff, intensity);
-            float visible = traceFireworkFarShadow(fromVoxel, fireworkShadowTarget(s, dither));
-            s.irradiance *= 1.0 - strength * LIGHT_SHADOW_STRENGTH * (1.0 - visible);
-        }
-        return s;
-    }
+    if (!isInVoxelVolume(fromVoxel)) return shadowFireworkLightFar(s, fromVoxel, dither);
 #else
     if (!isInVoxelVolume(fromVoxel)) return s;
 #endif
