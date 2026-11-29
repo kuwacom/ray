@@ -29,10 +29,10 @@ The look is currently tuned toward a natural style
 The light of torches and lanterns is ray traced after turning the world around the camera into voxels, casting shadows that follow the shape of whatever blocks it  
 Not only blocks but also players and mobs block light, so when you walk with a torch, your own shadow and the mobs' shadows fall on the walls  
 Held light sources, dropped torches, burning mobs, and light arrows or fireballs are treated as light sources in the same way  
-Voxel lighting is carried out properly all the way to the edge of the world
+With voxel LOD enabled, distant lights can cast shadows beyond the fine voxel volume, up to the render distance
 
 The water surface sparkles with reflections, and the scene below it is refracted  
-Underwater light shafts shine in, and the glow around light sources turns turquoise in shallow water and deep blue in deep water
+Seas, lakes, and rivers have different water colors. Waves form underwater light shafts and moving caustics on the bottom
 
 Instead of just adding bokeh and bloom, the post-processing runs a physical lens simulation that reproduces how real lenses render  
 Presets range from old lenses such as the Helios 44-2 and Sonnar, to ultra-wide Hologon and Flektogon lenses, and fisheyes  
@@ -118,7 +118,7 @@ The defaults and allowed values of every setting are listed in [docs/settings.md
 ### Quality Presets
 
 The presets are ordered from lightest to heaviest, and you can still change individual options after choosing one  
-The relative cost is the ratio of frame times averaged over 4 scenes on an RTX 2080 Ti at 1297x803, with "High" as 1.0 (Low has not been measured). The differences between High, Ultra, and Extreme (Lite) are about the same as the measurement noise
+The relative cost is from an earlier benchmark: average frame times across 4 scenes on an RTX 2080 Ti at 1297x803, with "High" as 1.0. These figures have not been remeasured for the current presets
 
 | Preset | Relative cost | What it does |
 |---|---|---|
@@ -126,9 +126,9 @@ The relative cost is the ratio of frame times averaged over 4 scenes on an RTX 2
 | Medium | 0.55 | Adds light source shadows (with partial block shapes and entity occlusion) and handheld light rays |
 | High (Fastest) | 0.83 | The same techniques and look as High, with the lowest internal resolutions and sample counts |
 | High (Fast) | 0.94 | A little closer to High than Fastest |
-| High (default) | 1.00 | Contact shadows, RSM GI, 4 traced lights per pixel, depth of field, and so on |
-| Ultra | 0.99 | High plus screen-space GI, more samples, ray traced water refraction, caustics, and POM |
-| Extreme (Lite) | 1.02 | Voxel ray traced GI and voxel fill-in for reflections, with the same ranges as Ultra |
+| High (default) | 1.00 | Contact shadows, RSM GI, 4 traced lights per pixel, underwater caustics, and light reflected from waves |
+| Ultra | 0.99 | High plus screen-space GI, more samples, ray traced water refraction, lamp caustics, and POM |
+| Extreme (Lite) | 1.02 | Voxel ray traced GI and voxel fill-in for reflections, with the same voxel ranges as Ultra |
 | Extreme (Balanced) | 1.57 | The Extreme ranges, with light tracing, GI, clouds, and volumetric light at half resolution |
 | Extreme | 2.48 | Voxel ray traced GI with everything at full resolution. The heaviest |
 
@@ -221,11 +221,10 @@ Compile validation, the automated in-game debug loop with AI agents, and the pro
   - [ ] Test on Linux
 - [ ] Light source issues
   - [ ] Reduce flickering in places crowded with light sources (a light bin holds at most 64 lights, and lights outside the top picks are chosen by probability every frame. Add temporal reuse)
-  - [ ] Add light source shadows to translucent surfaces (they are currently lit only by floodfill, so they are dark)
+  - [ ] Give diffuse lighting on water and glass the same placed-light shadows as opaque surfaces
   - [ ] Register light from block entities such as ender chests as voxel light sources
   - [ ] Read the light level of light blocks (`minecraft:light`) correctly
-  - [ ] Make stairs block light in their oriented shape (currently approximated as slabs)
-  - [ ] Support glowing blocks from mods
+  - [ ] Give modded light sources their own colors and shapes (unregistered emitters use generic light based on their emission level)
 - [ ] Optimization
   - [ ] Make light tracing lighter in scenes with many light sources
   - [ ] Make volumetric clouds and volumetric light lighter

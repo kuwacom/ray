@@ -5,7 +5,7 @@
  * 光源は天体 (太陽・月・End の平行光、REFLECTOR_CAUSTIC_SUN) と、セルの近くの点光源 (設置光源と手持ち光源、REFLECTOR_CAUSTIC_LAMPS)
  * ガラスも模様モードを選ぶと同じ光子の経路で反射する
  * 隣の光子が同じ受ける面に落ちる位置との差から、傾きのある足跡を積む。足跡が大きい (傾きが急に変わる所で光子の間が空く) 光子は粗い段へ。
- * 光子の間が空くと破線や点になった (.work/reflcaustic526/offline.png)
+ * 光子の間が空くと破線や点になった
  * surface モジュール (lib/surface)
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
@@ -151,7 +151,7 @@ const bool causticPane = false;
 /*
  * 点光源の光子は 1 辺の区画を半分 (面あたり 1/4) にする。光源の数だけ重さが増えるので天体より粗くし、光子の間は足跡が埋める
  * 遠い反射体の区画をさらに減らした版は、夜の多灯の場面で約 1 ms 重かった。足跡の箱が広がって受ける面のタイルの枠が増え、
- * ハッシュの探索 (積む所と deferred30 の読み) が伸びる見立て (切り分けは未。.work/reflblock533/decisions.md)
+ * ハッシュの探索 (積む所と deferred30 の読み) が伸びる見立て (切り分けは未確認)
  */
 #if REFLECTOR_GLASS_CAUSTIC_MODE != 0
 const uint CAUSTIC_LAMP_GROUPS_PER_SIDE = max(CAUSTIC_GROUPS_PER_SIDE / CAUSTIC_POINT_GRID_DIVISOR, 1u);

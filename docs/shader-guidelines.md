@@ -67,7 +67,7 @@ Ray のシェーダーを書くときに、読み込み (Iris の前処理とド
 - 画素ごとに違う添字でローカル配列を引くと、配列はローカルメモリ (VRAM 上のスレッドごとの領域) に置かれる。GTX 1070 での例 (16 要素の float 配列を 64 回引く): 画素ごとに違う添字 0.98 ms、全画素同じ添字 0.82 ms、添字が定数に畳まれるとき 0.19 ms。`switch` で定数の添字に書き換えると 2.58 ms でさらに遅い
 - 画素ごとに違う添字で引く表 (光源のリスト、パレット) は SSBO かテクスチャに置く。GTX 1070 での例 (`vec4[256]` を 1 画素 16 回): 添字が画素ごとに違うと uniform 配列 5.3 ms・UBO 4.7 ms・SSBO 0.33 ms。全画素が同じ添字なら uniform・UBO が 0.06 ms で SSBO (0.36 ms) より速い
 - 小さな表は `const` の配列にして、添字が定数になる使い方 (展開されるループのカウンタなど) で引く
-- 最適化の打ち切り: NVIDIA のコンパイラは、展開前の本文 (使う関数を呼ぶ所ごとに展開した大きさ) が限度を超えると、ループの回数の解析と定数の配列の畳み込みをシェーダー全体で止める。asm の `REP.S {n}` が全部 `REP.S ;` になり lmem が増える (composite2 はユーザーの重い設定で lmem 56 -> 344、1 フレーム約 5 ms 遅くなった。直した後の余裕は全プロファイルで 32 以上)。uniform だけで決まる値を返す重い関数 (fogMedium など) を呼ぶ所ごとに展開しない (`FOG_MEDIUM_ONCE` のように main で 1 回求める)。トレース (`traceVisibility`) のような大きな関数も呼ぶ所を増やさず、既存のループに 1 本足す (composite2 の花火の遮りは `SL_EXTRA_TRACE` で設置光源の鏡面と同じループで辿る。別に呼んでいた時は極限のプロファイルで打ち切り側だった)。数えるのはリテラルの引数で消える枝を除いた大きさで、消える枝を外しても変わらない。Iris は本文を glsl-transformer で印字し直し (未使用の関数を消し、浮動小数の定数に `f` を付ける)、それだけで超えるかどうかが変わるので、`gl_compile_check.py --asm` (素の本文) と食い違う。確かめ方: `gl_compile_check.py --iris-print --gpu 1070 --margin 32` を `--ray` と `--profile EXTREME` で回し、警告 (打ち切り側) と余裕 (足す無害な式の数) を見る
+- 最適化の打ち切り: NVIDIA のコンパイラは、展開前の本文 (使う関数を呼ぶ所ごとに展開した大きさ) が限度を超えると、ループの回数の解析と定数の配列の畳み込みをシェーダー全体で止める。asm の `REP.S {n}` が全部 `REP.S ;` になり lmem が増える (composite2 は重い設定で lmem 56 -> 344、1 フレーム約 5 ms 遅くなった。直した後の余裕は全プロファイルで 32 以上)。uniform だけで決まる値を返す重い関数 (fogMedium など) を呼ぶ所ごとに展開しない (`FOG_MEDIUM_ONCE` のように main で 1 回求める)。トレース (`traceVisibility`) のような大きな関数も呼ぶ所を増やさず、既存のループに 1 本足す (composite2 の花火の遮りは `SL_EXTRA_TRACE` で設置光源の鏡面と同じループで辿る。別に呼んでいた時は極限のプロファイルで打ち切り側だった)。数えるのはリテラルの引数で消える枝を除いた大きさで、消える枝を外しても変わらない。Iris は本文を glsl-transformer で印字し直し (未使用の関数を消し、浮動小数の定数に `f` を付ける)、それだけで超えるかどうかが変わるので、`gl_compile_check.py --asm` (素の本文) と食い違う。確かめ方: `gl_compile_check.py --iris-print --gpu 1070 --margin 32` を `--ray` と `--profile EXTREME` で回し、警告 (打ち切り側) と余裕 (足す無害な式の数) を見る
 - ローカル配列は NVIDIA では約 4000 要素が上限で、4095 要素以上はリンクエラー (`C5041`) になる。glslang はこれを検出しない
 - sampler と image の配列は、全スレッドで同じ値 (dynamically uniform) の添字でしか引けない
 
@@ -108,7 +108,7 @@ Ray のシェーダーを書くときに、読み込み (Iris の前処理とド
 | image (1 ステージ、1 プログラム) | 8 (NVIDIA。GL の最小保証も 8) | opt-in で 8 以下に抑える ([architecture.md](architecture.md) の「image の宣言は opt-in」) | 同上 |
 | カスタム image (`image.*`) | 16 (Iris) | 16 (空きなし) | `shaders.properties` |
 | colortex | 32 (Iris 1.10.5 から)。Iris 1.10.4 以前と Oculus は 16 | 16 (0〜15。時間で分け合う枠は `lib/buffers/slots.glsl`) | `lib/buffers/formats.glsl`、`validate_shaders.py` (colortex16 以上は失敗) |
-| SSBO (`bufferObject.N`) | 番号 0〜12 (最新の Iris)。Iris 1.7 と Oculus は 0〜8。1 ステージ 16 ブロック (NVIDIA) | 0〜8 (6 は ANALOG_SMEAR、7・8 は SHUTTER の時だけ確保。番号の空きは無いので、新しいデータは大きさの自由な既存の番号の後ろに足す。SSBO 3 の後ろに窓の外の光源の表とビン、空のレイの高さ場) | `shaders.properties`、`lib/buffers/`、`validate_shaders.py` |
+| SSBO (`bufferObject.N`) | 番号 0〜12 (最新の Iris)。Iris 1.7 と Oculus は 0〜8。1 ステージ 16 ブロック (NVIDIA) | 0〜8 (6 は水の屈折先の面とアナログの縦スミアで共用。7 は長時間露光、8 は露光完了画像・透明な窓・火花の層で共用。各用途を有効にしたときだけ確保)。空き番号がないので同時に使わない用途は既存の番号で共用し、同時に使うデータは既存の番号内で領域を分ける | `shaders.properties`、`lib/buffers/`、`validate_shaders.py` |
 | UBO の大きさ | 64 KB (NVIDIA)。GL の最小保証は 16 KB | 使っていない | - |
 | compute のスレッド (1 グループ) | 1024 (NVIDIA) | - | `gl_compile_check.py` が検査する |
 | shared memory (1 グループ) | 48 KB (NVIDIA)。32 KB の GPU もある | - | 同上 |
@@ -138,7 +138,7 @@ Ray のシェーダーを書くときに、読み込み (Iris の前処理とド
 - 強さ・倍率・距離のように、値を掛けるだけで処理の選択に関わらない設定は、`shaders.properties` のカスタム uniform (`uniform.float.optXxx = 設定名`、宣言は `lib/common/uniforms.glsl`) で渡すと、値を変えても本文が変わらずキャッシュに当たる。ON/OFF や、0 で計算が消える設定は `#ifdef` / `#if` のままにする。Iris は `setup` にはカスタム uniform を渡さないので、setup の中では読まない
 - `LOOK_PRESET` と `FOG_STYLE` の共有係数は `shaders.properties` で選んで uniform で渡す。ルックのグレーディングと `TONEMAP` の分岐だけを最終段に閉じ込め、重い描画のパスまで再リンクしない
 - 生成するファイル (ラッパー、include の生成ブロック、ID の表) は、入力が同じなら同じ文字列になるようにする (並び順・日付・コメントを毎回変えない)
-- 内容を変えずに再読み込みしても遅いときは、`%LOCALAPPDATA%\NVIDIA\GLCache` の合計と設定した上限を比べる。NVIDIA の説明では上限に近づくと古い項目を消すが、Ray の開発環境では満杯のときに新しい書き込みが見られなくなった。5 GiB はこの環境でユーザーが 5 GB に設定した値 (#89) であり、NVIDIA の既定値は未確認。重い検証や計測が再読み込みと重なっていないかも確かめる
+- 内容を変えずに再読み込みしても遅いときは、`%LOCALAPPDATA%\NVIDIA\GLCache` の合計と設定した上限を比べる。NVIDIA の説明では上限に近づくと古い項目を消すが、上限を 5 GiB にした環境では満杯のときに新しい書き込みが見られなくなった。これは設定例で、NVIDIA の既定値を示すものではない。重い検証や計測が再読み込みと重なっていないかも確かめる
 - 時間を測るとき、`#define` やコメントを足して作った「キャッシュの外れ」は、コードを変えたときより短く出る。GTX 1070 での例: composite2 (測った時は composite1) のリンクが `#define` だけの違いで 7.3〜8.2 秒、定数を 1 つ変えると 12.0〜12.9 秒。編集の後の実際の待ち時間を見積もるなら、定数を 1 つ変えて測る
 
 ## エラーを調べる

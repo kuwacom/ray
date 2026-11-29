@@ -6,7 +6,7 @@
  * surface モジュール (lib/surface)
  *
  * deferred10 (gi_raw.csh) と同じ画素・同じ乱数 (giRayNoise)・同じ作業グループ (照り返しのチェッカー) で求めるので、1 本で求めた時と同じ値になる
- * GI と反射光の本体を 1 本に入れると NVIDIA のリンクが本文の大きさに対して超線形に伸びる (GTX 1070、ユーザーの設定で deferred10 が 26 s。
+ * GI と反射光の本体を 1 本に入れると NVIDIA のリンクが本文の大きさに対して超線形に伸びる (GTX 1070、重い設定で deferred10 が 26 s。
  * GI だけ 4.9 s、反射光だけ約 10 s)。分けて 1 本ずつリンクさせる
  */
 // このプログラムで読み書きする image (lib/buffers/images.glsl。宣言は 8 個まで)

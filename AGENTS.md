@@ -22,19 +22,20 @@ uv run tools/validate_shaders.py --env 1.7.6   # ローダーを 1 つだけ (la
 uv run tools/gl_compile_check.py --env 1.7.6   # 同じローダーの本文を実機のドライバで (既定は latest)
 uv run tools/gen_capabilities.py --check  # 能力と機能の生成物が最新か (validate_shaders.py も見る)
 uv run tools/check_slots.py --intervals --all  # colortex の論理名の区間の外の使用
-uv run tools/gl_compile_check.py --iris-print --gpu 1070 --ray --margin 32   # 大きなパスを変えたとき。Iris の印字の本文で NVIDIA の最適化の打ち切りと余裕 (警告が出たら直す)
+uv run tools/gl_compile_check.py --iris-print --gpu "<描画の GPU>" --ray --margin 32   # GPU の指定例: 1070。大きなパスを変えたときに NVIDIA の最適化の打ち切りと余裕を確認する
 ```
 
 glslang は `RAY_GLSLANG`、PATH、`tools/glslang/bin/glslang.exe` の順に探す
 
 `validate_shaders.py --full` (約 2 万 3 千組) は、前処理の後の本文が同じ組を 1 回だけ glslang に掛け、1 回の起動に複数のファイルを渡す。並列数 (`--jobs`) の既定は物理コア数まで (最大 8)。キャッシュなしの最初の 1 回は jobs 1 で約 15 分、既定の並列で約 4 分で、前回と同じ本文はキャッシュ (`tools/.cache/`) で飛ばす
 
-ゲームの再読み込みと重い検証・計測 (`validate_shaders.py --full`、`gl_compile_check.py --time`、`equiv_check.py --full` など) を重ねない
+共有の Windows 環境では、撮影・計測・重い検証を [rig.py](tools/README.md#撮影と検査をジョブで回す) にジョブとして出す。本体の `tools/rig.py` を使い、別の作業ツリーを調べるならジョブの `tree` と必要に応じて `ref` を指定する。単独で直接実行する場合も、ゲームの再読み込みと重い検証・計測 (`validate_shaders.py --full`、`gl_compile_check.py --time`、`equiv_check.py --full` など) を重ねない
 
 ## はまりやすい制約
 
 - `*.properties` は ASCII のみ。Iris は ISO-8859-1 で読むので、日本語はコメントでも前処理を壊す
 - image uniform は 1 ステージ 8 個まで (NVIDIA)。`lib/buffers/images.glsl` は opt-in なので、使う `IMG_*` だけを `common.glsl` の宣言の前に `#define` する
+- SSBO 3 のコースティクスのタイルを読み書きする本体だけ `SSBO_LIGHT_BINS_TILES` を `#define` する。大きな配列の宣言を使わない本体に入れるとリンクが遅くなる
 - `lib/` と `program/` のファイルは、使う記号の定義元を `//@include "/lib/..."` の行で宣言する (読む順番に頼らない)。lib のファイルには `#include` を書かない。コメントの中にも `#include` で始まる行を書かない (Iris は `#include` の行をコメントや `#if` の中でもガードを見ずに毎回差し込むので、lib 同士が include すると本文が数十倍に膨らみ、読み込みが遅くなる)。本体の `#include` は `uv run tools/gen_includes.py` が宣言から生成する (`BEGIN GENERATED includes` の間。手で編集しない)。lib の宣言はガードの直後にまとめ、本体の宣言は opt-in の `#define` の後にまとめる。ガード名はパスから決める (`lib/sky/fog.glsl` は `SKY_FOG_GLSL`)。宣言の漏れと生成の古さは `tools/include_deps.py` と validate_shaders.py が検出する
 - compute の `workGroups` / `workGroupsRender` はリテラルで書く (式・マクロ不可)。`setup` は 1x1 の画面として dispatch されるので、絶対の `workGroups` を使う
 - `/* RENDERTARGETS: 0,1,2 */` の `,` の後に空白を入れない (Iris が数として読めず失敗する)
@@ -49,7 +50,7 @@ glslang は `RAY_GLSLANG`、PATH、`tools/glslang/bin/glslang.exe` の順に探�
 - 設定で決まる分岐は `#if` / `const` で書き、uniform で分岐しない (実行しない側もリンクされ、レジスタも両側の多いほうになる)
 - グローバルの `const` を uniform で初期化しない。NVIDIA は通すが仕様では誤りで、他社のドライバでは落ちる
 - 書き方の判断 (パスを分けるかまとめるか、表の置き場所、リンクの時間、資源の上限、エラーの行の調べ方) は [docs/shader-guidelines.md](docs/shader-guidelines.md)
-- `block.properties` / `item.properties` / `entity.properties` と `lib/ids/{block,light,entity}_ids.glsl`、`lib/light/light_table_data.glsl` は `tools/gen_block_properties.py` (表は `tools/id_tables.py`) から生成する。手で編集しない。光源の追加は `id_tables.py` の `LIGHTS` に 1 行
+- `block.properties` / `item.properties` / `entity.properties` と `lib/ids/{block,light,entity,reflector}_ids.glsl`、`lib/light/light_table_data.glsl` などは `tools/gen_block_properties.py` (表は `tools/id_tables.py`) から生成する。手で編集しない。光源の追加は `LIGHTS`、反射体の追加は `REFLECTORS` に 1 行。模様に使うテクスチャを足したら `tools/gen_reflector_maps.py` で先に凹凸と抜きを採取する
 - 設定を足したら `lib/settings/` の該当モジュールのファイル (`gen_settings.py` も実行)、`shaders.properties` (画面と `profile.*`)、`lang/en_US.lang`、`lang/ja_JP.lang` をそろえる。漏れは validate_shaders.py が検出する
 - 設定・関数・定数の名前は docs/architecture.md の「命名」に従う。保存済みの設定の名前と番号は変えない
 - バッファ・ID の割り当てを変えたら docs/architecture.md の表も直す。設定の表 (architecture.md の設定とプリセット、docs/settings.md) は `gen_settings.py` が生成する
@@ -67,6 +68,8 @@ glslang は `RAY_GLSLANG`、PATH、`tools/glslang/bin/glslang.exe` の順に探�
 ## ゲーム内での確認
 
 Minescript 経由で、設定変更・シェーダー再読み込み・撮影・ログ確認を CLI から回せる。手順は [tools/README.md](tools/README.md#ゲーム内で撮影する)
+
+共有のゲームは [rig.py](tools/README.md#撮影と検査をジョブで回す) で操作する。次の直接操作は単独利用の場合だけ
 
 ```powershell
 $env:RAY_MC_DIR = "<ゲームディレクトリ>"

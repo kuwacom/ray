@@ -49,7 +49,7 @@
 | 反射体の面の縁を粗さの広がり (経路長 x ローブの半幅) でぼかす | 平面の仮想光源を面光源として扱う考え方 (Real-time indirect illumination by virtual planar area lights, Computers & Graphics 2021 を参考に独自実装) | lib/surface/reflector_light.glsl |
 | 金属・鉱物ブロックのキラキラ (法線分布の確率を、ワールドに固定した 1/16 ブロックのセルごとの微小面に置き換える) | Yan et al., "Rendering Glints on High-Resolution Normal-Mapped Specular Surfaces", ACM TOG 2014 / Zirr & Kaplanyan, "Real-time Rendering of Procedural Multiscale Materials", I3D 2016 の考え方を参考に独自実装 | lib/surface/reflector_glint.glsl |
 | 鉱物・金属ブロックの反射光の模様 (凹凸のある面が反射の向きをずらし、受ける点の光の密度が写像のヤコビアンの逆数になる。1 次近似でテクスチャの明るさのラプラシアンから求め、反射のぼけをミップの段で受ける) | Mitchell & Hanrahan, "Illumination from Curved Reflectors", SIGGRAPH 1992 の考え方を参考に独自実装 | lib/surface/reflector_light.glsl、tools/gen_reflector_maps.py |
-| 鉱物・金属ブロックの反射光のリアルな模様 (日の当たる面のテクセルの傾きで光子を光の側から反射させ、受ける面の格子に足跡の箱で積む。光子の足跡は隣の光子が同じ面に落ちる位置との差で決め、大きい足跡は粗い段へ) | 光子を光源から追って集光の模様を積む photon map の caustic map (Jensen, "Global Illumination using Photon Maps", EGWR 1996) と、隣の光線との差で足跡を決める ray differentials (Igehy, "Tracing Ray Differentials", SIGGRAPH 1999) の考え方を参考に独自実装 | program/surface/reflector_caustic.csh、lib/surface/reflector_caustic.glsl、tools/gen_reflector_maps.py |
+| 金属・鉱物・ガラス・水のコースティクス (光源側から光子を反射・屈折させ、受ける面に平行四辺形の足跡を積む。足跡は隣の光子との着地点の差で決め、大きい足跡は粗い段へ) | 光子を光源から追って集光の模様を積む photon map の caustic map (Jensen, "Global Illumination using Photon Maps", EGWR 1996) と、隣の光線との差で足跡を決める ray differentials (Igehy, "Tracing Ray Differentials", SIGGRAPH 1999) の考え方を参考に独自実装 | `program/surface/reflector_caustic.csh`、`program/surface/glass_caustic.csh`、`program/surface/water_reflect.csh`、`lib/surface/reflector_caustic.glsl`、`lib/surface/caustic_{deposit,footprint,lod,photons}.glsl`、`lib/surface/glass_caustic*.glsl`、`tools/gen_reflector_maps.py` |
 | 粗い誘電体の透過 | Walter et al., "Microfacet Models for Refraction through Rough Surfaces", EGSR 2007 | lib/surface/water_shading.glsl, program/surface/translucent_composite.fsh |
 | 純水の吸収係数 | Pope & Fry, "Absorption spectrum (380-700 nm) of pure water", Applied Optics 1997 | lib/common/water_waves.glsl |
 | POM | Tatarchuk, "Dynamic Parallax Occlusion Mapping with Approximate Soft Shadows", I3D 2006 | program/surface/gbuffers_solid.fsh |
@@ -121,3 +121,4 @@ Rethinking Voxels (gri573), Shrimple (Null-MC), Photon (sixthsurge), iterationT 
 ## ツール
 
 - glslang (Khronos Group) - 検証に使用 (同梱しない)
+- [Iris](https://github.com/IrisShaders/Iris) と glsl-transformer - `tools/lib/IrisPrint.java` は glsl-transformer で再印字し、Iris の `CompatibilityTransformer` (LGPL-3.0) と同じ式で未使用関数の削除条件を再現する
