@@ -15,7 +15,9 @@ def detached(script: Path, job_id: str, cwd: Path, env: dict[str, str], out: Pat
     with out.open("ab") as log:
         if os.name != "nt":
             return subprocess.Popen(cmd, stdout=log, start_new_session=True, **kwargs)
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        # DETACHED_PROCESS だとコンソールが無く、子 (uv・python・glslang・pwsh) がそれぞれ新しいウィンドウを開いて前面に出る。
+        # 見えないコンソールを 1 つ持たせ、子にはそれを引き継がせる
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
         try:
             return subprocess.Popen(cmd, stdout=log, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kwargs)
         except PermissionError:
