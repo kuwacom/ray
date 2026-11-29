@@ -48,7 +48,7 @@
 #define LIGHT_SHADOW_STRENGTH 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0] 設置光源 (ドロップ・燃焼・発光エンティティの光も) の影の濃さ 0=影なし 1=真っ暗な影
 #define LIGHT_TRACE_COUNT 4 // [1 2 3 4 6 8 12 16] 1 ピクセルあたりトレースする光源数
 //#define LIGHT_TRACE_SPLIT // 光の当たる光源が LIGHT_TRACE_COUNT より多いピクセルで、明るい光源だけを確定でトレースし、残りの本数を明るさに比例したくじに回す
-#define LIGHT_TRACE_RES 2 // [1 2 4] トレース解像度の分母 (1=フル 2=半分 4=1/4)
+#define LIGHT_TRACE_RES 4 // [1 2 4] トレース解像度の分母 (1=フル 2=半分 4=1/4)
 #define LIGHT_SHAPE_TRACE // ハーフブロック等の形状で遮蔽判定
 #define LIGHT_SOURCE_SIZE 0.5 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0] 光源サイズ (半影の柔らかさ)
 #define LIGHT_EMISSION_MASK_MODE 0 // [0 1 2] 光るブロックの照り返しの面の光り方 0=面全体 1=光る範囲の四角 2=テクスチャのマスク
@@ -64,10 +64,10 @@
 #define LIGHT_CONTACT_SHADOWS // スクリーンスペース接触影でボクセル外の細部を補う
 #define LIGHT_CULL_MODE 2 // [0 1 2] 光源が上限を超えた時に残す光源の選び方 0=到着順 (毎フレーム入れ替わる) 1=近い順 2=明るさ x 近さ
 #define LIGHT_MAX_COUNT 4096 // [1024 2048 4096 8192] 1 フレームに登録する光源の総数の上限
-#define LIGHT_BIN_LIGHTS 64 // [16 24 32 48 64 96 128] ライトビン (8x8x8 ブロック) 1 つに入る光源数の上限
+#define LIGHT_BIN_LIGHTS 48 // [16 24 32 48 64 96 128] ライトビン (8x8x8 ブロック) 1 つに入る光源数の上限
 #define LIGHT_TRACE_STEPS 96 // [48 64 96 128 192] 光源の影のレイが辿るセル数の上限
-#define LIGHT_SPECULAR_COUNT 4 // [1 2 4 6 8] 鏡面反射を付ける光源数 (照度の大きい順)
-#define LIGHT_CONTACT_SHADOW_COUNT 4 // [1 2 4 8 16] 接触影を付ける光源数 (寄与の大きい順)
+#define LIGHT_SPECULAR_COUNT 2 // [1 2 4 6 8] 鏡面反射を付ける光源数 (照度の大きい順)
+#define LIGHT_CONTACT_SHADOW_COUNT 2 // [1 2 4 8 16] 接触影を付ける光源数 (寄与の大きい順)
 #define HAND_LIGHT // 手持ち光源
 #define HAND_LIGHT_RAYS // 手持ち光源のレイトレース影
 #define HAND_LIGHT_SS_SHADOWS // 手持ち光源のスクリーンスペース影 (手・エンティティの遮蔽)

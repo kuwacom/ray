@@ -127,7 +127,8 @@ def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: l
                 ("--shaders", "--compare-shaders", "--ray", "--time", "--iris-print")) for arg in args):
             raise ValueError("検査の版・Ray.txt・計測モードは args ではなく kind / tree / against / ray で指定する")
         full = flag(args, "--full")
-        extreme = "EXTREME" in (option_value(args, "--profile") or "").upper().split(",")
+        # 極限の段 (EXTREME・EXTREME_PLUS・EXTREME_PLUS2) は重い検査として枠を 2 つ取る
+        extreme = any(name.startswith("EXTREME") for name in (option_value(args, "--profile") or "").upper().split(","))
         heavy = (kind in {"validate", "equiv", "iris_print"} and full) or (kind == "iris_print" and extreme)
         weight, short = (2 if heavy else 1), kind in {"gl", "check_slots"} or (kind == "validate" and not full)
         limit = config.limits[kind + ("_heavy" if heavy else "")]

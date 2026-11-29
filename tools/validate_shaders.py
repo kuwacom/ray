@@ -149,7 +149,7 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     # 1 枚ずつ (SSBO 8 も確保する) とカメラの露出・アナログ
     "SHUTTER_FRAMES": {"SHUTTER": "true", "SHUTTER_MODE": "1", "EXPOSURE_MODE": "3", "ANALOG": "true"},
     # バニラのスカイライトとブロックライトを使わない (GI の方式ごと。RSM・SSGI・AO だけは空だけを見るボクセルのレイ、ボクセル RT は GI のレイが運ぶ)
-    # 既定は「バニラのスカイライト OFF」(MEDIUM 以上のプロファイル)。ON は LOW だけなので、GI の方式ごとの ON を別に持つ
+    # 既定は「バニラのスカイライト OFF」(MINIMAL_RT 以上のプロファイル)。ON は MINIMAL・LITE・LITE_PLUS だけなので、GI の方式ごとの ON を別に持つ
     "NO_LIGHTMAP_RSM": {"GI_VANILLA_SKYLIGHT": "false", "LIGHT_VANILLA_BLOCKLIGHT": "false"},
     "NO_LIGHTMAP_SSGI": {"GI_VANILLA_SKYLIGHT": "false", "GI_MODE": "2"},
     "NO_LIGHTMAP_VOXEL": {"GI_VANILLA_SKYLIGHT": "false", "GI_MODE": "3", "REFLECTIONS": "3"},

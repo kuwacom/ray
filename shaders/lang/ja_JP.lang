@@ -1,15 +1,20 @@
 # Ray - 日本語
 
-profile.LOW=低
+profile.MINIMAL=最軽量
+profile.LITE=軽量
+profile.LITE_PLUS=軽量+
+profile.MINIMAL_RT=最軽量RT
+profile.LITE_RT=軽量RT
+profile.LITE_PLUS_RT=軽量+RT
 profile.MEDIUM=中
+profile.MEDIUM_PLUS=中+
 profile.HIGH=高
-profile.ULTRA=最高
+profile.HIGH_PLUS=高+
+profile.HIGH_PLUS2=高++
 profile.EXTREME=極限
-profile.HIGH_FASTEST=高 (最軽量)
-profile.HIGH_FAST=高 (軽量)
-profile.EXTREME_LITE=極限 (軽量)
-profile.EXTREME_BALANCED=極限 (バランス)
-profile.comment=軽い順。低: floodfill の光のみ。中: 光源シャドウ (部分形状とエンティティの遮蔽を含む) と手持ち光源のレイ。高 (最軽量) / 高 (軽量): 高と同じ見た目のまま、内部の解像度とサンプル数を下げて時間方向の積み重ねとデノイズで補う。高 (既定): 接触影・RSM GI・光源トレース増・被写界深度。最高: スクリーンスペース GI とサンプル増。極限 (軽量): ボクセル GI とボクセル反射のまま、範囲と解像度を最高にそろえる。極限 (バランス): 極限の範囲のまま、光源トレース・GI・雲・光芒を半解像度にする。極限: ボクセル GI と全フル解像度。雲は中以上で同じ見た目で、変わるのは重さだけ
+profile.EXTREME_PLUS=極限+
+profile.EXTREME_PLUS2=極限++
+profile.comment=軽い順で、1 段ごとに少しずつ重く綺麗になる。最軽量: floodfill の光のみ。軽量 / 軽量+: RSM の GI・雲・SSAO・SSR、続いてボリューメトリックライトと柔らかい影。最軽量RT: ブロックライトのレイトレースの影。軽量RT / 軽量+RT: ボクセルのレイトレースの GI、続いて光源の数・光芒・被写界深度。中 / 中+: 大気の LUT・PCSS・ラフ反射、続いてエンティティの影・接触影・天気の霧・モーションブラー。高 (既定): 水面の反射光とコースティクス・反射ブロック・2 サンプルのボクセル GI。高+ / 高++: 細かい光源のトレース・水の屈折のレイトレース・長い影、続いて 4 サンプルの GI と POM。極限: ボクセルの映り込み・光と影の水面の屈折・灯りのコースティクス。極限+: いちばん広い範囲。極限++: すべてフル解像度 (スクリーンショット向け)
 
 screen.LIGHTING=ブロックライト
 screen.LIGHT_APPEARANCE_OPTIONS=光源の見た目
@@ -535,7 +540,7 @@ option.REFLECTOR_DISTANCE.comment=スカイライト (太陽・月) の反射光
 option.REFLECTOR_BLOCKLIGHT_COUNT=反射を求める光源の数
 option.REFLECTOR_BLOCKLIGHT_COUNT.comment=ブロックライトの反射を求める光源の数 (照らされる点のビンの明るい順)。多いと光源の多い場所で反射が増えるが、重くなる
 option.REFLECTOR_BOUNCE=当たった先の照り返し
-option.REFLECTOR_BOUNCE.comment=反射光に照らされた面が、ほかの光と同じく周りを照らす (窓の反射の帯の横の壁や天井がほのかに明るくなる)。照り返しは GI の強さと色の設定に従う。極限・超では画面に映る面の照り返しを GI の多重反射が受け持ち、ここは画面の外の面だけを足す
+option.REFLECTOR_BOUNCE.comment=反射光に照らされた面が、ほかの光と同じく周りを照らす (窓の反射の帯の横の壁や天井がほのかに明るくなる)。照り返しは GI の強さと色の設定に従う。SSGI とボクセルレイトレースの GI では画面に映る面の照り返しを GI の多重反射が受け持ち、ここは画面の外の面だけを足す
 option.REFLECTOR_REREFLECT=再反射
 option.REFLECTOR_REREFLECT.comment=スカイライト (太陽・月) の反射光が、もう 1 枚の反射体の面でさらに反射する (角の 2 面、向かい合うガラスの建物)。ブロックライトの反射光は 1 回だけ
 option.REFLECTOR_BOUNCES=照り返し・再反射の回数
