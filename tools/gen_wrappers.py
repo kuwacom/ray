@@ -134,8 +134,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "shadow": {**shared("light/shadow_terrain", "PROGRAM_SHADOW_FALLBACK"), "gsh": ("light/shadow_fallback.gsh", ())},
     # 不透明の段はアルファテストを外す (PROGRAM_SHADOW_SOLID)
     "shadow_solid": shared("light/shadow_terrain", "PROGRAM_SHADOW_SOLID"),
-    # 切り抜きの段 (草ブロック・葉) は反射の当たりの面の UV も記録する (PROGRAM_SHADOW_CUTOUT)
-    "shadow_cutout": shared("light/shadow_terrain", "PROGRAM_SHADOW_CUTOUT"),
+    "shadow_cutout": SHADOW_TERRAIN,
     "shadow_water": SHADOW_TERRAIN,
     "shadow_entities": ["vsh", "gsh", "fsh"],
     # ブロックエンティティ用。本体は shadow_entities と共通 (light モジュール)
