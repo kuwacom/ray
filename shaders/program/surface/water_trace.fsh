@@ -161,12 +161,20 @@ layout(location = 1) out vec4 outTranslucent;
 
 #ifdef WATER_CHROMATIC_ABERRATION
 /*
- * 水の色収差で赤と青を読む所の、波で曲がった画面上のずれに対する割合。曲がる角は屈折率 n に対して 1 / (n (n - 1)) の割合で
- * 変わる。実際の幅のままでは波の縁でも 1 画素に満たないので、実写の波の縁の色の帯 (明るい線の幅の 3〜10 割) に合わせて広げる
+ * 水の色収差の倍率。赤と青を読む所の、波で曲がった画面上のずれに対する割合 (入射角から色ごとに求める実際の値) に掛ける。
+ * 実際の幅のままでは波の縁でも 1 画素に満たないので、実写の波の縁の色の帯 (明るい線の幅の 3〜10 割) に合わせて広げる
  */
-const float WATER_CHROMATIC_GAIN = 12.0;
-const vec2 WATER_CHROMATIC_SHIFT = (WATER_IOR_SPECTRAL.rb - WATER_IOR_SPECTRAL.g) / (WATER_IOR * (WATER_IOR - 1.0))
-    * (WATER_CHROMATIC_GAIN * WATER_CHROMATIC_ABERRATION_STRENGTH / 100.0);
+const float WATER_CHROMATIC_GAIN = 30.0 * WATER_CHROMATIC_ABERRATION_STRENGTH / 100.0;
+
+/*
+ * 面の傾きが少し変わった時に屈折した光線の向きが変わる割合 1 - r cos(入射角) / cos(屈折角) (r = 入る側 / 出る側の屈折率)。
+ * 真上から見ると 1 - 1/n で、色ごとの比は 1 / (n (n - 1)) だけ変わるが、浅い角度で見るほど比の差は小さくなる (80 度で 2 割)。
+ * 水中から見上げた窓の縁 (屈折角が 90 度に近い所) では逆に大きくなる
+ */
+vec3 waterTiltDeflection(float cosI, bool below) {
+    vec3 r = below ? WATER_IOR_CHANNEL : 1.0 / WATER_IOR_CHANNEL;
+    return 1.0 - r * cosI * inversesqrt(max(1.0 - r * r * (1.0 - cosI * cosI), 1e-4));
+}
 #endif
 
 // 奥の層の不透明度がこれより 1 に近いと、手前の層を割り出す割り算が fp16 の刻みで崩れる (その時は奥がほぼ見えないので手前の a を 0 とみなす)
@@ -485,16 +493,20 @@ void main() {
      * 水の色収差: 青は赤より強く曲がるので、屈折先の像が色ごとにずれる。平らな水面で曲がる分 (水底が浅く見える分) のずれは
      * 像全体を一様に色ずれさせるだけなので除き、波の傾きで曲がった分に比例させる。波の縁 (傾きが急に変わる所) で
      * 水底の明るい線や物の縁が青と橙ににじむ (実写の浅瀬の色の多くはこの水面を出る時の屈折で付く)
-     * 赤と青だけを、緑の屈折先から波で曲がった画面上のずれの割合だけずらして読み直す
+     * 赤と青だけを、緑の屈折先から波で曲がった画面上のずれの割合だけずらして読み直す。割合は視線の入射角から色ごとに求める
+     * (一定の割合だと、浅い角度で見た遠くの水面で実際より 5 倍ほど強くにじんでいた)
      */
     if (refracts && screenUv.x >= 0.0) {
-        vec3 flatDir = refract(-V, side ? faceN : vec3(0.0, sign(N.y), 0.0), 1.0 / eta);
+        vec3 flatN = side ? faceN : vec3(0.0, sign(N.y), 0.0);
+        vec3 flatDir = refract(-V, flatN, 1.0 / eta);
         if (dot(flatDir, flatDir) > 0.5) {
             vec3 bentView = playerToViewDir(-V + refrDir - flatDir);
             vec2 bend = viewToScreen(surfView + bentView * min(pathLen, WATER_REFRACT_MAX_DISTANCE)).xy - texcoord;
+            vec3 tilt = waterTiltDeflection(saturate(dot(V, flatN)), below);
+            vec2 shift = (tilt.rb / tilt.g - 1.0) * WATER_CHROMATIC_GAIN;
             // 水面より手前の物は拾わない (岸の高さまでは確かめない。ずれは数画素で、composite1 が最適化の打ち切りの際にあるため)
-            vec2 uvR = screenUv + bend * WATER_CHROMATIC_SHIFT.x;
-            vec2 uvB = screenUv + bend * WATER_CHROMATIC_SHIFT.y;
+            vec2 uvR = screenUv + bend * shift.x;
+            vec2 uvB = screenUv + bend * shift.y;
             if (texture(depthtex1, uvR).r > d0) behind.r = hdrFromStore(texture(colortex0, uvR)).r;
             if (texture(depthtex1, uvB).r > d0) behind.b = hdrFromStore(texture(colortex0, uvB)).b;
         }
