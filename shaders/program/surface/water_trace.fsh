@@ -651,6 +651,11 @@ void main() {
             hitLen = selfT;
         }
     #endif
+        /*
+         * 水面の裏の映り込みは、遠い当たりほど重みを下げて半分の解像度の反射 (composite が水の減衰と内散乱を掛けた) へ譲る
+         * 減衰と内散乱の式をここにも入れると、極限で composite1 が最適化の打ち切りを越えた
+         */
+        if (below) outMirror *= exp(-luminance(waterExtinction()) * hitLen);
     #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
         if (!below && !side && hasFireworkLight() && fireworkLight.sparkDraw.x != 0u) {
             // 背景の当たりより近い火花は背景に消されず、水面の鏡面の像に残る
