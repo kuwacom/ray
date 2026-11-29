@@ -9,6 +9,7 @@
 #define SSBO_CLEAR_GLASS
 //@include "/lib/buffers/clear_glass.glsl"
 //@include "/lib/common/common.glsl"
+//@include "/lib/common/front_depth.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/specular_sparkle.glsl"
 //@include "/lib/buffers/block_data.glsl"
@@ -52,11 +53,12 @@
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/buffers/clear_glass.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/common/front_depth.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/common/specular_sparkle.glsl"
 #include "/lib/buffers/block_data.glsl"
-#include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/common/noise.glsl"
@@ -154,7 +156,8 @@ vec4 upsampleVolumetrics(ivec2 texel, float linearDepth) {
     for (int i = 0; i < 4; i++) {
         ivec2 o = ivec2(i & 1, i >> 1);
         ivec2 q = clamp(base + o, ivec2(0), vlLowResSize() - 1);
-        float sampleDepth = linearizeDepth(fixHandDepth(texelFetch(depthtex0, vlSampleTexel(q), 0).r));
+        ivec2 sampleTexel = vlSampleTexel(q);
+        float sampleDepth = linearizeDepth(fixFrontHandDepth(texelFetch(depthtex0, sampleTexel, 0).r, sampleTexel));
         float diff = abs(sampleDepth - linearDepth) / max(linearDepth, 0.1);
         vec2 bw = mix(1.0 - f, f, vec2(o));
         float w = bw.x * bw.y * exp(-diff * VL_UPSAMPLE_DEPTH_SHARPNESS);
@@ -243,7 +246,8 @@ void main() {
     }
 #endif
     bool isSky = depth >= 1.0;
-    float fixedDepth = isSky ? 1.0 : fixHandDepth(depth);
+    bool hand = isFrontHandDepth(depth, texel);
+    float fixedDepth = hand ? fixHandDepth(depth) : depth;
     vec3 playerPos = screenToPlayer(vec3(texcoord, fixedDepth));
     vec3 dir = normalize(playerPos);
     float dist = isSky ? fogRenderDistance() : length(playerPos);
@@ -337,7 +341,7 @@ void main() {
         // カメラの位置の霧の濃さ (光芒の量と散乱の係数)。地表の霧の手前の抜きは掛けない (掛けると霧の中で光芒が消える)
         vec2 localDensity = fogDensityAt(vec3(0.0), fogMedium(), 1.0);
     #ifdef GODRAYS
-        if (!isHandDepth(depth)) color += evalGodraysRadiance(texcoord, isSky, dist, localDensity.x + localDensity.y);
+        if (!hand) color += evalGodraysRadiance(texcoord, isSky, dist, localDensity.x + localDensity.y);
     #endif
 #endif
         color = color * frontClouds.a + frontClouds.rgb;
@@ -345,7 +349,7 @@ void main() {
 #ifdef CLOUD_INTERIOR_FOG
         // カメラが雲の中: 層を出るまで一様な霧として掛ける。手持ちの物・自分の体 (手の深度) には掛けない
         // 半透明の向こうの背景の分 (半透明から奥の不透明面まで) は translucent_composite が先に掛けてあり、ここは手前の半透明までの区間
-        if (!isHandDepth(depth)) {
+        if (!hand) {
             vec4 interiorFog = cloudInteriorFog(dir, 0.0, dist);
             color = color * interiorFog.a + interiorFog.rgb;
             sparkle *= interiorFog.a;

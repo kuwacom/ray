@@ -50,6 +50,7 @@
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
+#include "/lib/common/front_depth.glsl"
 #include "/lib/common/joint_bilateral.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/common/look_presets.glsl"

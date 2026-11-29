@@ -29,6 +29,7 @@
 //@include "/lib/surface/screen_trace.glsl"
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/reflection.glsl"
+//@include "/lib/common/front_depth.glsl"
 //@include "/lib/surface/surface_lights.glsl"
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/surface/water_shading.glsl"
@@ -139,6 +140,7 @@
 #include "/lib/buffers/surface_scratch.glsl"
 #include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/lighting.glsl"
+#include "/lib/common/front_depth.glsl"
 #include "/lib/surface/reflection.glsl"
 #include "/lib/surface/composite_specular.glsl"
 #include "/lib/surface/water_shading.glsl"
@@ -179,7 +181,7 @@ void main() {
 #endif
     float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
 
-    bool hasSurface = d0 < d1 && !isHandDepth(d0) && (matT == MAT_WATER || isReflectiveTranslucent(matT));
+    bool hasSurface = d0 < d1 && !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
     bool armor = matT == MAT_METAL_ARMOR && d0 < d1 && !isHandDepth(d0);
     // 半透明の面が無い画素とガラスの奥で同じ texel / d1 を使う。関数は inline 展開されるので、分岐の前で 1 回だけ呼ぶ (水は使わない)
     vec3 env = d1 < 1.0 && !(hasSurface && matT == MAT_WATER) ? opaqueEnvSpecular(texel, d1) : vec3(0.0);

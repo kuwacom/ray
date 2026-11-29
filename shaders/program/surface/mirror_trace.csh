@@ -12,6 +12,7 @@
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/material.glsl"
 //@include "/lib/surface/reflection.glsl"
+//@include "/lib/common/front_depth.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/surface/lighting.glsl"
@@ -70,6 +71,7 @@
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
+#include "/lib/common/front_depth.glsl"
 #include "/lib/common/joint_bilateral.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/surface/gi.glsl"
@@ -226,7 +228,7 @@ void main() {
     vec2 lm;
     int mat;
     decodeTranslucentData(texelFetch(colortex5, texel, 0), normal, lm, mat);
-    bool front = d0 < d1 && !isHandDepth(d0) && isReflectiveTranslucent(mat);
+    bool front = d0 < d1 && !isFrontHandDepth(d0, mat) && isReflectiveTranslucent(mat);
 #if REFLECTIONS > 0
     bool water = front && mat == MAT_WATER;
 #else

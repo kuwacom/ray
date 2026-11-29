@@ -9,9 +9,8 @@
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/light/voxel_read.glsl"
+//@include "/lib/common/constants.glsl"
 
-// 上に水の無い水のブロックの水面の高さ (バニラの水源の上面。Ray の水面は形を動かさず法線だけで波を描くので、描く水面もこの高さ)
-const float WATER_SELF_SURFACE = 8.0 / 9.0;
 // 水面を探して上へ辿るセルの数。これより深い所は辿った分の深さとみなす (吸収はそこで飽和している)
 // 自分の三角形を辿る長さ (WATER_SELF_TRACE_MAX) より深くまで水の中と判定できる数にする
 const int WATER_SELF_SEARCH = 6;

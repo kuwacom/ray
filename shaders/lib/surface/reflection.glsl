@@ -14,6 +14,7 @@
 //@include "/lib/settings.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/encoding.glsl"
+//@include "/lib/common/front_depth.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/joint_bilateral.glsl"
 //@include "/lib/common/math.glsl"
@@ -78,7 +79,7 @@ ReflectSurface getReflectSurface(ivec2 texel) {
     vec4 dataT = texelFetch(colortex5, texel, 0);
     decodeTranslucentData(dataT, nT, lmT, matT);
 
-    if (d0 < d1 && !isHandDepth(d0) && (isReflectiveTranslucent(matT) || matT == MAT_METAL_ARMOR)) {
+    if (d0 < d1 && !isFrontHandDepth(d0, matT) && (isReflectiveTranslucent(matT) || matT == MAT_METAL_ARMOR)) {
         s.valid = true;
         s.translucent = true;
         s.materialId = matT;
