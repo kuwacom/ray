@@ -705,6 +705,8 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | WATER_CAUSTICS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | WATER_CAUSTICS_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 | WATER_DISPERSION | 100 | **0** | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
+| WATER_CHROMATIC_ABERRATION | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| WATER_CHROMATIC_ABERRATION_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 | WATER_LIGHT_REFRACTION_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **2** |
 | WATER_LIGHT_REFRACTION_RANGE | 128 | 128 | 128 | **64** | **64** | 128 | 128 | **256** | **256** | **256** |
 | WATER_LIGHT_REFRACTION_LAMPS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** |

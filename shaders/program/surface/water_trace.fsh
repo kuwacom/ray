@@ -159,6 +159,16 @@ layout(location = 0) out vec4 outRefraction;
 // (書く colortex は読む側と入れ替わるので、捨てた画素は古い中身になる。合成は全画素で読むため discard しない)
 layout(location = 1) out vec4 outTranslucent;
 
+#ifdef WATER_CHROMATIC_ABERRATION
+/*
+ * 水の色収差で赤と青を読む所の、波で曲がった画面上のずれに対する割合。曲がる角は屈折率 n に対して 1 / (n (n - 1)) の割合で
+ * 変わる。実際の幅のままでは波の縁でも 1 画素に満たないので、実写の波の縁の色の帯 (明るい線の幅の 3〜10 割) に合わせて広げる
+ */
+const float WATER_CHROMATIC_GAIN = 12.0;
+const vec2 WATER_CHROMATIC_SHIFT = (WATER_IOR_SPECTRAL.rb - WATER_IOR_SPECTRAL.g) / (WATER_IOR * (WATER_IOR - 1.0))
+    * (WATER_CHROMATIC_GAIN * WATER_CHROMATIC_ABERRATION_STRENGTH / 100.0);
+#endif
+
 // 奥の層の不透明度がこれより 1 に近いと、手前の層を割り出す割り算が fp16 の刻みで崩れる (その時は奥がほぼ見えないので手前の a を 0 とみなす)
 const float WATER_BEHIND_MAX_ALPHA = 0.99;
 
@@ -308,6 +318,7 @@ void main() {
     float behindW = 1.0;
     // 水底の屈折先と同じ向き (方式 D は屈折した向き、A / B は曲げた向き)。0 なら屈折させない
     vec3 behindDir = vec3(0.0);
+    vec2 screenUv = vec2(-1.0);  // 屈折先の色を画面の写しから読んだ所 (色収差で赤と青を読み直す。負なら写しでない)
 #if WATER_REFRACTION >= 1
     /*
      * 全反射 (屈折の向きが無い) の画素は合成でフレネルが 1 になり屈折先を使わない。合成はフレネルが 1 の画素の屈折先を
@@ -374,6 +385,7 @@ void main() {
                 behindExcess = behindSparkle(sColor);
                 pathLen = sPath;
                 behindUv = sUv;
+                screenUv = sUv;
                 behindDir = refrDir;
                 refrDone = true;
             }
@@ -466,7 +478,28 @@ void main() {
         behind = sColor.rgb;
         behindExcess = behindSparkle(sColor);
         behindUv = refrUv;
+        screenUv = refrUv;
     }
+#if defined WATER_CHROMATIC_ABERRATION && WATER_REFRACTION >= 1
+    /*
+     * 水の色収差: 青は赤より強く曲がるので、屈折先の像が色ごとにずれる。平らな水面で曲がる分 (水底が浅く見える分) のずれは
+     * 像全体を一様に色ずれさせるだけなので除き、波の傾きで曲がった分に比例させる。波の縁 (傾きが急に変わる所) で
+     * 水底の明るい線や物の縁が青と橙ににじむ (実写の浅瀬の色の多くはこの水面を出る時の屈折で付く)
+     * 赤と青だけを、緑の屈折先から波で曲がった画面上のずれの割合だけずらして読み直す
+     */
+    if (refracts && screenUv.x >= 0.0) {
+        vec3 flatDir = refract(-V, side ? faceN : vec3(0.0, sign(N.y), 0.0), 1.0 / eta);
+        if (dot(flatDir, flatDir) > 0.5) {
+            vec3 bentView = playerToViewDir(-V + refrDir - flatDir);
+            vec2 bend = viewToScreen(surfView + bentView * min(pathLen, WATER_REFRACT_MAX_DISTANCE)).xy - texcoord;
+            // 水面より手前の物は拾わない (岸の高さまでは確かめない。ずれは数画素で、composite1 が最適化の打ち切りの際にあるため)
+            vec2 uvR = screenUv + bend * WATER_CHROMATIC_SHIFT.x;
+            vec2 uvB = screenUv + bend * WATER_CHROMATIC_SHIFT.y;
+            if (texture(depthtex1, uvR).r > d0) behind.r = hdrFromStore(texture(colortex0, uvR)).r;
+            if (texture(depthtex1, uvB).r > d0) behind.b = hdrFromStore(texture(colortex0, uvB)).b;
+        }
+    }
+#endif
     if (behindDir != vec3(0.0)) {
         float floorDist = d1 >= 1.0 ? WATER_BEHIND_TRACE_DISTANCE : max(pathLen, distance(floorPlayer, surfPlayer)) + 1.0;
         float traceDist = min(floorDist, WATER_BEHIND_TRACE_DISTANCE);
