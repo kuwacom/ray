@@ -46,8 +46,6 @@ REFLECTOR_MAPS = ROOT / "tools" / "reflector_maps.json"
 # lib/buffers/block_data.glsl の REFLECTOR_MAP_VEC4S と同じ値
 REFLECTOR_MAP_VEC4S = 57
 REFLECTOR_MAP_FACET_PARAMS = 54  # 216-219 語: 傾き・明るさ・ローブ幅・明るさの正規化。抜きの前
-# 1 つの switch の case の数の上限 (NVIDIA は 256 を越えると全部の case が 0 を返す)
-SWITCH_CASES = 128
 
 # この刻み (sRGB 8bit) で同じになる色は 1 つの ID にまとめる。照り返しの色にはこれで十分
 COLOR_QUANT = 4
@@ -1054,6 +1052,7 @@ def render_reflector_map_data(maps: dict[str, dict]) -> str:
         raise SystemExit("反射体のテクスチャの一覧が違う (tools/gen_reflector_maps.py で再生成)")
     if len(textures) > 38:  # 反射体の表の開始位置 63408 B、bufferObject.1 は 98304 B
         raise SystemExit("反射体の凹凸の表が bufferObject.1 に収まらない")
+    count = len(textures) * REFLECTOR_MAP_VEC4S
     lines = [
         "/*",
         f" * 反射体の面の凹凸と抜き (ラプラシアンの 4 段のミップ、テクセルごとの傾きと明るさ、アルファのビット列)。ブロック x {REFLECTOR_MAP_VEC4S} uvec4。添字 j は SSBO の lightMasks の REFLECTOR_MAP_BASE からの位置",
@@ -1065,30 +1064,21 @@ def render_reflector_map_data(maps: dict[str, dict]) -> str:
         "",
         '//@include "/lib/settings/surface.glsl"',
         "",
-        "// NVIDIA の GLSL は 1 つの switch に case が 256 個より多いと、どの case も 0 を返す (コンパイルは通る)。SWITCH_CASES 個ずつの switch に分ける",
-        "uvec4 reflectorMapStatic(int j) {",
+        "// 大きな switch は分割しても NVIDIA のリンクが重い。256 case を超えると全 case が 0 を返すため、setup 専用の定数配列で持つ",
+        f"const uvec4 REFLECTOR_MAP_DATA[{count}] = uvec4[{count}](",
     ]
-    cases = []
     for b, texture in enumerate(textures):
         words = reflector_map_words(maps[texture])
         for k in range(REFLECTOR_MAP_VEC4S):
-            w = words[k * 4:k * 4 + 4]
-            if any(w):
-                cases.append((b * REFLECTOR_MAP_VEC4S + k, w))
-    for start in range(0, len(cases), SWITCH_CASES):
-        chunk = cases[start:start + SWITCH_CASES]
-        lines += [f"    if (j <= {chunk[-1][0]}) {{" if start + SWITCH_CASES < len(cases) else "    {", "        switch (j) {"]
-        for j, words in chunk:
-            head = f"            case {j}: return uvec4("
-            values = [f"0x{word:08X}u" for word in words]
-            if j % REFLECTOR_MAP_VEC4S == REFLECTOR_MAP_FACET_PARAMS:
-                lines += ["#if REFLECTOR_CAUSTIC_STRENGTH != 100", head + ", ".join(values) + ");", "#else"]
+            values = [f"0x{word:08X}u" for word in words[k * 4:k * 4 + 4]]
+            suffix = ")," if b * REFLECTOR_MAP_VEC4S + k < count - 1 else ")"
+            if k == REFLECTOR_MAP_FACET_PARAMS:
+                lines += ["#if REFLECTOR_CAUSTIC_STRENGTH != 100", "    uvec4(" + ", ".join(values) + suffix, "#else"]
                 values[2:] = ["0x00000000u", "0x00000000u"]
-                lines += [head + ", ".join(values) + ");", "#endif"]
+                lines += ["    uvec4(" + ", ".join(values) + suffix, "#endif"]
             else:
-                lines.append(head + ", ".join(values) + ");")
-        lines += ["        }", "    }"]
-    lines += ["    return uvec4(0u);", "}", "", "#endif", ""]
+                lines.append("    uvec4(" + ", ".join(values) + suffix)
+    lines += [");", "", "uvec4 reflectorMapStatic(int j) { return REFLECTOR_MAP_DATA[j]; }", "", "#endif", ""]
     return "\n".join(lines)
 
 
