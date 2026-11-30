@@ -88,6 +88,16 @@ vec3 playerToShadowScreen(vec3 playerPos) {
     return distortShadowClip(playerToShadowClip(playerPos)) * 0.5 + 0.5;
 }
 
+// 4 テクセルを比較して双線形に補間する (ハードウェア比較フィルタの代わり)
+float shadowCompareBilinear(sampler2D tex, vec2 uv, float z) {
+    const float res = float(shadowMapResolution);
+    vec2 px = uv * res - 0.5;
+    vec2 f = fract(px);
+    vec4 d = textureGather(tex, (floor(px) + 1.0) / res, 0);
+    vec4 v = step(vec4(z), d);
+    return mix(mix(v.w, v.z, f.x), mix(v.x, v.y, f.x), f.y);
+}
+
 // 影マップ 1 テクセルがワールドで何ブロックに相当するか (バイアス計算用)
 float shadowTexelWorldSize(vec2 clipXY) {
 #if SHADOW_DISTORT_MODE == 1

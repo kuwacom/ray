@@ -5,6 +5,7 @@
 //@include "/lib/buffers/surface_scratch.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/math.glsl"
+//@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/block_data.glsl"
@@ -33,6 +34,10 @@ const float WATER_FACE_SKY_LEVELS = 127.0;
 
 int waterVoxelFaceCellBase(ivec3 cell) {
     ivec3 c = cell - VOXEL_HALF - WATER_FACE_ORIGIN;
+#if RAY_REFLECTION_VOXEL_TEXTURE > 0
+    // 水中では水面の裏が下を映す。上の空きの一部を水底へ回し、表のサイズを増やさない
+    c.y += isEyeInWater == 1 ? RAY_REFLECTION_VOXEL_TEXTURE / 4 : 0;
+#endif
     if (any(greaterThanEqual(uvec3(c), uvec3(WATER_FACE_SIZE)))) return -1;
     return (c.x + WATER_FACE_SIZE.x * (c.z + WATER_FACE_SIZE.z * c.y)) * WATER_FACE_SLOTS;
 }
@@ -133,8 +138,8 @@ bool readVoxelFacePattern(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, ou
     vec2 dv = (unpackWaterFaceUv(data.z) - uv0) * atlas;
     // 同じ軸の UV が動くなら、別々の四角形の頂点を拾っている
     if (maxOf(min(abs(du), abs(dv))) > 0.5) return false;
-    ivec2 axes = waterVoxelFaceAxes(axis);
-    vec2 f = saturate(vec2(hitVoxel[axes.x] - float(cell[axes.x]), hitVoxel[axes.y] - float(cell[axes.y])));
+    vec3 p = hitVoxel - vec3(cell);
+    vec2 f = saturate(axis == 0 ? p.zy : axis == 1 ? p.xz : p.xy);
     float side = maxOf(abs(du) + abs(dv));
     vec4 t = textureLod(waterTerrainAtlas, uv0 + (du * f.x + dv * f.y) / atlas, log2(max(footprint * side, 1.0)));
     vec3 mean = textureLod(waterTerrainAtlas, uv0 + 0.5 * (du + dv) / atlas, log2(side)).rgb;

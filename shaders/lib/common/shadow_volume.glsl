@@ -29,8 +29,9 @@ vec3 shadowTransmittanceColor(vec2 uv) {
  * 影マップの 1 点の透過色。半透明の透過色 (ガラス) か水の吸収 + コースティクス
  * receiverPlayer: 受け点, z: 受け点の影深度, caustics: 水の下ならコースティクスを掛ける
  * WATER_CAUSTICS_DETAILED を書いたプログラム (画面の不透明面の deferred30) は、コースティクスの網目を詳しく描く
+ * waveFootprint: 地形などの二次ヒットの画素の大きさ。光芒と面自身の影には最小の層を使わないので 0
  */
-vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics, bool attenuateWater, float columnDepth, out float waterDepth) {
+vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics, bool attenuateWater, float columnDepth, float waveFootprint, out float waterDepth) {
     waterDepth = 0.0;
 #ifdef SHADOW_COLORED
     vec4 kind = texture(shadowcolor1, uv);
@@ -52,7 +53,7 @@ vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics,
         float footprint = length(receiverPlayer) * 2.0 / (gbufferProjection[1][1] * viewHeight);
         return caustics ? t * waterCausticsDetailed(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth, footprint) : t;
 #else
-        return caustics ? t * waterCaustics(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth) : t;
+        return caustics ? t * waterCaustics(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth, waveFootprint) : t;
 #endif
     }
     return shadowTransmittanceColor(uv);
@@ -65,18 +66,33 @@ vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics,
  * VL 等の体積マーチ用の 1 タップ影 (sky モジュールが使う)。rgb = 色付き透過率
  * caustics: 水の下の点にコースティクスを掛ける (1 点に波テクスチャを 9 回読む)
  */
-vec3 sampleShadowVolumeScreen(vec3 playerPos, vec3 s, bool caustics, bool attenuateWater, float columnDepth, out float waterDepth) {
+vec3 sampleShadowVolumeScreen(vec3 playerPos, vec3 s, bool caustics, bool attenuateWater, float columnDepth, float waveFootprint, out float waterDepth) {
     waterDepth = columnDepth;
 #ifdef HAS_SUN_SHADOWS
     if (any(lessThan(s, vec3(0.0))) || any(greaterThan(s, vec3(1.0)))) return vec3(1.0);
+    #ifdef WATER_CAUSTICS_SECONDARY
+    // PCSS の探索を足さずに、屈折先の影が影マップの 1 テクセルで切り替わる段をならす
+    float opaqueVis = shadowCompareBilinear(shadowtex1, s.xy, s.z);
+    #else
     float opaqueVis = step(s.z, texture(shadowtex1, s.xy).r);
+    #endif
     #ifdef SHADOW_COLORED
+        #ifdef WATER_CAUSTICS_SECONDARY
+        float allVis = shadowCompareBilinear(shadowtex0, s.xy, s.z);
+        bool tinted = opaqueVis > allVis;
+        #else
         float allVis = step(s.z, texture(shadowtex0, s.xy).r);
-        if (opaqueVis > 0.0 && allVis < 1.0) {
+        bool tinted = opaqueVis > 0.0 && allVis < 1.0;
+        #endif
+        if (tinted) {
             float tintDepth;
-            vec3 t = shadowTranslucentTint(s.xy, s.z, playerPos, caustics, attenuateWater, columnDepth, tintDepth);
+            vec3 t = shadowTranslucentTint(s.xy, s.z, playerPos, caustics, attenuateWater, columnDepth, waveFootprint, tintDepth);
             waterDepth = max(columnDepth, tintDepth);
+            #ifdef WATER_CAUSTICS_SECONDARY
+            return vec3(allVis) + (opaqueVis - allVis) * t;
+            #else
             return t;
+            #endif
         }
     #endif
     return vec3(opaqueVis);
@@ -96,7 +112,12 @@ vec3 sampleShadowVolume(vec3 playerPos, bool caustics, out float waterDepth) {
         p = waterShadowColumnPoint(p, c, waterWarpSlope(L), h, L);
     }
 #endif
-    return sampleShadowVolumeScreen(playerPos, playerToShadowScreen(p), caustics, true, h, waterDepth);
+#ifdef WATER_CAUSTICS_SECONDARY
+    float footprint = length(playerPos) * 2.0 / (gbufferProjection[1][1] * viewHeight);
+#else
+    const float footprint = 0.0;
+#endif
+    return sampleShadowVolumeScreen(playerPos, playerToShadowScreen(p), caustics, true, h, footprint, waterDepth);
 }
 
 vec3 sampleShadowVolume(vec3 playerPos, bool caustics) {

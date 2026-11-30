@@ -68,16 +68,6 @@ vec2 shadowClipPerBlock() { return vec2(shadowProjection[0][0], shadowProjection
 vec2 shadowClipToUv(vec2 clipXY) { return clipXY / shadowDistortScale(clipXY) * 0.5 + 0.5; }
 float shadowClipToDepth(float clipZ) { return clipZ * SHADOW_DEPTH_SCALE * 0.5 + 0.5; }
 
-// 4 テクセルを比較して双線形に補間する (ハードウェア比較フィルタの代わり)
-float shadowCompareBilinear(sampler2D tex, vec2 uv, float z) {
-    const float res = float(shadowMapResolution);
-    vec2 px = uv * res - 0.5;
-    vec2 f = fract(px);
-    vec4 d = textureGather(tex, (floor(px) + 1.0) / res, 0);
-    vec4 v = step(vec4(z), d);
-    return mix(mix(v.w, v.z, f.x), mix(v.x, v.y, f.x), f.y);
-}
-
 /*
  * 面の太陽影 (詳細版)。sss: 表面下散乱の強さ (厚みの探索とフィルタ半径に使う)
  */
@@ -210,7 +200,7 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
             #ifdef SHADOW_COLORED
                 float va0 = shadowCompareBilinear(shadowtex0, uv0, z0);
                 float waterDepth;
-                if (va0 < 0.999) r.visibility = mix(shadowTranslucentTint(uv0, z0, playerPos, true, true, 0.0, waterDepth), vec3(1.0), va0);
+                if (va0 < 0.999) r.visibility = mix(shadowTranslucentTint(uv0, z0, playerPos, true, true, 0.0, 0.0, waterDepth), vec3(1.0), va0);
             #endif
             r.visibility *= step(0.0, NoL);
             return r;
@@ -257,7 +247,7 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
     // 不透明で遮られず半透明で遮られた割合に透過色を掛ける (透過色は中心 1 点で代表させる)
     vec3 tint = vec3(1.0);
     float waterDepth = 0.0;
-    if (vo - va > 0.001) tint = shadowTranslucentTint(uv0, z0, playerPos, true, true, columnDepth, waterDepth);
+    if (vo - va > 0.001) tint = shadowTranslucentTint(uv0, z0, playerPos, true, true, columnDepth, 0.0, waterDepth);
 #ifdef WATER_LIGHT_REFRACTION_SUN
     r.waterDepth = max(columnDepth, waterDepth);
     if (columnDepth <= 0.0 && waterDepth > 0.0) NoL = dot(geoNormal, waterRefractLightDir(L));

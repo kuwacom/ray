@@ -268,7 +268,7 @@ void main() {
     // 散らした水面は VNDF で既にぼけているので、空の SH へ寄せない
     vec3 radiance = underside ? vec3(0.0) : skyReflectionFallback(skyDir, s.skyLm, waterRough ? 0.0 : s.perceptualRoughness);
     bool skyMiss = false;
-    // 反射の先までの距離 (反射の経路のフォグ)。空とボクセルの当たりは距離が分からないので描画距離とボクセルの探索距離の半分で代える
+    // 反射の先までの距離 (反射の経路のフォグ)。空だけは距離が分からないので描画距離で代える
     float reflLen = fogRenderDistance();
 #if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
     bool emissive = false;
@@ -376,8 +376,8 @@ void main() {
                     // 同じ距離の当たりは SSR 優先。別の物を画面が拾った時はレイ上で手前の発光形状を残す
                     if (hitEmissive && found && voxelLen + REFLECT_LIGHT_SSR_TOLERANCE < screenLen) edge *= 1.0 - v.a;
                     radiance = mix(radiance, v.rgb, v.a);
-                    // 水面の裏は当たりまでの長さで水の減衰を掛ける (水は空気のフォグより濃く、探索距離の半分で代えると近い海底まで水の色に沈む)
-                    reflLen = hitEmissive || underside ? mix(reflLen, voxelLen, v.a) : 0.5 * voxelDist;
+                    // 探索距離を使うと、同じ近い面でも画面外へ出た分だけフォグが濃くなる
+                    reflLen = mix(reflLen, voxelLen, v.a);
                     if (hitEmissive) clampGain = imageGain;
                     found = true;
                 }
@@ -414,7 +414,7 @@ void main() {
     // 反射に映る景色にも、反射面から反射の先までのフォグを掛ける (辿った反射だけ。水中の全反射と、composite2 が空を引き直す鏡の水面は除く)
     if (traced && !underside && !skyMiss && isEyeInWater == 0) radiance = applyReflectionFog(radiance, playerPos, R, dist, reflLen);
     // 水面の裏の全反射は、水面から当たりまでの水を通す (外れは描画距離の水で水の色になる)
-    if (underside) radiance = waterUndersideReflection(radiance, R, reflLen, s.skyLm);
+    if (underside) radiance = waterUndersideReflection(radiance, R, reflLen, s.skyLm, 1.0);
 
     if (s.perceptualRoughness >= MIRROR_ROUGHNESS) {
         float maxLum = REFLECTION_MAX_EXPOSED / getExposure();

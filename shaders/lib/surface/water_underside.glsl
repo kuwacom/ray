@@ -1,6 +1,6 @@
 /*
  * 水中から見上げた水面の裏の映り込み (全反射) の水の減衰と内散乱 (surface モジュール)
- * 半分の解像度の反射 (composite) が掛ける。水面のフル解像度の SSR (composite1) は遠い当たりほど重みを下げてこちらへ譲る
+ * 半分の解像度の反射 (composite) と水面のフル解像度の SSR (composite1) で同じ光路を使う
  */
 #ifndef SURFACE_WATER_UNDERSIDE_GLSL
 #define SURFACE_WATER_UNDERSIDE_GLSL
@@ -22,9 +22,9 @@ const vec2 WATER_UNDERSIDE_SUN_SKYLM = vec2(0.6, 0.95);
  * composite は NVIDIA の最適化の打ち切りの限度に近い。雲影と floodfill (8 セルのループ) まで入れると打ち切り側へ越えたので、
  * 日向はスカイライトだけで決め、ブロックライトは足さない
  * 確かめ方: 海の中から斜めに水面を見上げ、全反射に映る海底が遠いほど水の色に溶けるか
- * radiance: 映る景色, R: 反射した向き (下向き), len: 水面から当たりまで (外れは描画距離)
+ * radiance: 映る景色 x coverage, R: 反射した向き (下向き), len: 水面から当たりまで (外れは描画距離)
  */
-vec3 waterUndersideReflection(vec3 radiance, vec3 R, float len, float skyLm) {
+vec3 waterUndersideReflection(vec3 radiance, vec3 R, float len, float skyLm, float coverage) {
     LightSample sun = getCelestialLight();
     vec3 ext = waterExtinction();
     vec3 extL = waterLightExtinction();
@@ -37,7 +37,7 @@ vec3 waterUndersideReflection(vec3 radiance, vec3 R, float len, float skyLm) {
     vec3 kSky = ext + extL * muView;
     vec3 E = sunE * (1.0 - exp(-kSun * len)) / kSun + skyE * (1.0 - exp(-kSky * len)) / kSky;
     vec3 inscatter = E * waterScattering() * ((0.25 * RCP_PI) * WATER_MULTI_SCATTER * WATER_BACKSCATTER);
-    return radiance * exp(-ext * len) + inscatter;
+    return radiance * exp(-ext * len) + inscatter * coverage;
 }
 
 #endif
