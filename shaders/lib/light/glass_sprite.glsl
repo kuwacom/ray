@@ -90,7 +90,7 @@ bool glassSpriteFrost(int i, vec2 uv) {
 
 #ifdef GLASS_SPRITE_WRITE
 vec4 sampleGlassSprite(ivec2 t, vec2 center, vec2 halfUv, float lod) {
-    vec2 uv = (vec2(clamp(t, ivec2(0), ivec2(GLASS_SPRITE_SIDE - 1))) + 0.5) / float(GLASS_SPRITE_SIDE);
+    vec2 uv = (vec2(t) + 0.5) / float(GLASS_SPRITE_SIDE);
     return textureLod(gtexture, center + (2.0 * uv - 1.0) * halfUv, lod);
 }
 
@@ -99,16 +99,20 @@ float glassGauss(int x) {
     return d == 0 ? 0.446 : (d == 1 ? 0.239 : 0.038);
 }
 
-vec2 glassTextureGradient(ivec2 t, vec2 center, vec2 halfUv, float lod, out float height) {
+float glassSpriteHeight(vec4 rgba) {
+    return rgba.a * (0.7 + 0.3 * luminance(rgba.rgb));
+}
+
+vec2 glassTextureGradient(ivec2 t, vec2 center, vec2 halfUv, float lod, int rim) {
     vec2 grad = vec2(0.0);
     // ぼかしと勾配を一度の畳み込みにする。色のない透明な部分は高さ 0
     for (int y = -2; y <= 2; y++) {
         for (int x = -2; x <= 2; x++) {
             vec2 offset = vec2(x, y);
-            vec4 rgba = sampleGlassSprite(t + ivec2(x, y), center, halfUv, lod);
-            float h = rgba.a * (0.7 + 0.3 * luminance(rgba.rgb));
+            // 枠の高さを勾配に混ぜると、縁の 1 テクセルを消しても畳み込みが隣のテクセルに格子を残す
+            ivec2 tap = clamp(t + ivec2(x, y), ivec2(rim), ivec2(GLASS_SPRITE_SIDE - 1 - rim));
+            float h = glassSpriteHeight(sampleGlassSprite(tap, center, halfUv, lod));
             grad += offset * (glassGauss(x) * glassGauss(y) * h / (0.9 * 0.9));
-            if (x == 0 && y == 0) height = h;
         }
     }
     return grad;
@@ -140,19 +144,21 @@ void storeGlassSprite(int id, vec2 vertexUv, vec2 midUv, vec3 normal, vec3 midBl
 #if GLASS_MATERIAL == 2
     // 高解像度の絵も光と面で同じ 16×16 の格子に落とす
     float lod = log2(max(maxOf(2.0 * halfUv * vec2(textureSize(gtexture, 0))) / float(GLASS_SPRITE_SIDE), 1.0));
+    int rim = int(i < GLASS_CAUSTIC_SPRITE_TYPES);
     float innerHeight = 0.0;
 #else
     const float lod = 0.0;
+    const int rim = 0;
 #endif
     for (int y = 0; y < GLASS_SPRITE_SIDE; y++) {
         for (int x = 0; x < GLASS_SPRITE_SIDE; x++) {
             ivec2 t = ivec2(x, y);
-            float height;
-            vec2 grad = glassTextureGradient(t, midUv, halfUv, lod, height);
+            vec2 grad = glassTextureGradient(t, midUv, halfUv, lod, rim);
             maxGrad = max(maxGrad, maxOf(abs(grad)));
             uint word = packSnorm2x16(grad);
 #if GLASS_MATERIAL == 2
             // 勾配は 12 bit で足りる。空いた 8 bit に霜と泡に使う高さを残す
+            float height = glassSpriteHeight(sampleGlassSprite(t, midUv, halfUv, lod));
             uint h = uint(round(height * 255.0));
             uint gradX = ((word & 0xffffu) + 8u) & 0xfff0u;
             uint gradY = ((word >> 16u) + 8u) & 0xfff0u;
