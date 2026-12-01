@@ -72,49 +72,31 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
     bool xFace = abs(normal.x) > 0.5;
     bool yFace = abs(normal.y) > 0.5;
     uint face = xFace ? uint(normal.x > 0.0) : yFace ? 2u + uint(normal.y > 0.0) : 4u + uint(normal.z > 0.0);
-    ivec3 origin = getCameraBlock() - VOXEL_HALF;
-#if GI_SAMPLES > 2
     vec2 onFace = vec2(xFace ? local.z : local.x, yFace ? local.z : local.y);
     ivec3 axisU = xFace ? ivec3(0, 0, 1) : ivec3(1, 0, 0);
     ivec3 axisV = yFace ? ivec3(0, 0, 1) : ivec3(0, 1, 0);
+    ivec3 origin = getCameraBlock() - VOXEL_HALF;
     ivec2 centerOffset = ivec2(lessThan(onFace, vec2(0.0)));
     ivec3 base = cell - axisU * centerOffset.x - axisV * centerOffset.y;
     vec2 f = fract(onFace);
-    const int probes = 4;
-#else
-    // 高では、屈折の画素ごとに隣の 3 面を読む分を省く
-    const int probes = 1;
-#endif
     vec3 sum = vec3(0.0);
     float weight = 0.0;
     float center = 0.0;
     uint requestSlot = OFFSCREEN_GI_SLOTS;
-    for (int i = 0; i < probes; ++i) {
-#if GI_SAMPLES > 2
+    for (int i = 0; i < 4; ++i) {
         ivec2 offset = ivec2(i & 1, i >> 1);
         ivec3 p = base + axisU * offset.x + axisV * offset.y;
-#else
-        ivec3 p = cell;
-#endif
         uvec2 key = offscreenGiKey(origin + p);
         uint slot = offscreenGiSlot(key, face);
         uvec4 entry = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot];
         uint age = offscreenGiAge(entry);
         uint state = offscreenGiState(entry, key, face, age);
         float confidence = saturate(float(state) / OFFSCREEN_GI_WARMUP);
-        float tapWeight = confidence;
-#if GI_SAMPLES > 2
         vec2 w = mix(1.0 - f, f, vec2(offset));
-        tapWeight *= w.x * w.y;
+        float tapWeight = w.x * w.y * confidence;
         sum += offscreenGiUnpack(entry.w) * tapWeight;
-#else
-        sum = offscreenGiUnpack(entry.w);
-#endif
         weight += tapWeight;
-#if GI_SAMPLES > 2
-        if (offset == centerOffset)
-#endif
-        {
+        if (offset == centerOffset) {
             center = confidence;
             if (state < OFFSCREEN_GI_BATCH || age >= OFFSCREEN_GI_REFRESH) requestSlot = slot;
         }
@@ -125,12 +107,9 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
         requestOffscreenGi(requestSlot, cell, face, skyLm);
     }
     if (weight <= 0.0) return vec4(0.0);
-#if GI_SAMPLES > 2
-    sum /= weight;
-#endif
     // 隣の面が壁に隠れて値がない時は、当たり自身の面だけで最後まで置き換える
     float edge = giVoxelWeight(voxelToPlayer(hitVoxel + normal * 0.1));
-    return vec4(sum, max(weight, center) * edge * skylight);
+    return vec4(sum / weight, max(weight, center) * edge * skylight);
 }
 #endif
 
