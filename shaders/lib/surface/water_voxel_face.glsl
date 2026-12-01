@@ -8,6 +8,7 @@
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/ids/id_decode.glsl"
+//@include "/lib/ids/light_ids.glsl"
 //@include "/lib/light/block_data.glsl"
 
 /*
@@ -31,6 +32,24 @@ const uint WATER_FACE_PLAIN = 0x80000000u;
 // UV は u 16 bit、v 15 bit (最上位は印)
 const vec2 WATER_FACE_UV_LEVELS = vec2(65535.0, 32767.0);
 const float WATER_FACE_SKY_LEVELS = 127.0;
+#if RAY_WATER_SHAPE_FACES
+// 形のある面は 3 頂点の位置 (面内の半ブロック格子) と UV を同じ語に入れる
+const uint WATER_SHAPE_UV_MASK = 8191u;
+const uint WATER_SHAPE_VERTEX_T_MASK = 15u;
+const uint WATER_SHAPE_BOUNDARY = 1u << 30u;
+const int WATER_CORAL_WALL_FAN_COUNT = 4;
+
+bool hasWaterPlantFace(int id) {
+    return isSeagrassOrKelp(id) || uint(id - BLOCK_CORAL) < uint(2 + WATER_CORAL_WALL_FAN_COUNT)
+        || id == BLOCK_LIGHT_BASE + LIGHT_SEA_PICKLE;
+}
+
+bool hasWaterShapeFace(int id) {
+    return id == BLOCK_SLAB_BOTTOM || id == BLOCK_SLAB_TOP
+        || uint(id - BLOCK_STAIRS_FIRST) <= uint(BLOCK_STAIRS_LAST - BLOCK_STAIRS_FIRST)
+        || uint(id - BLOCK_STAIRS_INNER_FIRST) <= uint(BLOCK_STAIRS_INNER_LAST - BLOCK_STAIRS_INNER_FIRST);
+}
+#endif
 
 int waterVoxelFaceCellBase(ivec3 cell) {
     ivec3 c = cell - VOXEL_HALF - WATER_FACE_ORIGIN;
@@ -55,9 +74,7 @@ const float WATER_FACE_CORNER_EPS = 0.01;
 // 頂点色がこれ以上なら色を掛けない四角形
 const float WATER_FACE_PLAIN_TINT = 0.999;
 
-void storeWaterVoxelFace(ivec3 cell, vec3 midOffset, vec3 normal, vec2 uv, vec3 tint, float sky) {
-    int i = waterVoxelFaceCellBase(cell);
-    if (i < 0) return;
+void storeWaterVoxelFace(int i, vec3 midOffset, vec3 normal, vec2 uv, vec3 tint, float sky) {
     // セルの境にある軸平行な単位面だけ。段・葉・板などに別の面の UV を当てはめない
     if (any(greaterThan(abs(abs(midOffset) - 0.5), vec3(WATER_FACE_CORNER_EPS)))) return;
     int axis = abs(normal.x) > 0.99 ? 0 : abs(normal.y) > 0.99 ? 1 : 2;
@@ -74,6 +91,59 @@ void storeWaterVoxelFace(ivec3 cell, vec3 midOffset, vec3 normal, vec2 uv, vec3 
         atomicMax(waterVoxelFace.faces[i].w, w);
     }
 }
+
+#if RAY_WATER_SHAPE_FACES
+bool storeWaterShapeFace(int i, int blockId, vec3 midOffset, vec3 normal, vec2 uv, vec2 midUv, vec3 tint, float sky) {
+    int axis = abs(normal.x) > 0.99 ? 0 : abs(normal.y) > 0.99 ? 1 : 2;
+    bool positive = normal[axis] > 0.0;
+    if (abs(normal[axis]) <= 0.99 || (WATER_FACE_SLOTS == 5 && axis == 1 && !positive)) return true;
+    // 完全に塞ぐ面は今までの形式を使い、反射の面の読み方を変えない
+    if ((getShapeCoveredFaces(blockId) & (1u << uint(2 * axis + int(!positive)))) != 0u) return false;
+    ivec3 grid = ivec3(round((0.5 - midOffset) * 2.0));
+    if (any(greaterThan(abs(0.5 - midOffset - 0.5 * vec3(grid)), vec3(WATER_FACE_CORNER_EPS)))
+            || any(greaterThan(uvec3(grid), uvec3(2u)))) return true;
+    bvec2 highUv = greaterThan(uv, midUv);
+    int corner = int(highUv.x) + 2 * int(highUv.y);
+    if (corner == 3) return true;
+    ivec2 axes = waterVoxelFaceAxes(axis);
+    uint gridKey = uint(1 + grid[axes.x] + 3 * grid[axes.y]);
+    uvec2 q = uvec2(round(saturate(uv) * float(WATER_SHAPE_UV_MASK)));
+    // 同じ向きに複数の小面があれば境界を優先し、同一平面では UV の端を集める
+    uvec2 rankUv = mix(uvec2(WATER_SHAPE_UV_MASK) - q, q, highUv);
+    uint priority = (grid[axis] == (positive ? 2 : 0)) ? WATER_SHAPE_BOUNDARY : 0u;
+    i += waterVoxelFaceOffset(axis, positive);
+    atomicMax(waterVoxelFace.faces[i][corner], priority | (rankUv.x << 17u) | (rankUv.y << 4u) | gridKey);
+    if (corner == 0) {
+        // xyz の最上位 bit は 0。w の印をそろえず、単位面の読者がこの面を読まないようにする
+        uint w = packUnorm4x8(vec4(tint, 0.0)) | (uint(round(saturate(sky) * WATER_FACE_SKY_LEVELS)) << 24u) | WATER_FACE_PLAIN;
+        atomicMax(waterVoxelFace.faces[i].w, w);
+    }
+    return true;
+}
+
+void storeWaterPlantFace(int i, int blockId, vec3 normal, vec2 uv, vec2 midUv, vec3 tint, float sky, float emission) {
+    bool pickle = blockId == BLOCK_LIGHT_BASE + LIGHT_SEA_PICKLE;
+    if (pickle && normal.z > -0.99) return;
+    vec2 halfUv = abs(uv - midUv);
+    vec2 lo = midUv - halfUv;
+    vec2 hi = midUv + halfUv;
+    uint countMinusOne = 0u;
+    if (pickle) {
+        // 北向きの胴の UV (4,5) から 16x16 全体を取り出し、本数は光源レベル 6/9/12/15 から復元する
+        vec2 extent = 8.0 * halfUv.x * vec2(1.0, float(atlasSize.x) / float(atlasSize.y));
+        lo -= extent * (vec2(4.0, 5.0) / 16.0);
+        hi = lo + extent;
+        countMinusOne = uint(clamp(round(emission / 3.0) - 2.0, 0.0, 3.0));
+    }
+    uvec2 q0 = uvec2(round(saturate(lo) * WATER_FACE_UV_LEVELS));
+    uvec2 q1 = uvec2(round(saturate(hi) * WATER_FACE_UV_LEVELS));
+    // x は 0 のままなので、既存の単位面としては解釈されない
+    atomicMax(waterVoxelFace.faces[i].y, max(q0.x | (q0.y << 16u), 1u));
+    atomicMax(waterVoxelFace.faces[i].z, q1.x | (q1.y << 16u));
+    uint colorSky = packUnorm4x8(vec4(tint, 0.0)) | (uint(round(saturate(sky) * 63.0)) << 24u);
+    atomicMax(waterVoxelFace.faces[i].w, colorSky | (countMinusOne << 30u));
+}
+#endif
 #endif
 
 #if defined WATER_VOXEL_FACE_READ || defined REFLECTION_VOXEL_FACE_READ

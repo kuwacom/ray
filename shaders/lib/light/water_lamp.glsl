@@ -73,11 +73,11 @@ WaterColumn waterLampSourceColumn(vec3 source, out float airHeight) {
     if (column.weight <= 0.0 || gap <= WATER_COLUMN_FLOOR_EPS || gap > 1.0) return column;
     ivec3 cell = playerToVoxelCell(source);
     if (!isInVoxelVolume(cell - ivec3(1, 0, 1)) || !isInVoxelVolume(cell + 1)) return column;
-    if (fetchVoxelBlockId(cell + ivec3(0, 1, 0)) != BLOCK_WATER) return column;
+    if (!fetchVoxelHasWaterSurface(cell + ivec3(0, 1, 0))) return column;
     // 棒などの部分形状では上の水が底面を描くが、両側が水のセルを乾いた床下としては扱わない
     for (int axis = 0; axis < 2; axis++) {
         ivec3 side = axis == 0 ? ivec3(1, 0, 0) : ivec3(0, 0, 1);
-        if (fetchVoxelBlockId(cell - side) == BLOCK_WATER && fetchVoxelBlockId(cell + side) == BLOCK_WATER) {
+        if (fetchVoxelHasWaterSurface(cell - side) && fetchVoxelHasWaterSurface(cell + side)) {
             airHeight = gap;
             column.bottom = source.y;
             break;

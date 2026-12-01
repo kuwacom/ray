@@ -256,7 +256,7 @@ int blockIdToMaterial(int blockId) {
     }
     if (blockId == BLOCK_SNOW || blockId == BLOCK_SNOW_LAYER || (blockId >= BLOCK_SNOW_LAYER_2 && blockId <= BLOCK_SNOW_LAYER_8)) return MAT_SNOW;
     if (blockId == BLOCK_LEAVES) return MAT_LEAVES;
-    if (blockId == BLOCK_UNDERWATER_PLANT) return MAT_UNDERWATER_PLANT;
+    if (isSeagrassOrKelp(blockId)) return MAT_UNDERWATER_PLANT;
     // 光を通す小物 (ドア・トラップドア・看板・ボタン・線路など) は植物の帯にあるが、法線と質感はふつうのブロック
     // 植物にすると法線が上向きに固定され、開いたトラップドアのような立った面まで地面のように照らされててかった
     if (blockId == BLOCK_NON_OCCLUDING || (blockId >= BLOCK_CARPET && blockId <= BLOCK_DYED_LAST)) return MAT_TERRAIN;

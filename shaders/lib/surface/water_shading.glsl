@@ -393,8 +393,8 @@ vec3 waterSkyReflection(vec3 R0, float slopeVar, float skyLm, float roughFar) {
 
 // 水のセルか (海草・コンブは水の中にある)
 bool isWaterCell(ivec3 cell) {
-    int id = unpackVoxelBlockId(readVoxelBlock(cell));
-    return id == BLOCK_WATER || id == BLOCK_UNDERWATER_PLANT;
+    uint data = readVoxelBlock(cell);
+    return voxelIsWaterMedium(data, unpackVoxelBlockId(data));
 }
 
 /*

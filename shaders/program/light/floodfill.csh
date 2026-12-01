@@ -502,7 +502,7 @@ void main() {
 #endif
 #ifdef WATER_REFLECT
     // 光源のビンはここでは未完成なので、水面がある 8³ グループだけを後の選別へ渡す
-    if (voxelId == BLOCK_WATER) {
+    if (voxelHasWaterSurface(voxelData, voxelId)) {
         float distance = reflectorCausticSourceDistance(cell);
     #if defined WATER_REFLECT_SUN || defined WATER_REFLECT_LAMPS
         bool candidate = WATER_REFLECT_LIGHT_STRENGTH > 0.0 && distance < float(WATER_REFLECT_RANGE_END);
@@ -596,7 +596,7 @@ void main() {
             }
         }
         if (FLOOD_BOUNCE_STRENGTH > 0.0) light += floodBounce(cell);
-        light *= (FLOOD_DECAY / 6.0) * floodCellTransmittance(voxelId);
+        light *= (FLOOD_DECAY / 6.0) * floodCellTransmittance(voxelHasWaterSurface(voxelData, voxelId) ? BLOCK_WATER : voxelId);
     }
     light = max(light, emission);
 

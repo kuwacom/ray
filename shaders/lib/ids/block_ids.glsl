@@ -48,12 +48,16 @@ const int BLOCK_NON_OCCLUDING = 106;    // レール・ボタン等 (揺れな�
 const int BLOCK_COBWEB = 107;
 const int BLOCK_LILY_PAD = 108;
 const int BLOCK_CANE = 109;             // サトウキビ・竹
-const int BLOCK_UNDERWATER_PLANT = 110; // 海草・コンブ
+const int BLOCK_SEAGRASS = 110;         // 海草 (井桁)
+const int BLOCK_KELP = 111;             // コンブ (十字)
 // 130-178: 染めた小物。質感・遮蔽・揺れは BLOCK_NON_OCCLUDING と同じで、反射率の設定 (ALBEDO_*_STRENGTH) を掛けるために分ける
 const int BLOCK_CARPET = 130;             // 130-145 カーペット (色の順は BLOCK_STAINED_GLASS と同じ)
 const int BLOCK_BANNER = 146;             // 146-161 旗・壁の旗 (同順)
 const int BLOCK_CANDLE = 162;             // 火の付いていないロウソク。163-178 は色付き (同順)
 const int BLOCK_DYED_LAST = 178;
+const int BLOCK_CORAL = 180;            // サンゴ (十字)。サンゴブロックとは別
+const int BLOCK_CORAL_FAN = 181;        // 床のサンゴのファン
+const int BLOCK_CORAL_WALL_FAN_FIRST = 182; // 182-185 = 壁のファン (北・東・南・西)
 
 const int BLOCK_WATER = 200;
 const int BLOCK_ICE = 201;
@@ -123,18 +127,20 @@ int blockLightModelBaseId(int id) {
     return id;
 }
 
+bool isSeagrassOrKelp(int id) { return uint(id - BLOCK_SEAGRASS) <= uint(BLOCK_KELP - BLOCK_SEAGRASS); }
+
 // 色の付いた固体 (2000 番台) の種類。0 = その他 (種類の混ざった ID も 0)
 const int COLOR_KIND_CONCRETE = 1; // コンクリート・コンクリートパウダー
 const int COLOR_KIND_WOOL = 2; // 羊毛
 const int COLOR_KIND_TERRACOTTA = 3; // テラコッタ (彩釉テラコッタは BLOCK_GLAZED_TERRACOTTA)
-const uint BLOCK_COLOR_KINDS[23] = uint[23](
-    0x00536181u, 0x0C024001u, 0x00820000u, 0x35003010u, 0x08C00070u, 0x00104000u, 0x00000014u, 0x20000003u,
-    0x0030200Cu, 0x00008000u, 0x00040000u, 0x00004100u, 0x0000C010u, 0x00D00000u, 0xC0300020u, 0x0003E040u,
-    0x00000140u, 0xC0000000u, 0x00000012u, 0x04C04000u, 0x11000000u, 0x6A041100u, 0x00000080u
+const uint BLOCK_COLOR_KINDS[22] = uint[22](
+    0x00536181u, 0x00C09001u, 0x00082000u, 0x03500301u, 0x008C0007u, 0x40010400u, 0x30000001u, 0xC2000000u,
+    0x00030200u, 0x00000800u, 0x00001000u, 0x10000104u, 0x000000C0u, 0x00200D00u, 0xE040C030u, 0x00140003u,
+    0x00000000u, 0x00004B00u, 0x1C040000u, 0x44000000u, 0xA8104400u, 0x00000201u
 );
 int blockColorKind(int id) {
     uint i = uint(id - BLOCK_COLOR_FIRST);
-    if (i >= 356u) return 0;
+    if (i >= 341u) return 0;
     return int((BLOCK_COLOR_KINDS[i / 16u] >> ((i % 16u) * 2u)) & 3u);
 }
 

@@ -191,6 +191,11 @@ if GLAZED_PROPS[-1][0] != block_const("BLOCK_GLAZED_LAST"):
     raise SystemExit("BLOCK_GLAZED_LAST が彩釉テラコッタの最後の ID と合わない")
 GLOSSY_ID = block_const("BLOCK_GLOSSY")
 
+# サンゴブロックは引き続き色付きの固体。小面でできたサンゴだけを分ける
+CORALS = [f"{prefix}{kind}_coral" for prefix in ("", "dead_") for kind in ("tube", "brain", "bubble", "fire", "horn")]
+CORAL_FANS = [f"{b}_fan" for b in CORALS]
+CORAL_WALL_FANS = [f"{b}_wall_fan" for b in CORALS]
+
 # 染めたブロックエンティティ (ベッド・シュルカーボックス)。地形の面が無く、Iris はブロックエンティティを描く間の blockEntityId に
 # block.properties の ID を入れる (Iris 1.7 / Oculus も同じ)。どの行にも無いと表に無いブロックエンティティ (-1) として来る
 DYED_ENTITY_PROPS: list[tuple[int, str, list[str]]] = [
@@ -259,8 +264,13 @@ BLOCKS: list[tuple[int, str, list[str]]] = [
     (107, "cobweb", ["cobweb"]),
     (108, "lily pad", ["lily_pad"]),
     (109, "sugar cane / bamboo", ["sugar_cane", "bamboo", "bamboo_sapling"]),
-    (110, "underwater plants", ["seagrass", "tall_seagrass", "kelp", "kelp_plant"]),
+    (block_const("BLOCK_SEAGRASS"), "seagrass", ["seagrass", "tall_seagrass"]),
+    (block_const("BLOCK_KELP"), "kelp", ["kelp", "kelp_plant"]),
     *DYED_PROPS,
+    (block_const("BLOCK_CORAL"), "coral plants", CORALS),
+    (block_const("BLOCK_CORAL_FAN"), "coral fans", CORAL_FANS),
+    *[(block_const("BLOCK_CORAL_WALL_FAN_FIRST") + i, f"coral wall fans ({facing})",
+       with_state(CORAL_WALL_FANS, f"facing={facing}")) for i, facing in enumerate(FACINGS)],
 
     # 水の level は 0 が水源、1-7 が流れる水 (上面が低い)、8 以上が落ちる水 (上面は水源と同じ)
     (200, "water", ["water:level=0", *[f"water:level={k}" for k in range(8, 16)], "bubble_column"]),
@@ -360,6 +370,9 @@ def color_blocks(colors: dict[str, list[int]], tops: dict[str, list[int]]) -> tu
     # 状態付きで一部だけ載っているブロック (点灯したかまど等) は名前ごと外す。
     # 名前だけの項目を足すと Iris の状態の対応がどちらになるか定まらないため (残りの状態は今どおり未登録の固体)
     registered = {n.split(":")[0] for _, _, names in all_blocks() for n in names}
+    # ほかのブロックの番号と平均色を変えないよう、サンゴを移した後も旧パレットの枠は詰めない
+    moved = set(CORALS + CORAL_FANS + CORAL_WALL_FANS)
+    registered -= moved
     groups: dict[tuple[int, ...], list[str]] = {}
     for name, c in colors.items():
         if name in registered:
@@ -377,7 +390,9 @@ def color_blocks(colors: dict[str, list[int]], tops: dict[str, list[int]]) -> tu
         rgb = mean_srgb([colors[n] for n in names])
         palette.append(rgb)
         palette_top.append(mean_srgb([tops.get(n, colors[n]) for n in names]))
-        entries.append((bid, "colored solid #%02x%02x%02x" % rgb, names))
+        members = [n for n in names if n not in moved]
+        if members:
+            entries.append((bid, "colored solid #%02x%02x%02x" % rgb, members))
     return entries, palette, palette_top
 
 
@@ -718,6 +733,7 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]]) -> str:
             f"id >= BLOCK_LIGHT_MODEL_{names[0]} && id <= BLOCK_LIGHT_MODEL_{names[-1]}")
         lines.append(f"    if ({test}) return {LIGHT_ID_BASE + index};")
     lines += ["    return id;", "}"]
+    lines += ["", "bool isSeagrassOrKelp(int id) { return uint(id - BLOCK_SEAGRASS) <= uint(BLOCK_KELP - BLOCK_SEAGRASS); }"]
     lines += render_color_kinds(colored)
     lines += ["", "#endif", ""]
     return "\n".join(lines)
