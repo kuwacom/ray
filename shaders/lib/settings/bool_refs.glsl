@@ -146,6 +146,8 @@
 #endif
 #ifdef SSS
 #endif
+#ifdef ENTITY_SSS
+#endif
 #ifdef WAVING_PLANTS
 #endif
 #ifdef WAVING_LEAVES

@@ -305,4 +305,19 @@ int entityIdToMaterial(int entId, int itemId) {
     return MAT_ENTITY;
 }
 
+#ifdef ENTITY_SSS
+const float ENTITY_SSS_SKIN_WEIGHT = 0.20;
+const float ENTITY_SSS_COAT_WEIGHT = 0.12;
+const float ENTITY_SSS_SCALE_WEIGHT = 0.08;
+
+float entityScatteringEstimate(int entity, int item) {
+    // 所有者と同じ ID で描かれる装備・手持ち品は、肌と分ける
+    if (item != 0) return 0.0;
+    if (entity == ENTITY_CURRENT_PLAYER || entity == ENTITY_PLAYER || entity == ENTITY_SSS_SKIN) return ENTITY_SSS_SKIN_WEIGHT;
+    if (entity == ENTITY_SSS_COAT) return ENTITY_SSS_COAT_WEIGHT;
+    if (entity == ENTITY_SSS_SCALES || getEntityLightIndex(entity) == LIGHT_ENTITY_CREEPER) return ENTITY_SSS_SCALE_WEIGHT;
+    return 0.0;
+}
+#endif
+
 #endif

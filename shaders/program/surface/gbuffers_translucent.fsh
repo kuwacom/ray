@@ -33,6 +33,7 @@
 //@include "/lib/light/firework_light.glsl"
 //@include "/lib/light/firework_shadow.glsl"
 //@include "/lib/surface/surface_lights.glsl"
+//@include "/lib/surface/entity_sss.glsl"
 //@include "/lib/surface/water_self.glsl"
 //@include "/lib/surface/generated_normal.glsl"
 //@include "/lib/light/hand_pose.glsl"
@@ -140,6 +141,7 @@
 #include "/lib/light/firework_light.glsl"
 #include "/lib/light/firework_shadow.glsl"
 #include "/lib/surface/surface_lights.glsl"
+#include "/lib/surface/entity_sss.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/generated_normal.glsl"
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
@@ -276,6 +278,9 @@ vec3 forwardDiffuse(Material m, vec3 playerPos, vec3 normal, vec3 geoNormal, vec
     SurfaceLights L = gatherSurfaceLights(p, SL_SUN_SHADOW_MAP, SL_BLOCK_NONE, 0u);
 #endif
     vec3 color = evalDirectDiffuse(direct, normal, V, L.sun);
+#if defined GBUF_ENTITIES_TRANSLUCENT && defined ENTITY_SSS
+    if (m.sss * ENTITY_SSS_STRENGTH > 0.0) color += entitySunScattering(m, playerPos, geoNormal, L, p.lightmap.y, 1.0);
+#endif
     // 金属ブロック (opaque_shading.fsh の directLight) と同じ円盤の上限と強さ。夜の月で上限を外すと鉄ブロックより白く飛ぶ
     if (shiny) color += evalDirectSpecular(m, normal, V, L.sun, celestialDiscScale()) * celestialSpecularStrength();
     // 設置光源の照り返し。金属ブロックは光源ごとの鏡面を持つので、装備にも同じ光源を 1 つずつ映す
@@ -296,6 +301,9 @@ vec3 forwardDiffuse(Material m, vec3 playerPos, vec3 normal, vec3 geoNormal, vec
     L = gatherSurfaceLights(p, SL_SUN_NONE, tracedBlockMode, tracedTerms);
     color += evalDirectDiffuse(direct, normal, V, L.handMain);
     color += evalDirectDiffuse(direct, normal, V, L.handOff);
+#if defined GBUF_ENTITIES_TRANSLUCENT && defined ENTITY_SSS
+    if (m.sss * ENTITY_SSS_STRENGTH > 0.0) color += entityLocalScattering(m, playerPos, geoNormal, L.handMain, L.handOff);
+#endif
     if (shiny) color += (evalDirectSpecular(m, normal, V, L.handMain) + evalDirectSpecular(m, normal, V, L.handOff)) * SPECULAR_BLOCK_STRENGTH;
     if (shiny) {
         for (int j = 0; j < L.blockSpecCount; j++) color += evalDirectSpecular(m, normal, V, L.blockSpec[j]) * SPECULAR_BLOCK_STRENGTH;
@@ -440,6 +448,9 @@ void main() {
         g.smoothness = metalParams.smoothness;
         g.f0 = metalParams.f0;
     }
+#endif
+#if defined GBUF_ENTITIES_TRANSLUCENT && defined ENTITY_SSS
+    if (!shiny) g.sss = entityScatteringEstimate(entityId, currentRenderedItemId);
 #endif
     // 照らす法線 (画面微分を使うので分岐の外で求める)。非金属は不透明の経路と同じ強さ、金属の防具は弱める
     vec3 shadeNormal = geoNormal;

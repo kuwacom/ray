@@ -353,7 +353,6 @@ SurfaceParams estimateSurfaceParams(int materialId, vec3 albedoSrgb) {
     } else if (materialId == MAT_PLAYER) {
         p.smoothness = 0.3;
         p.f0 = 0.028;
-        p.sss = 0.3;
     } else if (isEntityMaterial(materialId)) {
         p.smoothness = 0.3;
     } else if (materialId == MAT_TERRAIN || materialId == MAT_EMISSIVE_BLOCK || isHandMaterial(materialId)) {
