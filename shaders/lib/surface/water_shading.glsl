@@ -31,6 +31,7 @@
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/surface/gi.glsl"
 //@include "/lib/surface/lighting.glsl"
+//@include "/lib/surface/offscreen_gi.glsl"
 //@include "/lib/surface/reflection.glsl"
 //@include "/lib/surface/surface_lights.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
@@ -260,6 +261,14 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             else Efloor = lit;
         }
     }
+#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
+    if (textured) {
+        // 平均色の枝には水底の明るさを合わせる処理があるので、補正の無いテクスチャの枝だけで面の照度を読む
+        // 重い照明のループにキャッシュの読み書きを展開すると、屈折のリンクが伸びる
+        vec4 cachedGi = sampleOffscreenGi(hit.cell, hit.voxel, hit.normal, hitSky, ivec2(gl_FragCoord.xy));
+        voxelColor = max(voxelColor + hitAlbedo * RCP_PI * cachedGi.rgb * cachedGi.a, 0.0);
+    }
+#endif
     if (!hasRef && wantFloor) {
         // 周りの水底の平均 (模様を落とした明るさの基準)
         vec2 r = WATER_REFRACT_D_REF_RADIUS / viewSize();

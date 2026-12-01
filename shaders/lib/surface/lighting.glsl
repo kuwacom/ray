@@ -903,8 +903,24 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         return vec4(shadeSecondaryHitReflectedFrom(unitE, hitPlayer, hitNormal, albedo, screenTexel)
             + albedo * (emission * EMISSION_LUMINANCE * EMISSION_STRENGTH), 1.0);
     }
+#ifdef OFFSCREEN_GI_UPDATE
+    // 面の更新では GI の二次ヒットの光源を数え直さない。画面の点は影つきの直接光、画面外は既に足す floodfill を使う
+    vec3 E = vec3(0.0);
+    #ifdef LIGHT_SHADOWS
+    if (screenTexel.x >= 0) {
+        vec4 direct = texelFetch(colortex6, screenTexel, 0);
+        E = direct.rgb * SECONDARY_BLOCKLIGHT_GAIN;
+        #ifdef GI_HIT_DIRECT_REUSE
+            E *= direct.a;
+        #endif
+    }
+    #endif
+    // 画面の長い GI 履歴は、屋根を置いた後も屋外の照り返しを返すことがある。面の更新は今の照明から 1 回だけ跳ね返す
+    const vec3 prev = vec3(-1.0);
+#else
     vec3 E = secondaryHitBlockLight(hitPlayer, hitNormal, screenTexel, handLightIndirectScale(), false) * SECONDARY_BLOCKLIGHT_GAIN;
     vec3 prev = GI_MULTI_BOUNCE > 0.0 && screenTexel.x >= 0 ? giHistoryAtPlayer(hitPlayer) : vec3(-1.0);
+#endif
     return vec4(shadeSecondaryHitGi(hitPlayer, hitNormal, albedo, skyLm, prev, E)
         + albedo * secondaryHitEmission(emission, hitBlock, hitMaterial), 1.0);
 #endif

@@ -96,6 +96,8 @@
 #endif
 #ifdef SCREEN_SPACE_SHADOWS
 #endif
+#ifdef WATER_OFFSCREEN_GI
+#endif
 #ifdef GI_ENTITY_OCCLUSION
 #endif
 #ifdef GI_BOUNCE_TEXTURE
