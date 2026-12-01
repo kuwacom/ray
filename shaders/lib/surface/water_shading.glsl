@@ -227,9 +227,6 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     vec3 Efloor = vec3(0.0);
     vec3 Ehit = vec3(0.0);
     bool hasRef = false;
-#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
-    float giWeight = 0.0;
-#endif
     for (int i = found ? 0 : 2; i < (wantFloor ? 4 : 3); i++) {
         vec3 P = i == 1 ? q : hit.player;
         vec3 N = hit.normal;
@@ -245,16 +242,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             if (isInVoxelVolume(floorCell)) block = fetchVoxelBlockId(floorCell);
         }
         // 水底の基準 (3) は 5 タップの平均でコースティクスの模様がならされているので、基準の側もコースティクス抜きで照らす
-#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
-        vec4 cachedGi = vec4(0.0);
-        if (i == 2 && !self) {
-            cachedGi = sampleOffscreenGi(hit.cell, hit.voxel, N, sky, ivec2(gl_FragCoord.xy));
-            giWeight = cachedGi.a;
-        }
-        vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2, cachedGi);
-#else
         vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2);
-#endif
         if (self) return E * selfAlbedo;
         if (i == 0) {
             Ehit = E;
@@ -269,10 +257,24 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             ivec3 cell = i == 2 ? hit.cell : ivec3(floor(playerToVoxel(P - N * VOXEL_HIT_INSET)));
             vec3 albedo = textured ? hitAlbedo : readVoxelAlbedo(readVoxelBlock(cell), block, N);
             vec3 lit = shadeSecondaryHitReflectedFrom(E, P, N, albedo, ivec2(-1));
-            if (i == 2) voxelColor = lit;
-            else Efloor = lit;
+            if (i == 2) {
+                voxelColor = lit;
+#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
+                hitAlbedo = albedo;
+#endif
+            } else Efloor = lit;
         }
     }
+#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
+    float giWeight = 0.0;
+    if (!hasRef) {
+        // 重い照明のループにキャッシュの読み書きを展開すると、屈折のリンクが伸びる
+        float sky = textured ? hitSky : skyLm;
+        vec4 cachedGi = sampleOffscreenGi(hit.cell, hit.voxel, hit.normal, sky, ivec2(gl_FragCoord.xy));
+        voxelColor += hitAlbedo * RCP_PI * offscreenGiSkyDelta(hit.normal, sky, cachedGi);
+        giWeight = cachedGi.a;
+    }
+#endif
     if (!hasRef && wantFloor) {
         // 周りの水底の平均 (模様を落とした明るさの基準)
         vec2 r = WATER_REFRACT_D_REF_RADIUS / viewSize();

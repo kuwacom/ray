@@ -8,6 +8,7 @@
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/gi.glsl"
 
 #if defined RAY_WATER_OFFSCREEN_GI && (defined OFFSCREEN_GI_READ || defined OFFSCREEN_GI_UPDATE)
@@ -103,6 +104,22 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
     // 隣の面が壁に隠れて値がない時は、当たり自身の面だけで最後まで置き換える
     float edge = giVoxelWeight(voxelToPlayer(hitVoxel + normal * 0.1));
     return vec4(sum / weight, max(weight, center) * edge);
+}
+
+vec3 offscreenGiSkyDelta(vec3 normal, float skyLm, vec4 cachedGi) {
+    // shadeSecondaryHit の空を置き換え、レイが運ぶ分を SH と二重に数えない (surface_lights.glsl)
+    vec3 sky = getSkyIrradiance(normal);
+    vec3 ground = getSkyGroundIrradiance(normal);
+#ifdef GI_TRACES_SKY
+    vec3 remaining = max(sky - ground, 0.0) * (1.0 - LOOK_GI_SKY_OCCLUSION) + ground * (1.0 - GI_GROUND_REPLACE);
+#else
+    vec3 remaining = max(sky - ground * GI_GROUND_REPLACE, 0.0);
+#endif
+    float lmWeight = skylightCurve(skyLm);
+#ifndef GI_RAY_SKY
+    remaining *= lmWeight;
+#endif
+    return (cachedGi.rgb + remaining - sky * lmWeight) * cachedGi.a;
 }
 #endif
 #endif

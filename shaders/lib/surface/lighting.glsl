@@ -81,37 +81,11 @@ vec3 secondaryHitSky(vec3 normal, float skyLm) {
 }
 
 // caustics: 水の下の点にコースティクスを掛ける。2 つの点の照明の比だけに使う時は両方 false にして軽くする
-vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, bool caustics
-#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
-    , vec4 cachedGi
-#endif
-) {
-    vec3 sky = secondaryHitSky(normal, skyLm);
-#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
-    if (cachedGi.a > 0.0) {
-        // 空と地面のうち、レイで置き換えた分を SH と二重に数えない (surface_lights.glsl)
-        vec3 ground = getSkyGroundIrradiance(normal);
-    #ifdef GI_TRACES_SKY
-        vec3 remainingSky = max(getSkyIrradiance(normal) - ground, 0.0) * (1.0 - LOOK_GI_SKY_OCCLUSION)
-            + ground * (1.0 - GI_GROUND_REPLACE);
-    #else
-        vec3 remainingSky = max(getSkyIrradiance(normal) - ground * GI_GROUND_REPLACE, 0.0);
-    #endif
-    #ifndef GI_RAY_SKY
-        remainingSky *= skylightCurve(skyLm);
-    #endif
-        sky = mix(sky, cachedGi.rgb + remainingSky, cachedGi.a);
-    }
-#endif
+vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, bool caustics) {
     return albedo * RCP_PI * (surfaceVolumeSun(playerPos, normal, skyLm, caustics)
-        + sampleFloodfill(playerPos, normal) + sky + minAmbientIrradiance());
+        + sampleFloodfill(playerPos, normal) + secondaryHitSky(normal, skyLm) + minAmbientIrradiance());
 }
 
-#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
-vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, bool caustics) {
-    return shadeSecondaryHit(playerPos, normal, albedo, skyLm, caustics, vec4(0.0));
-}
-#endif
 vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm) { return shadeSecondaryHit(playerPos, normal, albedo, skyLm, true); }
 
 /*
@@ -929,7 +903,21 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         return vec4(shadeSecondaryHitReflectedFrom(unitE, hitPlayer, hitNormal, albedo, screenTexel)
             + albedo * (emission * EMISSION_LUMINANCE * EMISSION_STRENGTH), 1.0);
     }
+#ifdef OFFSCREEN_GI_UPDATE
+    // 面の更新では GI の二次ヒットの光源を数え直さない。画面の点は影つきの直接光、画面外は既に足す floodfill を使う
+    vec3 E = vec3(0.0);
+    #ifdef LIGHT_SHADOWS
+    if (screenTexel.x >= 0) {
+        vec4 direct = texelFetch(colortex6, screenTexel, 0);
+        E = direct.rgb * SECONDARY_BLOCKLIGHT_GAIN;
+        #ifdef GI_HIT_DIRECT_REUSE
+            E *= direct.a;
+        #endif
+    }
+    #endif
+#else
     vec3 E = secondaryHitBlockLight(hitPlayer, hitNormal, screenTexel, handLightIndirectScale(), false) * SECONDARY_BLOCKLIGHT_GAIN;
+#endif
     vec3 prev = GI_MULTI_BOUNCE > 0.0 && screenTexel.x >= 0 ? giHistoryAtPlayer(hitPlayer) : vec3(-1.0);
     return vec4(shadeSecondaryHitGi(hitPlayer, hitNormal, albedo, skyLm, prev, E)
         + albedo * secondaryHitEmission(emission, hitBlock, hitMaterial), 1.0);
