@@ -24,6 +24,7 @@ struct GlassRefraction {
     float eta;
     float thickness;
     float waterLength;
+    vec3 waterOutward;
 };
 
 uint glassVoxel(ivec3 cell) {
@@ -64,23 +65,29 @@ vec3 glassAbsorptionLog(int id) {
 }
 
 // 水槽の近い対岸はセルの面で止まり、3 セルより奥は不透明面の深度で止める
-float glassWaterLength(vec3 pos, vec3 direction, ivec3 cell, float limit) {
+float glassWaterLength(vec3 pos, vec3 direction, ivec3 cell, float limit, out vec3 outward) {
     vec3 stepDir = glassRayStep(direction);
     vec3 invAbs = 1.0 / max(abs(direction), vec3(EPS));
     vec3 planes = glassBoxPlanes(pos, cell, stepDir, stepDir * invAbs);
     float edge = minOf(planes);
     vec3 crossed = glassRayCellStep(planes, edge, stepDir);
-    cell += ivec3(crossed);
-    if (edge >= limit || !glassVoxelWater(glassVoxel(cell))) return clamp(edge, 0.0, limit);
-    planes += abs(crossed) * invAbs;
-    edge = minOf(planes);
-    crossed = glassRayCellStep(planes, edge, stepDir);
-    cell += ivec3(crossed);
-    if (edge >= limit || !glassVoxelWater(glassVoxel(cell))) return clamp(edge, 0.0, limit);
-    planes += abs(crossed) * invAbs;
-    edge = minOf(planes);
-    cell += ivec3(glassRayCellStep(planes, edge, stepDir));
-    return edge >= limit || !glassVoxelWater(glassVoxel(cell)) ? clamp(edge, 0.0, limit) : limit;
+    bool wet = edge >= limit || glassVoxelWater(glassVoxel(cell + ivec3(crossed)));
+    if (edge < limit && wet) {
+        cell += ivec3(crossed);
+        planes += abs(crossed) * invAbs;
+        edge = minOf(planes);
+        crossed = glassRayCellStep(planes, edge, stepDir);
+        wet = edge >= limit || glassVoxelWater(glassVoxel(cell + ivec3(crossed)));
+        if (edge < limit && wet) {
+            cell += ivec3(crossed);
+            planes += abs(crossed) * invAbs;
+            edge = minOf(planes);
+            crossed = glassRayCellStep(planes, edge, stepDir);
+            wet = edge >= limit || glassVoxelWater(glassVoxel(cell + ivec3(crossed)));
+        }
+    }
+    outward = wet ? vec3(0.0) : glassFaceAxis(crossed);
+    return wet ? limit : max(edge, 0.0);
 }
 
 float glassSideDistance(ivec3 cell, ivec3 stepDir, float first, float stride, float limit) {
@@ -98,14 +105,18 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
     // 深度の復元誤差で面の所属セルをまたがないよう、立方体は整数の面に戻す
     if (!pane) pos += face * (round(dot(pos, face)) - dot(pos, face));
     ivec3 cell = ivec3(floor(pos - face * GLASS_FACE_INSET));
-    ivec3 front = ivec3(floor(pos + face * GLASS_FACE_INSET));
-    uint frontData = glassVoxel(front);
-    // 水面より先にガラスが見えているとき、面を描かず未登録の水中セルでも手前の媒質は水になる
-    bool fromWater = glassVoxelWater(frontData) || (unpackVoxelBlockId(frontData) == BLOCK_AIR && isEyeInWater == 1);
+    bool below = isEyeInWater == 1;
+    bool fromWater = false;
+    if (below || pane) {
+        // 手前の水面を描かない場合と、水とセルを分け合う板ガラスだけを読めばよい
+        ivec3 front = ivec3(floor(pos + face * GLASS_FACE_INSET));
+        uint frontData = glassVoxel(front);
+        fromWater = glassVoxelWater(frontData) || (unpackVoxelBlockId(frontData) == BLOCK_AIR && below);
+    }
     float ior = glassOpticalIor(id);
     float eta = ior / (fromWater ? WATER_IOR : 1.0);
     float f = fresnelDielectric(dot(-incident, normal), eta);
-    GlassRefraction ray = GlassRefraction(vec3(0.0), incident, vec3(f), vec3(0.0), vec3(0.0), f, eta, 0.0, 0.0);
+    GlassRefraction ray = GlassRefraction(vec3(0.0), incident, vec3(f), vec3(0.0), vec3(0.0), f, eta, 0.0, 0.0, vec3(0.0));
     vec3 inside = refract(incident, normal, 1.0 / eta);
     if (dot(inside, inside) < 0.5) {
         ray.fresnel = 1.0;
@@ -173,10 +184,14 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
     cell = ivec3(floor(exitPos + outFace * GLASS_FACE_INSET));
     uint next = glassVoxel(cell);
     bool markedWater = glassVoxelWater(next);
-    bool toWater = markedWater || (unpackVoxelBlockId(next) == BLOCK_AIR && glassWaterColumn(exitPos + outFace * GLASS_FACE_INSET));
+    // 面のない水を補うのは、カメラが水中か、ガラスの下に水が隠れる下向きの出口だけ
+    bool toWater = markedWater || ((below || outFace.y < 0.0) && unpackVoxelBlockId(next) == BLOCK_AIR
+        && glassWaterColumn(exitPos + outFace * GLASS_FACE_INSET));
     float outEta = (toWater ? WATER_IOR : 1.0) / ior;
-    vec3 outside = refract(inside, -outFace, 1.0 / outEta);
     bool parallel = dot(outFace, face) < -0.5;
+    // 同じ媒質に戻る平らな板では、2 回目の屈折を解かなくても向きが元に戻る
+    bool straight = parallel && fromWater == toWater && dot(normal, face) > 0.999999;
+    vec3 outside = straight ? incident : refract(inside, -outFace, 1.0 / outEta);
     if (dot(outside, outside) < 0.5) {
         // 裏面で反射した光は入った面へ戻る。側面で反射した光は、板の裏の平面に向かう
         float returnDistance = parallel ? ray.thickness : (farAxialDepth - axialDepth) / axialCos;
@@ -195,7 +210,8 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
         if (toWater) {
             float limit = max(behindDistance - ray.thickness, 0.0);
             // 上面直下では、中に流体面を持たない水のセルまで空気として切らない
-            ray.waterLength = markedWater && !fromWater && outFace.y >= 0.0 ? glassWaterLength(exitPos, outside, cell, limit) : limit;
+            ray.waterLength = markedWater && !fromWater && outFace.y >= 0.0
+                ? glassWaterLength(exitPos, outside, cell, limit, ray.waterOutward) : limit;
         }
     }
     return ray;

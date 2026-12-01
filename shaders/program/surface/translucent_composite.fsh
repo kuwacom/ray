@@ -14,7 +14,7 @@
  */
 // 反射のフォグは空中遠近ともやだけ (lib/sky/fog.glsl の reflectionFogTermsSky)
 #define REFLECTION_FOG_SKY_ONLY
-// 媒質の量は main の先頭で 1 回だけ求める (lib/sky/fog.glsl の FOG_MEDIUM_ONCE。呼ぶ所ごとに展開すると最適化が打ち切られる)
+// 媒質の量は水面の反射を描く画素だけで 1 回求める (lib/sky/fog.glsl の FOG_MEDIUM_ONCE)
 #define FOG_MEDIUM_ONCE
 // 透過先の照明は前のパスで屈折済み。最終合成の界面の鏡面・泡で点光源の光路まで解くと NVIDIA の最適化が打ち切られる
 #define WATER_LAMP_COMPOSITE_REUSE
@@ -43,6 +43,7 @@
 //@include "/lib/surface/water_shading.glsl"
 //@include "/lib/common/specular_sparkle.glsl"
 //@include "/lib/common/jitter.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/polarizer.glsl"
 //@include "/lib/common/pre_exposure.glsl"
@@ -220,7 +221,6 @@ const float GLASS_REFLECT_MATCH_REL = 0.02;
 #endif
 
 void main() {
-    fogMediumInit();
     ivec2 texel = ivec2(gl_FragCoord.xy);
     vec4 sceneIn = hdrFromStore(texelFetch(colortex0, texel, 0));
     vec3 scene = sceneIn.rgb;
@@ -228,37 +228,53 @@ void main() {
     outTranslucentAlpha = vec4(translucent.a, 0.0, 0.0, 0.0);
     float d0 = texelFetch(depthtex0, texel, 0).r;
     float d1 = texelFetch(depthtex1, texel, 0).r;
-    vec4 data = texelFetch(colortex5, texel, 0);
+    vec4 data;
     vec3 nT;
     vec2 lmT;
     int matT;
-    decodeTranslucentData(data, nT, lmT, matT);
-    int surfaceFlags = decodeId8(unpack2x8(data.a).y);
-    int tintIndex = translucentTintIndex(surfaceFlags);
-    float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
-
-    bool hasSurface = d0 < d1 && !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
-    bool armor = matT == MAT_METAL_ARMOR && d0 < d1 && !isHandDepth(d0);
+    bool hasSurface = false;
+    bool armor = false;
+    if (d0 < d1) {
+        data = texelFetch(colortex5, texel, 0);
+        decodeTranslucentData(data, nT, lmT, matT);
+        hasSurface = !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
+        armor = matT == MAT_METAL_ARMOR && !isHandDepth(d0);
+    }
     bool water = hasSurface && matT == MAT_WATER;
     vec3 surfView;
     vec3 surfPlayer;
     float dist;
     vec3 V;
+    float roughness;
+    int surfaceFlags;
     if (hasSurface || armor) {
         surfView = screenToView(vec3(texcoord, d0));
         surfPlayer = viewToPlayer(surfView);
         dist = length(surfPlayer);
         V = -surfPlayer / max(dist, 1e-4);
+        surfaceFlags = decodeId8(unpack2x8(data.a).y);
+        roughness = armor ? 1.0 - unpack2x8(data.a).y : translucentRoughness(matT, surfaceFlags);
     }
-    // 水の波の法線はかすめ角で視線の裏を向くことがあり、そのまま表裏を決めると画素ごとに反射が水の上下へ入れ替わる。水の表裏は面の向きで決める
-    vec3 faceRef = matT != MAT_WATER ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
+    int tintIndex;
+    vec3 N, faceRef;
+    bool backFace;
 #if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
-    bool glass = isGlassMaterial(matT);
-    int surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : glass ? BLOCK_GLASS : BLOCK_AIR;
-    glass = glass || isOpticalGlassBlock(surfaceId);
-    if (glass) faceRef = glassFaceAxis(nT);
+    bool glass = false;
+    int surfaceId;
 #endif
-    vec3 N = hasSurface && dot(faceRef, V) < 0.0 ? -nT : nT;
+    if (hasSurface) {
+        tintIndex = translucentTintIndex(surfaceFlags);
+        // 波の法線で表裏を決めると、かすめる角度で画素ごとに反射が水の上下へ入れ替わる
+        faceRef = !water ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
+#if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
+        glass = isGlassMaterial(matT);
+        surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : glass ? BLOCK_GLASS : BLOCK_AIR;
+        glass = glass || isOpticalGlassBlock(surfaceId);
+        if (glass) faceRef = glassFaceAxis(nT);
+#endif
+        backFace = dot(faceRef, V) < 0.0;
+        N = backFace ? -nT : nT;
+    }
     vec2 refrUv = texcoord;
     ivec2 backgroundTexel = texel;
     float backgroundDepth = d1;
@@ -267,11 +283,11 @@ void main() {
     GlassRefraction glassRay;
     float projectedInternal = 0.0;
     if (traceGlass) {
-        vec3 face = dot(faceRef, V) < 0.0 ? -faceRef : faceRef;
+        vec3 face = backFace ? -faceRef : faceRef;
         float behindDist = d1 < 1.0 ? length(screenToPlayer(vec3(texcoord, d1))) - dist : WATER_SKY_PATH;
         glassRay = glassRefraction(surfPlayer, -V, N, face, surfaceId, behindDist);
         bool tir = maxOf(glassRay.internalReflection) > 0.0;
-        if (tir || maxOf(glassRay.transmission) > 0.0) {
+        if ((tir || maxOf(glassRay.transmission) > 0.0) && (d1 < 1.0 || tir || glassRay.direction != -V)) {
             vec3 direction = playerToViewDir(glassRay.direction);
             vec3 exitView = surfView + playerToViewDir(glassRay.offset);
             float remaining = max(behindDist - glassRay.thickness, 0.0);
@@ -279,9 +295,10 @@ void main() {
             if (tir && direction.z > 0.0) remaining = min(remaining, max((-near - exitView.z) / direction.z, 0.0) * 0.5);
             vec3 travel = direction * remaining;
             vec3 skyDirection = direction;
-            if (glassRay.waterLength > 0.0 && glassRay.waterLength < remaining) {
-                // 水の区間を抜けた先は平行な界面の近似で元の向きに戻す
-                skyDirection = playerToViewDir(-V);
+            if (glassRay.waterOutward != vec3(0.0)) {
+                // 水槽の対岸と隣の壁では出る向きが違う。水面の側面と同じく、実際の境の軸で水から出す
+                vec3 dryDirection = refract(glassRay.direction, -glassRay.waterOutward, WATER_IOR);
+                if (dot(dryDirection, dryDirection) > 0.5) skyDirection = playerToViewDir(dryDirection);
                 travel = direction * glassRay.waterLength + skyDirection * (remaining - glassRay.waterLength);
             }
             vec3 target = d1 >= 1.0 && !tir ? skyDirection : exitView + travel;
@@ -317,7 +334,6 @@ void main() {
     // 不透明面とガラスの奥は同じ関数で鏡面を引く。呼び出しごとに展開されるため分岐の前で 1 回だけ呼ぶ (水は使わない)
     vec3 env = backgroundDepth < 1.0 && !water ? opaqueEnvSpecular(backgroundTexel, refrUv, backgroundDepth) : vec3(0.0);
     // 装備とガラスは同じ反射バッファを読む。背景と分ける前にまとめ、空の反射やバッファの補間を重複して展開しない
-    float roughness = armor ? 1.0 - unpack2x8(data.a).y : translucentRoughness(matT, surfaceFlags);
     vec3 surfaceEnv = vec3(0.0);
     if (armor || (hasSurface && matT != MAT_WATER)) {
         vec3 normal = dot(nT, V) < 0.0 ? -nT : nT;
@@ -344,6 +360,7 @@ void main() {
         return;
     }
 
+    float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
     float NoV = saturate(dot(N, V));
     vec3 floorPlayer = screenToPlayer(vec3(texcoord, d1));
     bool below = isEyeInWater == 1;
@@ -450,7 +467,7 @@ void main() {
             vec3 bend = N;
     #if GLASS_MATERIAL > 0
             // 厚みのない近似ではガラスの平行な面の光は直進し、面の傾きの分だけずれる
-            if (isGlassMaterial(matT)) bend -= dot(faceRef, V) < 0.0 ? -faceRef : faceRef;
+            if (isGlassMaterial(matT)) bend -= backFace ? -faceRef : faceRef;
     #endif
             vec2 offset = playerToViewDir(bend).xy * THICK_TRANSLUCENT_REFRACTION;
     #if GLASS_MATERIAL == 2 && GLASS_DETAIL_QUALITY == 0
@@ -464,7 +481,7 @@ void main() {
     #endif
         }
 #endif
-        vec4 behindRaw = hdrFromStore(textureLod(colortex0, refrUv, 0.0));
+        vec4 behindRaw = refrUv == texcoord ? sceneIn : hdrFromStore(textureLod(colortex0, refrUv, 0.0));
         behind = behindRaw.rgb;
         behindExcess = behindSparkle(behindRaw);
         if (backgroundDepth < 1.0) {
@@ -473,10 +490,22 @@ void main() {
         }
         vec3 behindPlayer = floorPlayer;
         vec3 backgroundDir = -V;
+#if CLOUDS >= 2 && defined HAS_SKY
+        bool cloudLayerBehind = backgroundDepth < 1.0 && isEyeInWater == 0 && cameraPosition.y > cloudLowestBase();
+#else
+        const bool cloudLayerBehind = false;
+#endif
+#ifdef CLOUD_INTERIOR_FOG
+        bool cloudFogBehind = isEyeInWater == 0 && frameData.skyParams[4].a > 0.0;
+#else
+        const bool cloudFogBehind = false;
+#endif
 #if GLASS_REFRACTION > 0
         if (traceGlass) {
-            behindPlayer = screenToPlayer(vec3(refrUv, backgroundDepth));
-            backgroundDir = normalize(behindPlayer);
+            if (refrUv != texcoord && (waterThroughGlass || cloudLayerBehind || cloudFogBehind)) {
+                behindPlayer = screenToPlayer(vec3(refrUv, backgroundDepth));
+                if (cloudLayerBehind || cloudFogBehind) backgroundDir = normalize(behindPlayer);
+            }
             pathLen = glassRay.waterLength;
             if (waterThroughGlass) {
                 if (backgroundDepth < 1.0) pathLen = min(pathLen, max(dot(behindPlayer - surfPlayer - glassRay.offset, glassRay.direction), 0.0));
@@ -487,7 +516,7 @@ void main() {
 #if CLOUDS >= 2 && defined HAS_SKY
         // ガラスの向こうの地形の手前の雲: fog_apply はガラスまでの分 (cloudFrontPart) だけを掛けるので、ガラスから地形までの残りをここで掛ける
         // (掛けないと、雲の中や雲の上から窓越しに見た地形が雲に霞まない)
-        if (backgroundDepth < 1.0 && isEyeInWater == 0 && cameraPosition.y > cloudLowestBase()) {
+        if (cloudLayerBehind) {
             vec4 clouds = getCloudLayer(backgroundTexel);
             vec4 back = cloudBackPart(clouds, cloudFrontPart(clouds, backgroundDir, dist, length(behindPlayer)));
             behind = behind * back.a + back.rgb;
@@ -496,7 +525,7 @@ void main() {
 #endif
 #ifdef CLOUD_INTERIOR_FOG
         // 雲の中の霧: ガラスの向こうの背景には、ガラスから奥の面 (空は無限遠) までの分を先に掛ける。ガラスまでの分は fog_apply が全体に掛ける
-        if (isEyeInWater == 0) {
+        if (cloudFogBehind) {
             vec4 backFog = cloudInteriorFog(backgroundDir, dist, backgroundDepth >= 1.0 ? CLOUD_RAY_FAR : length(behindPlayer));
             behind = behind * backFog.a + backFog.rgb;
             behindExcess *= backFog.a;
@@ -560,7 +589,10 @@ void main() {
         vec3 fallback = below ? vec3(0.0) : skyReflectionFallback(R, lmT.y, 0.0);
         // 空の映り込みにも描画距離までのフォグを掛ける (物の映り込みは composite / composite1 が当たりまでの距離で掛けた)
         vec3 fogT = vec3(1.0), fogS = vec3(0.0);
-        if (!below && isEyeInWater == 0) reflectionFogTermsSky(surfPlayer, R, dist, fogRenderDistance(), fogT, fogS);
+        if (isEyeInWater == 0) {
+            fogMediumInit();
+            reflectionFogTermsSky(surfPlayer, R, dist, fogRenderDistance(), fogT, fogS);
+        }
         fallback = fallback * fogT + fogS;
         if (rs.a > 0.0) {
 #if REFLECTIONS == 4
