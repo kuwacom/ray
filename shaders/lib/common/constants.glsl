@@ -3,6 +3,10 @@
 
 //@include "/lib/settings.glsl"
 
+// 半透明の屈折率 (合成のフレネルと、反射の像の倍率で共有)
+const float GLASS_IOR = 1.5;
+const float ICE_IOR = 1.31;
+
 const float PI = 3.14159265358979;
 const float TAU = 6.28318530717959;
 const float HALF_PI = 1.57079632679490;

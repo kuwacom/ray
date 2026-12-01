@@ -8,9 +8,11 @@
 #define SSBO_GLOBAL_LIGHTS_WRITE
 #define SSBO_LIGHT_BINS_WRITE
 #define SSBO_LIGHT_BINS_TILES
+#define SSBO_GLASS_ATLAS_WRITE
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/block_data.glsl"
+//@include "/lib/buffers/glass_atlas.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/light/light.glsl"
@@ -36,20 +38,26 @@
 #include "/lib/common/common.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/buffers/block_data.glsl"
+#include "/lib/buffers/glass_atlas.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
-#include "/lib/ids/reflector_ids.glsl"
+#include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/reflector_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/common/gbuffer.glsl"
+#include "/lib/surface/material.glsl"
+#include "/lib/surface/brdf.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
 #include "/lib/common/noise.glsl"
-#include "/lib/ids/entity_ids.glsl"
-#include "/lib/ids/material_ids.glsl"
-#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/images.glsl"
@@ -105,6 +113,9 @@ void main() {
         blockData.shapeFaces[i] = faces;
     }
     if (i < TINT_TABLE_SIZE) blockData.tints[i] = tintStatic(i);
+#if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1
+    if (i < 16) glassAtlas.candidate[i] = 0u;
+#endif
     for (int j = i; j < ALBEDO_TABLE_SIZE; j += 256) {
         uint albedo = blockAlbedoPacked(j);
         uint albedoUp = blockAlbedoTopPacked(j);

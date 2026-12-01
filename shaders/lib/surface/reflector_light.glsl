@@ -120,7 +120,11 @@ vec3 reflectorReflectance(int kind, int id, ivec3 cell, float cosI) {
     float f = fresnelSchlick(vec3(kind == REFLECTOR_KIND_ICE ? REFLECTOR_ICE_F0 : REFLECTOR_GLASS_F0), cosI).x;
     // 裏の面の反射は板を往復して色が付く
     vec4 t = getTint(getTintIndex(id));
+#if GLASS_MATERIAL > 0
+    vec3 tr = isOpticalGlassBlock(id) ? t.rgb : t.rgb * (1.0 - t.a);
+#else
     vec3 tr = t.rgb * (1.0 - t.a);
+#endif
     return f * (vec3(1.0) + tr * tr) * REFLECTOR_GLASS_STRENGTH;
 }
 

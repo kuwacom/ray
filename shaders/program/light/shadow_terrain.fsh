@@ -43,6 +43,9 @@
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
 #if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+    #include "/lib/common/gbuffer.glsl"
+    #include "/lib/surface/material.glsl"
+    #include "/lib/surface/brdf.glsl"
     #include "/lib/common/glass_transfer.glsl"
 #endif
 // END GENERATED includes
@@ -66,7 +69,7 @@ void main() {
     vec4 albedo = texture(gtexture, texcoord) * vec4(glcolor.rgb, 1.0);
 #endif
 #if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
-    bool glass = isGlassBlock(blockId) || isGlassPaneBlock(blockId);
+    bool glass = isOpticalGlassBlock(blockId);
 #endif
 #ifndef PROGRAM_SHADOW_SOLID
     // 不透明の段 (shadow_solid) はバニラもアルファを見ずに描くので抜かない。discard の無い本文は深度を早く書けて、後ろの面のフラグメントが走らない
@@ -93,8 +96,7 @@ void main() {
          */
 #if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
         // 視線では前方の層が散乱分を引くので、影に残す直達光からも同じ割合を引く
-        bool clearGlass = blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE;
-        float scatter = glass ? glassCoreScatter(clearGlass, albedo.a) : 0.0;
+        float scatter = glass ? glassCoreScatter(blockId) : 0.0;
         albedo = vec4(linearToSrgb(tintTransmittance * (1.0 - scatter)), 1.0);
 #else
         albedo = vec4(linearToSrgb(tintTransmittance), 1.0);

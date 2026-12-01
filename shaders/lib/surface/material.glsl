@@ -32,9 +32,6 @@ struct Material {
 const float MIN_ROUGHNESS = 0.002;
 // これより滑らかな面は鏡面反射として扱う (VNDF のノイズと時間蓄積のにじみを避ける)
 const float MIRROR_ROUGHNESS = 0.08;
-// 半透明の屈折率 (合成のフレネルと、反射の像の倍率で共有)
-const float GLASS_IOR = 1.5;
-const float ICE_IOR = 1.31;
 const float GLASS_TINT_STRENGTH = 0.65; // 透過色の濃さ (1 で tints 表そのまま)
 // 誘電体の F0 の下限 (水 0.02 より小さい実物質はほぼ無いので、0 指定のテクスチャもここに寄せる)
 const float MIN_DIELECTRIC_F0 = 0.02;

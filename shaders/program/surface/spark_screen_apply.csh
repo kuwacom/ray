@@ -126,6 +126,12 @@ vec3 sparkSurfaceTransmission(ivec2 texel, vec3 dir, float dist, float surfaceDi
     }
     vec3 T = vec3(1.0 - texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0).r);
     if (!isReflectiveTranslucent(mat)) return T;
+#if GLASS_MATERIAL > 0
+    if (tintIndex > 0 && isOpticalGlassBlock(BLOCK_WATER + tintIndex - 1)) {
+        // 合成側の透過率には、吸収・界面反射・枠の遮蔽がすでに含まれている
+        return texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0).gba;
+    }
+#endif
     float ior = mat == MAT_ICE ? ICE_IOR : GLASS_IOR;
     if (tintIndex > 0) {
         vec4 tint = getTint(tintIndex - 1);

@@ -9,6 +9,7 @@
 //@include "/lib/settings.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/constants.glsl"
+//@include "/lib/common/glass_transfer.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/buffers/block_data.glsl"
 //@include "/lib/ids/block_ids.glsl"
@@ -167,7 +168,7 @@ vec3 stainedGlassTransmittance(vec3 dye) {
 }
 
 // 半透明ブロックの透過色 (index = ブロック ID - 200)。rgb = 線形の透過率, a = 散乱で失う割合
-vec4 tintStatic(int i) {
+vec4 tintStaticBase(int i) {
     if (i >= 10 && i < 26) return vec4(stainedGlassTransmittance(dyeSrgb(i - 10)), 0.1);
     if (i >= 30 && i < 46) return vec4(stainedGlassTransmittance(dyeSrgb(i - 30)), 0.1);
     switch (i) {
@@ -180,6 +181,47 @@ vec4 tintStatic(int i) {
         case BLOCK_TINTED_GLASS - 200: return vec4(srgbToLinear(vec3(0.15, 0.12, 0.18)), 0.8);
     }
     return vec4(vec3(1.0), 0.0);
+}
+
+#if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 0
+vec3 stainedGlassSettingSrgb(int color) {
+    const vec3 palette[16] = vec3[16](
+        vec3(GLASS_DYE_WHITE_R, GLASS_DYE_WHITE_G, GLASS_DYE_WHITE_B),
+        vec3(GLASS_DYE_ORANGE_R, GLASS_DYE_ORANGE_G, GLASS_DYE_ORANGE_B),
+        vec3(GLASS_DYE_MAGENTA_R, GLASS_DYE_MAGENTA_G, GLASS_DYE_MAGENTA_B),
+        vec3(GLASS_DYE_LIGHT_BLUE_R, GLASS_DYE_LIGHT_BLUE_G, GLASS_DYE_LIGHT_BLUE_B),
+        vec3(GLASS_DYE_YELLOW_R, GLASS_DYE_YELLOW_G, GLASS_DYE_YELLOW_B),
+        vec3(GLASS_DYE_LIME_R, GLASS_DYE_LIME_G, GLASS_DYE_LIME_B),
+        vec3(GLASS_DYE_PINK_R, GLASS_DYE_PINK_G, GLASS_DYE_PINK_B),
+        vec3(GLASS_DYE_GRAY_R, GLASS_DYE_GRAY_G, GLASS_DYE_GRAY_B),
+        vec3(GLASS_DYE_LIGHT_GRAY_R, GLASS_DYE_LIGHT_GRAY_G, GLASS_DYE_LIGHT_GRAY_B),
+        vec3(GLASS_DYE_CYAN_R, GLASS_DYE_CYAN_G, GLASS_DYE_CYAN_B),
+        vec3(GLASS_DYE_PURPLE_R, GLASS_DYE_PURPLE_G, GLASS_DYE_PURPLE_B),
+        vec3(GLASS_DYE_BLUE_R, GLASS_DYE_BLUE_G, GLASS_DYE_BLUE_B),
+        vec3(GLASS_DYE_BROWN_R, GLASS_DYE_BROWN_G, GLASS_DYE_BROWN_B),
+        vec3(GLASS_DYE_GREEN_R, GLASS_DYE_GREEN_G, GLASS_DYE_GREEN_B),
+        vec3(GLASS_DYE_RED_R, GLASS_DYE_RED_G, GLASS_DYE_RED_B),
+        vec3(GLASS_DYE_BLACK_R, GLASS_DYE_BLACK_G, GLASS_DYE_BLACK_B)
+    );
+    return palette[color];
+}
+#endif
+
+vec4 tintStatic(int i) {
+    vec4 t = tintStaticBase(i);
+#if GLASS_MATERIAL > 0
+    int id = i + BLOCK_WATER;
+    int color = stainedGlassColorIndex(id);
+    if (color >= 0) {
+#if GLASS_STAINED_COLOR_SOURCE == 0
+        t.rgb = stainedGlassTransmittance(stainedGlassSettingSrgb(color));
+#endif
+        t.rgb = opticalGlassCellTint(t, GLASS_STAINED_DENSITY);
+    } else if (isOpticalGlassBlock(id)) {
+        t.rgb = opticalGlassCellTint(t, 1.0);
+    }
+#endif
+    return t;
 }
 
 #endif

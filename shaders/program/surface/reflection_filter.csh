@@ -75,6 +75,8 @@
 #include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/common/shadow_space.glsl"
+#include "/lib/surface/material.glsl"
+#include "/lib/surface/brdf.glsl"
 #include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
@@ -103,7 +105,6 @@
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/surface/reflection.glsl"
-#include "/lib/surface/material.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;

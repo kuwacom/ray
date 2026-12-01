@@ -84,19 +84,19 @@
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_space.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
+#include "/lib/ids/reflector_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
 #include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_refract.glsl"
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/surface/sun_shadow.glsl"
-#include "/lib/ids/light_ids.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
 #if GLASS_MATERIAL > 0
-    #include "/lib/ids/entity_ids.glsl"
-    #include "/lib/ids/reflector_ids.glsl"
-    #include "/lib/ids/id_decode.glsl"
     #include "/lib/buffers/block_data.glsl"
     #include "/lib/light/block_data.glsl"
     #include "/lib/light/voxel_read.glsl"
@@ -123,12 +123,9 @@
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/buffers/block_data.glsl"
-#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
-#include "/lib/ids/entity_ids.glsl"
-#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
@@ -243,7 +240,8 @@ void main() {
     // 水の波の法線はかすめ角で視線の裏を向くことがあり、そのまま表裏を決めると画素ごとに反射が水の上下へ入れ替わる。水の表裏は面の向きで決める
     vec3 faceRef = matT != MAT_WATER ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
 #if GLASS_MATERIAL > 0
-    bool glass = isGlassMaterial(matT);
+    int surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_AIR;
+    bool glass = isGlassMaterial(matT) || isOpticalGlassBlock(surfaceId);
     if (glass) faceRef = glassFaceAxis(nT);
 #endif
     vec3 N = dot(faceRef, V) < 0.0 ? -nT : nT;
@@ -470,7 +468,11 @@ void main() {
         }
     } else {
         // ガラス・氷・スライム等
+#if GLASS_MATERIAL > 0
+        float ior = glass ? glassOpticalIor(surfaceId) : GLASS_IOR;
+#else
         float ior = matT == MAT_ICE ? ICE_IOR : GLASS_IOR;
+#endif
         float F = fresnelDielectric(NoV, ior);
         vec2 refrUv = texcoord;
 #if WATER_REFRACTION >= 1
@@ -510,13 +512,12 @@ void main() {
         vec3 reflectionWeight = vec3(F);
         float glassF0 = GLASS_F0;
         if (glass) {
-            int surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
             int backId = int(sunAndBack.a);
             vec3 ti = glassCellTransmittance(surfaceId);
             if (backId != BLOCK_AIR) ti *= glassCellTransmittance(backId);
             // 吸収の距離は入射角ではなくガラス内の屈折角で伸びる
             vec3 slabTransmission;
-            glassSlabFresnel(F, glassAbsorption(ti, NoV, ior), reflectionWeight, slabTransmission);
+            glassSlabFresnel(F, glassAbsorption(ti, NoV, ior, glassThickness(surfaceId, faceRef.y)), reflectionWeight, slabTransmission);
             transmit *= slabTransmission;
             outTranslucentAlpha.gba = transmit;
             glassF0 = glassOpticalF0(ior);

@@ -182,13 +182,21 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
         if (id == BLOCK_WATER && skipWaterTint) return vec3(1.0);
 #endif
         if ((flags & TRACE_TINT) != 0u) {
+#if GLASS_MATERIAL > 0
+            if (tLeave <= tEnter) return vec3(1.0);
+            if (isOpticalGlassBlock(id)) {
+                // 光がかすめたセルや板の腕では、セル数ではなく実体の中を通った長さだけ吸収させる
+                float path = isGlassPaneBlock(id) ? glassPaneRayLength(cell, origin, rdInv, tEnter, tLeave) : tLeave - tEnter;
+                return pow(getTint(getTintIndex(id)).rgb, vec3(path));
+            }
+#endif
             // 辺や角に触れただけのセル、板の実体へ光が入らない区間では色付けしない
             if (tLeave <= tEnter || (isGlassPaneBlock(id) && !glassPaneRayEntry(cell, origin, rdInv, tEnter, tLeave, lightT))) return vec3(1.0);
             vec4 t = getTint(getTintIndex(id));
             vec3 cellT = voxelTintTransmittance(id, t.rgb * (1.0 - t.a));
             /*
              * 水はセルを通る長さで減衰させる。1 セル 1 回の透過率だと、光が横切るセルの数が変わる所 (水のブロックの
-             * 境目を受け面へ写した線) で明るさが 16% ずつ段になり、水の中の床や壁にブロックの境目の線が出る。ガラスは薄い板なので 1 回のまま
+              * 境目を受け面へ写した線) で明るさが 16% ずつ段になり、水の中の床や壁にブロックの境目の線が出る。従来のガラスは 1 回のまま
              */
             if (id == BLOCK_WATER) return pow(cellT, vec3(max(tLeave - tEnter, 0.0)));
             return cellT;
@@ -404,7 +412,11 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
 #else
             int tintId = id;
 #endif
+#if GLASS_MATERIAL > 0
+            bool receiverTint = firstCell && (tintId == BLOCK_WATER || (!lastCell && isOpticalGlassBlock(id)));
+#else
             bool receiverTint = firstCell && (tintId == BLOCK_WATER || (!lastCell && isGlassOrIceCube(id)));
+#endif
             bool testCell = interior || (testTint && (receiverTint || isGlassPaneBlock(id)));
             // 着色点のセルと途中のセルで部分形状の交差を共有し、反射の二次ヒットの影で二重に展開しない
 #ifdef TRACE_WATERLOGGED_TINT

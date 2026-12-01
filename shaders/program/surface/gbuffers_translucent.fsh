@@ -30,6 +30,7 @@
 //@include "/lib/surface/surface.glsl"
 #if defined GBUF_WATER && GLASS_MATERIAL > 0
     //@include "/lib/common/glass_transfer.glsl"
+    //@include "/lib/surface/glass_frame.glsl"
     //@include "/lib/surface/glass_optics.glsl"
 #endif
 //@include "/lib/sky/sky.glsl"
@@ -101,9 +102,11 @@
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
 #if defined GBUF_WATER && GLASS_MATERIAL > 0
+    #include "/lib/light/voxel_read.glsl"
+    #include "/lib/light/glass_pane.glsl"
+    #include "/lib/surface/glass_frame.glsl"
     #include "/lib/buffers/block_data.glsl"
     #include "/lib/light/block_data.glsl"
-    #include "/lib/light/voxel_read.glsl"
     #include "/lib/light/voxel_color.glsl"
     #include "/lib/light/voxel.glsl"
     #include "/lib/surface/glass_optics.glsl"
@@ -239,31 +242,6 @@ bool isBuriedGlassFace(int id, vec3 playerPos, vec3 normal) {
 #if GLASS_MATERIAL > 0
 const float GLASS_BACKGROUND_ALPHA = 0.3;
 
-#if GLASS_MATERIAL == 2 || defined GLASS_SMOOTH_FRAME
-const float GLASS_FRAME_WIDTH = 1.0 / 16.0;
-
-bool hasAdjacentGlassFace(ivec3 cell, ivec3 normal, int id) {
-    ivec3 front = cell + normal;
-    return isInVoxelVolume(cell) && isInVoxelVolume(front)
-        && fetchVoxelBlockId(cell) == id && fetchVoxelBlockId(front) == BLOCK_AIR;
-}
-
-bool hasOuterGlassFrame(vec3 q, ivec3 normal, int id) {
-    ivec3 cell = ivec3(floor(q));
-    vec3 local = fract(q);
-    ivec3 edge = (ivec3(greaterThanEqual(local, vec3(1.0 - GLASS_FRAME_WIDTH)))
-        - ivec3(lessThan(local, vec3(GLASS_FRAME_WIDTH)))) * (1 - abs(normal));
-    if (edge == ivec3(0)) return false;
-    int axis = normal.x != 0 ? 1 : 0;
-    ivec3 a = ivec3(0);
-    a[axis] = edge[axis];
-    ivec3 b = edge - a;
-    // 角は斜めのブロックも含めて面が揃わないと、凹んだ外周の枠が欠ける
-    if (a != ivec3(0) && !hasAdjacentGlassFace(cell + a, normal, id)) return true;
-    if (b != ivec3(0) && !hasAdjacentGlassFace(cell + b, normal, id)) return true;
-    return a != ivec3(0) && b != ivec3(0) && !hasAdjacentGlassFace(cell + edge, normal, id);
-}
-#endif
 #endif
 #endif
 
@@ -420,7 +398,7 @@ void main() {
     // バニラが異なる材質の接面を描いても、反射用の深度と法線には残さない
     if (isBuriedGlassFace(blockId, viewToPlayer(viewPos), normalPlayer)) discard;
 #if GLASS_MATERIAL > 0
-    bool glass = isGlassBlock(blockId) || isGlassPaneBlock(blockId);
+    bool glass = isOpticalGlassBlock(blockId);
     if (glass) albedo.a = tex.a; // バニラの頂点 AO でブロックごとの吸収に差を付けない
 #endif
 #endif
@@ -446,20 +424,33 @@ void main() {
     bool keepGlassFace = glass;
     bool scatterColoredGlass = false;
     if (glass) {
-        ivec3 glassAxis = ivec3(glassFaceAxis(normalPlayer));
-        vec3 glassInside = playerToVoxel(viewToPlayer(viewPos)) - vec3(glassAxis) * GLASS_FACE_INSET;
         bool clearGlass = blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE;
         bool frame = false;
-#if GLASS_MATERIAL == 2 || defined GLASS_SMOOTH_FRAME
-        if (albedo.a >= 0.01) frame = hasOuterGlassFrame(glassInside, glassAxis, blockId);
+        // true/false は旧設定の保存値。数値の選択肢だけ描画範囲を変える
+#if GLASS_SMOOTH_FRAME >= 2
+        if (clearGlass) {
+#else
+        if (clearGlass && (GLASS_MATERIAL == 2 || bool(GLASS_SMOOTH_FRAME)) && albedo.a >= 0.01) {
 #endif
+            vec3 player = viewToPlayer(viewPos);
+            vec3 surface = playerToVoxel(player);
+            frame = hasOuterGlassFrame(surface, glassFaceAxis(normalPlayer), blockId);
+    #if GLASS_SMOOTH_FRAME == 3
+            if (!frame) frame = hasFarGlassFrame(surface, normalize(player));
+    #endif
+    #if GLASS_SMOOTH_FRAME >= 2
+            if (frame) albedo = vec4(vec3(0.8), 0.55);
+    #endif
+        }
         if (!frame) {
-            albedo.a = glassCoreScatter(clearGlass, albedo.a);
+            albedo.a = glassCoreScatter(blockId);
             scatterColoredGlass = albedo.a > 0.0;
         }
         if (clearGlass && albedo.a < 0.01) {
             // 消した内側の枠も水側に譲らないと、元の枠の形に水槽の屈折が途切れる
-            ivec3 back = ivec3(floor(glassInside)) - glassAxis;
+            vec3 axis = glassFaceAxis(normalPlayer);
+            vec3 inside = playerToVoxel(viewToPlayer(viewPos)) - axis * GLASS_FACE_INSET;
+            ivec3 back = ivec3(floor(inside)) - ivec3(axis);
             if (isInVoxelVolume(back)) {
                 uint waterData = fetchVoxelBlockData(back);
                 keepGlassFace = !voxelIsWaterMedium(waterData, unpackVoxelBlockId(waterData));

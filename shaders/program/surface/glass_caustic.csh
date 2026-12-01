@@ -6,6 +6,7 @@
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/exposure.glsl"
+//@include "/lib/common/glass_transfer.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/light/glass_sprite.glsl"
@@ -35,20 +36,25 @@
 #include "/lib/common/color.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/exposure.glsl"
-#include "/lib/common/uniforms.glsl"
-#include "/lib/common/voxel_space.glsl"
-#include "/lib/common/samplers.glsl"
 #include "/lib/ids/block_ids.glsl"
-#include "/lib/light/glass_sprite.glsl"
-#include "/lib/common/shading_types.glsl"
-#include "/lib/common/transforms.glsl"
-#include "/lib/buffers/images.glsl"
-#include "/lib/buffers/block_data.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/common/samplers.glsl"
+#include "/lib/common/uniforms.glsl"
+#include "/lib/common/gbuffer.glsl"
+#include "/lib/surface/material.glsl"
+#include "/lib/surface/brdf.glsl"
+#include "/lib/common/glass_transfer.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/light/glass_sprite.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/buffers/block_data.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/settings/capabilities.glsl"
@@ -88,7 +94,6 @@
 #include "/lib/surface/caustic_footprint.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_refract.glsl"
-#include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"
@@ -97,15 +102,11 @@
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/caustic_source.glsl"
 #include "/lib/light/reflector_near.glsl"
-#include "/lib/common/encoding.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/glass_caustic.glsl"
 #include "/lib/surface/caustic_photons.glsl"
 #include "/lib/surface/glass_caustic_geometry.glsl"
 #include "/lib/surface/glass_tilt.glsl"
-#include "/lib/common/gbuffer.glsl"
-#include "/lib/surface/material.glsl"
-#include "/lib/surface/brdf.glsl"
 #include "/lib/surface/reflector_shape.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
@@ -187,9 +188,16 @@ bool glassBlockExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segment
     vec3 tDelta = 1.0 / max(abs(d), vec3(1e-7));
     vec3 edge = vec3(cell + max(stepDir, ivec3(0)));
     vec3 tMax = (edge - p) * vec3(stepDir) * tDelta;
+#if GLASS_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
+    int currentId = tint ? fetchVoxelBlockId(cell) : BLOCK_AIR;
+    float entryT = 0.0;
+#endif
     for (int i = 0; i < 3 * GLASS_CAUSTIC_RANGE; i++) {
         float t = minOf(tMax);
         if (t > maxPath) return false;
+#if GLASS_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
+        if (tint && t > entryT) segmentTint *= pow(floodCellTransmittance(currentId), vec3(t - entryT));
+#endif
         axis = t == tMax.x ? 0 : (t == tMax.y ? 1 : 2);
         ivec3 nextCell = cell;
         nextCell[axis] += stepDir[axis];
@@ -203,7 +211,12 @@ bool glassBlockExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segment
         tMax[axis] += tDelta[axis];
         cell = nextCell;
 #ifdef GLASS_CAUSTIC_LAMPS
+    #if GLASS_MATERIAL > 0
+        currentId = id;
+        entryT = t;
+    #else
         if (tint) segmentTint *= floodCellTransmittance(id);
+    #endif
 #endif
     }
     return false;
@@ -319,7 +332,9 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         discRadius = lightSourceSize(lamp) / lampNear;
         incident = lamp.colorSize.rgb * (lightOneSidedGate(lamp, p) * getExposure());
         if (maxOf(incident) <= 0.0) return;
+#if GLASS_MATERIAL == 0
         if (tint) segmentTint = floodCellTransmittance(id);
+#endif
     }
 #endif
     vec3 q, exitN;
@@ -346,7 +361,11 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         incident *= vis;
 #ifdef SHADOW_COLORED
         // 影マップは入射面 1 層の透過率を持つので、同じ色を差し引いて曲げた先へ移す
+    #if GLASS_MATERIAL > 0
+        incident *= (1.0 - glassCoreScatter(id)) * glassDirectTransmission(id, floodCellTransmittance(id), saturate(dot(N, -d)), glassThickness(id, N.y));
+    #else
         if (sprite > 0) incident *= min(applySaturation(floodCellTransmittance(id), SHADOW_COLORED_SATURATION), 1.0);
+    #endif
 #endif
     }
 #ifdef GLASS_CAUSTIC_LAMPS

@@ -1,6 +1,7 @@
 #ifndef LIGHT_GLASS_PANE_GLSL
 #define LIGHT_GLASS_PANE_GLSL
 
+//@include "/lib/settings.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/ids/id_decode.glsl"
@@ -81,6 +82,25 @@ GlassPaneRaySpan glassPaneRaySpan(vec3 ro, vec3 rdInv, vec2 x, vec2 z) {
     int axis = farT.x <= min(farT.y, farT.z) ? 0 : (farT.y <= farT.z ? 1 : 2);
     return GlassPaneRaySpan(maxOf(min(a, b)), farT[axis], axis);
 }
+
+#if GLASS_MATERIAL > 0
+void glassPaneRaySpans(ivec3 cell, vec3 ro, vec3 rdInv, out GlassPaneRaySpan alongX, out GlassPaneRaySpan alongZ) {
+    uint links = glassPaneLinks(cell);
+    vec3 local = ro - vec3(cell);
+    alongX = glassPaneRaySpan(local, rdInv, glassPaneBounds(links, 0), GLASS_PANE_CENTER);
+    alongZ = glassPaneRaySpan(local, rdInv, GLASS_PANE_CENTER, glassPaneBounds(links, 2));
+}
+
+float glassPaneRayLength(ivec3 cell, vec3 ro, vec3 rdInv, float t0, float t1) {
+    GlassPaneRaySpan a, b;
+    glassPaneRaySpans(cell, ro, rdInv, a, b);
+    vec2 starts = max(vec2(a.nearT, b.nearT), t0);
+    vec2 ends = min(vec2(a.farT, b.farT), t1);
+    vec2 lengths = max(ends - starts, 0.0);
+    // 2 本の腕が柱で重なる区間を二重に数えない
+    return lengths.x + lengths.y - max(minOf(ends) - maxOf(starts), 0.0);
+}
+#endif
 
 bool glassPaneRayEntry(ivec3 cell, vec3 origin, vec3 rdInv, float t0, float t1, float lightT) {
     // セルの外枠は DDA の区間で切ってあるので、板の幅だけでクリップする

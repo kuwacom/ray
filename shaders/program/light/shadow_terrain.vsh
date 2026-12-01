@@ -11,10 +11,12 @@
 // 窓の外の光源の表 (lib/light/far_lights.glsl)。古い Iris の shadow.gsh (shadow_fallback.gsh) も書くので、readonly を食い違わせない
 #define SSBO_LIGHT_BINS_WRITE
 #define GLASS_SPRITE_WRITE
+#define SSBO_GLASS_ATLAS_WRITE
 // 反射のテクスチャでは切り抜きの段も記録する。shadow_cutout と shadow_water は同じ本文のまま (本文が分かれるとリンクが 1 本増える)
 #define WATER_VOXEL_FACE_WRITE
 #define WATER_VOXEL_FACE_VERTEX
 //@include "/lib/common/common.glsl"
+//@include "/lib/buffers/glass_atlas.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/floodfill.glsl"
@@ -48,6 +50,7 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
+#include "/lib/buffers/glass_atlas.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"
@@ -81,11 +84,11 @@
 #include "/lib/buffers/surface_scratch.glsl"
 #include "/lib/surface/water_voxel_face.glsl"
 #if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
-    #include "/lib/common/glass_transfer.glsl"
     #include "/lib/common/encoding.glsl"
     #include "/lib/common/gbuffer.glsl"
     #include "/lib/surface/material.glsl"
     #include "/lib/surface/brdf.glsl"
+    #include "/lib/common/glass_transfer.glsl"
     #include "/lib/surface/glass_optics.glsl"
 #endif
 // END GENERATED includes
@@ -174,6 +177,26 @@ void main() {
 #endif
 #ifdef GLASS_CAUSTIC_SPRITE
         storeGlassSprite(blockId, texcoord, mc_midTexCoord, normalPlayer, at_midBlock.xyz);
+#endif
+#if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1
+        int glassColor = stainedGlassColorIndex(blockId);
+        if (glassColor >= 0 && (gl_VertexID & 3) == 0) {
+            bool pane = isGlassPaneBlock(blockId);
+            int axis = abs(normalPlayer.x) > 0.9 ? 0 : 2;
+            // 板の縁は別画像。広い縦面の UV を元のスプライト中央に戻す
+            bool paneSide = abs(normalPlayer[axis]) > 0.9 && abs(abs(at_midBlock[axis]) - 4.0) < 0.5;
+            if (!pane || paneSide) {
+                vec2 center = decodeTerrainMidUv(mc_midTexCoord);
+                vec2 atlas = vec2(textureSize(gtexture, 0));
+                if (pane) {
+                    float side = round(2.0 * abs(texcoord.y - center.y) * atlas.y);
+                    center.x = (floor(center.x * atlas.x / side) + 0.5) * side / atlas.x;
+                }
+                vec3 srgb = texelFetch(gtexture, ivec2(center * atlas), 0).rgb;
+                // ブロックと板で同じ色を使う。両方あればブロックを優先し、描画順には依存しない
+                atomicMax(glassAtlas.candidate[glassColor], packUnorm4x8(vec4(srgb, 0.0)) | (pane ? 0x01000000u : 0x02000000u));
+            }
+        }
 #endif
         // ボクセルは揺れ適用前のブロック中心で書く
         // 流れる水は水として書き、発光の欄 (水は光らないので空いている) に印を残す
@@ -301,15 +324,16 @@ void main() {
 #endif
 #ifdef SHADOW_COLORED
     // shadowtex0 の深度も透過色も、ガラスを出る面ではなく光が入る面に置く
-    bool dropGlassExit = glassNoL < 0.0 && (isGlassOrIceCube(blockId) || isGlassPaneBlock(blockId));
     #if GLASS_MATERIAL > 0
-    if (!dropGlassExit && (isGlassBlock(blockId) || isGlassPaneBlock(blockId))) {
+    bool glass = isOpticalGlassBlock(blockId);
+    bool dropGlassExit = glassNoL < 0.0 && glass;
+    if (!dropGlassExit && glass) {
         // 影マップの 1 層で板の両界面を数える。別の面で再び透過率を掛けない
         float cosine = saturate(glassNoL);
-        vec3 absorption = glassAbsorption(COLORED_SHADOW_TRANSMITTANCE(tintTransmittance), cosine, GLASS_IOR);
-        vec3 reflection;
-        glassSlabFresnel(fresnelDielectric(cosine, GLASS_IOR), absorption, reflection, tintTransmittance);
+        tintTransmittance = glassDirectTransmission(blockId, tintTransmittance, cosine, glassThickness(blockId, normalPlayer.y));
     }
+    #else
+    bool dropGlassExit = glassNoL < 0.0 && (isGlassOrIceCube(blockId) || isGlassPaneBlock(blockId));
     #endif
 #else
     const bool dropGlassExit = false;

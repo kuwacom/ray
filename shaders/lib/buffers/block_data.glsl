@@ -1,12 +1,14 @@
 /*
- * SSBO binding 1: ブロックデータ表 (setup.csh が起動時に 1 回だけ書く。以降は読み取り専用)
- * 確保: 98304 バイト (shaders.properties の bufferObject.1、反射体の凹凸と抜きの追加分を含む)
+ * SSBO binding 1: ブロックデータ表 (setup.csh が起動時に書く。テクスチャ色の透過率だけ begin.csh が更新する)
+ * 確保: 98304 バイト、ガラスのテクスチャ色を使う場合は末尾に 64 バイト追加 (shaders.properties の bufferObject.1)
  * 既定は readonly。書くプログラム (setup) は include の前に SSBO_BLOCK_DATA_WRITE を定義する
  */
 #ifndef BUFFERS_BLOCK_DATA_GLSL
 #define BUFFERS_BLOCK_DATA_GLSL
 
-#ifdef SSBO_BLOCK_DATA_WRITE
+//@include "/lib/settings.glsl"
+
+#if defined SSBO_BLOCK_DATA_WRITE || (defined SSBO_BLOCK_DATA_GLASS_WRITE && GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1)
     #define SSBO_BLOCK_DATA_ACCESS
 #else
     #define SSBO_BLOCK_DATA_ACCESS readonly
