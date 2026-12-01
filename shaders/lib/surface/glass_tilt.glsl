@@ -8,7 +8,6 @@
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/glass_sprite.glsl"
-//@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/surface/glass_optics.glsl"
 
@@ -76,28 +75,48 @@ bool glassContinues(ivec3 other, int id, vec3 N, bool pane, vec2 uv, vec3 U) {
     if (pane) {
         // 上下の隣では腕の長さが異なる場合がある。水平方向の同じ板同士は必ず接続する
         if (min(uv.x, 1.0 - uv.x) < 2.0 * GLASS_SURFACE_EDGE) return true;
-        int axis = abs(N.x) > 0.5 ? 0 : 2;
         float u = U.x + U.z < 0.0 ? 1.0 - uv.x : uv.x;
-        return glassPaneFaceContains(glassPaneFace(glassPaneLinks(other), axis, N[axis]), u);
+        // 腕ならその向きだけ、中央の柱なら面の正面に別の腕がないかだけ調べればよい
+        if (u < GLASS_PANE_CENTER.x || u > GLASS_PANE_CENTER.y) {
+            return glassPaneConnects(other + ivec3(abs(U)) * (u < 0.5 ? -1 : 1));
+        }
+        return !glassPaneConnects(other + ivec3(N));
     }
     ivec3 front = other + ivec3(N);
     if (!isInVoxelVolume(front)) return false;
     int frontId = fetchVoxelBlockId(front);
-    return frontId == BLOCK_AIR || (!isGlassOrIceCube(frontId) && !isVoxelOpaque(frontId));
+    return frontId == BLOCK_AIR || frontId == BLOCK_WATER;
 }
 
-float glassSeamDistance(ivec3 cell, int id, vec2 uv, bool pane, vec3 U, vec3 V) {
+const float GLASS_SEAM_BAND = 2.0 * GLASS_SURFACE_EDGE;
+
+struct GlassSeam {
+    vec2 center;
+    bvec3 connected;
+};
+
+GlassSeam glassSeamConnections(ivec3 cell, int id, vec2 uv, bool pane, vec3 U, vec3 V, vec2 reach) {
     vec2 edges = min(uv, 1.0 - uv);
-    const float band = 2.0 * GLASS_SURFACE_EDGE;
-    if (minOf(edges) >= band) return band;
+    bvec2 nearEdge = lessThan(edges - reach, vec2(GLASS_SEAM_BAND));
+    if (!any(nearEdge)) return GlassSeam(uv, bvec3(false));
     ivec3 du = ivec3(U) * (uv.x < 0.5 ? -1 : 1);
     ivec3 dv = ivec3(V) * (uv.y < 0.5 ? -1 : 1);
     vec3 N = cross(V, U);
-    bool u = edges.x < band && glassContinues(cell + du, id, N, pane, uv, U);
-    bool v = edges.y < band && glassContinues(cell + dv, id, N, pane, uv, U);
+    bool u = nearEdge.x && glassContinues(cell + du, id, N, pane, uv, U);
+    bool v = nearEdge.y && glassContinues(cell + dv, id, N, pane, uv, U);
+    bool corner = u && v && glassContinues(cell + du + dv, id, N, pane, uv, U);
+    return GlassSeam(uv, bvec3(u, v, corner));
+}
+
+float glassSeamDistance(GlassSeam seam, vec2 uv) {
+    vec2 edges = min(uv, 1.0 - uv);
+    // 足跡を測る近傍点では同じ辺の接続を使う。反対側まで飛んだ点に接続を持ち越さない
+    bvec2 sameSide = equal(lessThan(uv, vec2(0.5)), lessThan(seam.center, vec2(0.5)));
+    bool u = sameSide.x && seam.connected.x && edges.x < GLASS_SEAM_BAND;
+    bool v = sameSide.y && seam.connected.y && edges.y < GLASS_SEAM_BAND;
     // 斜めにだけ接するセルは同じ面の一部にしない
-    if (u && v && !glassContinues(cell + du + dv, id, N, pane, uv, U)) return band;
-    return min(u ? edges.x : band, v ? edges.y : band);
+    if (u && v && !seam.connected.z) return GLASS_SEAM_BAND;
+    return min(u ? edges.x : GLASS_SEAM_BAND, v ? edges.y : GLASS_SEAM_BAND);
 }
 
 vec2 glassRealTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, float seam, const int mode) {
@@ -112,7 +131,7 @@ vec2 glassRealTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, ve
     vec3 position = vec3(worldCell & 63) + 0.5 + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
     const float wobbleHeight = 0.0075;
     vec2 wobble = wobbleHeight * cos(dot(position, wave)) * vec2(dot(wave, U), dot(wave, V));
-    return wobble + smoothstep(GLASS_SURFACE_EDGE, 2.0 * GLASS_SURFACE_EDGE, seam) * detail;
+    return wobble + smoothstep(GLASS_SURFACE_EDGE, GLASS_SEAM_BAND, seam) * detail;
 }
 #endif
 
@@ -144,7 +163,7 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
 #endif
 #if GLASS_MATERIAL == 2
     int sprite = glassSpriteIndex(id);
-    float seam = glassSeamDistance(cell, id, uv, pane, U, V);
+    float seam = glassSeamDistance(glassSeamConnections(cell, id, uv, pane, U, V, vec2(0.0)), uv);
     if (detail >= 0.5 && seam > GLASS_SURFACE_EDGE && sprite <= GLASS_ICE_SPRITE) {
         vec2 spriteUv = pane ? glassPaneSpriteUv(uv, U.x + U.z < 0.0) : uv;
         frosted = glassSpriteFrost(sprite, spriteUv);
@@ -157,9 +176,8 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
 }
 #endif
 
-vec2 glassPhotonTilt(ivec3 cell, ivec3 worldCell, int id, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, const int mode) {
+vec2 glassPhotonTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, float seam, const int mode) {
 #if GLASS_MATERIAL == 2
-    float seam = glassSeamDistance(cell, id, uv, pane, U, V);
     return glassRealTilt(worldCell, face, uv, sprite, pane, U, V, seam, mode);
 #else
 #ifdef GLASS_CAUSTIC_SPRITE

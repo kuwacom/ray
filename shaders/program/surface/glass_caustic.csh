@@ -235,17 +235,23 @@ vec2 glassFaceUv(vec3 p, ivec3 cell, vec3 U, vec3 V) {
 }
 
 struct GlassPhotonFace {
-    ivec3 cell;
     ivec3 worldCell;
-    int id;
     int sprite;
     int face;
     vec3 U;
     vec3 V;
+#if GLASS_MATERIAL == 2
+    GlassSeam seam;
+#endif
 };
 
 vec3 glassFaceSlope(GlassPhotonFace f, vec2 uv, bool pane) {
-    vec2 tilt = glassPhotonTilt(f.cell, f.worldCell, f.id, f.face, uv, f.sprite, pane, f.U, f.V, GLASS_CAUSTIC_MODE);
+#if GLASS_MATERIAL == 2
+    float seam = glassSeamDistance(f.seam, uv);
+#else
+    const float seam = 0.0;
+#endif
+    vec2 tilt = glassPhotonTilt(f.worldCell, f.face, uv, f.sprite, pane, f.U, f.V, seam, GLASS_CAUSTIC_MODE);
     return tilt.x * f.U + tilt.y * f.V;
 }
 
@@ -405,11 +411,23 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     vec3 qu = causticOnPlane(pu, dU, exitAxis, q[exitAxis]);
     vec3 qv = causticOnPlane(pv, dV, exitAxis, q[exitAxis]);
     int entryFace = axis * 2 + (N[axis] < 0.0 ? 1 : 0);
-    GlassPhotonFace entry = GlassPhotonFace(cell, worldCell, id, sprite, entryFace, U, V);
-    GlassPhotonFace exit = GlassPhotonFace(exitCell, exitWorld, exitId, exitSprite, exitFace, exitU, exitV);
+    vec2 entryStep = vec2(du * span, du);
+    vec2 exitUvU = glassFaceUv(qu, exitCell, exitU, exitV);
+    vec2 exitUvV = glassFaceUv(qv, exitCell, exitU, exitV);
+#if GLASS_MATERIAL == 2
+    // 着地の足跡は同じ面で測るので、隣の光子ごとにボクセルの接続を引き直さない
+    vec2 exitReach = max(abs(exitUvU - exitUv), abs(exitUvV - exitUv));
+    GlassSeam entrySeam = glassSeamConnections(cell, id, uv, pane, U, V, entryStep);
+    GlassSeam exitSeam = glassSeamConnections(exitCell, exitId, exitUv, pane, exitU, exitV, exitReach);
+    GlassPhotonFace entry = GlassPhotonFace(worldCell, sprite, entryFace, U, V, entrySeam);
+    GlassPhotonFace exit = GlassPhotonFace(exitWorld, exitSprite, exitFace, exitU, exitV, exitSeam);
+#else
+    GlassPhotonFace entry = GlassPhotonFace(worldCell, sprite, entryFace, U, V);
+    GlassPhotonFace exit = GlassPhotonFace(exitWorld, exitSprite, exitFace, exitU, exitV);
+#endif
     vec3 r = glassBentDirection(d, pane, entry, uv, exit, exitUv);
-    vec3 ru = glassBentDirection(dU, pane, entry, uv + vec2(du * span, 0.0), exit, glassFaceUv(qu, exitCell, exitU, exitV));
-    vec3 rv = glassBentDirection(dV, pane, entry, uv + vec2(0.0, du), exit, glassFaceUv(qv, exitCell, exitU, exitV));
+    vec3 ru = glassBentDirection(dU, pane, entry, uv + vec2(entryStep.x, 0.0), exit, exitUvU);
+    vec3 rv = glassBentDirection(dV, pane, entry, uv + vec2(0.0, entryStep.y), exit, exitUvV);
 #if GLASS_CAUSTIC_MODE == 1
     if (r == d && ru == dU && rv == dV) return;
 #endif
