@@ -124,12 +124,17 @@ vec3 sparkSurfaceTransmission(ivec2 texel, vec3 dir, float dist, float surfaceDi
         // 屈折の奥の粒の位置は再探索しない。折り曲げない経路の水中区間だけ吸収させる
         return (1.0 - F) * (isEyeInWater == 1 ? vec3(1.0) : exp(-waterExtinction() * (dist - surfaceDist)));
     }
+#if GLASS_MATERIAL > 0
+    vec4 layer = texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0);
+    vec3 T = vec3(1.0 - layer.r);
+#else
     vec3 T = vec3(1.0 - texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0).r);
+#endif
     if (!isReflectiveTranslucent(mat)) return T;
 #if GLASS_MATERIAL > 0
     if (tintIndex > 0 && isOpticalGlassBlock(BLOCK_WATER + tintIndex - 1)) {
         // 合成側の透過率には、吸収・界面反射・枠の遮蔽がすでに含まれている
-        return texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0).gba;
+        return layer.gba;
     }
 #endif
     float ior = mat == MAT_ICE ? ICE_IOR : GLASS_IOR;

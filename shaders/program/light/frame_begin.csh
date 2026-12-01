@@ -54,22 +54,18 @@
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/common/color.glsl"
-#include "/lib/ids/block_ids.glsl"
-#include "/lib/ids/entity_ids.glsl"
-#include "/lib/ids/light_ids.glsl"
-#include "/lib/ids/material_ids.glsl"
-#include "/lib/ids/reflector_ids.glsl"
-#include "/lib/ids/id_decode.glsl"
-#include "/lib/common/encoding.glsl"
-#include "/lib/common/gbuffer.glsl"
-#include "/lib/surface/material.glsl"
-#include "/lib/surface/brdf.glsl"
 #include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/block_data.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/reflector_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
 #include "/lib/common/noise.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/images.glsl"
@@ -170,7 +166,7 @@ void main() {
         if (candidate != 0u) {
             int cube = getTintIndex(BLOCK_STAINED_GLASS) + int(i);
             int pane = getTintIndex(BLOCK_STAINED_GLASS_PANE) + int(i);
-            vec4 tint = vec4(stainedGlassTransmittance(unpackUnorm4x8(candidate).rgb), blockData.tints[cube].a);
+            vec4 tint = vec4(stainedGlassTransmittance(unpackUnorm4x8(candidate).rgb), -blockData.tints[cube].a);
             vec3 cellTint = opticalGlassCellTint(tint, GLASS_STAINED_DENSITY);
             blockData.tints[cube].rgb = cellTint;
             blockData.tints[pane].rgb = cellTint;

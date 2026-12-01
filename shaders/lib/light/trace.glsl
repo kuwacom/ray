@@ -182,17 +182,22 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
         if (id == BLOCK_WATER && skipWaterTint) return vec3(1.0);
 #endif
         if ((flags & TRACE_TINT) != 0u) {
-#if GLASS_MATERIAL > 0
+#if GLASS_MATERIAL > 0 && defined TRACE_GLASS_PATH_LENGTH
             if (tLeave <= tEnter) return vec3(1.0);
-            if (isOpticalGlassBlock(id)) {
+            vec4 t = getTint(getTintIndex(id));
+            if (t.a < 0.0) {
                 // 光がかすめたセルや板の腕では、セル数ではなく実体の中を通った長さだけ吸収させる
                 float path = isGlassPaneBlock(id) ? glassPaneRayLength(cell, origin, rdInv, tEnter, tLeave) : tLeave - tEnter;
-                return pow(getTint(getTintIndex(id)).rgb, vec3(path));
+                return pow(t.rgb, vec3(path));
             }
-#endif
+#else
             // 辺や角に触れただけのセル、板の実体へ光が入らない区間では色付けしない
             if (tLeave <= tEnter || (isGlassPaneBlock(id) && !glassPaneRayEntry(cell, origin, rdInv, tEnter, tLeave, lightT))) return vec3(1.0);
             vec4 t = getTint(getTintIndex(id));
+    #if GLASS_MATERIAL > 0
+            if (t.a < 0.0) return t.rgb;
+    #endif
+#endif
             vec3 cellT = voxelTintTransmittance(id, t.rgb * (1.0 - t.a));
             /*
              * 水はセルを通る長さで減衰させる。1 セル 1 回の透過率だと、光が横切るセルの数が変わる所 (水のブロックの
@@ -412,7 +417,7 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
 #else
             int tintId = id;
 #endif
-#if GLASS_MATERIAL > 0
+#if GLASS_MATERIAL > 0 && defined TRACE_GLASS_PATH_LENGTH
             bool receiverTint = firstCell && (tintId == BLOCK_WATER || (!lastCell && isOpticalGlassBlock(id)));
 #else
             bool receiverTint = firstCell && (tintId == BLOCK_WATER || (!lastCell && isGlassOrIceCube(id)));

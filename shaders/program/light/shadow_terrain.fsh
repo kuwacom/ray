@@ -43,9 +43,6 @@
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
 #if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
-    #include "/lib/common/gbuffer.glsl"
-    #include "/lib/surface/material.glsl"
-    #include "/lib/surface/brdf.glsl"
     #include "/lib/common/glass_transfer.glsl"
 #endif
 // END GENERATED includes
@@ -96,7 +93,8 @@ void main() {
          */
 #if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
         // 視線では前方の層が散乱分を引くので、影に残す直達光からも同じ割合を引く
-        float scatter = glass ? glassCoreScatter(blockId) : 0.0;
+        bool clearGlass = blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE;
+        float scatter = glass ? glassCoreScatter(clearGlass) : 0.0;
         albedo = vec4(linearToSrgb(tintTransmittance * (1.0 - scatter)), 1.0);
 #else
         albedo = vec4(linearToSrgb(tintTransmittance), 1.0);

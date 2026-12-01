@@ -84,11 +84,11 @@
 #include "/lib/buffers/surface_scratch.glsl"
 #include "/lib/surface/water_voxel_face.glsl"
 #if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+    #include "/lib/common/glass_transfer.glsl"
     #include "/lib/common/encoding.glsl"
     #include "/lib/common/gbuffer.glsl"
     #include "/lib/surface/material.glsl"
     #include "/lib/surface/brdf.glsl"
-    #include "/lib/common/glass_transfer.glsl"
     #include "/lib/surface/glass_optics.glsl"
 #endif
 // END GENERATED includes

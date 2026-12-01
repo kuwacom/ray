@@ -98,8 +98,6 @@
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_bins.glsl"
-#include "/lib/surface/material.glsl"
-#include "/lib/surface/brdf.glsl"
 #include "/lib/common/glass_transfer.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"

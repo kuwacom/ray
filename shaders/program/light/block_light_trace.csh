@@ -18,6 +18,7 @@
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_BLOCKLIGHT_RAW
 #define IMG_BLOCKLIGHT_AUX
+#define TRACE_GLASS_PATH_LENGTH
 #define WATER_LAMP_FOCUS_FIRST_LAYER 1
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/global_lights.glsl"
@@ -50,20 +51,18 @@
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/light_bins.glsl"
-#include "/lib/ids/block_ids.glsl"
-#include "/lib/ids/entity_ids.glsl"
-#include "/lib/ids/light_ids.glsl"
-#include "/lib/ids/material_ids.glsl"
-#include "/lib/ids/reflector_ids.glsl"
-#include "/lib/ids/id_decode.glsl"
-#include "/lib/surface/material.glsl"
-#include "/lib/surface/brdf.glsl"
 #include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/block_data.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/reflector_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
 #include "/lib/common/noise.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/images.glsl"

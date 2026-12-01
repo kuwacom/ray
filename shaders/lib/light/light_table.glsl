@@ -168,7 +168,11 @@ vec3 stainedGlassTransmittance(vec3 dye) {
 }
 
 // 半透明ブロックの透過色 (index = ブロック ID - 200)。rgb = 線形の透過率, a = 散乱で失う割合
+#if GLASS_MATERIAL > 0
 vec4 tintStaticBase(int i) {
+#else
+vec4 tintStatic(int i) {
+#endif
     if (i >= 10 && i < 26) return vec4(stainedGlassTransmittance(dyeSrgb(i - 10)), 0.1);
     if (i >= 30 && i < 46) return vec4(stainedGlassTransmittance(dyeSrgb(i - 30)), 0.1);
     switch (i) {
@@ -207,9 +211,16 @@ vec3 stainedGlassSettingSrgb(int color) {
 }
 #endif
 
+#if GLASS_MATERIAL > 0
+vec3 opticalGlassCellTint(vec4 tint, float density) {
+    vec3 base = min(applySaturation(tint.rgb * (1.0 - tint.a), LIGHT_TRANSLUCENT_TINT_SATURATION), 1.0);
+    base = COLORED_SHADOW_TRANSMITTANCE(base);
+    // 密度は透過率を混ぜず、Beer-Lambert の吸収係数だけに掛ける
+    return pow(max(base, vec3(EPS)), vec3(density));
+}
+
 vec4 tintStatic(int i) {
     vec4 t = tintStaticBase(i);
-#if GLASS_MATERIAL > 0
     int id = i + BLOCK_WATER;
     int color = stainedGlassColorIndex(id);
     if (color >= 0) {
@@ -219,9 +230,13 @@ vec4 tintStatic(int i) {
         t.rgb = opticalGlassCellTint(t, GLASS_STAINED_DENSITY);
     } else if (isOpticalGlassBlock(id)) {
         t.rgb = opticalGlassCellTint(t, 1.0);
+    } else {
+        return t;
     }
-#endif
+    // 負の a は既に散乱と彩度を含む 1 ブロックの透過率。レイのループ内で ID の範囲を判定し直さない
+    t.a = -t.a;
     return t;
 }
+#endif
 
 #endif

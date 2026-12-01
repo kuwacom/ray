@@ -84,19 +84,19 @@
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_space.glsl"
-#include "/lib/ids/entity_ids.glsl"
-#include "/lib/ids/light_ids.glsl"
-#include "/lib/ids/reflector_ids.glsl"
-#include "/lib/ids/id_decode.glsl"
 #include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_refract.glsl"
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/surface/sun_shadow.glsl"
+#include "/lib/ids/light_ids.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
 #if GLASS_MATERIAL > 0
+    #include "/lib/ids/entity_ids.glsl"
+    #include "/lib/ids/reflector_ids.glsl"
+    #include "/lib/ids/id_decode.glsl"
     #include "/lib/buffers/block_data.glsl"
     #include "/lib/light/block_data.glsl"
     #include "/lib/light/voxel_read.glsl"
@@ -123,9 +123,12 @@
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/buffers/block_data.glsl"
+#include "/lib/ids/reflector_ids.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
@@ -240,8 +243,9 @@ void main() {
     // 水の波の法線はかすめ角で視線の裏を向くことがあり、そのまま表裏を決めると画素ごとに反射が水の上下へ入れ替わる。水の表裏は面の向きで決める
     vec3 faceRef = matT != MAT_WATER ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
 #if GLASS_MATERIAL > 0
-    int surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_AIR;
-    bool glass = isGlassMaterial(matT) || isOpticalGlassBlock(surfaceId);
+    bool glass = isGlassMaterial(matT);
+    int surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : glass ? BLOCK_GLASS : BLOCK_AIR;
+    glass = glass || isOpticalGlassBlock(surfaceId);
     if (glass) faceRef = glassFaceAxis(nT);
 #endif
     vec3 N = dot(faceRef, V) < 0.0 ? -nT : nT;

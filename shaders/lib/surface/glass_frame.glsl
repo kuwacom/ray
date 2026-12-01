@@ -74,7 +74,7 @@ bool hasOuterGlassFrame(vec3 p, vec3 normal, int id) {
 }
 
 #if GLASS_SMOOTH_FRAME == 3
-bool hasFarGlassFrame(vec3 p, vec3 ray) {
+bool hasFarGlassFrame(vec3 p, vec3 ray, float maxDistance) {
     // 奥向きの面をローダーに描かせず、手前の面から同じ塊を出る点を求める
     const int maxFrameCells = 64;
     vec3 ro = p + ray * GLASS_FRAME_PROBE;
@@ -107,6 +107,7 @@ bool hasFarGlassFrame(vec3 p, vec3 ray) {
         } else if (id != BLOCK_GLASS) {
             return false;
         }
+        if (exitT + GLASS_FRAME_PROBE > maxDistance) return false;
         vec3 hit = ro + ray * exitT;
         ivec3 normal = ivec3(0);
         normal[axis] = stepDir[axis];

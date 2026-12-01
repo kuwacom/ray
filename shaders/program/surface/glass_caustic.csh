@@ -2,11 +2,11 @@
 #define SSBO_LIGHT_BINS_WRITE
 #define SSBO_LIGHT_BINS_TILES
 #define TRACE_VOXEL_RAY_VISIBILITY
+#define TRACE_GLASS_PATH_LENGTH
 #define GLASS_CAUSTIC_LAMP_WRITER
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/exposure.glsl"
-//@include "/lib/common/glass_transfer.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/light/glass_sprite.glsl"
@@ -20,6 +20,10 @@
 //@include "/lib/surface/glass_caustic_geometry.glsl"
 //@include "/lib/surface/glass_tilt.glsl"
 //@include "/lib/surface/reflector_light.glsl"
+#if GLASS_MATERIAL > 0
+    //@include "/lib/common/glass_transfer.glsl"
+    //@include "/lib/surface/glass_optics.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -36,25 +40,20 @@
 #include "/lib/common/color.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/exposure.glsl"
+#include "/lib/common/uniforms.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/common/samplers.glsl"
 #include "/lib/ids/block_ids.glsl"
+#include "/lib/light/glass_sprite.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/buffers/block_data.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
-#include "/lib/common/shading_types.glsl"
-#include "/lib/common/encoding.glsl"
-#include "/lib/common/samplers.glsl"
-#include "/lib/common/uniforms.glsl"
-#include "/lib/common/gbuffer.glsl"
-#include "/lib/surface/material.glsl"
-#include "/lib/surface/brdf.glsl"
-#include "/lib/common/glass_transfer.glsl"
-#include "/lib/common/voxel_space.glsl"
-#include "/lib/light/glass_sprite.glsl"
-#include "/lib/common/transforms.glsl"
-#include "/lib/buffers/images.glsl"
-#include "/lib/buffers/block_data.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/settings/capabilities.glsl"
@@ -94,6 +93,7 @@
 #include "/lib/surface/caustic_footprint.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_refract.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"
@@ -102,14 +102,21 @@
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/caustic_source.glsl"
 #include "/lib/light/reflector_near.glsl"
+#include "/lib/common/encoding.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/glass_caustic.glsl"
 #include "/lib/surface/caustic_photons.glsl"
 #include "/lib/surface/glass_caustic_geometry.glsl"
 #include "/lib/surface/glass_tilt.glsl"
+#include "/lib/common/gbuffer.glsl"
+#include "/lib/surface/material.glsl"
+#include "/lib/surface/brdf.glsl"
 #include "/lib/surface/reflector_shape.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
+#if GLASS_MATERIAL > 0
+    #include "/lib/surface/glass_optics.glsl"
+#endif
 // END GENERATED includes
 
 layout(local_size_x = 16, local_size_y = 16) in;
@@ -362,7 +369,8 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
 #ifdef SHADOW_COLORED
         // 影マップは入射面 1 層の透過率を持つので、同じ色を差し引いて曲げた先へ移す
     #if GLASS_MATERIAL > 0
-        incident *= (1.0 - glassCoreScatter(id)) * glassDirectTransmission(id, floodCellTransmittance(id), saturate(dot(N, -d)), glassThickness(id, N.y));
+        bool clearGlass = id == BLOCK_GLASS || id == BLOCK_GLASS_PANE;
+        incident *= (1.0 - glassCoreScatter(clearGlass)) * glassDirectTransmission(id, floodCellTransmittance(id), saturate(dot(N, -d)), glassThickness(id, N.y));
     #else
         if (sprite > 0) incident *= min(applySaturation(floodCellTransmittance(id), SHADOW_COLORED_SATURATION), 1.0);
     #endif

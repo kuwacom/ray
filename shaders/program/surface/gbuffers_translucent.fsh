@@ -241,6 +241,9 @@ bool isBuriedGlassFace(int id, vec3 playerPos, vec3 normal) {
 
 #if GLASS_MATERIAL > 0
 const float GLASS_BACKGROUND_ALPHA = 0.3;
+#if GLASS_SMOOTH_FRAME >= 2
+const vec4 GLASS_FRAME_COAT = vec4(0.8, 0.8, 0.8, 0.55);
+#endif
 
 #endif
 #endif
@@ -436,14 +439,19 @@ void main() {
             vec3 surface = playerToVoxel(player);
             frame = hasOuterGlassFrame(surface, glassFaceAxis(normalPlayer), blockId);
     #if GLASS_SMOOTH_FRAME == 3
-            if (!frame) frame = hasFarGlassFrame(surface, normalize(player));
+            if (!frame) {
+                float opaqueDepth = texelFetch(depthtex1, ivec2(gl_FragCoord.xy), 0).r;
+                vec2 uv = gl_FragCoord.xy / vec2(viewWidth, viewHeight);
+                float maxDistance = length(screenToView(vec3(uv, opaqueDepth))) - length(player);
+                frame = hasFarGlassFrame(surface, normalize(player), maxDistance);
+            }
     #endif
     #if GLASS_SMOOTH_FRAME >= 2
-            if (frame) albedo = vec4(vec3(0.8), 0.55);
+            if (frame) albedo = GLASS_FRAME_COAT;
     #endif
         }
         if (!frame) {
-            albedo.a = glassCoreScatter(blockId);
+            albedo.a = glassCoreScatter(clearGlass);
             scatterColoredGlass = albedo.a > 0.0;
         }
         if (clearGlass && albedo.a < 0.01) {
