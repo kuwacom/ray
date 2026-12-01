@@ -218,7 +218,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 
 | イメージ / サンプラー | フォーマット | サイズ | クリア | モジュール | 内容 |
 |---|---|---|---|---|---|
-| voxelBlockImg / voxelBlockSampler | R32UI | VOXEL_SIZE | 毎フレーム | light | bits 0-11 ブロック ID (0 空気, 1 未登録固体), 12-15 発光レベル (1 の発光 2 以上は GENERIC_LIGHT の光源), 16-31 面のテクスチャの色 (GI_BOUNCE_TEXTURE。bit 31 上向きの面、30-16 sRGB 5:5:5、0 は色なし。`lib/light/voxel_color.glsl`)。発光は 4 bit で切って読む (`unpackVoxelEmission`) |
+| voxelBlockImg / voxelBlockSampler | R32UI | VOXEL_SIZE | 毎フレーム | light | bits 0-11 ブロック ID (0 空気, 1 未登録固体), 12-15 発光レベル (1 の発光 2 以上は GENERIC_LIGHT の光源), 16-31 面のテクスチャの色 (GI_BOUNCE_TEXTURE。bit 31 上向きの面、30-16 sRGB 5:5:5、0 は色なし。`lib/light/voxel_color.glsl`)。発光は 4 bit で切って読む (`unpackVoxelEmission`)。方式 D の非発光地形 ID (100-999、水を除く) では bit 15 が水面の記録。空きセルの水 ID には従来どおり流れる水の印を持つ |
 | voxelEntityImg / voxelEntitySampler | R32UI | VOXEL_SIZE | 毎フレーム | light | bits 0-7 エンティティ占有 (2x2x2 サブセル), 8-15 自分の占有, 16-23 レイの距離 LOD の印 (VOXEL_RAY_LOD_MODE と GI_MODE 3 の空のレイの粗い区間、揃えたセルの texel だけ。`lib/light/voxel_lod.glsl`), 24-31 GI だけを遮る額縁の占有 |
 | voxelEmitImg / voxelEmitSampler | R32UI | VOXEL_SIZE | 毎フレーム | light | エンティティ光源キー `(level<<8)|lightIndex` を atomicMax |
 | floodImgA / B (floodSamplerA / B) | R11F_G11F_B10F | VOXEL_SIZE | 永続 | light | floodfill ピンポン (偶数フレームは A に書く) |
@@ -288,6 +288,8 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | 7 | ShutterAccumBuffer (`shutterAccum`) | `shutter.glsl` | 画面比 16 バイト/画素 (`16 true 1.0 1.0`、1080p で 33.2 MB。SHUTTER の時だけ確保) | `vec4 accum[]` (画素ごと、添字 y x int(viewWidth) + x。rgb = 溜めた平均の色 (露出前の線形、fp32)、a = colortex0.a の平均)。宣言は opt-in (`SSBO_SHUTTER_USE`) | `SHUTTER`: composite21 |
 | 8 | ShutterShownBuffer (`shutterShown`) / SurfaceLayersBuffer (`surfaceLayers`) | `shutter.glsl` / `surface_layers.glsl` | 画面比 8 バイト/画素 (SHUTTER かつ SHUTTER_MODE=1) + 4 バイト/画素 (RAY_BLOCK_REFLECTIONS>=2) + 4 バイト/画素 (FIREWORK_GLOW) | 露光完了画像、透明な窓の深度・軸法線・ライトマップ、火花の深度・発光 RGB の順。設定で無効な領域は詰める。Iris 1.7 と Oculus の `bufferObject` の添字は 8 まで (最新の Iris は 12 まで) | composite21 (露光)、prepare3 / gbuffers_terrain / gbuffers_water (窓)、gbuffers_particles_translucent / composite20_a (火花) |
 
+方式 D の影パスは同じ面の枠を使い、海草・コンブ・サンゴ・シーピクルスではセルあたり 1 枠に UV 矩形と色・スカイライト、ハーフ・階段では向きごとに 1 枠に面内の頂点位置と UV を記録する。部分形状でも完全に塞ぐ面は単位面の形式のまま保持する。追加した形式は単位面の読者が無視するので、既存の枠数・確保量・クリア範囲は同じ。
+
 
 SSBO 0 の `handReflection[2]` は `deferred_a` が手のアイテムの像の中心と光源 ID を置く。向きは `handReflectionBasis[2]` に先に組み立てる。`entityReflection` は `deferred` が登録できた近くの発光エンティティの重心と光源 ID を最大 24 個持ち、光源一覧と対応する印 (`entityReflectionBits`) を立てる。像に渡すのは印のある光源の鏡面だけ。`begin` が件数と印を消す。像の線形色と発光倍率は、それぞれ `handReflectionColor` と `entityReflectionColor` へ登録時に書き、反射レイの中で光源表を展開しない
 
@@ -331,8 +333,9 @@ struct LightInstance {
 | 10-19 | マテリアルのヒント付き固体 | 10 金属, 11 光沢石, 12 雪 |
 | 20-35 | 彩釉テラコッタ (質感・遮蔽は 11 と同じ。反射率の設定 `ALBEDO_TERRACOTTA_STRENGTH` を掛けるために分けたもの。テラコッタは画素ごとではなく、ボクセルの色の表の平均の色から決めた倍率をブロック全体に掛け、余りを彩度で足す (`applyPatternAlbedo`。平均の最大成分は反射率の設定が有効な時だけ表の a に入る)) | 色の順は 210-225 と同じ。11 のボクセルの色は分ける前と同じく、これらを含めた平均 |
 | 36-99 | 材質を分けた固体 | 黒曜石、氷塊・青氷、ネザライト、銅の格子・消灯した電球、反射光を出さない金床 |
-| 100-129 | 光を遮らない植物・小物 | 100 草花, 101/102 背の高い植物の下/上, 103 葉, 104 つる, 105 作物, 106 小物 (レール・ボタン・看板・開いたドア…), 107 クモの巣, 108 スイレンの葉, 109 サトウキビ, 110 水中植物 |
+| 100-129 | 光を遮らない植物・小物 | 100 草花, 101/102 背の高い植物の下/上, 103 葉, 104 つる, 105 作物, 106 小物 (レール・ボタン・看板・開いたドア…), 107 クモの巣, 108 スイレンの葉, 109 サトウキビ, 110 海草, 111 コンブ |
 | 130-178 | 染めた小物 (質感・遮蔽・揺れは 106 と同じ。反射率の設定 `ALBEDO_*_STRENGTH` を種類ごとに掛けるために分けたもの) | 130-145 カーペット, 146-161 旗・壁の旗, 162 火の付いていないロウソク, 163-178 火の付いていない色付きのロウソク (色の順は 210-225 と同じ)。106 のボクセルの色は分ける前と同じく、これらを含めた平均 |
+| 180-185 | 遮蔽しないサンゴの小面 | 180 十字のサンゴ、181 床のファン、182-185 壁のファン (北・東・南・西)。サンゴブロックは色の付いた固体のまま |
 | 200-299 | 半透明 (透過色 index = id - 200) | 200 水, 201 氷, 202 ガラス, 203 ガラス板, 204 スライム, 205 ハチミツ, 206 遮光ガラス, 207 流れる水 (level 1-7。頂点で 200 に戻し、ボクセルの発光の欄に印 `VOXEL_WATER_FLOWING` だけ残す), 210-225 色付きガラス, 230-245 色付きガラス板 |
 | 300-399 | 部分形状 (形状 index = id - 300) | 300/301 ハーフ下/上, 302-305 開いたドア・トラップドア (板の側 北・東・南・西), 307 背の低いブロック, 308/310-316 雪の層, 320-335 階段 (向き 4 x 外角 4 の形 x 下/上), 336-351 フェンス (閉じたフェンスゲートを含む) / 352-367 塀 / 368-383 鉄格子 (接続した向き 北 1 東 2 南 4 西 8 の和で 16 通り。柱 + 軸ごとの腕), 384-391 階段の内角 (下/上 x 欠けた象限), 392-395 閉じたドア (板の側) / 396-397 閉じたトラップドア (下/上)。形は 1 ブロックの 1/16 刻みの箱 4 個まで。面全体をふさぐ向きは floodfill が見る (shapeFaces) |
 | 400-432 | 染めたブロックエンティティ (地形の面が無く、`blockEntityId` でだけ来る。Iris 1.7 / Oculus もブロックエンティティの ID は block.properties から引く。反射率の設定 `ALBEDO_*_STRENGTH` を掛けるために分けたもの。G バッファ (gbuffers_block) と RSM に掛ける。RSM は shadow_entities.fsh、shadow_entities の無い Iris 1.7 / Oculus では shadow_terrain.vsh (PROGRAM_SHADOW_FALLBACK) がブロックエンティティの間だけ対象の ID を blockId に渡し shadow_terrain.fsh で掛ける。1.21.1 と 26.1.2 のモデルは面を持たない (particle だけ) ので地形・ボクセルには来ない) | 400-415 ベッド (`ALBEDO_WOOL_STRENGTH`), 416 シュルカーボックス, 417-432 色付きのシュルカーボックス (`ALBEDO_DYED_STRENGTH`)。色の順は 210-225 と同じ |

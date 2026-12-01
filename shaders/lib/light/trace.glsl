@@ -311,6 +311,10 @@ bool giEntityBlocksTo(vec3 hitPlayer) {
  * traceVisibilityNear は細かい窓のボクセルだけで辿る (窓の外の分岐を持たない。展開ごとに分岐の両側が付き、リンクが伸びるため。反射光が使う)
  * 画素ごとに決まる skipWaterTint を flags に混ぜると、エンティティなど無効な分岐まで展開される
  */
+#if RAY_WATER_SHAPE_FACES && !defined WATER_LAMP_REFLECTION_HIT_LITE
+// ボクセル反射の当たりは軽い照明に留め、二次レイの水の判定で NVIDIA の最適化の上限を越えないようにする
+#define TRACE_WATERLOGGED_TINT
+#endif
 vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd, bool skipWaterTint) {
     vec3 delta = toVoxel - fromVoxel;
     float len = length(delta);
@@ -380,7 +384,12 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
 #endif
         }
         float tLeave = min(minOf(tMax), len);
+#ifdef TRACE_WATERLOGGED_TINT
+        uint data = fetchVoxelBlockData(cell);
+        int id = unpackVoxelBlockId(data);
+#else
         int id = fetchVoxelBlockId(cell);
+#endif
         bool lastCell = cell == endCell;
         if (id != BLOCK_AIR) {
             // 界面はセルの中にあるので、光線が板を横切れば端点のセルでも透過率を見る
@@ -389,10 +398,21 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
             if (sealGlassEdge && interior && tLeave < len && tLeave - tEnter <= TRACE_GLASS_EDGE_EPS && isGlassOrIceCube(id)
                 && glassEdgeBlocks(cell, stepDir, entered, tMax, fromVoxel, dir, tEnter, tLeave)) return vec3(0.0);
 #endif
-            bool receiverTint = firstCell && (id == BLOCK_WATER || (!lastCell && isGlassOrIceCube(id)));
+#ifdef TRACE_WATERLOGGED_TINT
+            bool wet = testTint && voxelHasWaterSurface(data, id);
+            int tintId = wet ? BLOCK_WATER : id;
+#else
+            int tintId = id;
+#endif
+            bool receiverTint = firstCell && (tintId == BLOCK_WATER || (!lastCell && isGlassOrIceCube(id)));
             bool testCell = interior || (testTint && (receiverTint || isGlassPaneBlock(id)));
             // 着色点のセルと途中のセルで部分形状の交差を共有し、反射の二次ヒットの影で二重に展開しない
+#ifdef TRACE_WATERLOGGED_TINT
+            bool testShape = (flags & TRACE_SHAPES) != 0u && (interior || (firstCell && testStartShape)) && isShapeBlock(id);
+            if (testShape) {
+#else
             if ((flags & TRACE_SHAPES) != 0u && (interior || (firstCell && testStartShape)) && isShapeBlock(id)) {
+#endif
                 float tHit;
                 vec3 n;
 #ifdef TRACE_SHAPE_ANY_HIT
@@ -400,9 +420,15 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
 #else
                 if (shapeIntersect(id, fromVoxel - vec3(cell), rdInv, tEnter, tLeave, firstCell, tHit, n)) return vec3(0.0);
 #endif
+#ifdef TRACE_WATERLOGGED_TINT
+            }
+            // 水入りの形を通過したレイにも水の吸収を掛ける
+            if (testCell && (!testShape || wet)) {
+#else
             } else if (testCell) {
+#endif
                 // 光源から見れば逆順なので、着色点がガラスの中でも光が入る面がある。光源の入った立方体は含めない
-                transmit *= voxelCellTransmittance(id, cell, fromVoxel, rdInv, tEnter, tLeave, lastCell ? len : 1e9, flags, skipWaterTint);
+                transmit *= voxelCellTransmittance(tintId, cell, fromVoxel, rdInv, tEnter, tLeave, lastCell ? len : 1e9, flags, skipWaterTint);
             }
             if (testCell && !firstCell && maxOf(transmit) < TRACE_MIN_TRANSMITTANCE) return vec3(0.0);
         }

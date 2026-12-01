@@ -175,18 +175,42 @@ void main() {
 #endif
         vec3 midOffset = at_midBlock.xyz / 64.0;
         ivec3 terrainCell = playerToVoxelCell(playerPos + midOffset);
+    #if RAY_WATER_SHAPE_FACES
+        if (blockId == BLOCK_WATER) {
+            if (!waterloggedLight && (gl_VertexID & 3) == 0) voxelizeWaterQuad(terrainCell, int(emission + 0.5));
+        } else
+    #endif
         if (!waterloggedLight) voxelizeTerrainVertex(terrainCell, voxelBlockId, emission, texcoord, mc_midTexCoord,
-                                                     glcolor.rgb, normalPlayer.y > VOXEL_COLOR_UP_NORMAL_Y, renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT);
-    #if RAY_REFLECTION_VOXEL_TEXTURE > 0
+                                                      glcolor.rgb, normalPlayer.y > VOXEL_COLOR_UP_NORMAL_Y, renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT);
+    #if RAY_VOXEL_FACE_TABLE
+        bool opaqueStage = renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT;
+        #if RAY_REFLECTION_VOXEL_TEXTURE > 0
         // 反射には草ブロック・葉 (cutout の段) も映る
-        if (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT
-                || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED) {
-            storeWaterVoxelFace(terrainCell, midOffset, normalPlayer, texcoord, glcolor.rgb, skyLight);
+        bool unitFaceStage = opaqueStage;
+        #elif defined PROGRAM_SHADOW_SOLID || defined PROGRAM_SHADOW_FALLBACK
+        bool unitFaceStage = renderStage == MC_RENDER_STAGE_TERRAIN_SOLID;
+        #else
+        const bool unitFaceStage = false;
+        #endif
+        #if RAY_WATER_SHAPE_FACES
+        if (opaqueStage) {
+            int faceBase = waterVoxelFaceCellBase(terrainCell);
+            if (faceBase >= 0) {
+                if (hasWaterPlantFace(blockId)) {
+                    if ((gl_VertexID & 3) == 0) storeWaterPlantFace(faceBase, blockId, normalPlayer, texcoord,
+                        decodeTerrainMidUv(mc_midTexCoord), glcolor.rgb, skyLight, emission);
+                } else if ((!hasWaterShapeFace(blockId) || !storeWaterShapeFace(faceBase, blockId, midOffset, normalPlayer, texcoord,
+                            decodeTerrainMidUv(mc_midTexCoord), glcolor.rgb, skyLight)) && unitFaceStage) {
+                    storeWaterVoxelFace(faceBase, midOffset, normalPlayer, texcoord, glcolor.rgb, skyLight);
+                }
+            }
         }
-    #elif RAY_VOXEL_FACE_TABLE && (defined PROGRAM_SHADOW_SOLID || defined PROGRAM_SHADOW_FALLBACK)
-        if (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID) {
-            storeWaterVoxelFace(terrainCell, midOffset, normalPlayer, texcoord, glcolor.rgb, skyLight);
+        #else
+        if (unitFaceStage) {
+            int faceBase = waterVoxelFaceCellBase(terrainCell);
+            if (faceBase >= 0) storeWaterVoxelFace(faceBase, midOffset, normalPlayer, texcoord, glcolor.rgb, skyLight);
         }
+        #endif
     #endif
     #if VOXEL_FAR_RANGE > 0
         // 細かい窓の外のブロックだけ窓の外のボクセルへ書く (窓の中は細かい窓をそのまま読む)。四角形の 4 頂点は同じ値なので 1 頂点だけ

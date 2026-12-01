@@ -91,25 +91,40 @@ uint entitySubcellBit(vec3 voxelPos) {
  * cell: 頂点の位置 (揺れ適用前) に at_midBlock.xyz / 64 を足したブロック中心のセル
  * 下位 16 bit (ID と発光) は同じブロックの全頂点が同じ値を書く。上位 16 bit の面の色 (lib/light/voxel_color.glsl) は面ごとに違うので、
  * imageStore で書くと最後に描いた面がフレームごとに入れ替わってちらつく。不透明の段は imageAtomicMax で、上向きの面の色 (bit 15) を優先して
- * 面の描く順によらず同じ値にする。半透明の段 (水・ガラス) は従来どおり上書きする (水は不透明の後に描かれ、浸かったブロックのセルを水にする)
+ * 面の描く順によらず同じ値にする。半透明の段 (水・ガラス) は上書きするが、方式 D の水は先に描いた地形を残す
  * 呼ぶプログラムは IMG_VOXEL_BLOCK を定義する (lib/buffers/images.glsl)
  * vertexUv / midUv: 頂点の UV と面のスプライトの中心 (mc_midTexCoord)、tint: 頂点色 (草・葉・水のバイオームの色)、up: 上向きの面か
  */
 #ifdef IMG_VOXEL_BLOCK
+#if RAY_WATER_SHAPE_FACES
+void voxelizeWaterQuad(ivec3 cell, int emission) {
+    if (!isInVoxelVolume(cell)) return;
+    uint old = imageAtomicCompSwap(voxelBlockImg, cell, 0u, packVoxelBlock(BLOCK_WATER, emission));
+    // 水に浸かった地形の ID と色を残し、流体面があったことだけを別に印す
+    if (voxelCanMarkWaterlogged(unpackVoxelBlockId(old)) && (old & VOXEL_WATERLOGGED) == 0u) {
+        imageAtomicOr(voxelBlockImg, cell, VOXEL_WATERLOGGED);
+    }
+}
+#endif
+// Iris 1.11 + Sodium 0.9 の mid UV の読み直し (gbuffers_solid.vsh と同じ。範囲外の値は float のビット列 / 32768)
+const float VOXEL_MID_UV_FIXED_SCALE = 32768.0;
+vec2 decodeTerrainMidUv(vec2 midUv) {
+    if (any(greaterThan(midUv, vec2(2.0)))) return uintBitsToFloat(uvec2(midUv * VOXEL_MID_UV_FIXED_SCALE)) / VOXEL_MID_UV_FIXED_SCALE;
+    return midUv;
+}
+
 #ifdef GI_BOUNCE_TEXTURE
 // 面の平均の色を取る格子の 1 辺のタップ数。ミップが無い (ミップマップ 0) 時も 16 点の平均になる
 const int VOXEL_COLOR_TAPS = 4;
 // アルファの和がこれ未満の面 (ほぼ透明) は色を書かない
 const float VOXEL_COLOR_MIN_COVERAGE = 1e-3;
-// Iris 1.11 + Sodium 0.9 の mid UV の読み直し (gbuffers_solid.vsh と同じ。範囲外の値は float のビット列 / 32768)
-const float VOXEL_MID_UV_FIXED_SCALE = 32768.0;
 
 /*
  * 面のテクスチャの平均の色 (線形、アルファで重み付け)。色が取れなければ a = 0
  * 各タップは面を 4x4 に分けたマスの中心で、マスの大きさのミップを読む (16px のスプライトは lod 2 の 1 テクセル = 4x4 の平均)
  */
 vec4 sampleTerrainFaceAlbedo(vec2 vertexUv, vec2 midUv, vec3 tint) {
-    if (any(greaterThan(midUv, vec2(2.0)))) midUv = uintBitsToFloat(uvec2(midUv * VOXEL_MID_UV_FIXED_SCALE)) / VOXEL_MID_UV_FIXED_SCALE;
+    midUv = decodeTerrainMidUv(midUv);
     vec2 halfUv = abs(vertexUv - midUv);
     vec2 cellUv = halfUv * (2.0 / float(VOXEL_COLOR_TAPS));
     float lod = log2(max(maxOf(cellUv * vec2(atlasSize)), 1.0));

@@ -61,7 +61,7 @@ vec3 applyWaving(vec3 playerPos, int blockId, bool isTopVertex, float skyLight) 
         playerPos += windOffset(worldPos) * WAVE_AMP_TALL * (isTopVertex ? 2.0 : 1.0) * exposure;
     } else if (blockId == BLOCK_VINES) {
         playerPos += windOffset(worldPos) * WAVE_AMP_VINES * exposure;
-    } else if (blockId == BLOCK_UNDERWATER_PLANT) {
+    } else if (isSeagrassOrKelp(blockId)) {
         playerPos += currentOffset(worldPos) * WAVE_AMP_UNDERWATER;
     } else if (blockId == BLOCK_LILY_PAD) {
         playerPos.y += sin(frameTimeCounter * 1.4 + worldPos.x * 0.7 + worldPos.z * 0.9) * WAVE_AMP_LILY;

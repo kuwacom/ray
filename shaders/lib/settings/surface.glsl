@@ -214,7 +214,8 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
     #define RAY_REFLECTION_VOXEL_TEXTURE 0
 #endif
 // 近くの単位面の UV の表 (lib/surface/water_voxel_face.glsl) を作るか
-#define RAY_VOXEL_FACE_TABLE (RAY_REFLECTION_VOXEL_TEXTURE > 0 || (WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2))
+#define RAY_WATER_SHAPE_FACES (WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2)
+#define RAY_VOXEL_FACE_TABLE (RAY_REFLECTION_VOXEL_TEXTURE > 0 || RAY_WATER_SHAPE_FACES)
 #define SSR_STEPS 24 // [8 12 16 24 32 48 64]
 #define REFLECTION_FILTER_STRENGTH 2 // [0 1 2 3] 粗い反射の粒を近くの同じ面と混ぜてならす強さ。0=なし 1=弱 2=中 3=強
 #define SPECULAR_SUN_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 6.0 8.0] 昼の太陽の鏡面 (水面・ガラス・金属・水たまり) の明るさ。1 = 太陽の円盤の鏡像どおり
