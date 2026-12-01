@@ -169,6 +169,9 @@ const int noiseTextureResolution = 256;
 
 #if defined WATER_OFFSCREEN_GI && GI_MODE == 3 && WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
     #define RAY_WATER_OFFSCREEN_GI 1
+    #if WATER_OFFSCREEN_GI_QUALITY == 1
+        #define RAY_WATER_OFFSCREEN_GI_RESOLVE 1
+    #endif
 #endif
 
 #if defined GI_ENTITY_OCCLUSION && (defined LIGHT_ENTITY_OCCLUSION || defined LIGHT_PLAYER_OCCLUSION) && (GI_MODE > 0 || defined GI_RAY_SKY || (AO_MODE > 0 && defined REFLECTOR_LIGHT && defined REFLECTOR_BOUNCE && REFLECTOR_BOUNCES > 0))

@@ -88,6 +88,7 @@ BODIES: dict[str, str] = {
     "deferred10.csh": "surface/gi_raw.csh",
     "deferred10_a.csh": "surface/reflector_gi.csh",
     "deferred10_b.csh": "surface/offscreen_gi_update.csh",
+    "deferred14.csh": "surface/offscreen_gi_resolve.csh",
     "deferred11.fsh": "surface/gi_denoise.fsh",
     "deferred30.fsh": "surface/opaque_shading.fsh",
     "composite.csh": "surface/reflection_trace.csh",
@@ -183,6 +184,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     # GI の蓄積の後の空間フィルタ。2 段目 (GI_DENOISE 4) は同じ本体を倍の間隔で
     "deferred12": {"vsh": FULLSCREEN_VSH, "fsh": ("surface/gi_filter.fsh", ())},
     "deferred13": {"vsh": FULLSCREEN_VSH, "fsh": ("surface/gi_filter.fsh", ("GI_FILTER_WIDE",))},
+    "deferred14": ["csh"],
     "deferred20": fullscreen("fsh"),
     "deferred21": fullscreen("fsh"),
     "deferred30": fullscreen("fsh"),
@@ -280,6 +282,7 @@ DISABLED: list[Disable] = [
     # Iris は欠けた接尾辞で読み込みを止めるので、間接光が有効なら _a は空のパスを残す
     Disable(("deferred10_a",), f"#if (!defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)) && ({WATER_OFFSCREEN_GI_OFF})"),
     Disable(("deferred10_b",), f"#if {WATER_OFFSCREEN_GI_OFF}"),
+    Disable(("deferred14",), f"#if {WATER_OFFSCREEN_GI_OFF} || WATER_OFFSCREEN_GI_QUALITY != 1"),
     # lib/light/reflector_near.glsl の REFLECTOR_CAUSTIC と同じ条件 (properties からは internal.glsl の #undef が見えないので親の設定も書く)
     Disable(("deferred_c",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
             " || (REFLECTOR_GLASS_CAUSTIC_MODE == 0 && (REFLECTOR_PATTERN_MODE != 1 || (!defined REFLECTOR_GEM_PATTERN && !defined REFLECTOR_METAL_PATTERN)))"

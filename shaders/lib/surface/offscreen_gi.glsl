@@ -10,12 +10,15 @@
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/gi.glsl"
 
-#if defined RAY_WATER_OFFSCREEN_GI && (defined OFFSCREEN_GI_READ || defined OFFSCREEN_GI_UPDATE)
+#if defined RAY_WATER_OFFSCREEN_GI && (defined OFFSCREEN_GI_READ || defined OFFSCREEN_GI_UPDATE || defined OFFSCREEN_GI_RESOLVE)
 // 各バケツに表示用の照度 16 B、要求 4 B、更新中の照度 4 B。UV の表と CCD はこの領域に触らない
 const uint OFFSCREEN_GI_SLOTS = 4096u;
 const uint OFFSCREEN_GI_VALUES = uint(SURFACE_SCRATCH_VEC4_COUNT);
 const uint OFFSCREEN_GI_REQUESTS = OFFSCREEN_GI_VALUES + OFFSCREEN_GI_SLOTS;
 const uint OFFSCREEN_GI_PENDING = OFFSCREEN_GI_REQUESTS + OFFSCREEN_GI_SLOTS / 4u;
+#ifdef RAY_WATER_OFFSCREEN_GI_RESOLVE
+const uint OFFSCREEN_GI_ROWS = OFFSCREEN_GI_PENDING + OFFSCREEN_GI_SLOTS / 4u;
+#endif
 const uint OFFSCREEN_GI_FRAME_MASK = 0xFFFFFFu;
 const uint OFFSCREEN_GI_COORD_MASK = 0x3FFFFFFu;
 // 下位 4 bit は今の組の回数、次の 1 bit は表示側に最初の組が揃った印
@@ -73,6 +76,32 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
     bool yFace = abs(normal.y) > 0.5;
     uint face = xFace ? uint(normal.x > 0.0) : yFace ? 2u + uint(normal.y > 0.0) : 4u + uint(normal.z > 0.0);
     vec2 onFace = vec2(xFace ? local.z : local.x, yFace ? local.z : local.y);
+#ifdef RAY_WATER_OFFSCREEN_GI_RESOLVE
+    uvec2 key = offscreenGiKey(getCameraBlock() - VOXEL_HALF + cell);
+    uint slot = offscreenGiSlot(key, face);
+    uvec4 entry = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot];
+    uint age = offscreenGiAge(entry);
+    uint state = offscreenGiState(entry, key, face, age);
+    ivec2 phase = ivec2(frameCounter & 3, (frameCounter >> 2) & 3);
+    if ((state < OFFSCREEN_GI_BATCH || age >= OFFSCREEN_GI_REFRESH) && all(equal((texel + phase) & 3, ivec2(0)))) {
+        requestOffscreenGi(slot, cell, face, skyLm);
+    }
+    if (state == 0u) return vec4(0.0);
+
+    // フレーム内にまとめた 3x3 から 2 行を取れば、画素ごとに隣のキーを探さずに済む
+    ivec2 lo = ivec2(greaterThanEqual(onFace, vec2(0.0)));
+    uint rowIndex = OFFSCREEN_GI_ROWS + 3u * slot + uint(lo.y);
+    uvec4 bottom = waterVoxelFace.faces[rowIndex];
+    uvec4 top = waterVoxelFace.faces[rowIndex + 1u];
+    vec2 f = fract(onFace);
+    vec4 low = mix(unpackSnorm4x8(bottom[lo.x]), unpackSnorm4x8(bottom[lo.x + 1]), f.x);
+    vec4 high = mix(unpackSnorm4x8(top[lo.x]), unpackSnorm4x8(top[lo.x + 1]), f.x);
+    vec4 blended = mix(low, high, f.y);
+    float scale = uintBitsToFloat(bottom.w << 23u);
+    float center = saturate(float(state) / OFFSCREEN_GI_WARMUP);
+    float edge = giVoxelWeight(voxelToPlayer(hitVoxel + normal * 0.1));
+    return vec4(blended.rgb * (scale / blended.a), max(blended.a, center) * edge * skylight);
+#else
     ivec3 axisU = xFace ? ivec3(0, 0, 1) : ivec3(1, 0, 0);
     ivec3 axisV = yFace ? ivec3(0, 0, 1) : ivec3(0, 1, 0);
     ivec3 origin = getCameraBlock() - VOXEL_HALF;
@@ -110,14 +139,17 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
     // 隣の面が壁に隠れて値がない時は、当たり自身の面だけで最後まで置き換える
     float edge = giVoxelWeight(voxelToPlayer(hitVoxel + normal * 0.1));
     return vec4(sum / weight, max(weight, center) * edge * skylight);
+#endif
+}
+#endif
+
+#if defined OFFSCREEN_GI_UPDATE || defined OFFSCREEN_GI_RESOLVE
+ivec2 offscreenGiAxes(int axis) {
+    return axis == 0 ? ivec2(2, 1) : axis == 1 ? ivec2(0, 2) : ivec2(0, 1);
 }
 #endif
 
 #ifdef OFFSCREEN_GI_UPDATE
-ivec2 offscreenGiAxes(int axis) {
-    return axis == 0 ? ivec2(2, 1) : axis == 1 ? ivec2(0, 2) : ivec2(0, 1);
-}
-
 vec3 offscreenGiSkyDelta(vec3 normal, float skyLm, vec3 irradiance) {
     // shadeSecondaryHit の空を置き換え、レイが運ぶ分を SH と二重に数えない (surface_lights.glsl)
     vec3 sky = getSkyIrradiance(normal);
