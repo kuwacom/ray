@@ -132,9 +132,10 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 23b | composite_b.csh | sky | 反射光の光芒 (視線の上の 1 点、経路 1 つ、`program/sky/reflector_fog.csh`)。このフレームに composite1_a が書く VL の枠 (偶数フレームは colorimg12、奇数は fogHistoryImg の左上) に置き、composite1_a が時間蓄積の前に足す。fog_march と 1 本にするとリンクが伸びるので分けた | 深度, voxel, SSBO3, 影マップ | colorimg12 / fogHistoryImg (左上 1/VL_RES) | local 8², 1/VL_RES | VL かつ REFLECTOR_FOG / REFLECTOR_WATER_FOG |
 | 24 | composite1.csh | surface | 不透明・ガラスのフル解像度の鏡面 SSR (近い光源を映す水たまりの発光を補正)、水面・鏡面に映るビーコンの芯、ガラス・不透明の鏡面に映る花火の火花。屈折・影と同じシェーダーで展開すると最適化が打ち切られるため分ける。Iris は無効な接尾辞の先を読まないので、VL より前の接尾辞なしに置く | colortex0/2–5, depthtex0/1, SSBO0/5/8 | giRawImg (不透明面), blockLightAuxImg (ガラスと水面) | local 8², 画面 | 常時 (水面とブロックが両方空のみなら空の 1 グループ) |
 | 24a | composite1_a.csh | sky | VL / 高さフォグのレイマーチ (影マップ空間 + floodfill + 雲影)。反射光の光芒は composite_b の値を足す | 影マップ, flood, cloudShadow, colorimg12 / fogHistoryImg (composite_b) | colorimg12 (左上 1/VL_RES), fogHistoryImg | local 8², 1/VL_RES | VL |
-| 25 | composite1.vsh/fsh | surface | 水面の光線を辿る部分: 屈折先の色と水の中の経路長 (画面の歩き + ボクセルの屈折、側面の水の厚み)、水・ガラスの太陽の可視率 (PCSS + 雲影)、凪の水面のフル解像度の SSR。水の奥の半透明の層 (colortex14 の TEX_WATER_BEHIND) を屈折した位置から読み直して colortex4 を書き直す (他の画素は写すだけ)。合成と分けるのは、光線を辿る処理と影が合成のシェーダーに入ると、合成の重い経路でレジスタの数が決まってワープが減り、水の画素の全部の処理が遅くなるため | colortex0/2–5/14, depthtex0/1, voxel, 影マップ, blockLightAuxImg | colortex14 (水の屈折かガラスの鏡面), colortex4, blockLightRawImg (太陽の可視率), giRawImg (水面の鏡面) | 画面 | 常時 |
+| 25 | composite1.vsh/fsh | surface | 水面の光線を辿る部分: 屈折先の色と水の中の経路長 (画面、側面の水の厚み)、水・ガラスの太陽の可視率 (PCSS + 雲影)、凪の水面のフル解像度の SSR。水の奥の半透明の層 (colortex14 の TEX_WATER_BEHIND) を屈折した位置から読み直して colortex4 を書き直す (他の画素は写すだけ)。方式 D で画面の端・外を指した画素は屈折の枠に印を書き、光線を辿る処理を分ける | colortex0/2–5/14, depthtex0/1, voxel, 影マップ, blockLightAuxImg | colortex14 / 7 (水の屈折かガラスの鏡面), colortex4, blockLightRawImg (太陽の可視率), giRawImg (水面の鏡面) | 画面 | 常時 |
 | 26 | composite2_a.csh | surface | 何もしない compute。Iris が compute の後に出す glMemoryBarrier で、composite1 の fragment の imageStore を composite2 の sampler の読みより前に終わらせる | - | - | (1,1,1) | 常時 |
 | 26a | composite2_b.csh | surface | ガラスの透明な画素の映り込み。`gbuffers_terrain` / `gbuffers_water` は透明な画素の色と深度を捨てる前に反射専用の面を SSBO8 に記録する。実際に描いた面より手前の窓だけを辿るため、水の屈折と DoF が読む深度は変わらない。2×2 で窓の画素を最大 1 点選ぶ | SSBO8, depthtex0/1, colortex0, voxel | blockLightAuxImg (rgb P 倍、a 線形深度) | local 8², 0.5 | RAY_BLOCK_REFLECTIONS>=2 |
+| 26b | composite2_c.csh | surface | 印のある画素だけ屈折先をボクセルで辿って照らす。自分の三角形・奥の半透明の層・外れた場合の画面への戻りも同じ画素で解決する | colortex0/4/5/7/14, depthtex0/1, voxel, SSBO4/6, 影マップ | colortex7 (屈折先、rgb P 倍、a 経路長), colortex4 (奥の半透明), blockLightRawImg (白飛び分) | local 8², 1.0 | 水の屈折 ON、方式 D |
 | 27 | composite2.vsh/fsh | surface | 半透明合成 (水中吸収・反射・太陽の鏡面・泡、ガラスの透過) | colortex0/4/5/14, blockLightRaw/giRaw (水), reflectionImg | colortex0, colortex14 (r = 半透明の不透明度、composite19 のビーコンの光線が読む) | 画面 | 常時 |
 | 28 | composite12.vsh/fsh | sky | 画面空間の光芒 1/3: 空のマスク (深度 x 雲の透過率 x 光源からの角度) をタップごとに求め、光源へ向かう最短のスパンでぼかす | depthtex2, colortex11 | colortex4 (左上) | 画面 (1/GODRAYS_RES、\scale.*\) | GODRAYS, world0 |
 | 29 | composite13.vsh/fsh | sky | 同 2/3: 中のスパン | colortex4 | colortex4 | 同上 | 同上 |
@@ -177,7 +178,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 4 | RGBA16F | 半透明の色 (乗算済みアルファ, 既定ブレンドで自然にそうなる)。composite2 の後は sky: 画面空間の光芒 (r、左上 1/GODRAYS_RES を `scale.composite12`〜`14` の viewport で使う)。composite12 -> 13 -> 14 でピンポンして読み書きし、composite19 が足す (読みは低解像度の範囲の端に clamp) | surface, sky(雨), sky | surface (composite2), sky | 毎フレーム |
 | 5 | RGBA16 | 半透明のデータ: rg 法線, b ライトマップ, a マテリアル ID + 予備 8bit (ガラスの透過色の index、0x80 は DoF・TAA・空中のフォグで奥の深度を使う透過部分の印。テクスチャモードでは色付きガラスの DoF のみ。金属の防具は滑らかさ) | surface | surface, sky, post | 毎フレーム |
 | 6 | RGBA16F | light: ブロックライト直接光 (拡散照度, デノイズ済み) | light (deferred2) | surface (light の関数経由) | 毎フレーム |
-| 7 | RGBA16F | light: ブロックライト履歴 | light | light | 永続 |
+| 7 | RGBA16F | light: ブロックライト履歴。方式 D のとき、履歴の反対側に composite1 が水の屈折先とガラスの鏡面を置く。composite2 後に履歴の側へ切り替える | light, surface | light, surface | 履歴のみ永続 |
 | 8 | RGBA16F | post: 鏡面の白飛び分の履歴 (rgb = 露出前の線形, a 予備)。SPECULAR_SPARKLE の時だけ composite20 が読み書きし、final がミップで読んで点像の芯と裾を作る (LENS_POINT_SPREAD_STRENGTH) | post | post | 永続 |
 | 9 | RGBA16F | surface: rgb 間接光照度 (P 倍), a AO。deferred11 の出力 (GI_DENOISE 3 以上は deferred12 / 13 が均して書き直したもの) が次のフレームの GI の履歴を兼ねる | surface (deferred11 / 12 / 13) | surface, post(debug) | 永続 |
 | 10 | RGBA16F | surface: GI 履歴の付属。r = 履歴の長さ (フレーム、0 = 無効), g = 視線距離 (再投影の遮蔽判定), b / a = 速い履歴の輝度の平均・標準偏差 (P 倍。変化の検出、deferred12 の明るさの許容、deferred10 の GI_EXTRA_RAYS の選び方。分散のままだと暗所で fp16 の 0 に潰れた)。GI_DENOISE >= 1 の時だけ | surface (deferred11) | surface | 永続 |
@@ -200,9 +201,9 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_GI_AUX | colortex10 | deferred11 (永続) -> deferred10 (前フレームの値、GI_EXTRA_RAYS) / deferred12 / 13 |
 | TEX_SPARKLE_HIST | colortex8 | composite20 (永続) -> final |
 | TEX_CLOUD_LOW | colortex14 | deferred20 -> deferred21 |
-| TEX_WATER_BEHIND | colortex14 | deferred30 -> composite1 |
-| TEX_WATER_REFR | colortex14 | composite1 -> composite2 |
-| TEX_GLASS_MIRROR | colortex14 | composite1 -> composite2 (水の屈折と排他。ガラスの鏡面 SSR、P 倍) |
+| TEX_WATER_BEHIND | colortex14 | deferred30 -> composite2_c (方式 D 以外は composite1 まで) |
+| TEX_WATER_REFR / TEX_GLASS_MIRROR | colortex14 | composite1 -> composite2 (方式 D 以外) |
+| TEX_WATER_REFR_SPLIT / STORE_WATER_REFR | colortex7 | composite1 -> composite2 (方式 D。履歴の反対側。水の屈折とガラスの鏡面 SSR は画素ごとに排他。P 倍) |
 | TEX_TRANSLUCENT_ALPHA | colortex14 | composite2 -> composite20_a |
 | TEX_BLOOM | colortex14 | composite23 -> final |
 | TEX_GI_RAW / STORE_GI_RAW | giRawImg | deferred10 -> deferred11 |

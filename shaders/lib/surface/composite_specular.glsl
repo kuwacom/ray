@@ -27,9 +27,6 @@
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/surface_lights.glsl"
 
-// 全画面クアッド (program/common/fullscreen.vsh) の UV。composite1 / composite2 のような全画面の fragment パスだけが include する
-in vec2 texcoord;
-
 vec3 blendReflectionAt(ivec2 texel, float dist, vec3 normal, vec3 fallback) {
 #if RAY_BLOCK_REFLECTIONS > 0
     vec4 r = sampleReflection(texel, dist, normal);
@@ -49,11 +46,11 @@ const float GI_ROUGH_SKY_FULL = 0.8;
 #endif
 
 // 不透明面の環境光の鏡面
-vec3 opaqueEnvSpecular(ivec2 texel, float depth) {
+vec3 opaqueEnvSpecular(ivec2 texel, vec2 uv, float depth) {
     GBufferData g = readGBuffer(texel);
     Material m = decodeMaterial(g);
     bool hand = isHandDepth(depth);
-    vec3 playerPos = screenToPlayer(vec3(texcoord, fixHandDepth(depth)));
+    vec3 playerPos = screenToPlayer(vec3(uv, fixHandDepth(depth)));
     float dist = length(playerPos);
     vec3 V = -playerPos / max(dist, 1e-4);
     float NoV = max(dot(g.normal, V), 1e-3);

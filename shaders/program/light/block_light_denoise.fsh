@@ -83,6 +83,7 @@
 #include "/lib/light/water_lamp.glsl"
 #include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
+#include "/lib/buffers/slots.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
 #include "/lib/common/jitter.glsl"
@@ -90,7 +91,6 @@
 #include "/lib/common/look_presets.glsl"
 #include "/lib/post/tonemap.glsl"
 #include "/lib/post/post.glsl"
-#include "/lib/buffers/slots.glsl"
 // END GENERATED includes
 
 in vec2 texcoord;
@@ -273,7 +273,7 @@ void main() {
         for (int i = 0; i < 4; i++) {
             ivec2 o = ivec2(i & 1, i >> 1);
             ivec2 p = clamp(p0 + o, ivec2(0), ivec2(viewSize()) - 1);
-            vec4 h = texelFetch(colortex7, p, 0);
+            vec4 h = texelFetch(TEX_BLOCKLIGHT_HIST, p, 0);
             vec2 bw = mix(1.0 - f, f, vec2(o));
             float w = bw.x * bw.y * (abs(h.a - expected) < tol ? 1.0 : 0.0);
             hist += h.rgb * w;

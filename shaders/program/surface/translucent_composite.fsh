@@ -172,9 +172,18 @@
 // END GENERATED includes
 
 /* RENDERTARGETS: 0,14 */
+in vec2 texcoord;
 layout(location = 0) out vec4 outColor;
 // r = 半透明の不透明度 (ビーコン)、gba = ガラスの透過率 (奥のフォグの内散乱)。colortex4 は composite2 の後に光芒が使う
 layout(location = 1) out vec4 outTranslucentAlpha;
+
+vec4 readWaterRefraction(ivec2 texel) {
+#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+    return hdrFromStore(texelFetch(TEX_WATER_REFR_SPLIT, texel, 0));
+#else
+    return hdrFromStore(texelFetch(TEX_WATER_REFR, texel, 0));
+#endif
+}
 
 const float GLASS_F0 = 0.04;
 const float THICK_TRANSLUCENT_REFRACTION = 0.02; // 氷・スライムの屈折の UV オフセット
@@ -202,7 +211,7 @@ void main() {
     bool hasSurface = d0 < d1 && !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
     bool armor = matT == MAT_METAL_ARMOR && d0 < d1 && !isHandDepth(d0);
     // 半透明の面が無い画素とガラスの奥で同じ texel / d1 を使う。関数は inline 展開されるので、分岐の前で 1 回だけ呼ぶ (水は使わない)
-    vec3 env = d1 < 1.0 && !(hasSurface && matT == MAT_WATER) ? opaqueEnvSpecular(texel, d1) : vec3(0.0);
+    vec3 env = d1 < 1.0 && !(hasSurface && matT == MAT_WATER) ? opaqueEnvSpecular(texel, texcoord, d1) : vec3(0.0);
     vec3 surfView;
     vec3 surfPlayer;
     float dist;
@@ -333,7 +342,7 @@ void main() {
         float behindExcess = 0.0;
         float pathLen = WATER_SKY_PATH;
         if (F < 1.0) {
-            vec4 refr = hdrFromStore(texelFetch(TEX_WATER_REFR, texel, 0));
+            vec4 refr = readWaterRefraction(texel);
             behind = refr.rgb;
             pathLen = refr.a;
             behindExcess = texelFetch(TEX_WATER_SUNVIS, texel, 0).a;
@@ -539,7 +548,7 @@ void main() {
         vec3 refl = surfaceEnv;
 #if RAY_BLOCK_REFLECTIONS > 0
         if (roughness < MIRROR_ROUGHNESS) {
-            vec4 mirror = hdrFromStore(texelFetch(TEX_GLASS_MIRROR, texel, 0));
+            vec4 mirror = readWaterRefraction(texel);
             refl = refl * (1.0 - mirror.a) + mirror.rgb;
         }
 #endif

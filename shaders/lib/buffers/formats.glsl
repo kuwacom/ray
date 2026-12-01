@@ -10,7 +10,7 @@ const int colortex3Format  = RGBA16;  // G: PBR + AO          | gbuffers (不透
 const int colortex4Format  = RGBA16F; // 半透明の色 (乗算済み) | gbuffers (半透明) -> composite2。後に B: 画面空間の光芒 (左上 1/GODRAYS_RES、.r) | composite12 -> 13 -> 14 -> composite19
 const int colortex5Format  = RGBA16;  // 半透明のデータ       | gbuffers (半透明) -> composite*
 const int colortex6Format  = RGBA16F; // A: ブロックライト    | deferred2 -> deferred30 / composite*
-const int colortex7Format  = RGBA16F; // A: ブロックライト履歴 | deferred2 (永続)
+const int colortex7Format  = RGBA16F; // A: ブロックライト履歴 | deferred2 (永続)。方式 D の屈折先・ガラスの SSR は反対側 | composite1 -> composite2
 const int colortex8Format  = RGBA16F; // D: 鏡面の白飛び分の履歴 | composite20 (永続, SPECULAR_SPARKLE) -> final (ミップ)
 const int colortex9Format  = RGBA16F; // C: GI / AO (出力と履歴) | deferred11 (永続) -> deferred30 / composite*
 const int colortex10Format = RGBA16F; // C: GI 履歴の付属 (長さ, 視線距離, 速い履歴の輝度の平均・分散) | deferred11 (永続, GI_DENOISE >= 1)
