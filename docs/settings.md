@@ -237,6 +237,8 @@
 | POM_SHADOW | ON | ON / OFF |
 | SSS | ON | ON / OFF |
 | SSS_STRENGTH | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0 |
+| ENTITY_SSS | ON | ON / OFF |
+| ENTITY_SSS_STRENGTH | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0 |
 | WAVING_PLANTS | ON | ON / OFF |
 | WAVING_LEAVES | ON | ON / OFF |
 | RAIN_PUDDLES | ON | ON / OFF |

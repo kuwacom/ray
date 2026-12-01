@@ -32,6 +32,7 @@ const int MAT_BLOCK_ENTITY = 24;
 const int MAT_BEACON_BEAM = 25;
 const int MAT_LIGHTNING = 26;
 const int MAT_METAL_ARMOR = 27;      // 金属・宝石にした防具・馬鎧 (半透明の経路。colortex5 にだけ書く)
+const int MAT_ENTITY_SSS = 28;       // 肌・毛・鱗の散乱を持つモブ (強さは G バッファの sss)
 
 const int MAT_HAND = 30;
 const int MAT_HAND_EMISSIVE = 31;
@@ -45,6 +46,7 @@ const int MAT_BASIC = 43;
 bool isHandMaterial(int m) { return m >= MAT_HAND && m < MAT_HAND + 10; }
 bool isEmissiveHandMaterial(int m) { return m == MAT_HAND_EMISSIVE || m == MAT_HAND_EMISSIVE_OFF; }
 bool isEntityMaterial(int m) { return m >= MAT_ENTITY && m < MAT_ENTITY + 10; }
+bool isEntityScatteringMaterial(int m) { return m == MAT_PLAYER || m == MAT_ENTITY_SSS; }
 // 動くエンティティ (ブロックエンティティとビーコンの光線は動かない)
 bool isMovingEntityMaterial(int m) { return isEntityMaterial(m) && m != MAT_BLOCK_ENTITY && m != MAT_BEACON_BEAM; }
 

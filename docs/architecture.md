@@ -403,6 +403,7 @@ getLightDef(index) -> lightEmission(d, level), lightRange(d, level), lightFallof
 | 5005-5007 | entity_shadow / name_tag / end_crystal_beam (Iris 固定) | 遮蔽・影から外す |
 | 5008 | wither | 防壁の電気の渦を帯電クリーパーと同じ明るさで光らせる |
 | 5009 | creaking | 目の層 (gbuffers_spidereyes。半透明の順で deferred の後に描かれる) を colortex4 へ加算して橙〜赤に光らせる。`CREAKING_EYE_BRIGHTNESS`。周りは照らさない |
+| 5010-5012 | 肌 / 毛・羽 / 鱗・外皮 | モブの表面下散乱の強さを選ぶ。登録する種類は `tools/id_tables.py` |
 | 5100-5115 | blaze, magma_cube, glow_squid, allay, end_crystal, experience_orb, spectral_arrow, fireball+small_fireball, dragon_fireball, tnt, creeper, firework_rocket, lightning_bolt, entity_flame (Iris 固定), shulker_bullet, tnt_minecart | 光源エンティティ |
 | 5201-5208 | 金属の判定の番号 (1-8) + 5200 | 一部だけ金属のエンティティ (トロッコ・銅のゴーレム) |
 
@@ -413,9 +414,11 @@ TNT・クリーパーは `LIGHT_FLAG_ENTITY_FLASH` で `entityColor.a` (点滅) 
 
 ### マテリアル ID (G バッファ 8bit, `lib/ids/material_ids.glsl`)
 
-0 空 / 1 地形 / 2 植物 / 3 葉 / 4 発光ブロック / 5 金属 / 6 光沢 / 7 雪 / 8 溶岩 / 9 水中植物 / 10 水 / 11 ガラス / 12 色付きガラス / 13 氷 / 14 スライム・ハチミツ / 15 ネザーポータル / 16 その他半透明 / 20 エンティティ / 21 プレイヤー / 22 ドロップアイテム / 23 発光エンティティ / 24 ブロックエンティティ / 25 ビーコンの光線 (予約。光線は composite19 が描くので G バッファには書かない) / 26 雷 / 27 金属・宝石の防具 (colortex5 だけ) / 30 手 / 31 光る物を持ったメインハンド / 32 光る物を持ったオフハンド / 40 パーティクル / 41 天候 / 42 バニラの雲 (予約。前方シェーディングなので G バッファには書かない) / 43 線など。
+0 空 / 1 地形 / 2 植物 / 3 葉 / 4 発光ブロック / 5 金属 / 6 光沢 / 7 雪 / 8 溶岩 / 9 水中植物 / 10 水 / 11 ガラス / 12 色付きガラス / 13 氷 / 14 スライム・ハチミツ / 15 ネザーポータル / 16 その他半透明 / 20 エンティティ / 21 プレイヤー / 22 ドロップアイテム / 23 発光エンティティ / 24 ブロックエンティティ / 25 ビーコンの光線 (予約。光線は composite19 が描くので G バッファには書かない) / 26 雷 / 27 金属・宝石の防具 (colortex5 だけ) / 28 表面下散乱を持つモブ / 30 手 / 31 光る物を持ったメインハンド / 32 光る物を持ったオフハンド / 40 パーティクル / 41 天候 / 42 バニラの雲 (予約。前方シェーディングなので G バッファには書かない) / 43 線など。
 gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.glsl) により変換し、deferred 以降はマテリアル ID だけを見る。
 植物の帯 (100-129) のうち 106 の小物 (ドア・トラップドア・看板・ボタン・線路など) は 1 地形 (面の法線と自動法線)。104 のつるは、軸に沿った面 (壁のツタ・スカルクの脈) だけ 3 葉にし、十字のつるは 2 植物 (法線を真上) のまま。ブロックエンティティ (24) は自動法線を付け、質感はブロックと同じ推定。
+
+エンティティの表面下散乱 (`ENTITY_SSS`) はプレイヤーと登録したモブに掛ける。太陽の影マップは中心の 1 点から厚みを求め、アルベドと厚みに応じた色で減衰させる。設置光源は floodfill の表裏差で近似する。三人称のプレイヤーなど deferred の後に描くものにも同じ散乱を前方で足す。
 
 一部だけ金属のもの (`AUTO_METAL_PARTS`): ID (ブロック・アイテム・エンティティ) に載せた判定の番号で、gbuffers が画素ごとにテクスチャの色から金属かを決める (`metalGatePixel`, lib/surface/material.glsl)。金属の画素は 5 金属ブロックと同じ質感 (アルベドを F0 に使い、明るい所ほど滑らか。置いたブロックの金属の部分 (金床・ランタン・鎖など) は鈍い面として滑らかさ 0.35-0.45、道具などのアイテムは 0.55-0.65)、宝石は光沢のある誘電体 (F0 0.17)。labPBR の `_s` があるテクスチャはその値が優先で、判定は `_s` が無い (推定の) ときだけ。暗い金属は F0 の輝度を持ち上げる (`metalReflectance`。暗いほど強く、ネザライトの赤紫は弱める)。装備 (防具・道具) は、地の色が明るい画素の F0 を鉄・金ブロックの反射率まで更に持ち上げる (`gearMetalReflectance`。暗い画素は持ち上げず模様の明暗に残す)。ブロックの金属は同名のアイテム (手持ち・ドロップ・額縁) にも同じ判定を付ける (`gen_block_properties.py` が `metal_blocks()` から item.properties を出す)。防具・馬鎧は半透明の前方シェーディング経路 (gbuffers_entities_translucent) で描かれ、G バッファの金属が使えないので、同じ判定で太陽 (金属ブロックと同じ円盤の上限と強さ)・手持ち光源・設置光源の鏡面を前方で足し、拡散はほとんど残さない (周りの照度をそのまま映す項は足さない。夜の装備が拡散の白い面になるため)。環境の映り込みは水・ガラスと同じ半透明の表面として受ける: colortex5 にマテリアル 27 と滑らかさ、colortex15 の rgb に重み (方向アルベド x 補償) を書き、composite.csh が反射 (SSR・ボクセル・空) を辿り、composite2 が 反射 x 重み を前方の色に足す。全体が金属の防具の滑らかさは金属ブロックと同じ範囲で、自動法線 (`lib/surface/generated_normal.glsl`、ブロックの半分の強さ) を付ける。
 
@@ -697,6 +700,8 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | GENERATED_NORMALS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | POM | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
 | SSS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| ENTITY_SSS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
+| ENTITY_SSS_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 | RAIN_PUDDLES | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | WATER_GLITTER | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | WATER_PARALLAX | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |

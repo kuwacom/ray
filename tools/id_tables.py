@@ -342,6 +342,23 @@ ENTITIES: list[tuple[int, str, str, tuple[str, ...], str]] = [
      "Wither (its armor swirl glows like a charged creeper's)"),
     (5009, "ENTITY_CREAKING", "クリーキング (目の層を不気味な橙〜赤に光らせる)", ("minecraft:creaking",),
      "Creaking (its glowing eyes get an eerie orange-red emission)"),
+    (5010, "ENTITY_SSS_SKIN", "肌を持つモブの表面下散乱",
+     _lit("minecraft:pig", "minecraft:villager", "minecraft:wandering_trader", "minecraft:pillager", "minecraft:vindicator",
+          "minecraft:evoker", "minecraft:witch", "minecraft:zombie", "minecraft:husk", "minecraft:drowned",
+          "minecraft:zombie_villager", "minecraft:piglin", "minecraft:piglin_brute", "minecraft:zombified_piglin",
+          "minecraft:hoglin", "minecraft:zoglin", "minecraft:ravager", "minecraft:giant", "minecraft:frog",
+          "minecraft:axolotl", "minecraft:dolphin", "minecraft:squid"),
+     "Skin subsurface scattering"),
+    (5011, "ENTITY_SSS_COAT", "毛や羽を持つモブの弱い表面下散乱",
+     _lit("minecraft:cow", "minecraft:mooshroom", "minecraft:sheep", "minecraft:goat", "minecraft:chicken", "minecraft:wolf",
+          "minecraft:fox", "minecraft:cat", "minecraft:ocelot", "minecraft:rabbit", "minecraft:horse", "minecraft:donkey",
+          "minecraft:mule", "minecraft:camel", "minecraft:llama", "minecraft:trader_llama", "minecraft:polar_bear",
+          "minecraft:panda", "minecraft:parrot", "minecraft:bat"),
+     "Fur and feather subsurface scattering"),
+    (5012, "ENTITY_SSS_SCALES", "鱗・外皮を持つモブの弱い表面下散乱",
+     _lit("minecraft:cod", "minecraft:salmon", "minecraft:tropical_fish", "minecraft:pufferfish", "minecraft:turtle",
+          "minecraft:spider", "minecraft:cave_spider", "minecraft:silverfish", "minecraft:endermite"),
+     "Scale and outer shell subsurface scattering"),
 ]
 
 # 一部だけ金属のブロック・アイテム・エンティティの自動メタリック。金属の画素を選ぶ判定 (gate) を ID に載せる

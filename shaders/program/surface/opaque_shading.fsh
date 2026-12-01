@@ -9,7 +9,7 @@
  * 環境光の鏡面 (反射バッファ・空) はここでは足さず composite2 で足す (反射パスが colortex0 のこの結果を映すため)
  * 合成の考え方
  *   太陽: PCSS の影 (色付き・水底のコースティクス込み) x POM の自己影 x 接触影 x 雲影。影マップの外はスカイライトで近似
- *   SSS: 影のブロッカー探索で得た厚みで減衰させた太陽光を裏面透過として足す。手持ち光源の透過も含め、設定 SSS が無ければ外す
+ *   SSS: 影のブロッカー探索で得た厚みで太陽光の裏面透過を減衰させる。地形の SSS とエンティティの SSS は別々に設定する
  *   AO: 空の照度には多重バウンス AO を全部、ブロックライトには半分 (光源シャドウで既に遮蔽されているため)、GI はバニラ AO だけ
  */
 // 手持ちは全画素で評価するため、曲率の小さい長い波の帯は省く
@@ -30,6 +30,7 @@
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
 //@include "/lib/surface/surface_lights.glsl"
+//@include "/lib/surface/entity_sss.glsl"
 //@include "/lib/common/polarizer.glsl"
 //@include "/lib/surface/reflector_glint.glsl"
 //@include "/lib/surface/reflector_store.glsl"
@@ -136,6 +137,7 @@
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
 #include "/lib/surface/surface_lights.glsl"
+#include "/lib/surface/entity_sss.glsl"
 #include "/lib/surface/reflector_glint.glsl"
 #include "/lib/surface/reflector_store.glsl"
 #include "/lib/light/glass_sprite.glsl"
@@ -437,8 +439,11 @@ void main() {
     // 項ごとに分けて、太陽 -> 手持ち -> 鏡面 -> 空 -> ブロックライト -> 手持ちの照り返しの順に集める
     // (1 回にまとめると、トレースが太陽の BRDF より前に並んでドライバの出す命令の並びが変わる)
     sp.pomShadow = pomShadow;
+#if defined SSS || defined ENTITY_SSS
+    bool entitySss = isEntityScatteringMaterial(g.materialId);
+#endif
 #ifdef SSS
-    sp.sss = m.sss;
+    if (!entitySss) sp.sss = m.sss;
 #endif
     // SSS が無ければ透過を足さないので、裏向きの面の厚みの探索と影のにじみも要らない
     SurfaceLights L = gatherSurfaceLights(sp, SL_SUN_SHADOW_MAP_FALLBACK, SL_BLOCK_NONE, SL_SUN_CONTACT | SL_POM);
@@ -467,7 +472,7 @@ void main() {
     vec3 color = directLight(m, g.normal, V, L.sun, puddleVar, getCloudSunDiscVisibility(), celestialDiscScale() / moonGain, celestialSpecularStrength() * moonGain, specSum);
 
 #ifdef SSS
-    if (m.sss > 0.0) {
+    if (!entitySss && m.sss > 0.0) {
         // 厚みに応じた減衰。アルベドの色ほど通りやすい (葉は緑に透ける)
         float thickness = mix(1.0 - L.sunFallback, L.sunShadow.thickness, L.sunShadow.fade);
         vec3 transmit = exp(-thickness * SSS_DENSITY / max(m.sss, 0.05) * (1.15 - m.albedo));
@@ -475,6 +480,9 @@ void main() {
         through.irradiance *= transmit * L.cloudShadow * pomShadow * sunSkylightGate(g.lightmap.y);
         color += evalTranslucency(m, g.normal, V, through) * SSS_STRENGTH;
     }
+#endif
+#ifdef ENTITY_SSS
+    if (entitySss && m.sss * ENTITY_SSS_STRENGTH > 0.0) color += entitySunScattering(m, playerPos, g.geoNormal, L, g.lightmap.y, pomShadow);
 #endif
 
     // 手持ち光源・ブロックライトの鏡面
@@ -495,12 +503,16 @@ void main() {
     if (plant) {
         color += evalDiffuseIrradiance(m, (H.handMain.irradiance + H.handOff.irradiance) * PLANT_LIGHT_NDOTL);
     } else {
-#ifdef SSS
-        color += directLight(m, g.normal, V, H.handMain, puddleVar, 1.0, 1.0, handScale.x, specSum) + evalTranslucency(m, g.normal, V, H.handMain) * SSS_STRENGTH;
-        color += directLight(m, g.normal, V, H.handOff, puddleVar, 1.0, 1.0, handScale.y, specSum) + evalTranslucency(m, g.normal, V, H.handOff) * SSS_STRENGTH;
-#else
         color += directLight(m, g.normal, V, H.handMain, puddleVar, 1.0, 1.0, handScale.x, specSum);
         color += directLight(m, g.normal, V, H.handOff, puddleVar, 1.0, 1.0, handScale.y, specSum);
+#ifdef SSS
+        if (!entitySss) {
+            color += evalTranslucency(m, g.normal, V, H.handMain) * SSS_STRENGTH;
+            color += evalTranslucency(m, g.normal, V, H.handOff) * SSS_STRENGTH;
+        }
+#endif
+#ifdef ENTITY_SSS
+        if (entitySss && m.sss * ENTITY_SSS_STRENGTH > 0.0) color += entityLocalScattering(m, playerPos, g.geoNormal, H.handMain, H.handOff);
 #endif
     }
     /*

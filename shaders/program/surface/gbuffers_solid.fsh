@@ -660,6 +660,15 @@ void main() {
     g.smoothness = sp.smoothness;
     g.f0 = sp.f0;
     g.sss = sp.sss;
+#if defined GBUF_ENTITIES && defined ENTITY_SSS
+    float entitySss = entityScatteringEstimate(entityId, currentRenderedItemId);
+    if (entitySss > 0.0 && (estimated || labPbrMetalId(sp.f0) == METAL_NONE)) {
+        if (estimated) g.sss = entitySss;
+        if (materialId == MAT_ENTITY) g.materialId = MAT_ENTITY_SSS;
+    } else if (materialId == MAT_PLAYER) {
+        g.sss = 0.0;
+    }
+#endif
 #ifdef GBUF_TERRAIN
     float vanillaAo = glcolor.a;
     #if AO_MODE > 0

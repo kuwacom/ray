@@ -159,7 +159,7 @@ struct SurfaceLights {
     vec3 sunVis;            // sun に掛けた可視率 (雲影込み)
     SunShadow sunShadow;    // SSS の厚みと fade (SL_SUN_SHADOW_MAP_FALLBACK のみ)
     float sunFallback;      // 影マップの外の日向の推定 (SL_SUN_SHADOW_MAP_FALLBACK のみ)
-    float cloudShadow;      // 雲影 (SL_SUN_SHADOW_MAP_FALLBACK のみ)
+    float cloudShadow;      // 雲影 (太陽の影を求めた時)
     LightSample handMain;
     LightSample handOff;
     vec3 sky;               // 空の SH x スカイライト。GI が運ぶ分を引いた後、AO の前
@@ -412,7 +412,8 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
 #else
         vec3 sunVisibility = getSunShadow(p.playerPos, p.geoNormal, p.dither);
 #endif
-        L.sunVis = mix(vec3(1.0), sunVisibility, shadowStrength) * getCloudShadow(p.playerPos) * sunSkylightGate(p.lightmap.y);
+        L.cloudShadow = getCloudShadow(p.playerPos);
+        L.sunVis = mix(vec3(1.0), sunVisibility, shadowStrength) * L.cloudShadow * sunSkylightGate(p.lightmap.y);
         L.sun.irradiance *= L.sunVis;
     } else if (sunMode == SL_SUN_SHADOW_MAP_FALLBACK) {
         L.celestial = getCelestialLight();
