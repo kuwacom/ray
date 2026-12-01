@@ -2,9 +2,11 @@
 #define SURFACE_GLASS_REFRACTION_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/common/water_columns.glsl"
 //@include "/lib/common/water_waves.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/voxel_read.glsl"
@@ -32,6 +34,16 @@ bool glassVoxelWater(uint data) { return voxelIsWaterMedium(data, unpackVoxelBlo
 
 bool glassPathCube(int id) { return isGlassOrIceCube(id) || id == BLOCK_HONEY || id == BLOCK_SLIME; }
 
+bool glassWaterColumn(vec3 voxelPos) {
+#ifdef WATER_LIGHT_COLUMNS
+    vec3 pos = voxelToPlayer(voxelPos);
+    WaterColumn column = readWaterColumn(pos, pos.xz, true);
+    return waterColumnDepth(column, pos.y) > 0.0;
+#else
+    return false;
+#endif
+}
+
 // 交差距離は同じ原点から測る。角で 2 軸が同時に境を越えた場合は、その両方を越えたセルを読む
 vec3 glassBoxPlanes(vec3 pos, ivec3 cell, vec3 stepDir, vec3 invDir) {
     return (vec3(cell) + max(stepDir, 0.0) - pos) * invDir;
@@ -51,7 +63,8 @@ vec3 glassRayCellStep(vec3 planes, float distance, vec3 stepDir) {
 
 vec3 glassAbsorptionLog(int id) {
     // 氷の緑は中間波長の暫定値。散乱の白さは前方の層が受け持つ
-    if (id == BLOCK_ICE) return vec3(0.5, 0.05, 0.005) * -1.442695;
+    const float log2E = 1.4426950408889634;
+    if (id == BLOCK_ICE) return vec3(0.5, 0.05, 0.005) * -log2E;
     if (id == BLOCK_HONEY) return log2(vec3(0.831, 0.571, 0.037));
     return log2(max(glassCellTransmittance(id), vec3(EPS)));
 }
@@ -104,65 +117,62 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
         return ray;
     }
 
+    float axialCos = max(-dot(inside, face), EPS);
     vec3 outFace = -face;
-    float distance = glassThickness(id, face.y) / max(-dot(inside, face), EPS);
-    uint next;
+    float axialDepth = glassThickness(id, face.y);
+#if GLASS_MATERIAL > 0
+    vec3 absorption = glassAbsorptionLog(id);
     vec3 logTint = vec3(0.0);
-    if (pane) {
-        cell = ivec3(floor(pos + inside * distance + outFace * GLASS_FACE_INSET));
-        next = glassVoxel(cell);
-    } else {
+#endif
+    if (!pane) {
         vec3 stepDir = glassRayStep(inside);
         vec3 invAbs = 1.0 / max(abs(inside), vec3(EPS));
         vec3 planes = glassBoxPlanes(pos, cell, stepDir, stepDir * invAbs);
         vec4 edge = glassBoxExit(planes, stepDir);
-        vec3 crossed = glassRayCellStep(planes, edge.w, stepDir);
-        cell += ivec3(crossed);
-        next = glassVoxel(cell);
-        distance = edge.w;
-        int second = unpackVoxelBlockId(next);
-        if (glassPathCube(second)) {
-            // 直に接した色付きガラスを含め、前と同じ材質なら長さを合計してから吸収を掛ける
-            planes += abs(crossed) * invAbs;
-            edge = glassBoxExit(planes, stepDir);
-            crossed = glassRayCellStep(planes, edge.w, stepDir);
-            cell += ivec3(crossed);
-            next = glassVoxel(cell);
-            int third = unpackVoxelBlockId(next);
-            float secondEnd = edge.w;
-            if (third == second) {
-                planes += abs(crossed) * invAbs;
-                edge = glassBoxExit(planes, stepDir);
-                cell += ivec3(glassRayCellStep(planes, edge.w, stepDir));
-                next = glassVoxel(cell);
-                secondEnd = edge.w;
+        if (dot(edge.xyz, face) == 0.0 && !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + ivec3(edge.xyz))))) {
+            axialDepth = edge.w * axialCos;
+            outFace = edge.xyz;
+        } else {
+            // 厚みの軸と横のセル境界を分ける。並んだ板では、光線がセルの横を通っても裏面の位置を変えない
+            ivec3 axis = ivec3(face);
+            ivec3 back = cell - axis;
+            int second = unpackVoxelBlockId(glassVoxel(back));
+            int third = unpackVoxelBlockId(glassVoxel(back - axis));
+            if (second == BLOCK_AIR && third == id) {
+                // 全面が隠れたブロックは影パスに出ない。両脇と奥が同じ材質のときは塊の内部として扱う
+                ivec3 lateral = abs(axis.y) == 1 ? ivec3(1, 0, 0) : ivec3(0, 1, 0);
+                if (unpackVoxelBlockId(glassVoxel(back + lateral)) == id && unpackVoxelBlockId(glassVoxel(back - lateral)) == id) second = id;
             }
+            if (glassPathCube(second)) {
+                axialDepth = glassPathCube(third) ? 3.0 : 2.0;
 #if GLASS_MATERIAL > 0
-            if (second != id) logTint = glassAbsorptionLog(second) * max(secondEnd - distance, 0.0);
+                if (second != id) logTint = glassAbsorptionLog(second) - absorption;
+                if (axialDepth == 3.0 && third != id) logTint += glassAbsorptionLog(third) - absorption;
 #endif
-            if (second == id) distance = secondEnd;
+            }
         }
-        outFace = edge.xyz;
-        ray.thickness = edge.w;
     }
-    ray.thickness = pane ? distance : ray.thickness;
+    ray.thickness = axialDepth / axialCos;
     ray.offset = inside * ray.thickness;
 #if GLASS_MATERIAL > 0
-    vec3 tint = exp2(glassAbsorptionLog(id) * max(distance, 0.0) + logTint);
+    vec3 tint = exp2((absorption * axialDepth + logTint) / axialCos);
 #else
     const vec3 tint = vec3(1.0);
 #endif
-    bool toWater = glassVoxelWater(next);
+    vec3 exitPos = pos + ray.offset;
+    cell = ivec3(floor(exitPos + outFace * GLASS_FACE_INSET));
+    uint next = glassVoxel(cell);
+    bool markedWater = glassVoxelWater(next);
+    bool toWater = markedWater || (unpackVoxelBlockId(next) == BLOCK_AIR && glassWaterColumn(exitPos + outFace * GLASS_FACE_INSET));
     float outEta = (toWater ? WATER_IOR : 1.0) / ior;
     vec3 outside = refract(inside, -outFace, 1.0 / outEta);
     bool parallel = dot(outFace, face) < -0.5;
     if (dot(outside, outside) < 0.5) {
-        ray.direction = reflect(inside, -outFace);
-        if (parallel) {
-            // 平行な裏面なら反射した光は入った面へ戻る。水の中から見上げた氷の全反射に使う
-            ray.offset += ray.direction * ray.thickness;
-            ray.direction = refract(ray.direction, -face, eta);
-        }
+        // 裏面で反射した光は入った面へ戻る。側面で反射した光は、板の裏の平面に向かう
+        float returnDistance = parallel ? ray.thickness : max(1.0 - axialDepth, 0.0) / axialCos;
+        ray.offset += reflect(inside, outFace) * returnDistance;
+        ray.direction = reflect(incident, outFace);
+        ray.thickness += returnDistance;
         ray.internalReflection = (1.0 - f) * tint * tint;
     } else {
         ray.direction = outside;
@@ -172,7 +182,11 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
             float fOut = fresnelDielectric(dot(inside, outFace), outEta);
             ray.transmission = (1.0 - f) * (1.0 - fOut) * tint;
         }
-        if (toWater) ray.waterLength = glassWaterLength(pos + ray.offset, outside, cell, max(behindDistance - ray.thickness, 0.0));
+        if (toWater) {
+            float limit = max(behindDistance - ray.thickness, 0.0);
+            // 上面直下では、中に流体面を持たない水のセルまで空気として切らない
+            ray.waterLength = markedWater && !fromWater && outFace.y >= 0.0 ? glassWaterLength(exitPos, outside, cell, limit) : limit;
+        }
     }
     return ray;
 }

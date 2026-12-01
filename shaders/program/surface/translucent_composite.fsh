@@ -214,6 +214,10 @@ vec4 readWaterRefraction(ivec2 texel) {
 
 const float GLASS_F0 = 0.04;
 const float THICK_TRANSLUCENT_REFRACTION = 0.02; // 氷・スライムの屈折の UV オフセット
+#if GLASS_REFRACTION > 0
+const float GLASS_REFLECT_MATCH = 0.08;
+const float GLASS_REFLECT_MATCH_REL = 0.02;
+#endif
 
 void main() {
     fogMediumInit();
@@ -279,10 +283,14 @@ void main() {
                 if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
                     ivec2 refrTexel = ivec2(uv * viewSize());
                     float refrDepth = texelFetch(depthtex1, refrTexel, 0).r;
-                    bool valid = refrDepth > d0;
+                    bool valid = refrDepth > d0 && (d1 < 1.0 || refrDepth >= 1.0);
                     if (tir) {
                         vec3 relative = screenToPlayer(vec3(uv, refrDepth)) - surfPlayer;
-                        valid = refrDepth < 1.0 && dot(relative - glassRay.offset, glassRay.direction) > 0.0;
+                        vec3 hit = relative - glassRay.offset;
+                        float alongRay = dot(hit, glassRay.direction);
+                        vec3 miss = hit - alongRay * glassRay.direction;
+                        // 投影先に物があっても、折り返した光線から外れた物は反射に持ち込まない
+                        valid = refrDepth < 1.0 && alongRay > 0.0 && dot(miss, miss) < sqr(GLASS_REFLECT_MATCH + alongRay * GLASS_REFLECT_MATCH_REL);
                         if (dot(glassRay.direction, face) > 0.0) valid = valid && dot(relative, face) >= 0.0;
                     }
                     if (valid && !isHandDepth(refrDepth)) {
