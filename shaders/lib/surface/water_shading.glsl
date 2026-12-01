@@ -257,22 +257,16 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             ivec3 cell = i == 2 ? hit.cell : ivec3(floor(playerToVoxel(P - N * VOXEL_HIT_INSET)));
             vec3 albedo = textured ? hitAlbedo : readVoxelAlbedo(readVoxelBlock(cell), block, N);
             vec3 lit = shadeSecondaryHitReflectedFrom(E, P, N, albedo, ivec2(-1));
-            if (i == 2) {
-                voxelColor = lit;
-#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
-                hitAlbedo = albedo;
-#endif
-            } else Efloor = lit;
+            if (i == 2) voxelColor = lit;
+            else Efloor = lit;
         }
     }
 #if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
-    float giWeight = 0.0;
-    if (!hasRef) {
+    if (textured) {
+        // 平均色の枝には水底の明るさを合わせる処理があるので、補正の無いテクスチャの枝だけで面の照度を読む
         // 重い照明のループにキャッシュの読み書きを展開すると、屈折のリンクが伸びる
-        float sky = textured ? hitSky : skyLm;
-        vec4 cachedGi = sampleOffscreenGi(hit.cell, hit.voxel, hit.normal, sky, ivec2(gl_FragCoord.xy));
+        vec4 cachedGi = sampleOffscreenGi(hit.cell, hit.voxel, hit.normal, hitSky, ivec2(gl_FragCoord.xy));
         voxelColor = max(voxelColor + hitAlbedo * RCP_PI * cachedGi.rgb * cachedGi.a, 0.0);
-        giWeight = cachedGi.a;
     }
 #endif
     if (!hasRef && wantFloor) {
@@ -292,9 +286,6 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         if (n > 0.0 && luminance(Efloor) > 1e-6 * PHYSICAL_DARKEST) {
             // 輝度の比だけ (色ごとの比にすると影の 1 タップの色の差で染まる)。表の色と画面の像の明るさの段を消す
             float tone = clamp(luminance(sum / n) / luminance(Efloor), WATER_REFRACT_D_TONE_CLAMP.x, WATER_REFRACT_D_TONE_CLAMP.y);
-#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
-            tone = mix(tone, 1.0, giWeight);
-#endif
             voxelColor *= tone;
         }
     }
