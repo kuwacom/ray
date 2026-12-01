@@ -1,6 +1,6 @@
 /*
  * 天体: 太陽円盤・月 (位相)・星・天の川・大気光・エンドの空 (sky モジュール)
- * すべて解析的に描く (テクスチャ不要)。星と天の川は太陽と一緒に回る天球座標に固定する
+ * 月の写真以外は解析的に描く。星と天の川は太陽と一緒に回る天球座標に固定する
  */
 #ifndef SKY_CELESTIAL_GLSL
 #define SKY_CELESTIAL_GLSL
@@ -17,6 +17,7 @@
 
 // 太陽と月の円盤の放射を照度から決める時の周縁減光 (I(mu) = 1 - u (1 - mu)) の係数
 const float SUN_LIMB_DARKENING = 0.6;
+const float SUN_DISK_HDR_MAX = 60000.0;
 // 月面の地球照 (新月側がうっすら見える明るさ, 満月の照り返しに対する比)
 const float MOON_EARTHSHINE = 0.004;
 #if SUN_MOON_STYLE == 2
@@ -27,6 +28,8 @@ const float MOON_PHOTO_SCALE = 3.0;
 const float MOON_PHOTO_TILE_RADIUS = 124.0 / 256.0;
 // 縁の 1 画素は円盤の外との補間で暗くなるので、半径のこの割合より外は縁の値で止める
 const float MOON_PHOTO_LIMB = 0.985;
+// 満地球から月へ届く照度は、地球の立体角 (約 0.00086 sr) と反射率から直射日光の数万分の数
+const float MOON_PHOTO_EARTHSHINE = 0.0003;
 #endif
 const float STAR_GRID = 110.0;          // 天球を刻む格子の細かさ (セル 1 つに星は最大 1 個)
 const float STAR_DENSITY = 0.055;       // 星があるセルの割合
@@ -75,11 +78,16 @@ float skyNightFactor() { return smoothstep(0.05, -0.12, atmoSkySunMu(getSunDir()
 vec3 skySunDisk(vec3 dir, vec3 sunDir, vec3 illuminance, vec3 viewT) {
     float angle = length(dir - sunDir); // 小角では弦長 = 角度。acos より精度が高い
     float pixel = skyPixelAngle();
-    float coverage = saturate((SUN_ANGULAR_RADIUS - angle) / pixel + 0.5);
+    float coverage = saturate((SUN_DISK_RADIUS - angle) / pixel + 0.5);
     if (coverage <= 0.0) return vec3(0.0);
-    float mu = sqrt(max(1.0 - sqr(angle / SUN_ANGULAR_RADIUS), 0.0));
-    float limb = (1.0 - SUN_LIMB_DARKENING * (1.0 - mu)) / (1.0 - SUN_LIMB_DARKENING / 3.0);
-    return illuminance / (PI * SUN_ANGULAR_RADIUS * SUN_ANGULAR_RADIUS) * limb * viewT * coverage;
+    float mu = sqrt(max(1.0 - sqr(angle / SUN_DISK_RADIUS), 0.0));
+    float limb = 1.0 - SUN_LIMB_DARKENING * (1.0 - mu);
+    vec3 peak = illuminance * SPECULAR_DISC_PEAK / (PI * SUN_DISK_RADIUS * SUN_DISK_RADIUS) * viewT;
+#if SUN_MOON_STYLE == 2
+    // 実寸では正午の放射が fp16 の上限を超える。色と周縁減光を保つため円盤全体を同じ比で抑える
+    peak /= max(1.0, maxOf(peak) / SUN_DISK_HDR_MAX);
+#endif
+    return peak * limb * coverage;
 }
 
 // 月の位相角 (0 = 満月, PI = 新月)。moonPhase: 0 満月 -> 4 新月 -> 7
@@ -87,12 +95,12 @@ float moonPhaseAngle() { return float(moonPhase) * (PI / 4.0); }
 
 /*
  * 月面。Lommel-Seeliger 反射 (月の表土で満月が縁まで平らに明るい) で位相を付ける。SUN_MOON_STYLE 2 は海とクレーターを含む写真の明暗を掛ける
- * 見かけの大きさは MOON_DISK_SCALE 倍 (実寸の 0.5 度では画面で数ピクセルの光る点になり模様が見えない)。
+ * 丸い月は画面で満ち欠けが読めるように拡大し、写真の月は約 0.53 度にする。
  * 照度は変えず放射を面積で割るので、大きくしても月明かりの明るさは同じで、円盤はそのぶん白飛びしにくい
  * illuminanceFull: 満月時の照度 (位相の減光前)
  */
 vec3 skyMoonDisk(vec3 dir, vec3 moonDir, vec3 illuminanceFull, vec3 viewT) {
-    float radius = MOON_ANGULAR_RADIUS * MOON_DISK_SCALE;
+    float radius = MOON_DISK_RADIUS;
     float angle = length(dir - moonDir);
     float pixel = skyPixelAngle();
     float coverage = saturate((radius - angle) / pixel + 0.5);
@@ -101,12 +109,17 @@ vec3 skyMoonDisk(vec3 dir, vec3 moonDir, vec3 illuminanceFull, vec3 viewT) {
     vec3 right = normalize(cross(moonDir, celestialPole()));
     vec3 up = cross(right, moonDir);
     vec2 p = vec2(dot(dir, right), dot(dir, up)) / radius;
+    vec3 radiance = illuminanceFull / (PI * radius * radius);
+    float sunY = getSunDir().y;
 #if SUN_MOON_STYLE == 2
     // 写真は満ち欠けの陰影を含む。向きは画面の右 = 写真の右、極 = 写真の上
     vec2 q = p * min(1.0, MOON_PHOTO_LIMB * inversesqrt(max(dot(p, p), 1e-8)));
     vec2 tile = vec2(float(moonPhase % 4), float(moonPhase / 4));
     vec2 uv = (tile + 0.5 + vec2(q.x, -q.y) * MOON_PHOTO_TILE_RADIUS) / vec2(4.0, 2.0);
     float lit = srgbToLinear(textureLod(moonPhotoTex, uv, 0.0).rgb).r * MOON_PHOTO_SCALE;
+    // 地球の位相は月と逆。満月では地球の夜側が月を向くので地球照は消える
+    float earthLit = 0.5 * (1.0 - cos(moonPhaseAngle()));
+    return radiance * moonPhotoDiscScale(sunY) * (lit + MOON_PHOTO_EARTHSHINE * earthLit) * viewT * coverage;
 #else
     float rr = min(dot(p, p), 1.0);
     vec3 n = vec3(p, sqrt(1.0 - rr));
@@ -117,13 +130,10 @@ vec3 skyMoonDisk(vec3 dir, vec3 moonDir, vec3 illuminanceFull, vec3 viewT) {
     float mu0 = max(dot(n, l), 0.0);
     // 月面の模様 (海・クレーター) は描かず、一様な白い円盤にする。満ち欠けの陰影だけ残す
     float lit = 2.0 * mu0 / (mu0 + n.z + 1e-3);
-#endif
-
-    vec3 radiance = illuminanceFull / (PI * radius * radius);
-    float sunY = getSunDir().y;
     radiance *= mix(MOON_NIGHT_BRIGHTNESS, 1.0, moonDayMix(sunY));
     // 夜は円盤だけ明るくして白飛びさせる。地球照は暗い側の淡い円盤なので倍率を掛けない
-    return radiance * (lit * moonSkyDiscBoost(sunY) + MOON_EARTHSHINE) * viewT * coverage;
+    return radiance * (lit * moonDiscBoost(sunY, MOON_DISK_NIGHT_GAIN) + MOON_EARTHSHINE) * viewT * coverage;
+#endif
 }
 
 // 星 1 セル分。明るさはべき乗分布 (暗い星ほど多い)、色は黒体放射、瞬きは地平線ほど強い

@@ -27,6 +27,8 @@
 
 // 月光の色。物理的には太陽光とほぼ同じだが、夜の視覚 (プルキンエ効果) に寄せて青に振る
 const vec3 MOON_TINT = vec3(0.72, 0.84, 1.0);
+// 月面は太陽光を反射する灰色の岩。夜景全体に使う青い月光とは分けて、わずかに暖色寄りにする
+const vec3 MOON_PHOTO_TINT = vec3(1.05, 0.99, 0.92);
 /*
  * 月の照り返しの満ち欠けの曲線の冪。球のランバート体の位相関数のままだと半月で満月の 0.32 だが、
  * 実際の月は表土の後方散乱 (衝効果) で半月は満月の 1 割前後まで落ちる。差を出しつつ半月で真っ暗にしない間を取る
@@ -171,8 +173,8 @@ LightSample getCelestialLight() {
 }
 
 /*
- * 天体の鏡面に掛ける円盤の放射輝度の倍率 (specularDiscCap の discScale)。太陽は 1
- * 夜の月は空に描く円盤 (MOON_DISK_SCALE 倍の大きさで MOON_NIGHT_BRIGHTNESS x MOON_DISK_NIGHT_GAIN 倍) を基準にし、鏡像は空の月より明るくならない
+ * 天体の鏡面に掛ける円盤の放射輝度の倍率 (specularDiscCap の discScale)。空の円盤とローブで半径が異なる場合は面積比で補正する
+ * 夜の月は空に描く円盤 (丸い月では MOON_DISK_SCALE 倍の大きさで MOON_NIGHT_BRIGHTNESS x MOON_DISK_NIGHT_GAIN 倍) を基準にし、鏡像は空の月より明るくならない
  * (照度どおりの鏡像は空の月の約 50 倍 x フレネルになり、水面に月より明るい白い塊が出る)。月の円盤には周縁減光が無いので、
  * 太陽用の中心の倍率 (SPECULAR_DISC_PEAK) を割って戻す
  * 鏡面のローブの広がりと粗い面が受ける光は照度のまま (拡散と同じ光) で、上限だけ見えている円盤に合わせる
@@ -187,8 +189,15 @@ float celestialSpecularStrength() {
 float celestialDiscScale() {
     float disc = 1.0;
 #ifdef HAS_SKY
+#if SUN_MOON_STYLE == 2
+    if (frameData.shadowLightIrradiance.a > 0.5)
+        disc = sqr(SUN_ANGULAR_RADIUS / SUN_DISK_RADIUS);
+    else
+        disc = moonPhotoDiscScale(getSunDir().y) * sqr(MOON_ANGULAR_RADIUS / MOON_DISK_RADIUS) / SPECULAR_DISC_PEAK;
+#else
     if (frameData.shadowLightIrradiance.a <= 0.5)
         disc = mix(MOON_NIGHT_BRIGHTNESS * MOON_DISK_NIGHT_GAIN, 1.0, moonDayMix(getSunDir().y)) / (sqr(MOON_DISK_SCALE) * SPECULAR_DISC_PEAK);
+#endif
 #endif
     return disc / max(celestialSpecularStrength(), 1.0);
 }
@@ -399,7 +408,12 @@ vec3 renderSky(vec3 dir, vec3 vanillaSky) {
     vec3 viewT = atmoTransmittanceToLight(r, dir.y) * (1.0 - 0.95 * skyOvercast());
     #if SUN_MOON_STYLE >= 1
         sky += skySunDisk(dir, getSunDir(), getSunIlluminanceTOA(), viewT);
-        sky += skyMoonDisk(dir, getMoonDir(), getMoonIlluminanceFull(), viewT);
+        #if SUN_MOON_STYLE == 2
+            vec3 moonLight = MOON_ILLUMINANCE * MOON_BRIGHTNESS * MOON_PHOTO_TINT;
+        #else
+            vec3 moonLight = getMoonIlluminanceFull();
+        #endif
+        sky += skyMoonDisk(dir, getMoonDir(), moonLight, viewT);
     #endif
     sky += skyNightSky(dir, viewT);
     return sky + vanillaSky;

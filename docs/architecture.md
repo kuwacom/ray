@@ -904,7 +904,8 @@ post モジュールが提供 (`//@include "/lib/post/post.glsl"`):
 - 座標: screen (UV + 深度), view, player (カメラ原点のワールド軸, 法線もこの空間), world, voxel (`lib/common/transforms.glsl`, `voxel_space.glsl`)
 - 手の深度は `fixHandDepth()` で戻してから再構成する
 - 光の量は線形 HDR の相対値。基準は `lib/common/constants.glsl` の `SUN_ILLUMINANCE` (6.0) / `MOON_ILLUMINANCE` / `SKY_ILLUMINANCE` / `BLOCKLIGHT_ILLUMINANCE` (レベル 15 の光源から 1 ブロック) / `EMISSION_LUMINANCE` / `MIN_AMBIENT`。各モジュールが独自のスケールを作らない。最終的な明るさは自動露出が吸収する
-- 夜の月: 地面の拡散と照り返しのローブは照度 `MOON_ILLUMINANCE` (太陽の 1/500) のまま。空に描く円盤だけ見た目のために暗くしてあり、放射は照度どおりの値 (`MOON_DISK_SCALE` 2.5 倍の大きさ) の `MOON_NIGHT_BRIGHTNESS` 0.004 x `MOON_DISK_NIGHT_GAIN` 32 = 0.128 倍 (実寸の円盤の放射の 1/49)。鏡像の上限はこの円盤で、太陽と同じく強さ 1 で円盤の鏡像どおり。地上の不透明で金属でない面 (草・葉・土・石) だけは見た目のため照り返しのローブを `MOON_DIELECTRIC_SPECULAR_GAIN` 8 倍にし (上限は同じ倍率で割る)、月の方を見た草の先を白く光らせる。地球照とフレアの強さは `MOON_NIGHT_BRIGHTNESS` だけ (32 倍しない) を基準にする
+- 太陽と月の円盤: 実寸 (`SUN_MOON_STYLE=2`、既定) は視直径約 0.53°。太陽は周縁減光、月は位相ごとの画像と地球照を使う。実寸の月は夜の露出で模様が白飛びしないよう放射を抑え、昼は月光と太陽光の比を現実の比に合わせる。丸 (`SUN_MOON_STYLE=1`) は円盤を拡大し、月の放射には `MOON_NIGHT_BRIGHTNESS` x `MOON_DISK_NIGHT_GAIN`、地球照には `MOON_NIGHT_BRIGHTNESS` だけを掛ける
+- 夜の月: 地面の拡散と照り返しのローブは照度 `MOON_ILLUMINANCE` (太陽の 1/500、現実の光の比を掛ける前) と、照明用の角半径を使う。鏡像の上限は空の円盤の放射を基準にする。地上の不透明で金属でない面 (草・葉・土・石) だけは見た目のため照り返しのローブを `MOON_DIELECTRIC_SPECULAR_GAIN` 8 倍にし (上限は同じ倍率で割る)、月の方を見た草の先を白く光らせる。フレアの強さは `MOON_NIGHT_BRIGHTNESS` を基準にする
 - アルベドは G バッファでは sRGB エンコード、シェーディングは線形
 
 ### コーディング規約
