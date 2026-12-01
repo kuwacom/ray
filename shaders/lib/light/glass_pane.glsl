@@ -92,10 +92,17 @@ void glassPaneRaySpans(ivec3 cell, vec3 ro, vec3 rdInv, out GlassPaneRaySpan alo
 }
 
 float glassPaneRayLength(ivec3 cell, vec3 ro, vec3 rdInv, float t0, float t1) {
-    GlassPaneRaySpan a, b;
-    glassPaneRaySpans(cell, ro, rdInv, a, b);
-    vec2 starts = max(vec2(a.nearT, b.nearT), t0);
-    vec2 ends = min(vec2(a.farT, b.farT), t1);
+    // DDA の区間で高さは切れている。2 本の腕の長辺と短辺を XZ の計算だけで重ねる
+    uint links = glassPaneLinks(cell);
+    vec2 x = glassPaneBounds(links, 0);
+    vec2 z = glassPaneBounds(links, 2);
+    vec2 local = ro.xz - vec2(cell.xz);
+    vec2 longA = (vec2(x.x, z.x) - local) * rdInv.xz;
+    vec2 longB = (vec2(x.y, z.y) - local) * rdInv.xz;
+    vec2 shortA = (GLASS_PANE_CENTER.x - local) * rdInv.xz;
+    vec2 shortB = (GLASS_PANE_CENTER.y - local) * rdInv.xz;
+    vec2 starts = max(max(min(longA, longB), min(shortA, shortB).yx), t0);
+    vec2 ends = min(min(max(longA, longB), max(shortA, shortB).yx), t1);
     vec2 lengths = max(ends - starts, 0.0);
     // 2 本の腕が柱で重なる区間を二重に数えない
     return lengths.x + lengths.y - max(minOf(ends) - maxOf(starts), 0.0);

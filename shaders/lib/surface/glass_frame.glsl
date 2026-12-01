@@ -22,44 +22,45 @@ bool clearGlassFrameContains(vec3 p, ivec3 faceCell, int faceId) {
     return id == BLOCK_GLASS || (id == BLOCK_GLASS_PANE && glassContactAt(id, cell, 1, p));
 }
 
-float clearGlassFrameDistance(float p, bool panePlanes, out float boundary) {
-    float local = fract(p);
-    boundary = round(p);
-    if (panePlanes) {
-        // 板の腕や柱はセルの縁だけでなく、内側の 7/16 と 9/16 でも折れる
-        float pane = floor(p) + (local < 0.5 ? GLASS_PANE_CENTER.x : GLASS_PANE_CENTER.y);
-        if (abs(p - pane) < abs(p - boundary)) boundary = pane;
-    }
-    return abs(p - boundary);
-}
-
 bool hasOuterGlassFrame(vec3 p, vec3 normal, int id) {
     ivec3 cell = ivec3(floor(p - normal * GLASS_FRAME_PROBE));
     int axis = abs(normal.x) > 0.5 ? 0 : abs(normal.y) > 0.5 ? 1 : 2;
     bool panePlanes = id == BLOCK_GLASS_PANE;
-    if (!panePlanes && abs(normal.y) < 0.5 && abs(fract(p[2 - axis]) - 0.5) < 2.0 * GLASS_FRAME_WIDTH) {
+    vec2 fromCenter = abs(fract(p.xz) - 0.5);
+    float paneDistance = axis == 1 ? minOf(fromCenter) : fromCenter[1 - axis / 2];
+    if (!panePlanes && paneDistance < 2.0 * GLASS_FRAME_WIDTH) {
         panePlanes = clearGlassFrameId(cell + ivec3(normal)) == BLOCK_GLASS_PANE;
     }
-    if (!panePlanes && axis == 1 && any(lessThan(abs(fract(p.xz) - 0.5), vec2(2.0 * GLASS_FRAME_WIDTH)))) {
-        panePlanes = clearGlassFrameId(cell + ivec3(normal)) == BLOCK_GLASS_PANE;
+    vec3 boundary = round(p);
+    if (panePlanes) {
+        // 板の腕や柱はセルの縁だけでなく、内側の 7/16 と 9/16 でも折れる
+        vec2 pane = floor(p.xz) + mix(vec2(GLASS_PANE_CENTER.y), vec2(GLASS_PANE_CENTER.x), lessThan(fract(p.xz), vec2(0.5)));
+        boundary.xz = mix(boundary.xz, pane, lessThan(abs(p.xz - pane), abs(p.xz - boundary.xz)));
     }
-    vec3 corner = p;
-    vec3 outward = vec3(0.0);
-    for (int offset = 1; offset <= 2; offset++) {
-        int tangent = (axis + offset) % 3;
-        float boundary;
-        if (clearGlassFrameDistance(p[tangent], panePlanes && tangent != 1, boundary) >= GLASS_FRAME_WIDTH) continue;
-        outward[tangent] = p[tangent] <= boundary ? GLASS_FRAME_PROBE : -GLASS_FRAME_PROBE;
-        vec3 otherSide = p;
-        otherSide[tangent] = boundary + outward[tangent];
-        // 描いている面の側は内がガラス、外が空き。辺の向こうも同じなら平面が続き、異なれば内角か外角になる
-        vec3 probe = normal * GLASS_FRAME_PROBE;
-        if (!clearGlassFrameContains(otherSide - probe, cell, id) || clearGlassFrameContains(otherSide + probe, cell, id)) return true;
-        corner[tangent] = boundary;
-    }
+    bvec3 nearEdge = lessThan(abs(p - boundary), vec3(GLASS_FRAME_WIDTH));
+    nearEdge[axis] = false;
+    uint probes = 3u * (uint(nearEdge.x) | (uint(nearEdge.y) << 2u) | (uint(nearEdge.z) << 4u));
+    if (probes == 0u) return false;
     // L 字の同一平面では 2 辺が続いていても、斜めだけ欠けた所に凹角の継ぎが要る
-    return dot(outward, outward) > GLASS_FRAME_PROBE * GLASS_FRAME_PROBE
-        && !clearGlassFrameContains(corner + outward - normal * GLASS_FRAME_PROBE, cell, id);
+    if (int(nearEdge.x) + int(nearEdge.y) + int(nearEdge.z) == 2) probes |= 1u << 6u;
+    vec3 beyond = boundary + mix(vec3(-GLASS_FRAME_PROBE), vec3(GLASS_FRAME_PROBE), lessThanEqual(p, boundary));
+    vec3 normalProbe = normal * GLASS_FRAME_PROBE;
+    // 辺あたり内外の 2 点と、必要なら斜めの 1 点を同じ判定で読む
+    while (probes != 0u) {
+        int index = findLSB(probes);
+        bool inside = (index & 1) == 0;
+        vec3 point = p;
+        if (index == 6) {
+            point = mix(p, beyond, nearEdge);
+        } else {
+            int tangent = index >> 1;
+            point[tangent] = beyond[tangent];
+        }
+        // 描いている面の側は内がガラス、外が空き。辺の向こうも同じなら平面が続き、異なれば内角か外角になる
+        if (clearGlassFrameContains(point + (inside ? -normalProbe : normalProbe), cell, id) != inside) return true;
+        probes &= probes - 1u;
+    }
+    return false;
 }
 
 #if GLASS_SMOOTH_FRAME == 3
