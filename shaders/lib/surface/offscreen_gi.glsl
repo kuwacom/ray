@@ -11,13 +11,16 @@
 //@include "/lib/surface/gi.glsl"
 
 #if defined RAY_WATER_OFFSCREEN_GI && (defined OFFSCREEN_GI_READ || defined OFFSCREEN_GI_UPDATE)
-// 各バケツに照度 16 B と要求 4 B。UV の表と CCD はこの領域に触らない
+// 各バケツに表示用の照度 16 B、要求 4 B、更新中の照度 4 B。UV の表と CCD はこの領域に触らない
 const uint OFFSCREEN_GI_SLOTS = 4096u;
 const uint OFFSCREEN_GI_VALUES = uint(SURFACE_SCRATCH_VEC4_COUNT);
 const uint OFFSCREEN_GI_REQUESTS = OFFSCREEN_GI_VALUES + OFFSCREEN_GI_SLOTS;
+const uint OFFSCREEN_GI_PENDING = OFFSCREEN_GI_REQUESTS + OFFSCREEN_GI_SLOTS / 4u;
 const uint OFFSCREEN_GI_FRAME_MASK = 0xFFFFFFu;
 const uint OFFSCREEN_GI_COORD_MASK = 0x3FFFFFFu;
-const uint OFFSCREEN_GI_HISTORY = 31u;
+// 下位 4 bit は今の組の回数、次の 1 bit は表示側に最初の組が揃った印
+const uint OFFSCREEN_GI_BATCH = 16u;
+const uint OFFSCREEN_GI_STATE_MASK = OFFSCREEN_GI_BATCH * 2u - 1u;
 const uint OFFSCREEN_GI_REFRESH = 4u;
 const uint OFFSCREEN_GI_EXPIRE = 32u;
 const float OFFSCREEN_GI_WARMUP = 4.0;
@@ -39,9 +42,9 @@ uint offscreenGiAge(uvec4 entry) {
     return (uint(frameCounter) - (entry.z >> 8u)) & OFFSCREEN_GI_FRAME_MASK;
 }
 
-uint offscreenGiCount(uvec4 entry, uvec2 key, uint face, uint age) {
+uint offscreenGiState(uvec4 entry, uvec2 key, uint face, uint age) {
     if (entry.xy != key || (entry.z & 7u) != face || age >= OFFSCREEN_GI_EXPIRE) return 0u;
-    return (entry.z >> 3u) & OFFSCREEN_GI_HISTORY;
+    return (entry.z >> 3u) & OFFSCREEN_GI_STATE_MASK;
 }
 
 // 共通指数で夜の照度も相対精度を保つ。露出は記録しないのでフレームごとに変わってもそのまま混ぜられる
@@ -83,15 +86,15 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
         uint slot = offscreenGiSlot(key, face);
         uvec4 entry = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot];
         uint age = offscreenGiAge(entry);
-        uint count = offscreenGiCount(entry, key, face, age);
-        float confidence = saturate(float(count) / OFFSCREEN_GI_WARMUP);
+        uint state = offscreenGiState(entry, key, face, age);
+        float confidence = saturate(float(state) / OFFSCREEN_GI_WARMUP);
         vec2 w = mix(1.0 - f, f, vec2(offset));
         float tapWeight = w.x * w.y * confidence;
         sum += offscreenGiUnpack(entry.w) * tapWeight;
         weight += tapWeight;
         if (offset == centerOffset) {
             center = confidence;
-            if (count < OFFSCREEN_GI_HISTORY || age >= OFFSCREEN_GI_REFRESH) requestSlot = slot;
+            if (state < OFFSCREEN_GI_BATCH || age >= OFFSCREEN_GI_REFRESH) requestSlot = slot;
         }
     }
     // 隣の面は当たりになった画素から要求する。補間のたびに同じ候補を 4 回追加しない

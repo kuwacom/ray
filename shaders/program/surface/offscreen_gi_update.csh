@@ -138,24 +138,34 @@ void main() {
 
     uvec2 key = offscreenGiKey(worldCell);
     uvec4 prev = waterVoxelFace.faces[valueIndex];
-    uint count = min(offscreenGiCount(prev, key, face, offscreenGiAge(prev)) + 1u, OFFSCREEN_GI_HISTORY);
+    uint state = offscreenGiState(prev, key, face, offscreenGiAge(prev));
+    uint phase = state & (OFFSCREEN_GI_BATCH - 1u);
+    bool settled = state >= OFFSCREEN_GI_BATCH;
+    // 同じ面には同じ方向の列を繰り返し、光が変わらない時に更新だけで明るさが揺れないようにする
     vec3 seed = hash3(uvec3(key, face));
-    vec2 jitter = fract(seed.yz + r2Sequence(frameCounter)) - 0.5;
+    vec2 jitter = fract(seed.yz + r2Sequence(int(phase) * 7)) - 0.5;
     // 面の境だけでレイが隣のセルから始まらないよう、面内でわずかに縮める
     vec3 samplePos = vec3(cell) + 0.5 + 0.5 * vec3(normal);
     ivec2 axes = offscreenGiAxes(axis);
     samplePos[axes.x] += jitter.x * (1.0 - OFFSCREEN_GI_FACE_EPS);
     samplePos[axes.y] += jitter.y * (1.0 - OFFSCREEN_GI_FACE_EPS);
-    vec2 xi = fract(seed.xy + r2Sequence(frameCounter * GI_OFFSCREEN_RAYS));
-    vec4 noise = vec4(xi, fract(seed.z + r1Sequence(frameCounter)), 0.0);
+    vec2 xi = fract(seed.xy + r2Sequence(int(phase) * GI_OFFSCREEN_RAYS));
+    vec4 noise = vec4(xi, fract(seed.z + r1Sequence(int(phase))), 0.0);
     float skyLm = float((request >> 24u) & 127u) / 127.0;
     vec3 skyIrr;
     vec3 gi = voxelIndirect(voxelToPlayer(samplePos), vec3(normal), vec3(normal), skyLm, noise, 1, skyIrr);
     vec3 irradiance = gi * GI_EFFECTIVE_STRENGTH + skyIrr * GI_RAY_SKY_GAIN;
     // ピクセルごとに空の近似を引き直すと屈折のリンクが伸びるので、補正の差分まで面で求める
     vec3 delta = offscreenGiSkyDelta(vec3(normal), skyLm, irradiance);
-    if (count > 1u) delta = mix(offscreenGiUnpack(prev.w), delta, 1.0 / float(count));
-    uint stamp = ((uint(frameCounter) & OFFSCREEN_GI_FRAME_MASK) << 8u) | (count << 3u) | face;
-    waterVoxelFace.faces[valueIndex] = uvec4(key, stamp, offscreenGiPack(delta));
+    uint pendingIndex = OFFSCREEN_GI_PENDING + (slot >> 2u);
+    uint count = phase + 1u;
+    if (phase > 0u) delta = mix(offscreenGiUnpack(waterVoxelFace.faces[pendingIndex][lane]), delta, 1.0 / float(count));
+    uint rgb = offscreenGiPack(delta);
+    bool complete = count == OFFSCREEN_GI_BATCH;
+    if (!complete) waterVoxelFace.faces[pendingIndex][lane] = rgb;
+    // 初回は見え始めるまで待たせず、以降は揃った組だけを出す。古い照明が後の組に混ざり続けることも防ぐ
+    uint nextState = (settled ? OFFSCREEN_GI_BATCH : 0u) | count;
+    uint stamp = ((uint(frameCounter) & OFFSCREEN_GI_FRAME_MASK) << 8u) | (nextState << 3u) | face;
+    waterVoxelFace.faces[valueIndex] = uvec4(key, stamp, !settled || complete ? rgb : prev.w);
 #endif
 }
