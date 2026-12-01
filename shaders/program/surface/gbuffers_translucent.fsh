@@ -226,10 +226,16 @@ const float WATER_TEXTURE_OPACITY = 0.3;
 const float STAINED_GLASS_DOF_ALPHA = 0.5;
 
 #ifdef GBUF_WATER
+#if GLASS_MATERIAL > 0
+bool isBuriedGlassFace(vec3 q, vec3 normal) {
+#else
 bool isBuriedGlassFace(int id, vec3 playerPos, vec3 normal) {
     if (!isGlassOrIceCube(id) && !isGlassPaneBlock(id)) return false;
+#endif
     const float faceInset = 1.0 / 64.0;
+#if GLASS_MATERIAL == 0
     vec3 q = playerToVoxel(playerPos);
+#endif
     ivec3 inside = ivec3(floor(q - normal * faceInset));
     ivec3 front = ivec3(floor(q + normal * faceInset));
     if (front == inside || !isInVoxelVolume(front)) return false;
@@ -399,10 +405,14 @@ void main() {
      */
     vec3 faceCross = mat3(gbufferModelViewInverse) * cross(dFdx(viewPos), dFdy(viewPos));
     // バニラが異なる材質の接面を描いても、反射用の深度と法線には残さない
-    if (isBuriedGlassFace(blockId, viewToPlayer(viewPos), normalPlayer)) discard;
 #if GLASS_MATERIAL > 0
-    bool glass = isOpticalGlassBlock(blockId);
-    if (glass) albedo.a = tex.a; // バニラの頂点 AO でブロックごとの吸収に差を付けない
+    vec3 playerPos = viewToPlayer(viewPos);
+    vec3 glassSurface = playerToVoxel(playerPos);
+    bool glassFace = isGlassOrIceCube(blockId) || isGlassPaneBlock(blockId);
+    if (glassFace && isBuriedGlassFace(glassSurface, normalPlayer)) discard;
+    bool glass = glassFace || blockId == BLOCK_SLIME || blockId == BLOCK_HONEY;
+#else
+    if (isBuriedGlassFace(blockId, viewToPlayer(viewPos), normalPlayer)) discard;
 #endif
 #endif
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
@@ -425,45 +435,40 @@ void main() {
 #endif
 #if defined GBUF_WATER && GLASS_MATERIAL > 0
     bool keepGlassFace = glass;
-    bool scatterColoredGlass = false;
-    if (glass) {
-        bool clearGlass = blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE;
-        bool frame = false;
+    bool clearGlass = blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE;
+    bool scatterColoredGlass = glass && !clearGlass;
+    if (clearGlass) {
+        vec3 axis = glassFaceAxis(normalPlayer);
         // true/false は旧設定の保存値。数値の選択肢だけ描画範囲を変える
 #if GLASS_SMOOTH_FRAME >= 2
-        if (clearGlass) {
-#else
-        if (clearGlass && (GLASS_MATERIAL == 2 || bool(GLASS_SMOOTH_FRAME)) && albedo.a >= 0.01) {
-#endif
-            vec3 player = viewToPlayer(viewPos);
-            vec3 surface = playerToVoxel(player);
-            frame = hasOuterGlassFrame(surface, glassFaceAxis(normalPlayer), blockId);
+        bool frame = hasOuterGlassFrame(glassSurface, axis, blockId);
     #if GLASS_SMOOTH_FRAME == 3
-            if (!frame) {
-                float opaqueDepth = texelFetch(depthtex1, ivec2(gl_FragCoord.xy), 0).r;
-                vec2 uv = gl_FragCoord.xy / vec2(viewWidth, viewHeight);
-                float maxDistance = length(screenToView(vec3(uv, opaqueDepth))) - length(player);
-                frame = hasFarGlassFrame(surface, normalize(player), maxDistance);
-            }
-    #endif
-    #if GLASS_SMOOTH_FRAME >= 2
-            if (frame) albedo = GLASS_FRAME_COAT;
-    #endif
-        }
         if (!frame) {
-            albedo.a = glassCoreScatter(clearGlass);
-            scatterColoredGlass = albedo.a > 0.0;
+            float opaqueDepth = texelFetch(depthtex1, ivec2(gl_FragCoord.xy), 0).r;
+            vec2 uv = gl_FragCoord.xy / vec2(viewWidth, viewHeight);
+            float maxDistance = length(screenToView(vec3(uv, opaqueDepth))) - length(playerPos);
+            frame = hasFarGlassFrame(glassSurface, normalize(playerPos), maxDistance);
         }
-        if (clearGlass && albedo.a < 0.01) {
+    #endif
+        if (frame) albedo = GLASS_FRAME_COAT;
+        else albedo.a = 0.0;
+#else
+        bool frame = (GLASS_MATERIAL == 2 || bool(GLASS_SMOOTH_FRAME)) && tex.a >= 0.01
+            && hasOuterGlassFrame(glassSurface, axis, blockId);
+        // バニラの頂点 AO は枠の不透明度に使わない
+        albedo.a = frame ? tex.a : 0.0;
+#endif
+        if (!frame) {
             // 消した内側の枠も水側に譲らないと、元の枠の形に水槽の屈折が途切れる
-            vec3 axis = glassFaceAxis(normalPlayer);
-            vec3 inside = playerToVoxel(viewToPlayer(viewPos)) - axis * GLASS_FACE_INSET;
+            vec3 inside = glassSurface - axis * GLASS_FACE_INSET;
             ivec3 back = ivec3(floor(inside)) - ivec3(axis);
             if (isInVoxelVolume(back)) {
                 uint waterData = fetchVoxelBlockData(back);
                 keepGlassFace = !voxelIsWaterMedium(waterData, unpackVoxelBlockId(waterData));
             }
         }
+    } else if (scatterColoredGlass) {
+        albedo.a = glassCoreScatter(false);
     }
     if (albedo.a < 0.01 && !keepGlassFace) {
 #else
@@ -495,7 +500,9 @@ void main() {
     int materialId = MAT_PARTICLE;
 #endif
 
+#if !defined GBUF_WATER || GLASS_MATERIAL == 0
     vec3 playerPos = viewToPlayer(viewPos);
+#endif
     vec3 geoNormal = normalize(normalPlayer);
     vec3 V = -normalize(playerPos);
     float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
