@@ -107,7 +107,8 @@ vec4 opticalGlassStaticTint(int index) {
     #endif
         tint.rgb = opticalGlassCellTint(tint, GLASS_STAINED_DENSITY);
     } else if (isOpticalGlassBlock(id)) {
-        tint.rgb = opticalGlassCellTint(tint, 1.0);
+        // 氷やゲルは素材の吸収色をそのまま使う。染料向けの彩度を重ねると夜のスライムが発光色に見えた
+        tint.rgb *= 1.0 - tint.a;
     } else {
         return tint;
     }
