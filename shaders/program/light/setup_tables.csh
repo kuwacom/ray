@@ -96,31 +96,6 @@
 layout(local_size_x = 256) in;
 const ivec3 workGroups = ivec3(1, 1, 1);
 
-#if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 0
-// 描画側は SSBO の透過率だけを読むため、設定色の定数配列は起動時の本文だけに置く
-vec3 stainedGlassSettingSrgb(int color) {
-    const vec3 palette[16] = vec3[16](
-        vec3(GLASS_DYE_WHITE_R, GLASS_DYE_WHITE_G, GLASS_DYE_WHITE_B),
-        vec3(GLASS_DYE_ORANGE_R, GLASS_DYE_ORANGE_G, GLASS_DYE_ORANGE_B),
-        vec3(GLASS_DYE_MAGENTA_R, GLASS_DYE_MAGENTA_G, GLASS_DYE_MAGENTA_B),
-        vec3(GLASS_DYE_LIGHT_BLUE_R, GLASS_DYE_LIGHT_BLUE_G, GLASS_DYE_LIGHT_BLUE_B),
-        vec3(GLASS_DYE_YELLOW_R, GLASS_DYE_YELLOW_G, GLASS_DYE_YELLOW_B),
-        vec3(GLASS_DYE_LIME_R, GLASS_DYE_LIME_G, GLASS_DYE_LIME_B),
-        vec3(GLASS_DYE_PINK_R, GLASS_DYE_PINK_G, GLASS_DYE_PINK_B),
-        vec3(GLASS_DYE_GRAY_R, GLASS_DYE_GRAY_G, GLASS_DYE_GRAY_B),
-        vec3(GLASS_DYE_LIGHT_GRAY_R, GLASS_DYE_LIGHT_GRAY_G, GLASS_DYE_LIGHT_GRAY_B),
-        vec3(GLASS_DYE_CYAN_R, GLASS_DYE_CYAN_G, GLASS_DYE_CYAN_B),
-        vec3(GLASS_DYE_PURPLE_R, GLASS_DYE_PURPLE_G, GLASS_DYE_PURPLE_B),
-        vec3(GLASS_DYE_BLUE_R, GLASS_DYE_BLUE_G, GLASS_DYE_BLUE_B),
-        vec3(GLASS_DYE_BROWN_R, GLASS_DYE_BROWN_G, GLASS_DYE_BROWN_B),
-        vec3(GLASS_DYE_GREEN_R, GLASS_DYE_GREEN_G, GLASS_DYE_GREEN_B),
-        vec3(GLASS_DYE_RED_R, GLASS_DYE_RED_G, GLASS_DYE_RED_B),
-        vec3(GLASS_DYE_BLACK_R, GLASS_DYE_BLACK_G, GLASS_DYE_BLACK_B)
-    );
-    return palette[color];
-}
-#endif
-
 #if GLASS_MATERIAL > 0
 vec4 opticalGlassStaticTint(int index) {
     vec4 tint = tintStatic(index);

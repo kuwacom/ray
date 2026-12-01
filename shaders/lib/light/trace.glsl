@@ -185,16 +185,16 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
 #if GLASS_MATERIAL > 0 && defined TRACE_GLASS_PATH_LENGTH
             if (tLeave <= tEnter) return vec3(1.0);
             vec4 t = getTint(getTintIndex(id));
-            if (id == BLOCK_WATER || t.a < 0.0) {
+            if (t.a < 0.0) {
                 // 光がかすめたセルや板の腕では、セル数ではなく実体の中を通った長さだけ吸収させる
                 float path = isGlassPaneBlock(id) ? glassPaneRayLength(cell, origin, rdInv, tEnter, tLeave) : tLeave - tEnter;
                 return pow(t.rgb, vec3(path));
             }
-            return t.rgb;
 #else
             // 辺や角に触れただけのセル、板の実体へ光が入らない区間では色付けしない
             if (tLeave <= tEnter || (isGlassPaneBlock(id) && !glassPaneRayEntry(cell, origin, rdInv, tEnter, tLeave, lightT))) return vec3(1.0);
             vec4 t = getTint(getTintIndex(id));
+#endif
 #if GLASS_MATERIAL > 0
             vec3 cellT = t.rgb;
 #else
@@ -206,7 +206,6 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
              */
             if (id == BLOCK_WATER) return pow(cellT, vec3(max(tLeave - tEnter, 0.0)));
             return cellT;
-#endif
         }
         // 色付けしない時も遮光ガラスだけは光を止める (バニラでも光を通さない)
         return id == BLOCK_TINTED_GLASS ? vec3(0.0) : vec3(1.0);

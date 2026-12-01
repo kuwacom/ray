@@ -92,30 +92,13 @@ void glassPaneRaySpans(ivec3 cell, vec3 ro, vec3 rdInv, out GlassPaneRaySpan alo
 }
 
 float glassPaneRayLength(ivec3 cell, vec3 ro, vec3 rdInv, float t0, float t1) {
-    // 高さとセル外枠は DDA で切れている。柱と 4 本の腕を重ならない区間に分ける
-    vec2 local = ro.xz - vec2(cell.xz);
-    vec2 a = (GLASS_PANE_CENTER.x - local) * rdInv.xz;
-    vec2 b = (GLASS_PANE_CENTER.y - local) * rdInv.xz;
-    vec2 nearT = min(a, b);
-    vec2 farT = max(a, b);
-    vec2 starts = max(nearT, t0);
-    vec2 ends = min(farT, t1);
-    float path = max(minOf(ends) - maxOf(starts), 0.0);
-    vec2 before = min(ends, nearT.yx) - starts;
-    vec2 after = ends - max(starts, farT.yx);
-    vec4 armLength = vec4(before.x, after.x, before.y, after.y);
-    uvec4 hitArm = uvec4(greaterThan(armLength, vec4(0.0)));
-    uint arms = hitArm.x | (hitArm.y << 1u) | (hitArm.z << 2u) | (hitArm.w << 3u);
-    ivec2 direction = ivec2(sign(rdInv.xz));
-    // 通る腕の接続だけを読み、各方向に同じボクセル判定を展開しない
-    while (arms != 0u) {
-        int arm = findLSB(arms);
-        int side = 2 * (arm & 1) - 1;
-        ivec3 neighbor = arm < 2 ? ivec3(0, 0, side * direction.y) : ivec3(side * direction.x, 0, 0);
-        if (glassPaneConnects(cell + neighbor)) path += armLength[arm];
-        arms &= arms - 1u;
-    }
-    return path;
+    GlassPaneRaySpan a, b;
+    glassPaneRaySpans(cell, ro, rdInv, a, b);
+    vec2 starts = max(vec2(a.nearT, b.nearT), t0);
+    vec2 ends = min(vec2(a.farT, b.farT), t1);
+    vec2 lengths = max(ends - starts, 0.0);
+    // 2 本の腕が柱で重なる区間を二重に数えない
+    return lengths.x + lengths.y - max(minOf(ends) - maxOf(starts), 0.0);
 }
 #endif
 
