@@ -56,6 +56,10 @@ uint glassSpriteWord(int i, ivec2 t) {
     return lightBinsGlass.glassSprite[i * GLASS_SPRITE_AREA + t.y * GLASS_SPRITE_SIDE + t.x];
 }
 
+ivec2 glassSpriteTexel(vec2 uv) {
+    return clamp(ivec2(uv * float(GLASS_SPRITE_SIDE)), ivec2(0), ivec2(GLASS_SPRITE_SIDE - 1));
+}
+
 vec2 glassSpriteTiltTexel(int i, ivec2 t) {
     uint word = glassSpriteWord(i, t);
 #if GLASS_MATERIAL == 2
@@ -67,11 +71,16 @@ vec2 glassSpriteTiltTexel(int i, ivec2 t) {
 vec2 glassSpriteTilt(int i, vec2 uv) {
     uint scale = lightBinsGlass.glassSpriteScale[i];
     if (scale == 0u) return vec2(0.0);
+#if defined GBUF_WATER && GLASS_MATERIAL == 2
+    // 面では 16×16 のテクセルが見えるようにする。光子は足跡の微分を取るので、同じ中心値を補間する
+    vec2 tilt = glassSpriteTiltTexel(i, glassSpriteTexel(uv));
+#else
     vec2 p = clamp(uv * float(GLASS_SPRITE_SIDE) - 0.5, vec2(0.0), vec2(GLASS_SPRITE_SIDE - 1));
     ivec2 a = min(ivec2(p), ivec2(GLASS_SPRITE_SIDE - 2));
     vec2 f = p - vec2(a);
     vec2 tilt = mix(mix(glassSpriteTiltTexel(i, a), glassSpriteTiltTexel(i, a + ivec2(1, 0)), f.x),
-                   mix(glassSpriteTiltTexel(i, a + ivec2(0, 1)), glassSpriteTiltTexel(i, a + 1), f.x), f.y);
+                    mix(glassSpriteTiltTexel(i, a + ivec2(0, 1)), glassSpriteTiltTexel(i, a + 1), f.x), f.y);
+#endif
 #if GLASS_MATERIAL == 2
     return tilt * unpackHalf2x16(scale).x;
 #else
@@ -83,8 +92,7 @@ vec2 glassSpriteTilt(int i, vec2 uv) {
 bool glassSpriteFrost(int i, vec2 uv) {
     uint scale = lightBinsGlass.glassSpriteScale[i];
     if (scale == 0u) return false;
-    ivec2 t = clamp(ivec2(uv * float(GLASS_SPRITE_SIDE)), ivec2(0), ivec2(GLASS_SPRITE_SIDE - 1));
-    uint word = glassSpriteWord(i, t);
+    uint word = glassSpriteWord(i, glassSpriteTexel(uv));
     float height = float((word & 0xfu) | ((word >> 12u) & 0xf0u)) / 255.0;
     // 色そのものを変えず、地より明るい筋や不透明な筋だけ粗くする
     const float frostContrast = 0.045;

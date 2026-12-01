@@ -83,7 +83,7 @@ bool glassContinues(ivec3 other, int id, vec3 N, bool pane, vec2 uv, vec3 U) {
     ivec3 front = other + ivec3(N);
     if (!isInVoxelVolume(front)) return false;
     int frontId = fetchVoxelBlockId(front);
-    return frontId != id && !isVoxelOpaque(frontId) && !isGlassOrIceCube(frontId);
+    return frontId == BLOCK_AIR || (!isGlassOrIceCube(frontId) && !isVoxelOpaque(frontId));
 }
 
 float glassSeamDistance(ivec3 cell, int id, vec2 uv, bool pane, vec3 U, vec3 V) {
@@ -110,14 +110,15 @@ vec2 glassRealTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, ve
     const float period = 64.0;
     const vec3 wave = (2.0 * PI / period) * vec3(8.0, 5.0, 7.0);
     vec3 position = vec3(worldCell & 63) + 0.5 + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
-    vec2 wobble = 0.015 * cos(dot(position, wave)) * vec2(dot(wave, U), dot(wave, V));
+    const float wobbleHeight = 0.0075;
+    vec2 wobble = wobbleHeight * cos(dot(position, wave)) * vec2(dot(wave, U), dot(wave, V));
     return wobble + smoothstep(GLASS_SURFACE_EDGE, 2.0 * GLASS_SURFACE_EDGE, seam) * detail;
 }
 #endif
 
 #if defined GBUF_WATER && (GLASS_MATERIAL == 2 || (GLASS_MATERIAL == 1 && ((defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE >= 2) || (defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE >= 2))))
 #define GLASS_SURFACE_DETAIL
-vec3 glassShadingNormal(int id, vec3 player, vec3 normal, out bool frosted) {
+vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool frosted) {
     frosted = false;
     vec3 N = glassFaceAxis(normal);
     vec3 p = playerToVoxel(player);
@@ -144,7 +145,7 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, out bool frosted) {
 #if GLASS_MATERIAL == 2
     int sprite = glassSpriteIndex(id);
     float seam = glassSeamDistance(cell, id, uv, pane, U, V);
-    if (seam > GLASS_SURFACE_EDGE && (id == BLOCK_ICE || (id != BLOCK_TINTED_GLASS && (isGlassBlock(id) || pane)))) {
+    if (detail >= 0.5 && seam > GLASS_SURFACE_EDGE && sprite <= GLASS_ICE_SPRITE) {
         vec2 spriteUv = pane ? glassPaneSpriteUv(uv, U.x + U.z < 0.0) : uv;
         frosted = glassSpriteFrost(sprite, spriteUv);
     }
@@ -152,7 +153,7 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, out bool frosted) {
 #else
     vec2 tilt = glassSurfaceTilt(worldCell, face, uv, 0, mode);
 #endif
-    return normalize(N - (U * tilt.x + V * tilt.y));
+    return normalize(N - detail * (U * tilt.x + V * tilt.y));
 }
 #endif
 
