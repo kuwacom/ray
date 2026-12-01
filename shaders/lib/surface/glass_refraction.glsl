@@ -89,6 +89,15 @@ float glassWaterLength(vec3 pos, vec3 direction, ivec3 cell, float limit) {
     return edge.w >= limit || !glassVoxelWater(glassVoxel(cell)) ? clamp(edge.w, 0.0, limit) : limit;
 }
 
+float glassSideDistance(ivec3 cell, ivec3 stepDir, float first, float stride, float limit) {
+    if (first >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + stepDir)))) return first;
+    float second = first + stride;
+    if (second >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + 2 * stepDir)))) return second;
+    float third = second + stride;
+    // 見えている面の列が続くなら、奥行きの範囲で切る。セルごとの仮の側面で像がずれるのを防ぐ
+    return third >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + 3 * stepDir))) ? third : limit;
+}
+
 GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 face, int id, float behindDistance) {
     vec3 pos = playerToVoxel(player);
     bool pane = isGlassPaneBlock(id);
@@ -120,42 +129,46 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
     float axialCos = max(-dot(inside, face), EPS);
     vec3 outFace = -face;
     float axialDepth = glassThickness(id, face.y);
-#if GLASS_MATERIAL > 0
-    vec3 absorption = glassAbsorptionLog(id);
-    vec3 logTint = vec3(0.0);
-#endif
+    float farAxialDepth = axialDepth;
+    int second = id;
+    int third = id;
     if (!pane) {
+        ivec3 axis = ivec3(face);
+        ivec3 back = cell - axis;
+        second = unpackVoxelBlockId(glassVoxel(back));
+        third = unpackVoxelBlockId(glassVoxel(back - axis));
+        vec3 tangentA = abs(face.y) > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+        vec3 tangentB = vec3(1.0) - abs(face) - tangentA;
+        if (second == BLOCK_AIR && third == id) {
+            // 全面が隠れたブロックは影パスに出ない。両脇と奥が同じ材質のときは塊の内部として扱う
+            ivec3 lateral = ivec3(tangentA);
+            if (unpackVoxelBlockId(glassVoxel(back + lateral)) == id && unpackVoxelBlockId(glassVoxel(back - lateral)) == id) second = id;
+        }
+        if (glassPathCube(second)) axialDepth = glassPathCube(third) ? 3.0 : 2.0;
+        farAxialDepth = axialDepth;
+
         vec3 stepDir = glassRayStep(inside);
         vec3 invAbs = 1.0 / max(abs(inside), vec3(EPS));
         vec3 planes = glassBoxPlanes(pos, cell, stepDir, stepDir * invAbs);
-        vec4 edge = glassBoxExit(planes, stepDir);
-        if (dot(edge.xyz, face) == 0.0 && !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + ivec3(edge.xyz))))) {
-            axialDepth = edge.w * axialCos;
-            outFace = edge.xyz;
-        } else {
-            // 厚みの軸と横のセル境界を分ける。並んだ板では、光線がセルの横を通っても裏面の位置を変えない
-            ivec3 axis = ivec3(face);
-            ivec3 back = cell - axis;
-            int second = unpackVoxelBlockId(glassVoxel(back));
-            int third = unpackVoxelBlockId(glassVoxel(back - axis));
-            if (second == BLOCK_AIR && third == id) {
-                // 全面が隠れたブロックは影パスに出ない。両脇と奥が同じ材質のときは塊の内部として扱う
-                ivec3 lateral = abs(axis.y) == 1 ? ivec3(1, 0, 0) : ivec3(0, 1, 0);
-                if (unpackVoxelBlockId(glassVoxel(back + lateral)) == id && unpackVoxelBlockId(glassVoxel(back - lateral)) == id) second = id;
-            }
-            if (glassPathCube(second)) {
-                axialDepth = glassPathCube(third) ? 3.0 : 2.0;
-#if GLASS_MATERIAL > 0
-                if (second != id) logTint = glassAbsorptionLog(second) - absorption;
-                if (axialDepth == 3.0 && third != id) logTint += glassAbsorptionLog(third) - absorption;
-#endif
-            }
+        // 並んだガラスではセルの境界を飛ばし、塊の外側の側面か裏の平面のうち手前を選ぶ
+        float backDistance = axialDepth / axialCos;
+        vec3 faceA = stepDir * tangentA;
+        vec3 faceB = stepDir * tangentB;
+        float sideA = glassSideDistance(cell, ivec3(faceA), dot(planes, tangentA), dot(invAbs, tangentA), backDistance);
+        float sideB = glassSideDistance(cell, ivec3(faceB), dot(planes, tangentB), dot(invAbs, tangentB), min(sideA, backDistance));
+        if (min(sideA, sideB) < backDistance) {
+            axialDepth = min(sideA, sideB) * axialCos;
+            outFace = sideA <= sideB ? faceA : faceB;
         }
     }
     ray.thickness = axialDepth / axialCos;
     ray.offset = inside * ray.thickness;
 #if GLASS_MATERIAL > 0
-    vec3 tint = exp2((absorption * axialDepth + logTint) / axialCos);
+    vec3 absorption = glassAbsorptionLog(id);
+    vec3 logTint = absorption * axialDepth;
+    if (axialDepth > 1.0 && second != id) logTint += (glassAbsorptionLog(second) - absorption) * saturate(axialDepth - 1.0);
+    if (axialDepth > 2.0 && third != id) logTint += (glassAbsorptionLog(third) - absorption) * (axialDepth - 2.0);
+    vec3 tint = exp2(logTint / axialCos);
 #else
     const vec3 tint = vec3(1.0);
 #endif
@@ -169,7 +182,7 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
     bool parallel = dot(outFace, face) < -0.5;
     if (dot(outside, outside) < 0.5) {
         // 裏面で反射した光は入った面へ戻る。側面で反射した光は、板の裏の平面に向かう
-        float returnDistance = parallel ? ray.thickness : max(1.0 - axialDepth, 0.0) / axialCos;
+        float returnDistance = parallel ? ray.thickness : (farAxialDepth - axialDepth) / axialCos;
         ray.offset += reflect(inside, outFace) * returnDistance;
         ray.direction = reflect(incident, outFace);
         ray.thickness += returnDistance;
