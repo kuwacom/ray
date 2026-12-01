@@ -122,16 +122,19 @@ float glassSeamDistance(GlassSeam seam, vec2 uv) {
 vec2 glassRealTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, float seam, const int mode) {
     bool flip = pane && U.x + U.z < 0.0;
     vec2 spriteUv = pane ? glassPaneSpriteUv(uv, flip) : uv;
-    vec2 detail = glassSurfaceTilt(worldCell, face, spriteUv, sprite, 1);
+    // スプライトの傾きは枠から離れた面に使う。枠の艶はすりガラスが受け持つので、光子の足跡ごとに枠の有無を調べない
+    const float trimWidth = 3.0 * GLASS_SURFACE_EDGE;
+    float trim = smoothstep(GLASS_SEAM_BAND, trimWidth, minOf(min(uv, 1.0 - uv)));
+    vec2 detail = trim > 0.0 ? glassSurfaceTilt(worldCell, face, spriteUv, sprite, 1) * trim : vec2(0.0);
     if (flip) detail.x = -detail.x;
-    if (mode >= 2) detail += glassSurfaceTilt(worldCell, face, uv, sprite, mode);
+    if (mode >= 2) detail += glassSurfaceTilt(worldCell, face, uv, sprite, mode) * smoothstep(GLASS_SURFACE_EDGE, GLASS_SEAM_BAND, seam);
     // 位相をワールド座標に固定すると、テクスチャの縁を消した所でも面の揺れがセルをまたぐ
     const float period = 64.0;
     const vec3 wave = (2.0 * PI / period) * vec3(8.0, 5.0, 7.0);
     vec3 position = vec3(worldCell & 63) + 0.5 + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
     const float wobbleHeight = 0.0075;
     vec2 wobble = wobbleHeight * cos(dot(position, wave)) * vec2(dot(wave, U), dot(wave, V));
-    return wobble + smoothstep(GLASS_SURFACE_EDGE, GLASS_SEAM_BAND, seam) * detail;
+    return wobble + detail;
 }
 #endif
 
@@ -163,11 +166,13 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
 #endif
 #if GLASS_MATERIAL == 2
     int sprite = glassSpriteIndex(id);
-    float seam = glassSeamDistance(glassSeamConnections(cell, id, uv, pane, U, V, vec2(0.0)), uv);
-    if (detail >= 0.5 && seam > GLASS_SURFACE_EDGE && sprite <= GLASS_ICE_SPRITE) {
+    if (detail >= 0.5 && sprite <= GLASS_ICE_SPRITE) {
         vec2 spriteUv = pane ? glassPaneSpriteUv(uv, U.x + U.z < 0.0) : uv;
         frosted = glassSpriteFrost(sprite, spriteUv);
     }
+    float seam = GLASS_SEAM_BAND;
+    if (frosted || mode >= 2) seam = glassSeamDistance(glassSeamConnections(cell, id, uv, pane, U, V, vec2(0.0)), uv);
+    frosted = frosted && seam >= GLASS_SEAM_BAND;
     vec2 tilt = glassRealTilt(worldCell, face, uv, sprite, pane, U, V, seam, mode);
 #else
     vec2 tilt = glassSurfaceTilt(worldCell, face, uv, 0, mode);

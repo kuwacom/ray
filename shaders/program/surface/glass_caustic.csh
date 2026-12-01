@@ -240,13 +240,13 @@ struct GlassPhotonFace {
     int face;
     vec3 U;
     vec3 V;
-#if GLASS_MATERIAL == 2
+#if GLASS_MATERIAL == 2 && GLASS_CAUSTIC_MODE >= 2
     GlassSeam seam;
 #endif
 };
 
 vec3 glassFaceSlope(GlassPhotonFace f, vec2 uv, bool pane) {
-#if GLASS_MATERIAL == 2
+#if GLASS_MATERIAL == 2 && GLASS_CAUSTIC_MODE >= 2
     float seam = glassSeamDistance(f.seam, uv);
 #else
     const float seam = 0.0;
@@ -414,7 +414,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     vec2 entryStep = vec2(du * span, du);
     vec2 exitUvU = glassFaceUv(qu, exitCell, exitU, exitV);
     vec2 exitUvV = glassFaceUv(qv, exitCell, exitU, exitV);
-#if GLASS_MATERIAL == 2
+#if GLASS_MATERIAL == 2 && GLASS_CAUSTIC_MODE >= 2
     // 着地の足跡は同じ面で測るので、隣の光子ごとにボクセルの接続を引き直さない
     vec2 exitReach = max(abs(exitUvU - exitUv), abs(exitUvV - exitUv));
     GlassSeam entrySeam = glassSeamConnections(cell, id, uv, pane, U, V, entryStep);

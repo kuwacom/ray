@@ -359,7 +359,7 @@ struct CausticPhoton {
     uint startShape;
     ivec2 pi;
     int face, facetFace;
-#if GLASS_MATERIAL == 2 && defined REFLECTOR_GLASS_CAUSTIC
+#if GLASS_MATERIAL == 2 && defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE >= 2
     GlassSeam seam;
 #endif
 };
@@ -494,7 +494,7 @@ bool prepareCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect
     // 板と接する幅だけ出射しない。残りの面積で光束を再正規化しない
     if (kind == REFLECTOR_KIND_GLASS && glassContactAt(frontId, front, axis, q)) return false;
 #endif
-#if GLASS_MATERIAL == 2 && defined REFLECTOR_GLASS_CAUSTIC
+#if GLASS_MATERIAL == 2 && defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE >= 2
     GlassSeam connections = GlassSeam(uv, bvec3(false));
     if (kind == REFLECTOR_KIND_GLASS || causticPane) connections = glassSeamConnections(cell, id, uv, causticPane, U, V, stepUv);
     float seam = glassSeamDistance(connections, uv);
@@ -556,7 +556,7 @@ bool prepareCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect
     }
     photon = CausticPhoton(q, o, r, N, U, V, ou, ov, Lu, Lv, uv, stepUv, incident, cosI, cosN, f.bright,
                             lampDist, lamp.posRadius.w, lampNear, discRadius, startShape, pi, face, facetFace
-#if GLASS_MATERIAL == 2 && defined REFLECTOR_GLASS_CAUSTIC
+#if GLASS_MATERIAL == 2 && defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE >= 2
                             , connections
 #endif
     );
@@ -576,7 +576,7 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, int s, 
     vec2 stepUv = p.stepUv;
     vec2 uvU = p.uv + vec2(stepUv.x, 0.0);
     vec2 uvV = p.uv + vec2(0.0, stepUv.y);
-#if GLASS_MATERIAL == 2 && defined REFLECTOR_GLASS_CAUSTIC
+#if GLASS_MATERIAL == 2 && defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE >= 2
     float seamU = glassSeamDistance(p.seam, uvU);
     float seamV = glassSeamDistance(p.seam, uvV);
 #else
