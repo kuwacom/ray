@@ -915,10 +915,12 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         #endif
     }
     #endif
+    // 画面の長い GI 履歴は、屋根を置いた後も屋外の照り返しを返すことがある。面の更新は今の照明から 1 回だけ跳ね返す
+    const vec3 prev = vec3(-1.0);
 #else
     vec3 E = secondaryHitBlockLight(hitPlayer, hitNormal, screenTexel, handLightIndirectScale(), false) * SECONDARY_BLOCKLIGHT_GAIN;
-#endif
     vec3 prev = GI_MULTI_BOUNCE > 0.0 && screenTexel.x >= 0 ? giHistoryAtPlayer(hitPlayer) : vec3(-1.0);
+#endif
     return vec4(shadeSecondaryHitGi(hitPlayer, hitNormal, albedo, skyLm, prev, E)
         + albedo * secondaryHitEmission(emission, hitBlock, hitMaterial), 1.0);
 #endif
