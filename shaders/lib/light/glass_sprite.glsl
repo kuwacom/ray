@@ -36,9 +36,13 @@ bool glassCausticTarget(int id) {
 }
 #endif
 
+#if GLASS_MATERIAL == 2
+const int GLASS_ICE_SPRITE = GLASS_CAUSTIC_SPRITE_TYPES;
+#endif
+
 int glassSpriteIndex(int id) {
 #if GLASS_MATERIAL == 2
-    if (id == BLOCK_ICE) return GLASS_CAUSTIC_SPRITE_TYPES;
+    if (id == BLOCK_ICE) return GLASS_ICE_SPRITE;
     if (id == BLOCK_SLIME) return GLASS_CAUSTIC_SPRITE_TYPES + 1;
     if (id == BLOCK_HONEY) return GLASS_CAUSTIC_SPRITE_TYPES + 2;
     if (id == BLOCK_TINTED_GLASS) return GLASS_CAUSTIC_SPRITE_TYPES + 3;
@@ -84,7 +88,10 @@ bool glassSpriteFrost(int i, vec2 uv) {
     float height = float((word & 0xfu) | ((word >> 12u) & 0xf0u)) / 255.0;
     // 色そのものを変えず、地より明るい筋や不透明な筋だけ粗くする
     const float frostContrast = 0.045;
-    return height > unpackHalf2x16(scale).y + frostContrast;
+    // 氷のバニラの絵では、ガラスの筋ほどアルファが変わらず、反射に霜が出る白い筋もコントラストが低い
+    const float iceFrostContrast = 0.018;
+    float contrast = i == GLASS_ICE_SPRITE ? iceFrostContrast : frostContrast;
+    return height > unpackHalf2x16(scale).y + contrast;
 }
 #endif
 
