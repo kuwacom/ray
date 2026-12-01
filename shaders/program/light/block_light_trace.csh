@@ -18,6 +18,7 @@
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_BLOCKLIGHT_RAW
 #define IMG_BLOCKLIGHT_AUX
+#define TRACE_GLASS_PATH_LENGTH
 #define WATER_LAMP_FOCUS_FIRST_LAYER 1
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/global_lights.glsl"
@@ -50,6 +51,7 @@
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/light_bins.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"

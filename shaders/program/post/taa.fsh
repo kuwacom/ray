@@ -8,6 +8,9 @@
  */
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
+#if GLASS_MATERIAL > 0
+    //@include "/lib/common/glass_depth.glsl"
+#endif
 //@include "/lib/common/temporal.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/post/post_internal.glsl"
@@ -32,6 +35,13 @@
 #include "/lib/common/common.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/exposure.glsl"
+#if GLASS_MATERIAL > 0
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/color.glsl"
+    #include "/lib/common/gbuffer.glsl"
+    #include "/lib/ids/material_ids.glsl"
+    #include "/lib/common/glass_depth.glsl"
+#endif
 #include "/lib/common/temporal.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/common/transforms.glsl"
@@ -287,6 +297,11 @@ TaaNeighborhood taaNeighborhood(ivec2 center, ivec2 maxTexel, float exposure, fl
             nb.boxMax = max(nb.boxMax, c);
             float d = texelFetch(depthtex0, p, 0).r;
             if (d < nb.closestDepth) {
+#if GLASS_MATERIAL > 0
+                // 奥の深度は半透明の面より近くならないので、手前の候補だけを読み替える
+                d = glassBackgroundDepth(p, d);
+                if (d >= nb.closestDepth) continue;
+#endif
                 nb.closestDepth = d;
                 nb.closestOffset = ivec2(x, y);
             }
@@ -339,6 +354,9 @@ void taaWarped() {
     vec4 nearRaw = hdrFromStore(texelFetch(colortex0, nearest, 0));
     vec3 nearColor = sanitizeColor(nearRaw.rgb) * (1.0 - sparkleShare(nearRaw.a));
     float centerDepth = texelFetch(depthtex0, nearest, 0).r;
+#if GLASS_MATERIAL > 0
+    centerDepth = glassBackgroundDepth(nearest, centerDepth);
+#endif
 
     // 1 フレームの補間 (final で引き伸ばす方式と同じ Catmull-Rom)。白飛び分は双線形で別に取り出す
     vec2 posUv = pos * texelSize();
@@ -405,6 +423,9 @@ void main() {
     vec3 centerSparkle = centerColor * sparkleShare(centerRaw.a);
     centerColor -= centerSparkle;
     float centerDepth = texelFetch(depthtex0, texel, 0).r;
+#if GLASS_MATERIAL > 0
+    centerDepth = glassBackgroundDepth(texel, centerDepth);
+#endif
 
     // 3x3 近傍の統計と、最も手前の深度 (エッジでは手前の物体の速度を使うと輪郭のゴーストが減る)
     TaaNeighborhood nb = taaNeighborhood(texel, maxTexel, exposure, centerDepth);

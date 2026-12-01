@@ -43,6 +43,7 @@
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/common/color.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"

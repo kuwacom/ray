@@ -99,6 +99,7 @@
 #include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/surface/reflector_shape.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_volume.glsl"

@@ -9,6 +9,7 @@
 //@include "/lib/settings.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/constants.glsl"
+//@include "/lib/common/glass_transfer.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/buffers/block_data.glsl"
 //@include "/lib/ids/block_ids.glsl"
@@ -181,5 +182,39 @@ vec4 tintStatic(int i) {
     }
     return vec4(vec3(1.0), 0.0);
 }
+
+#if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 0
+vec3 stainedGlassSettingSrgb(int color) {
+    const vec3 palette[16] = vec3[16](
+        vec3(GLASS_DYE_WHITE_R, GLASS_DYE_WHITE_G, GLASS_DYE_WHITE_B),
+        vec3(GLASS_DYE_ORANGE_R, GLASS_DYE_ORANGE_G, GLASS_DYE_ORANGE_B),
+        vec3(GLASS_DYE_MAGENTA_R, GLASS_DYE_MAGENTA_G, GLASS_DYE_MAGENTA_B),
+        vec3(GLASS_DYE_LIGHT_BLUE_R, GLASS_DYE_LIGHT_BLUE_G, GLASS_DYE_LIGHT_BLUE_B),
+        vec3(GLASS_DYE_YELLOW_R, GLASS_DYE_YELLOW_G, GLASS_DYE_YELLOW_B),
+        vec3(GLASS_DYE_LIME_R, GLASS_DYE_LIME_G, GLASS_DYE_LIME_B),
+        vec3(GLASS_DYE_PINK_R, GLASS_DYE_PINK_G, GLASS_DYE_PINK_B),
+        vec3(GLASS_DYE_GRAY_R, GLASS_DYE_GRAY_G, GLASS_DYE_GRAY_B),
+        vec3(GLASS_DYE_LIGHT_GRAY_R, GLASS_DYE_LIGHT_GRAY_G, GLASS_DYE_LIGHT_GRAY_B),
+        vec3(GLASS_DYE_CYAN_R, GLASS_DYE_CYAN_G, GLASS_DYE_CYAN_B),
+        vec3(GLASS_DYE_PURPLE_R, GLASS_DYE_PURPLE_G, GLASS_DYE_PURPLE_B),
+        vec3(GLASS_DYE_BLUE_R, GLASS_DYE_BLUE_G, GLASS_DYE_BLUE_B),
+        vec3(GLASS_DYE_BROWN_R, GLASS_DYE_BROWN_G, GLASS_DYE_BROWN_B),
+        vec3(GLASS_DYE_GREEN_R, GLASS_DYE_GREEN_G, GLASS_DYE_GREEN_B),
+        vec3(GLASS_DYE_RED_R, GLASS_DYE_RED_G, GLASS_DYE_RED_B),
+        vec3(GLASS_DYE_BLACK_R, GLASS_DYE_BLACK_G, GLASS_DYE_BLACK_B)
+    );
+    return palette[color];
+}
+#endif
+
+#if GLASS_MATERIAL > 0
+vec3 opticalGlassCellTint(vec4 tint, float density) {
+    vec3 base = min(applySaturation(tint.rgb * (1.0 - tint.a), LIGHT_TRANSLUCENT_TINT_SATURATION), 1.0);
+    base = COLORED_SHADOW_TRANSMITTANCE(base);
+    // 密度は透過率を混ぜず、Beer-Lambert の吸収係数だけに掛ける
+    return pow(max(base, vec3(EPS)), vec3(density));
+}
+
+#endif
 
 #endif

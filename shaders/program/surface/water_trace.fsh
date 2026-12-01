@@ -29,6 +29,11 @@
 //@include "/lib/common/water_normal.glsl"
 //@include "/lib/surface/screen_trace.glsl"
 //@include "/lib/surface/reflection.glsl"
+#if GLASS_MATERIAL > 0
+    //@include "/lib/surface/glass_optics.glsl"
+    //@include "/lib/common/glass_depth.glsl"
+    //@include "/lib/sky/sky_color.glsl"
+#endif
 //@include "/lib/common/front_depth.glsl"
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/surface/water_shading.glsl"
@@ -82,6 +87,7 @@
 #include "/lib/common/water_normal.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_space.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_refract.glsl"
@@ -145,6 +151,10 @@
 #include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflection.glsl"
+#if GLASS_MATERIAL > 0
+    #include "/lib/surface/glass_optics.glsl"
+    #include "/lib/common/glass_depth.glsl"
+#endif
 #include "/lib/surface/composite_specular.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_self.glsl"
@@ -278,7 +288,12 @@ void main() {
     vec3 nT;
     vec2 lmT;
     int matT;
+#if GLASS_MATERIAL > 0
+    vec4 surface = texelFetch(colortex5, texel, 0);
+    decodeTranslucentData(surface, nT, lmT, matT);
+#else
     decodeTranslucentData(texelFetch(colortex5, texel, 0), nT, lmT, matT);
+#endif
     vec4 translucent = texelFetch(TEX_TRANSLUCENT, texel, 0);
     outTranslucent = translucent;
     bool hasSurface = d0 < d1 && !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
@@ -292,16 +307,36 @@ void main() {
     vec3 V = -surfPlayer / max(dist, 1e-4);
     // 表裏は合成 (composite2) と同じく面の向きで決める
     vec3 faceRef = !water ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
+#if GLASS_MATERIAL > 0
+    if (isGlassMaterial(matT)) faceRef = glassFaceAxis(nT);
+#endif
     vec3 N = dot(faceRef, V) < 0.0 ? -nT : nT;
     bool below = isEyeInWater == 1;
     bool side = abs(N.y) < 0.5;
     // ガラスの PCSS もここで求め、composite2 に影マップのトレースを展開させない
     vec3 sunVis = vec3(0.0);
+#if GLASS_MATERIAL > 0
+    // ガラスは鏡面にだけ可視率を使うので、光が裏から来て鏡面が 0 の画素は影を読まない
+    bool receivesSun = water ? !below && !side : !isGlassMaterial(matT) || dot(N, getCelestialLight().direction) > 0.0;
+    if (receivesSun) {
+#else
     if (!water || (!below && !side)) {
+#endif
         sunVis = surfaceSunVisibility(surfPlayer, water ? vec3(0.0, 1.0, 0.0) : N, lmT.y, dither);
     }
     if (!water) {
+#if GLASS_MATERIAL > 0
+        int backId = BLOCK_AIR;
+        if (isGlassMaterial(matT)) {
+            int tintIndex = decodeId8(unpack2x8(surface.a).y) & ~STAINED_GLASS_DOF_BEHIND;
+            int surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
+            backId = glassBackCell(surfPlayer, faceRef, surfaceId);
+        }
+        // 水でない画素の a は空いているので、合成側にボクセルの読みを展開せずに済む
+        imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, float(backId)));
+#else
         imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, 0.0));
+#endif
 #if RAY_BLOCK_REFLECTIONS > 0
         if (translucentRoughness(matT) < MIRROR_ROUGHNESS) outRefraction = texelFetch(TEX_EARLY_MIRROR, texel, 0);
 #endif

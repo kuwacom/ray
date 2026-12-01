@@ -14,6 +14,9 @@
 //@include "/lib/common/specular_sparkle.glsl"
 //@include "/lib/buffers/block_data.glsl"
 //@include "/lib/common/gbuffer.glsl"
+#if GLASS_MATERIAL > 0
+    //@include "/lib/common/glass_depth.glsl"
+#endif
 //@include "/lib/common/phase.glsl"
 //@include "/lib/common/water.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -60,6 +63,9 @@
 #include "/lib/common/specular_sparkle.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/common/gbuffer.glsl"
+#if GLASS_MATERIAL > 0
+    #include "/lib/common/glass_depth.glsl"
+#endif
 #include "/lib/common/phase.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/common/water_waves.glsl"
@@ -92,6 +98,7 @@
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_bins.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
@@ -157,7 +164,13 @@ vec4 upsampleVolumetrics(ivec2 texel, float linearDepth) {
         ivec2 o = ivec2(i & 1, i >> 1);
         ivec2 q = clamp(base + o, ivec2(0), vlLowResSize() - 1);
         ivec2 sampleTexel = vlSampleTexel(q);
+#if GLASS_MATERIAL > 0
+        float surfaceDepth = texelFetch(depthtex0, sampleTexel, 0).r;
+        if (isEyeInWater == 0) surfaceDepth = glassBackgroundDepth(sampleTexel, surfaceDepth);
+        float sampleDepth = linearizeDepth(fixFrontHandDepth(surfaceDepth, sampleTexel));
+#else
         float sampleDepth = linearizeDepth(fixFrontHandDepth(texelFetch(depthtex0, sampleTexel, 0).r, sampleTexel));
+#endif
         float diff = abs(sampleDepth - linearDepth) / max(linearDepth, 0.1);
         vec2 bw = mix(1.0 - f, f, vec2(o));
         float w = bw.x * bw.y * exp(-diff * VL_UPSAMPLE_DEPTH_SHARPNESS);
@@ -245,12 +258,34 @@ void main() {
         }
     }
 #endif
+#if GLASS_MATERIAL > 0
+    // 空中遠近と低解像度の霧は窓で止めない。雲の前後の振り分けや水中の長さには実際の面を使う
+    float fogDepth = isEyeInWater == 0 ? glassBackgroundDepth(texel, depth) : depth;
+    bool isSky = fogDepth >= 1.0;
+    bool hand = isFrontHandDepth(fogDepth, texel);
+    float fixedDepth = hand ? fixHandDepth(fogDepth) : fogDepth;
+#else
     bool isSky = depth >= 1.0;
     bool hand = isFrontHandDepth(depth, texel);
     float fixedDepth = hand ? fixHandDepth(depth) : depth;
+#endif
     vec3 playerPos = screenToPlayer(vec3(texcoord, fixedDepth));
     vec3 dir = normalize(playerPos);
     float dist = isSky ? fogRenderDistance() : length(playerPos);
+#if GLASS_MATERIAL > 0
+    float surfaceDist = fogDepth == depth ? dist : length(screenToPlayer(vec3(texcoord, depth)));
+    vec3 glassFogTint = vec3(1.0);
+    if (fogDepth != depth) {
+        // 窓の奥で散乱した光もガラスを通る。VL の積分は合計だけを持つので前後を距離の比で割り振る
+        vec3 through = texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0).gba;
+        glassFogTint = mix(through, vec3(1.0), saturate(surfaceDist / dist));
+    }
+    #ifdef VL
+    // 空気中と水中を別々に呼ぶと、深度を読む 4 タップが 2 か所に展開される
+    vec4 fogLayer;
+    if (isEyeInWater <= 1) fogLayer = upsampleVolumetrics(texel, linearizeDepth(fixedDepth));
+    #endif
+#endif
     float outdoor = 1.0;
     // 地形の手前の雲 (空気中のみ)。フォグの後に重ねる
     vec4 frontClouds = vec4(0.0, 0.0, 0.0, 1.0);
@@ -266,7 +301,11 @@ void main() {
         }
         if (outdoor > 0.0) {
             vec3 T = fogAerialTransmittance(cameraPosition.y + playerPos.y, fogScenicDistance(dist, fogScenicInvD()), outdoor);
+#if GLASS_MATERIAL > 0
+            color = color * T + fogAirRadiance(dir) * (1.0 - T) * outdoor * glassFogTint;
+#else
             color = color * T + fogAirRadiance(dir) * (1.0 - T) * outdoor;
+#endif
             // 白飛び分にも地形と同じ空中遠近の透過率だけを掛ける
             sparkle *= luminance(T);
         }
@@ -288,7 +327,11 @@ void main() {
             float depthOpaque = texelFetch(depthtex1, texel, 0).r;
             if (depth < depthOpaque) {
                 float backDist = depthOpaque >= 1.0 ? CLOUD_RAY_FAR : length(screenToPlayer(vec3(texcoord, fixHandDepth(depthOpaque))));
+#if GLASS_MATERIAL > 0
+                frontClouds = cloudFrontPart(frontClouds, dir, surfaceDist, backDist);
+#else
                 frontClouds = cloudFrontPart(frontClouds, dir, dist, backDist);
+#endif
             }
         }
 #endif
@@ -300,7 +343,11 @@ void main() {
         vec3 extinction = waterExtinction();
         vec3 transmittance = exp(-extinction * dist);
 #ifdef VL
+    #if GLASS_MATERIAL > 0
+        vec3 inscatter = fogLayer.rgb;
+    #else
         vec3 inscatter = upsampleVolumetrics(texel, linearizeDepth(fixedDepth)).rgb;
+    #endif
 #else
         vec3 ambient = shEvalIrradiance(vec3(0.0, 1.0, 0.0)) * 0.5 * RCP_PI * (1.0 - getCaveFactor() * 0.8) + getCelestialLight().irradiance * 0.05;
         vec3 inscatter = ambient * waterScattering() / extinction * (1.0 - transmittance) * exp(-waterLightExtinction() * 3.0);
@@ -322,7 +369,11 @@ void main() {
         scatterCoeff = vec3(0.0);
     } else {
 #ifdef VL
+    #if GLASS_MATERIAL > 0
+        vec4 fog = fogLayer;
+    #else
         vec4 fog = upsampleVolumetrics(texel, linearizeDepth(fixedDepth));
+    #endif
 #else
         float ambientOpen = isSky ? 1.0 - getCaveFactor() : outdoor;
     #ifdef CAVE_LEAK_PREVENTION
@@ -334,6 +385,9 @@ void main() {
         vec4 fog = fogAnalyticSegment(dir, 0.0, dist, fogLightingSetup(dir), sunVisibility, max(ambientOpen, 0.05), outdoor);
 #endif
         // VL の内散乱は空中遠近の影の分を引いてあり、深度の境で低解像度の値が隣の画素から来ると負になりうる
+#if GLASS_MATERIAL > 0
+        fog.rgb *= glassFogTint;
+#endif
         color = max(color * fog.a + fog.rgb, 0.0);
         sparkle *= fog.a;
         beamFogT = fog.a;
@@ -350,7 +404,11 @@ void main() {
         // カメラが雲の中: 層を出るまで一様な霧として掛ける。手持ちの物・自分の体 (手の深度) には掛けない
         // 半透明の向こうの背景の分 (半透明から奥の不透明面まで) は translucent_composite が先に掛けてあり、ここは手前の半透明までの区間
         if (!hand) {
+#if GLASS_MATERIAL > 0
+            vec4 interiorFog = cloudInteriorFog(dir, 0.0, surfaceDist);
+#else
             vec4 interiorFog = cloudInteriorFog(dir, 0.0, dist);
+#endif
             color = color * interiorFog.a + interiorFog.rgb;
             sparkle *= interiorFog.a;
         }
@@ -380,7 +438,11 @@ void main() {
         }
         // 地形と同じくジッターの分ずれた視線で求め、TAA で画素より細かく均す
         vec3 beamDir = normalize(viewToPlayerDir(screenToView(vec3(removeTaaJitter(texcoord), 1.0))));
+#if GLASS_MATERIAL > 0
+        color += evalBeaconBeams(beamDir, opaqueDist, front ? surfaceDist : opaqueDist, frontAlpha, beamFogT, dist, waterDist, texel);
+#else
         color += evalBeaconBeams(beamDir, opaqueDist, front ? dist : opaqueDist, frontAlpha, beamFogT, dist, waterDist, texel);
+#endif
     }
 
     if (maxOf(scatterCoeff) > 0.0) color += handLightGlow(dir, min(dist, 32.0), scatterCoeff, isEyeInWater == 1);

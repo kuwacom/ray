@@ -2,6 +2,7 @@
 #define SSBO_LIGHT_BINS_WRITE
 #define SSBO_LIGHT_BINS_TILES
 #define TRACE_VOXEL_RAY_VISIBILITY
+#define TRACE_GLASS_PATH_LENGTH
 #define GLASS_CAUSTIC_LAMP_WRITER
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/color.glsl"
@@ -19,6 +20,10 @@
 //@include "/lib/surface/glass_caustic_geometry.glsl"
 //@include "/lib/surface/glass_tilt.glsl"
 //@include "/lib/surface/reflector_light.glsl"
+#if GLASS_MATERIAL > 0
+    //@include "/lib/common/glass_transfer.glsl"
+    //@include "/lib/surface/glass_optics.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -88,6 +93,7 @@
 #include "/lib/surface/caustic_footprint.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_refract.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"
@@ -108,6 +114,9 @@
 #include "/lib/surface/reflector_shape.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
+#if GLASS_MATERIAL > 0
+    #include "/lib/surface/glass_optics.glsl"
+#endif
 // END GENERATED includes
 
 layout(local_size_x = 16, local_size_y = 16) in;
@@ -186,9 +195,16 @@ bool glassBlockExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segment
     vec3 tDelta = 1.0 / max(abs(d), vec3(1e-7));
     vec3 edge = vec3(cell + max(stepDir, ivec3(0)));
     vec3 tMax = (edge - p) * vec3(stepDir) * tDelta;
+#if GLASS_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
+    int currentId = tint ? fetchVoxelBlockId(cell) : BLOCK_AIR;
+    float entryT = 0.0;
+#endif
     for (int i = 0; i < 3 * GLASS_CAUSTIC_RANGE; i++) {
         float t = minOf(tMax);
         if (t > maxPath) return false;
+#if GLASS_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
+        if (tint && t > entryT) segmentTint *= pow(floodCellTransmittance(currentId), vec3(t - entryT));
+#endif
         axis = t == tMax.x ? 0 : (t == tMax.y ? 1 : 2);
         ivec3 nextCell = cell;
         nextCell[axis] += stepDir[axis];
@@ -202,7 +218,12 @@ bool glassBlockExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segment
         tMax[axis] += tDelta[axis];
         cell = nextCell;
 #ifdef GLASS_CAUSTIC_LAMPS
+    #if GLASS_MATERIAL > 0
+        currentId = id;
+        entryT = t;
+    #else
         if (tint) segmentTint *= floodCellTransmittance(id);
+    #endif
 #endif
     }
     return false;
@@ -318,7 +339,9 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         discRadius = lightSourceSize(lamp) / lampNear;
         incident = lamp.colorSize.rgb * (lightOneSidedGate(lamp, p) * getExposure());
         if (maxOf(incident) <= 0.0) return;
+#if GLASS_MATERIAL == 0
         if (tint) segmentTint = floodCellTransmittance(id);
+#endif
     }
 #endif
     vec3 q, exitN;
@@ -345,7 +368,12 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         incident *= vis;
 #ifdef SHADOW_COLORED
         // 影マップは入射面 1 層の透過率を持つので、同じ色を差し引いて曲げた先へ移す
+    #if GLASS_MATERIAL > 0
+        bool clearGlass = id == BLOCK_GLASS || id == BLOCK_GLASS_PANE;
+        incident *= (1.0 - glassCoreScatter(clearGlass)) * glassDirectTransmission(id, floodCellTransmittance(id), saturate(dot(N, -d)), glassThickness(id, N.y));
+    #else
         if (sprite > 0) incident *= min(applySaturation(floodCellTransmittance(id), SHADOW_COLORED_SATURATION), 1.0);
+    #endif
 #endif
     }
 #ifdef GLASS_CAUSTIC_LAMPS

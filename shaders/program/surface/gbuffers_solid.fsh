@@ -76,6 +76,7 @@
 #include "/lib/common/water_normal.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_space.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_refract.glsl"

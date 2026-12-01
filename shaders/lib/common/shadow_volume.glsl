@@ -8,6 +8,7 @@
 //@include "/lib/settings.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/dimension.glsl"
+//@include "/lib/common/glass_transfer.glsl"
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/common/shadow_space.glsl"
 //@include "/lib/common/transforms.glsl"
@@ -18,11 +19,20 @@
 float shadowDepthPerBlock() { return abs(shadowProjection[2][2]) * SHADOW_DEPTH_SCALE * 0.5; }
 
 #ifdef SHADOW_COLORED
+#if GLASS_MATERIAL > 0
+vec3 shadowTransmittanceColor(vec2 uv, float kind) {
+    vec4 c = texture(shadowcolor0, uv);
+    vec3 linear = srgbToLinear(c.rgb);
+    if (kind > 0.5625 && kind <= 0.75) return linear;
+    return COLORED_SHADOW_TRANSMITTANCE(mix(vec3(1.0), linear, c.a));
+}
+#else
 vec3 shadowTransmittanceColor(vec2 uv) {
     vec4 c = texture(shadowcolor0, uv);
     // 色の濃さ (SHADOW_COLORED_SATURATION) は透過率に輝度を保って掛ける。0 で灰色 (白い光が暗くなって通る)
-    return min(applySaturation(mix(vec3(1.0), srgbToLinear(c.rgb), c.a), SHADOW_COLORED_SATURATION), 1.0);
+    return COLORED_SHADOW_TRANSMITTANCE(mix(vec3(1.0), srgbToLinear(c.rgb), c.a));
 }
+#endif
 #endif
 
 /*
@@ -56,7 +66,11 @@ vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics,
         return caustics ? t * waterCaustics(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth, waveFootprint) : t;
 #endif
     }
+#if GLASS_MATERIAL > 0
+    return shadowTransmittanceColor(uv, kind.a);
+#else
     return shadowTransmittanceColor(uv);
+#endif
 #else
     return vec3(1.0);
 #endif

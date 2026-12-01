@@ -14,6 +14,9 @@
 #define REFLECTOR_LIGHT_LITE
 #define TRACE_REFLECTOR_GLASS_EDGE
 //@include "/lib/common/common.glsl"
+#if GLASS_MATERIAL > 0
+    //@include "/lib/common/glass_depth.glsl"
+#endif
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/common/transforms.glsl"
@@ -36,6 +39,13 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
+#if GLASS_MATERIAL > 0
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/color.glsl"
+    #include "/lib/common/gbuffer.glsl"
+    #include "/lib/ids/material_ids.glsl"
+    #include "/lib/common/glass_depth.glsl"
+#endif
 #include "/lib/common/noise.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/common/color.glsl"
@@ -84,6 +94,7 @@
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
 #include "/lib/light/light_select.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
@@ -132,6 +143,9 @@ void main() {
     if (isEyeInWater <= 1) {
         ivec2 texel = vlSampleTexel(lowTexel);
         float depth = texelFetch(depthtex0, texel, 0).r;
+#if GLASS_MATERIAL > 0
+        if (isEyeInWater == 0) depth = glassBackgroundDepth(texel, depth);
+#endif
         vec2 uv = (vec2(texel) + 0.5) / viewSize();
         bool isSky = depth >= 1.0;
         vec3 playerPos = screenToPlayer(vec3(uv, isSky ? 1.0 : fixHandDepth(depth)));

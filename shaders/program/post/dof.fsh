@@ -14,6 +14,9 @@
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/ids/material_ids.glsl"
+#if GLASS_MATERIAL > 0
+    //@include "/lib/common/glass_depth.glsl"
+#endif
 //@include "/lib/post/post_internal.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -37,6 +40,9 @@
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/ids/material_ids.glsl"
+#if GLASS_MATERIAL > 0
+    #include "/lib/common/glass_depth.glsl"
+#endif
 #include "/lib/common/jitter.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/post/velocity.glsl"
@@ -105,10 +111,17 @@ float dofDistance(float depth) {
  * ガラスに焦点を合わせた時だけガラス越しの奥までピントが合って見える
  */
 float dofDepth(ivec2 sourceTexel, float depth0) {
+#if GLASS_MATERIAL > 0
+    float encoded = texelFetch(colortex5, sourceTexel, 0).a;
+    if (glassUsesBackgroundDepth(encoded)) return texelFetch(depthtex1, sourceTexel, 0).r;
+    int mat = decodeId8(unpack2x8(encoded).x);
+    return mat == MAT_WATER && isEyeInWater != 0 ? texelFetch(depthtex2, sourceTexel, 0).r : depth0;
+#else
     vec2 data = unpack2x8(texelFetch(colortex5, sourceTexel, 0).a);
     int mat = decodeId8(data.x);
     bool stainedGlassBehind = mat == MAT_STAINED_GLASS && (decodeId8(data.y) & STAINED_GLASS_DOF_BEHIND) != 0;
     return stainedGlassBehind || (mat == MAT_WATER && isEyeInWater != 0) ? texelFetch(depthtex2, sourceTexel, 0).r : depth0;
+#endif
 }
 
 void main() {

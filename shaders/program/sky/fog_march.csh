@@ -10,6 +10,9 @@
 #define IMG_FOG_HISTORY
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/front_depth.glsl"
+#if GLASS_MATERIAL > 0
+    //@include "/lib/common/glass_depth.glsl"
+#endif
 //@include "/lib/common/temporal.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -37,6 +40,11 @@
 #include "/lib/common/transforms.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/common/front_depth.glsl"
+#if GLASS_MATERIAL > 0
+    #include "/lib/common/color.glsl"
+    #include "/lib/common/gbuffer.glsl"
+    #include "/lib/common/glass_depth.glsl"
+#endif
 #include "/lib/common/temporal.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/sky/sh.glsl"
@@ -72,6 +80,7 @@
 #include "/lib/common/water_normal.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_space.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_refract.glsl"
@@ -144,6 +153,9 @@ void main() {
 
     ivec2 texel = vlSampleTexel(lowTexel);
     float depth = texelFetch(depthtex0, texel, 0).r;
+#if GLASS_MATERIAL > 0
+    if (isEyeInWater == 0 && inRange) depth = glassBackgroundDepth(texel, depth);
+#endif
     vec2 uv = (vec2(texel) + 0.5) / viewSize();
     bool isSky = depth >= 1.0;
     bool hand = isFrontHandDepth(depth, texel);

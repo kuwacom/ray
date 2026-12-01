@@ -56,6 +56,7 @@
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_refract.glsl"
 #include "/lib/common/color.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"

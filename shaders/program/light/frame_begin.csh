@@ -9,6 +9,7 @@
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_FRAME_DATA_WRITE
+#define SSBO_BLOCK_DATA_GLASS_WRITE
 #define SSBO_GLOBAL_LIGHTS_WRITE
 #define SSBO_LIGHT_BINS_WRITE
 #define SSBO_LIGHT_BINS_TILES
@@ -17,9 +18,11 @@
 #define WATER_VOXEL_FACE_WRITE
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/frame_data.glsl"
+//@include "/lib/buffers/glass_atlas.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/light/light.glsl"
+//@include "/lib/light/light_table.glsl"
 //@include "/lib/light/reflector_near.glsl"
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_light.glsl"
@@ -46,10 +49,12 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/buffers/frame_data.glsl"
+#include "/lib/buffers/glass_atlas.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/common/color.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
@@ -154,6 +159,20 @@ void clearGlassTiles() {
 
 void main() {
     uint i = gl_GlobalInvocationID.x;
+#if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1
+    if (i < 16u) {
+        // 影の途中で表を更新すると、視線と影で別の色を使う。前フレームに採取した色を影より前に確定する
+        uint candidate = glassAtlas.candidate[i];
+        if (candidate != 0u) {
+            int cube = getTintIndex(BLOCK_STAINED_GLASS) + int(i);
+            int pane = getTintIndex(BLOCK_STAINED_GLASS_PANE) + int(i);
+            vec4 tint = vec4(stainedGlassTransmittance(unpackUnorm4x8(candidate).rgb), -blockData.tints[cube].a);
+            vec3 cellTint = opticalGlassCellTint(tint, GLASS_STAINED_DENSITY);
+            blockData.tints[cube].rgb = cellTint;
+            blockData.tints[pane].rgb = cellTint;
+        }
+    }
+#endif
 #if RAY_REFLECTION_VOXEL_TEXTURE > 0
     // 反射の窓 (最大 78 万面) はスレッドの数より多いので飛ばしながら消す
     for (uint k = i; k < uint(WATER_FACE_COUNT); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) waterVoxelFace.faces[k] = uvec4(0u);

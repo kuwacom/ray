@@ -8,9 +8,11 @@
 #define SSBO_GLOBAL_LIGHTS_WRITE
 #define SSBO_LIGHT_BINS_WRITE
 #define SSBO_LIGHT_BINS_TILES
+#define SSBO_GLASS_ATLAS_WRITE
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/block_data.glsl"
+//@include "/lib/buffers/glass_atlas.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/light/light.glsl"
@@ -18,6 +20,10 @@
 //@include "/lib/light/reflector_map_data.glsl"
 //@include "/lib/ids/reflector_ids.glsl"
 //@include "/lib/ids/block_albedo.glsl"
+#if GLASS_MATERIAL > 0
+    //@include "/lib/ids/id_decode.glsl"
+    //@include "/lib/light/light_table.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -36,10 +42,12 @@
 #include "/lib/common/common.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/buffers/block_data.glsl"
+#include "/lib/buffers/glass_atlas.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/common/color.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
@@ -81,10 +89,36 @@
 #include "/lib/light/light_mask_data.glsl"
 #include "/lib/light/reflector_map_data.glsl"
 #include "/lib/ids/block_albedo.glsl"
+#if GLASS_MATERIAL > 0
+#endif
 // END GENERATED includes
 
 layout(local_size_x = 256) in;
 const ivec3 workGroups = ivec3(1, 1, 1);
+
+#if GLASS_MATERIAL > 0
+vec4 opticalGlassStaticTint(int index) {
+    vec4 tint = tintStatic(index);
+    int id = index + BLOCK_WATER;
+    int color = stainedGlassColorIndex(id);
+    if (color >= 0) {
+    #if GLASS_STAINED_COLOR_SOURCE == 0
+        tint.rgb = stainedGlassTransmittance(stainedGlassSettingSrgb(color));
+    #endif
+        tint.rgb = opticalGlassCellTint(tint, GLASS_STAINED_DENSITY);
+    } else if (isOpticalGlassBlock(id)) {
+        // 氷やゲルは素材の吸収色をそのまま使う。染料向けの彩度を重ねると夜のスライムが発光色に見えた
+        tint.rgb *= 1.0 - tint.a;
+    } else {
+        // 水も表で散乱を引いておくと、透過色を読むレイごとに色変換を展開せずに済む
+        if (id == BLOCK_WATER) tint.rgb *= 1.0 - tint.a;
+        return tint;
+    }
+    // 負の a は散乱と彩度を適用済みの印。レイのループ内で ID の範囲を判定し直さない
+    tint.a = -tint.a;
+    return tint;
+}
+#endif
 
 void main() {
     int i = int(gl_LocalInvocationIndex);
@@ -104,7 +138,14 @@ void main() {
         blockData.shapes[i] = shapeStatic(i, faces);
         blockData.shapeFaces[i] = faces;
     }
+#if GLASS_MATERIAL > 0
+    if (i < TINT_TABLE_SIZE) blockData.tints[i] = opticalGlassStaticTint(i);
+#else
     if (i < TINT_TABLE_SIZE) blockData.tints[i] = tintStatic(i);
+#endif
+#if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1
+    if (i < 16) glassAtlas.candidate[i] = 0u;
+#endif
     for (int j = i; j < ALBEDO_TABLE_SIZE; j += 256) {
         uint albedo = blockAlbedoPacked(j);
         uint albedoUp = blockAlbedoTopPacked(j);
