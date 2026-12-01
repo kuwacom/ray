@@ -159,6 +159,8 @@ const int GLASS_SPRITE_AREA = GLASS_SPRITE_SIDE * GLASS_SPRITE_SIDE;
 const int GLASS_CAUSTIC_SPRITE_TYPES = 17;
 #if GLASS_MATERIAL == 2
 const int GLASS_SPRITE_TYPES = GLASS_CAUSTIC_SPRITE_TYPES + 4;
+const uint GLASS_SPRITE_PENDING = 1u;
+const uint GLASS_SPRITE_READY = 2u;
 #else
 const int GLASS_SPRITE_TYPES = GLASS_CAUSTIC_SPRITE_TYPES;
 #endif
@@ -230,7 +232,7 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
 #ifdef GLASS_CAUSTIC_SPRITE
 // 影で捨てるテクセルも含めて光と面で共有する。固定長の表を全パスのリンクに持ち込まない
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsGlassBuffer {
-    layout(offset = LIGHT_BINS_SPRITE_OFFSET) uint glassSpriteScale[GLASS_SPRITE_TYPES];
+    layout(offset = LIGHT_BINS_SPRITE_OFFSET) uint glassSpriteScale[GLASS_SPRITE_TYPES]; // リアルはベイク状態、従来は傾きの倍率
     uint glassSprite[]; // GLASS_SPRITE_AREA * GLASS_SPRITE_TYPES
 } lightBinsGlass;
 #endif

@@ -89,6 +89,8 @@ shaders/
 ## レンダーパイプライン
 
 Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers 不透明 -> deferred -> gbuffers 半透明 -> composite -> final)。
+
+リアルのガラスでは、影の頂点が見つけたスプライトのアトラス座標を、`prepare4.csh` が種類ごとに一度だけベイクする。16×16 の高さを共有メモリで使い回し、SSBO 3 の 1 語に傾き・高さ・霜をまとめる。面は該当する 1 語を読み、光子は同じ表の中心値を補間する。
 番号はモジュールごとに帯を分けてある (deferred: light 0-9 / surface 10-19 / sky 20-29 / surface 30, composite: surface 0-9 / sky 10-19 / post 20-39)。VL の compute は使う所の直前に置くため composite1_a (sky)、反射光の光芒はその前の composite_b (sky)。空き番号は将来の追加用。
 
 | # | プログラム | モジュール | 役割 | 主な入力 | 主な出力 | dispatch / 解像度 | 有効条件 |

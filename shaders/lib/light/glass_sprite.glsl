@@ -52,6 +52,16 @@ int glassSpriteIndex(int id) {
 #endif
 
 #ifdef GLASS_CAUSTIC_SPRITE
+#if GLASS_MATERIAL == 2
+const uint GLASS_SPRITE_FROST = 0x10u;
+const uint GLASS_SPRITE_SLOPE_MASK = 0xfff0ffe0u;
+
+// 表の傾きはベイク時に正規化済み。面も光子も同じ語の傾きを読む
+vec2 glassSurfaceTilt(uint word) {
+    return unpackSnorm2x16(word & GLASS_SPRITE_SLOPE_MASK);
+}
+#endif
+
 uint glassSpriteWord(int i, ivec2 t) {
     return lightBinsGlass.glassSprite[i * GLASS_SPRITE_AREA + t.y * GLASS_SPRITE_SIDE + t.x];
 }
@@ -63,50 +73,33 @@ ivec2 glassSpriteTexel(vec2 uv) {
 vec2 glassSpriteTiltTexel(int i, ivec2 t) {
     uint word = glassSpriteWord(i, t);
 #if GLASS_MATERIAL == 2
-    word &= 0xfff0fff0u;
-#endif
+    return glassSurfaceTilt(word);
+#else
     return unpackSnorm2x16(word);
+#endif
 }
 
 vec2 glassSpriteTilt(int i, vec2 uv) {
+#if GLASS_MATERIAL != 2
     uint scale = lightBinsGlass.glassSpriteScale[i];
     if (scale == 0u) return vec2(0.0);
-#if defined GBUF_WATER && GLASS_MATERIAL == 2
-    // 面では 16×16 のテクセルが見えるようにする。光子は足跡の微分を取るので、同じ中心値を補間する
-    vec2 tilt = glassSpriteTiltTexel(i, glassSpriteTexel(uv));
-#else
+#endif
     vec2 p = clamp(uv * float(GLASS_SPRITE_SIDE) - 0.5, vec2(0.0), vec2(GLASS_SPRITE_SIDE - 1));
     ivec2 a = min(ivec2(p), ivec2(GLASS_SPRITE_SIDE - 2));
     vec2 f = p - vec2(a);
     vec2 tilt = mix(mix(glassSpriteTiltTexel(i, a), glassSpriteTiltTexel(i, a + ivec2(1, 0)), f.x),
                     mix(glassSpriteTiltTexel(i, a + ivec2(0, 1)), glassSpriteTiltTexel(i, a + 1), f.x), f.y);
-#endif
 #if GLASS_MATERIAL == 2
-    return tilt * unpackHalf2x16(scale).x;
+    return tilt;
 #else
     return tilt * uintBitsToFloat(scale);
 #endif
 }
 
-#if GLASS_MATERIAL == 2
-bool glassSpriteFrost(int i, vec2 uv) {
-    uint scale = lightBinsGlass.glassSpriteScale[i];
-    if (scale == 0u) return false;
-    uint word = glassSpriteWord(i, glassSpriteTexel(uv));
-    float height = float((word & 0xfu) | ((word >> 12u) & 0xf0u)) / 255.0;
-    // 色そのものを変えず、地より明るい筋や不透明な筋だけ粗くする
-    const float frostContrast = 0.045;
-    // 氷のバニラの絵では、ガラスの筋ほどアルファが変わらず、反射に霜が出る白い筋もコントラストが低い
-    const float iceFrostContrast = 0.018;
-    float contrast = i == GLASS_ICE_SPRITE ? iceFrostContrast : frostContrast;
-    return height > unpackHalf2x16(scale).y + contrast;
-}
-#endif
-
-#ifdef GLASS_SPRITE_WRITE
-vec4 sampleGlassSprite(ivec2 t, vec2 center, vec2 halfUv, float lod) {
+#if (defined GLASS_SPRITE_WRITE && GLASS_MATERIAL != 2) || defined GLASS_SPRITE_BAKE
+vec4 sampleGlassSprite(sampler2D atlas, ivec2 t, vec2 center, vec2 halfUv, float lod) {
     vec2 uv = (vec2(t) + 0.5) / float(GLASS_SPRITE_SIDE);
-    return textureLod(gtexture, center + (2.0 * uv - 1.0) * halfUv, lod);
+    return textureLod(atlas, center + (2.0 * uv - 1.0) * halfUv, lod);
 }
 
 float glassGauss(int x) {
@@ -117,22 +110,25 @@ float glassGauss(int x) {
 float glassSpriteHeight(vec4 rgba) {
     return rgba.a * (0.7 + 0.3 * luminance(rgba.rgb));
 }
+#endif
 
-vec2 glassTextureGradient(ivec2 t, vec2 center, vec2 halfUv, float lod, int rim) {
+#if defined GLASS_SPRITE_WRITE && GLASS_MATERIAL != 2
+vec2 glassTextureGradient(ivec2 t, vec2 center, vec2 halfUv) {
     vec2 grad = vec2(0.0);
     // ぼかしと勾配を一度の畳み込みにする。色のない透明な部分は高さ 0
     for (int y = -2; y <= 2; y++) {
         for (int x = -2; x <= 2; x++) {
             vec2 offset = vec2(x, y);
-            // 枠の高さを勾配に混ぜると、縁の 1 テクセルを消しても畳み込みが隣のテクセルに格子を残す
-            ivec2 tap = clamp(t + ivec2(x, y), ivec2(rim), ivec2(GLASS_SPRITE_SIDE - 1 - rim));
-            float h = glassSpriteHeight(sampleGlassSprite(tap, center, halfUv, lod));
+            ivec2 tap = clamp(t + ivec2(x, y), ivec2(0), ivec2(GLASS_SPRITE_SIDE - 1));
+            float h = glassSpriteHeight(sampleGlassSprite(gtexture, tap, center, halfUv, 0.0));
             grad += offset * (glassGauss(x) * glassGauss(y) * h / (0.9 * 0.9));
         }
     }
     return grad;
 }
+#endif
 
+#ifdef GLASS_SPRITE_WRITE
 void storeGlassSprite(int id, vec2 vertexUv, vec2 midUv, vec3 normal, vec3 midBlock) {
     int i = glassSpriteIndex(id);
     if (i < 0 || lightBinsGlass.glassSpriteScale[i] != 0u) return;
@@ -153,40 +149,25 @@ void storeGlassSprite(int id, vec2 vertexUv, vec2 midUv, vec3 normal, vec3 midBl
         halfUv = 0.5 * side / atlas;
     }
     if (atomicCompSwap(lightBinsGlass.glassSpriteScale[i], 0u, 1u) != 0u) return;
+#if GLASS_MATERIAL == 2
+    // prepare が読むまでは未公開なので、使っていない表の先頭にアトラスの UV を預けられる
+    int base = i * GLASS_SPRITE_AREA;
+    lightBinsGlass.glassSprite[base] = floatBitsToUint(midUv.x);
+    lightBinsGlass.glassSprite[base + 1] = floatBitsToUint(midUv.y);
+    lightBinsGlass.glassSprite[base + 2] = floatBitsToUint(halfUv.x);
+    lightBinsGlass.glassSprite[base + 3] = floatBitsToUint(halfUv.y);
+#else
     const float maxSlope = 0.15;
     const float minGradient = 1e-3;
     float maxGrad = minGradient;
-#if GLASS_MATERIAL == 2
-    // 高解像度の絵も光と面で同じ 16×16 の格子に落とす
-    float lod = log2(max(maxOf(2.0 * halfUv * vec2(textureSize(gtexture, 0))) / float(GLASS_SPRITE_SIDE), 1.0));
-    int rim = int(i < GLASS_CAUSTIC_SPRITE_TYPES);
-    float innerHeight = 0.0;
-#else
-    const float lod = 0.0;
-    const int rim = 0;
-#endif
     for (int y = 0; y < GLASS_SPRITE_SIDE; y++) {
         for (int x = 0; x < GLASS_SPRITE_SIDE; x++) {
             ivec2 t = ivec2(x, y);
-            vec2 grad = glassTextureGradient(t, midUv, halfUv, lod, rim);
+            vec2 grad = glassTextureGradient(t, midUv, halfUv);
             maxGrad = max(maxGrad, maxOf(abs(grad)));
-            uint word = packSnorm2x16(grad);
-#if GLASS_MATERIAL == 2
-            // 勾配は 12 bit で足りる。空いた 8 bit に霜と泡に使う高さを残す
-            float height = glassSpriteHeight(sampleGlassSprite(t, midUv, halfUv, lod));
-            uint h = uint(round(height * 255.0));
-            uint gradX = ((word & 0xffffu) + 8u) & 0xfff0u;
-            uint gradY = ((word >> 16u) + 8u) & 0xfff0u;
-            word = gradX | (gradY << 16u) | (h & 0xfu) | ((h & 0xf0u) << 12u);
-            if (x > 0 && y > 0 && x < GLASS_SPRITE_SIDE - 1 && y < GLASS_SPRITE_SIDE - 1) innerHeight += height;
-#endif
-            lightBinsGlass.glassSprite[i * GLASS_SPRITE_AREA + y * GLASS_SPRITE_SIDE + x] = word;
+            lightBinsGlass.glassSprite[i * GLASS_SPRITE_AREA + y * GLASS_SPRITE_SIDE + x] = packSnorm2x16(grad);
         }
     }
-#if GLASS_MATERIAL == 2
-    const float innerArea = float((GLASS_SPRITE_SIDE - 2) * (GLASS_SPRITE_SIDE - 2));
-    lightBinsGlass.glassSpriteScale[i] = packHalf2x16(vec2(maxSlope / maxGrad, innerHeight / innerArea));
-#else
     lightBinsGlass.glassSpriteScale[i] = floatBitsToUint(maxSlope / maxGrad);
 #endif
 }

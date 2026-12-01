@@ -445,6 +445,9 @@ void main() {
     vec3 glassNormal = normalPlayer;
     bool frosted = false;
 #endif
+#if GLASS_MATERIAL == 2
+    bool clearCore = false;
+#endif
     if (glass) {
         bool clearGlass = blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE;
         bool frame = false;
@@ -498,7 +501,7 @@ void main() {
                 keepGlassFace = !voxelIsWaterMedium(waterData, unpackVoxelBlockId(waterData));
             }
     #if GLASS_MATERIAL == 2
-            if (keepGlassFace) albedo = vec4(vec3(1.0), CLEAR_GLASS_SCATTER);
+            clearCore = keepGlassFace;
     #endif
         }
     }
@@ -512,6 +515,19 @@ void main() {
 #endif
         discard;
     }
+
+#if defined GBUF_WATER && GLASS_MATERIAL == 2
+    // 白い地の薄い散乱は、前方照明用の材質を組み立てずに書ける
+    if (clearCore) {
+        vec3 ambient = frameData.skySH[0].rgb * (SH_Y0 * SH_COS_A0 * skylightCurve(lmcoord.y)) + minAmbientIrradiance();
+        int flags = (getTintIndex(blockId) + 1) | STAINED_GLASS_DOF_BEHIND;
+        gl_FragDepth = gl_FragCoord.z;
+        outColor = vec4(ambient * RCP_PI, CLEAR_GLASS_SCATTER);
+        outWaterBehind = outColor;
+        outData = encodeTranslucentDataTint(glassNormal, lmcoord, MAT_GLASS, flags);
+        return;
+    }
+#endif
 
     vec3 texRgb = albedo.rgb;
 #if defined GBUF_ENTITIES_TRANSLUCENT
@@ -634,13 +650,6 @@ void main() {
 
 #if defined GBUF_WATER && GLASS_MATERIAL > 0
     vec3 color = vec3(0.0);
-    #if GLASS_MATERIAL == 2
-    // 澄んだ地のごく薄い散乱には、画素ごとの影と手持ち光源のレイを辿らない
-    if (glass && albedo.a == CLEAR_GLASS_SCATTER) {
-        vec3 ambient = frameData.skySH[0].rgb * (SH_Y0 * SH_COS_A0 * skylightCurve(lmcoord.y)) + minAmbientIrradiance();
-        color = evalDiffuseIrradiance(m, ambient);
-    } else
-    #endif
     if (!glass || albedo.a > 0.0) color = forwardDiffuse(m, playerPos, shadeNormal, geoNormal, V, dither, shiny, directScale);
 #else
     vec3 color = forwardDiffuse(m, playerPos, shadeNormal, geoNormal, V, dither, shiny, directScale);

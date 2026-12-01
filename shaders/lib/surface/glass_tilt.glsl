@@ -119,14 +119,13 @@ float glassSeamDistance(GlassSeam seam, vec2 uv) {
     return min(u ? edges.x : GLASS_SEAM_BAND, v ? edges.y : GLASS_SEAM_BAND);
 }
 
-vec2 glassRealTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, float seam, const int mode) {
-    bool flip = pane && U.x + U.z < 0.0;
-    vec2 spriteUv = pane ? glassPaneSpriteUv(uv, flip) : uv;
+float glassTextureFade(float edge) {
     // スプライトの傾きは枠から離れた面に使う。枠の艶はすりガラスが受け持つので、光子の足跡ごとに枠の有無を調べない
     const float trimWidth = 3.0 * GLASS_SURFACE_EDGE;
-    float trim = smoothstep(GLASS_SEAM_BAND, trimWidth, minOf(min(uv, 1.0 - uv)));
-    vec2 detail = trim > 0.0 ? glassSurfaceTilt(worldCell, face, spriteUv, sprite, 1) * trim : vec2(0.0);
-    if (flip) detail.x = -detail.x;
+    return smoothstep(GLASS_SEAM_BAND, trimWidth, edge);
+}
+
+vec2 glassRealTilt(ivec3 worldCell, int face, vec2 uv, int sprite, vec3 U, vec3 V, vec2 detail, float seam, const int mode) {
     if (mode >= 2) detail += glassSurfaceTilt(worldCell, face, uv, sprite, mode) * smoothstep(GLASS_SURFACE_EDGE, GLASS_SEAM_BAND, seam);
     // 位相をワールド座標に固定すると、テクスチャの縁を消した所でも面の揺れがセルをまたぐ
     const float period = 64.0;
@@ -166,14 +165,17 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
 #endif
 #if GLASS_MATERIAL == 2
     int sprite = glassSpriteIndex(id);
-    if (detail >= 0.5 && sprite <= GLASS_ICE_SPRITE) {
-        vec2 spriteUv = pane ? glassPaneSpriteUv(uv, U.x + U.z < 0.0) : uv;
-        frosted = glassSpriteFrost(sprite, spriteUv);
-    }
+    bool flip = pane && U.x + U.z < 0.0;
+    vec2 spriteUv = pane ? glassPaneSpriteUv(uv, flip) : uv;
+    float edge = minOf(min(uv, 1.0 - uv));
+    // 枠帯の内側は同じ素材が続いても霜の判定にボクセルの読みが要らない。透明の外周枠は既存の面判定で付ける
+    uint word = edge >= GLASS_SEAM_BAND ? glassSpriteWord(sprite, glassSpriteTexel(spriteUv)) : 0u;
+    frosted = detail >= 0.5 && (word & GLASS_SPRITE_FROST) != 0u;
+    vec2 slope = glassSurfaceTilt(word) * glassTextureFade(edge);
+    if (flip) slope.x = -slope.x;
     float seam = GLASS_SEAM_BAND;
-    if (frosted || mode >= 2) seam = glassSeamDistance(glassSeamConnections(cell, id, uv, pane, U, V, vec2(0.0)), uv);
-    frosted = frosted && seam >= GLASS_SEAM_BAND;
-    vec2 tilt = glassRealTilt(worldCell, face, uv, sprite, pane, U, V, seam, mode);
+    if (mode >= 2) seam = glassSeamDistance(glassSeamConnections(cell, id, uv, pane, U, V, vec2(0.0)), uv);
+    vec2 tilt = glassRealTilt(worldCell, face, uv, sprite, U, V, slope, seam, mode);
 #else
     vec2 tilt = glassSurfaceTilt(worldCell, face, uv, 0, mode);
 #endif
@@ -183,7 +185,12 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
 
 vec2 glassPhotonTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, float seam, const int mode) {
 #if GLASS_MATERIAL == 2
-    return glassRealTilt(worldCell, face, uv, sprite, pane, U, V, seam, mode);
+    bool flip = pane && U.x + U.z < 0.0;
+    vec2 spriteUv = pane ? glassPaneSpriteUv(uv, flip) : uv;
+    float trim = glassTextureFade(minOf(min(uv, 1.0 - uv)));
+    vec2 slope = trim > 0.0 ? glassSurfaceTilt(worldCell, face, spriteUv, sprite, 1) * trim : vec2(0.0);
+    if (flip) slope.x = -slope.x;
+    return glassRealTilt(worldCell, face, uv, sprite, U, V, slope, seam, mode);
 #else
 #ifdef GLASS_CAUSTIC_SPRITE
     if (pane && mode == 1) {
