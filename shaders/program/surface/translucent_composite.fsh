@@ -265,7 +265,7 @@ void main() {
 #if GLASS_REFRACTION > 0
     bool traceGlass = hasSurface && glass;
     GlassRefraction glassRay;
-    bool projectedInternal = false;
+    float projectedInternal = 0.0;
     if (traceGlass) {
         vec3 face = dot(faceRef, V) < 0.0 ? -faceRef : faceRef;
         float behindDist = d1 < 1.0 ? length(screenToPlayer(vec3(texcoord, d1))) - dist : WATER_SKY_PATH;
@@ -277,27 +277,37 @@ void main() {
             float remaining = max(behindDist - glassRay.thickness, 0.0);
             // 全反射の光線はカメラ側へ戻れる。投影面を越えない範囲で折り返した景色を引く
             if (tir && direction.z > 0.0) remaining = min(remaining, max((-near - exitView.z) / direction.z, 0.0) * 0.5);
-            vec3 target = d1 >= 1.0 && !tir ? direction : exitView + direction * remaining;
+            vec3 travel = direction * remaining;
+            vec3 skyDirection = direction;
+            if (glassRay.waterLength > 0.0 && glassRay.waterLength < remaining) {
+                // 水の区間を抜けた先は平行な界面の近似で元の向きに戻す
+                skyDirection = playerToViewDir(-V);
+                travel = direction * glassRay.waterLength + skyDirection * (remaining - glassRay.waterLength);
+            }
+            vec3 target = d1 >= 1.0 && !tir ? skyDirection : exitView + travel;
             if (target.z < -near) {
                 vec2 uv = viewToScreen(target).xy;
                 if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
                     ivec2 refrTexel = ivec2(uv * viewSize());
                     float refrDepth = texelFetch(depthtex1, refrTexel, 0).r;
                     bool valid = refrDepth > d0 && (d1 < 1.0 || refrDepth >= 1.0);
+                    float match = 0.0;
                     if (tir) {
                         vec3 relative = screenToPlayer(vec3(uv, refrDepth)) - surfPlayer;
                         vec3 hit = relative - glassRay.offset;
                         float alongRay = dot(hit, glassRay.direction);
                         vec3 miss = hit - alongRay * glassRay.direction;
                         // 投影先に物があっても、折り返した光線から外れた物は反射に持ち込まない
-                        valid = refrDepth < 1.0 && alongRay > 0.0 && dot(miss, miss) < sqr(GLASS_REFLECT_MATCH + alongRay * GLASS_REFLECT_MATCH_REL);
+                        float tolerance = GLASS_REFLECT_MATCH + max(alongRay, 0.0) * GLASS_REFLECT_MATCH_REL;
+                        match = 1.0 - smoothstep(0.0, sqr(tolerance), dot(miss, miss));
+                        valid = refrDepth < 1.0 && alongRay > 0.0 && match > 0.0;
                         if (dot(glassRay.direction, face) > 0.0) valid = valid && dot(relative, face) >= 0.0;
                     }
                     if (valid && !isHandDepth(refrDepth)) {
                         refrUv = uv;
                         backgroundTexel = refrTexel;
                         backgroundDepth = refrDepth;
-                        projectedInternal = tir;
+                        projectedInternal = match;
                     }
                 }
             }
@@ -509,6 +519,16 @@ void main() {
         behindExcess *= luminance(T);
     }
 
+    vec3 spec;
+    vec3 sunSpecVis;
+    float specF0 = WATER_F0;
+    float lightAlpha, sunAlpha;
+    float glitter = 1.0;
+    float foam = 0.0;
+    vec3 foamColor;
+#ifdef FIREWORK_LIGHT
+    float fireworkGain = SPECULAR_BLOCK_STRENGTH;
+#endif
     if (water) {
         WaterSea sea = waterSeaState(lmT.y);
         // 側面 (滝・流れの段差・水槽): 幾何の向きは面の軸。波は側面専用の落ちる水の乱れ (lib/common/water.glsl の waterFallNormal)
@@ -522,7 +542,7 @@ void main() {
         // 上から見た上向きの水面だけ、画素より細かい波の粗さでフレネルと反射方向を均す (composite.csh と同じ)
         float roughVar = !below && N.y > 0.5 ? unresolvedVar : 0.0;
         F = dot(waterRefrDir, waterRefrDir) >= 0.5 ? fresnelDielectric(waterRoughNoV(NoV, roughVar, lod.roughFar), eta) : 1.0;
-        vec3 sunSpecVis = sunVis * getCloudSunDiscVisibility();
+        sunSpecVis = sunVis * getCloudSunDiscVisibility();
         // 反射と太陽
         vec3 R = reflect(-V, below ? N : waterReflectNormal(N, V));
         /*
@@ -562,7 +582,8 @@ void main() {
         // PL フィルター: 映り込みはフレネルと同じ角で偏光する (ブルースター角 53° 付近で消える)
         refl *= polarizerReflection(V, N, eta);
 #endif
-        color = behind * (1.0 - F) + refl * F;
+        spec = refl * F;
+        color = behind * (1.0 - F);
         sparkleLum = behindExcess * (1.0 - F);
         if (below) {
             /*
@@ -570,16 +591,16 @@ void main() {
              * (水面の奥の半透明が全反射に透けないように)。屈折先は (1 - a) で、反射は a の外で足す
              */
             float transmit = F < 1.0 ? 1.0 - translucent.a : 0.0;
-            color = behind * transmit + refl * F;
+            color = behind * transmit;
             sparkleLum = behindExcess * transmit;
             translucent.a = 0.0;
         }
         if (!below) {
             // 太陽・灯りの照り返しの粗さ: 表した波の斜面は法線が受け持つので、光学的に滑らかな水に、画素より細かい波と画素の中・露光の間の法線の揺れを足す
             // 側面 (滝) は落ちる水の乱れに任せ、幅のある淡いつやを残す
-            float lightAlpha = side ? sqrt(sqr(WATER_ROUGHNESS) + unresolvedVar)
+            lightAlpha = side ? sqrt(sqr(WATER_ROUGHNESS) + unresolvedVar)
                 : sqrt(sqr(WATER_SUN_ROUGHNESS) + unresolvedVar + lod.pixelSlopeVar);
-            float sunAlpha = lightAlpha;
+            sunAlpha = lightAlpha;
             // 上向きの面だけ: 長い 3 層の高さと Jacobian (波頭の透過光・泡・さざ波の強さのむら)。視差の位置ずれは長い波では画素未満
             bool top = N.y > 0.5;
             vec3 surfWorld = surfPlayer + cameraPosition;
@@ -588,7 +609,6 @@ void main() {
             // 波頭は絶対の高さで測る (高さの RMS だけで割ると、ほぼ平らな湖も海と同じだけ光る)
             float crest = smoothstep(0.0, max(2.0 * sea.heightRms, WATER_CREST_HEIGHT), waves.x);
             // 粗さへ回した細かい波の分は、太陽 (月) を映す点の集まりとして描く (WATER_GLITTER)
-            float glitter = 1.0;
 #ifdef WATER_GLITTER
             // 日陰・雲の影では光源が映らないので探さない
             if (top && lod.heights > 0.0 && maxOf(sunSpecVis) > 0.0) {
@@ -607,20 +627,9 @@ void main() {
                 if (!waterGlintFinite(glitter)) glitter = 1.0;
             }
 #endif
-            // 上面の照り返しは傾きの分布をガウスにする (海面の傾きの分布。WATER_GLITTER の点も同じ分布から置く)。側面は落ちる水の乱れの裾を残す
-            vec3 spec = refl * F + sunSpecular(N, V, WATER_F0, sunAlpha, sunSpecVis, glitter, !side) + localLightSpecular(lights, N, V, WATER_F0, lightAlpha, !side, handScale);
-#ifdef FIREWORK_LIGHT
-            // 灯りと同じ粗さ (画素より細かい波と露光の間の法線の揺れ) で、波の法線に沿って縦に伸びた光の柱になる
-            if (fireworkLit) {
-                float gain = SPECULAR_BLOCK_STRENGTH;
-    #if REFLECTIONS > 0 && defined FIREWORK_GLOW
-                if (!side && fireworkLight.sparkDraw.x != 0u) gain *= mix(1.0, FIREWORK_MIRROR_LOBE_SCALE, lod.mirror);
-    #endif
-                spec += dielectricSpecular(N, V, WATER_F0, lightAlpha, firework, 1.0, 1.0, !side) * gain;
-            }
+#if defined FIREWORK_LIGHT && REFLECTIONS > 0 && defined FIREWORK_GLOW
+            if (!side && fireworkLit && fireworkLight.sparkDraw.x != 0u) fireworkGain *= mix(1.0, FIREWORK_MIRROR_LOBE_SCALE, lod.mirror);
 #endif
-            color = behind * (1.0 - F) + spec;
-            sparkleLum += luminance(sparkleExcess(spec, getExposure()));
 
             if (top) {
                 LightSample sun = unshadowedSun();
@@ -642,23 +651,21 @@ void main() {
                 float J = waterJacobian(waves);
                 float cap = smoothstep(WHITECAP_J0, WHITECAP_J1, J) * smoothstep(WHITECAP_WIND0, WHITECAP_WIND1, sea.wind)
                     * smoothstep(0.3, 0.6, pattern) * offshore;
-                float foam = saturate(cap * WATER_FOAM) * FOAM_OPACITY;
-                if (foam > 0.0) color = mix(color, foamRadiance(surfPlayer, vec3(0.0, 1.0, 0.0), lmT, sunVis, lights), foam);
-                sparkleLum *= 1.0 - foam;
+                foam = saturate(cap * WATER_FOAM) * FOAM_OPACITY;
+                if (foam > 0.0) foamColor = foamRadiance(surfPlayer, vec3(0.0, 1.0, 0.0), lmT, sunVis, lights);
             }
         }
     } else {
         vec3 transmit = vec3(1.0 - translucent.a);
         vec4 sunAndBack = texelFetch(TEX_WATER_SUNVIS, texel, 0);
         vec3 reflectionWeight = vec3(F);
-        float glassF0 = GLASS_F0;
+        specF0 = GLASS_F0;
         bool legacyTint = true;
 #if GLASS_REFRACTION > 0
         if (traceGlass) {
             transmit *= glassRay.transmission;
-            reflectionWeight = glassRay.reflection;
-            if (!projectedInternal) reflectionWeight += glassRay.internalReflection;
-            glassF0 = glassOpticalF0(eta);
+            reflectionWeight = glassRay.reflection + glassRay.internalReflection * (1.0 - projectedInternal);
+            specF0 = glassOpticalF0(eta);
     #if GLASS_MATERIAL > 0
             outTranslucentAlpha.gba = transmit;
             legacyTint = false;
@@ -675,7 +682,7 @@ void main() {
             glassSlabFresnel(F, glassAbsorption(ti, NoV, eta, glassThickness(surfaceId, faceRef.y)), reflectionWeight, slabTransmission);
             transmit *= slabTransmission;
             outTranslucentAlpha.gba = transmit;
-            glassF0 = glassOpticalF0(eta);
+            specF0 = glassOpticalF0(eta);
             legacyTint = false;
         } else
 #endif
@@ -685,7 +692,7 @@ void main() {
             transmit *= mix(vec3(1.0), tint.rgb, tint.a * GLASS_TINT_STRENGTH);
         }
 #if GLASS_REFRACTION > 0
-        if (projectedInternal) transmit += glassRay.internalReflection * (1.0 - translucent.a);
+        if (projectedInternal > 0.0) transmit += glassRay.internalReflection * (projectedInternal * (1.0 - translucent.a));
 #endif
         vec3 refl = surfaceEnv;
 #if RAY_BLOCK_REFLECTIONS > 0
@@ -697,24 +704,37 @@ void main() {
 #ifdef CAMERA_PL
         refl *= polarizerReflection(V, N, eta);
 #endif
-        vec3 glassSunVis = sunAndBack.rgb * getCloudSunDiscVisibility();
-        float glassAlpha = max(roughness * roughness, MIN_ROUGHNESS);
+        sunSpecVis = sunAndBack.rgb * getCloudSunDiscVisibility();
+        lightAlpha = max(roughness * roughness, MIN_ROUGHNESS);
+        sunAlpha = lightAlpha;
         // 前方で照らした拡散 (translucent.rgb) は鏡面で反射する F の分を除く (太陽の鏡面を足すので、その分だけ明るくならないように)
-        vec3 spec = refl * reflectionWeight + sunSpecular(N, V, glassF0, glassAlpha, glassSunVis) + localLightSpecular(lights, N, V, glassF0, glassAlpha, false, handScale);
-#ifdef FIREWORK_LIGHT
-        if (fireworkLit) {
-            float gain = SPECULAR_BLOCK_STRENGTH;
-    #if RAY_BLOCK_REFLECTIONS > 0 && defined FIREWORK_GLOW
-            if (roughness < MIRROR_ROUGHNESS && fireworkLight.sparkDraw.x != 0u) gain *= FIREWORK_MIRROR_LOBE_SCALE;
-    #endif
-            spec += dielectricSpecular(N, V, glassF0, glassAlpha, firework, 1.0, 1.0, false) * gain;
-        }
+        spec = refl * reflectionWeight;
+        color = behind * transmit + translucent.rgb * (1.0 - F);
+        sparkleLum = behindExcess * luminance(transmit);
+#if defined FIREWORK_LIGHT && RAY_BLOCK_REFLECTIONS > 0 && defined FIREWORK_GLOW
+        if (roughness < MIRROR_ROUGHNESS && fireworkLit && fireworkLight.sparkDraw.x != 0u) fireworkGain *= FIREWORK_MIRROR_LOBE_SCALE;
 #endif
-        color = behind * transmit + translucent.rgb * (1.0 - F) + spec;
-        float glassSparkle = luminance(sparkleExcess(spec, getExposure())) + behindExcess * luminance(transmit);
-        outColor = vec4(hdrToStore(color), 1.0 + saturate(glassSparkle / max(luminance(color), 1e-6)));
+    }
+
+    if (!water || !below) {
+        // 上面の照り返しは傾きの分布をガウスにする (WATER_GLITTER の点も同じ分布)。側面は落ちる水の乱れの裾を残す
+        // 水とガラスで光源ごとの鏡面を重複して展開すると、コンパイラの最適化の限度に近づく
+        bool gaussian = water && !side;
+        spec += sunSpecular(N, V, specF0, sunAlpha, sunSpecVis, glitter, gaussian)
+            + localLightSpecular(lights, N, V, specF0, lightAlpha, gaussian, handScale);
+#ifdef FIREWORK_LIGHT
+        // 灯りと同じ粗さ (画素より細かい波と露光の間の法線の揺れ) で、波の法線に沿って縦に伸びた光の柱になる
+        if (fireworkLit) spec += dielectricSpecular(N, V, specF0, lightAlpha, firework, 1.0, 1.0, gaussian) * fireworkGain;
+#endif
+        sparkleLum += luminance(sparkleExcess(spec, getExposure()));
+    }
+    color += spec;
+    if (!water) {
+        outColor = vec4(hdrToStore(color), 1.0 + saturate(sparkleLum / max(luminance(color), 1e-6)));
         return;
     }
+    if (foam > 0.0) color = mix(color, foamColor, foam);
+    sparkleLum *= 1.0 - foam;
 
     // 水の上に重なった物 (WATER_TEXTURE の水テクスチャ・パーティクル・雨) を重ねる
     vec3 result = color * (1.0 - translucent.a) + translucent.rgb;

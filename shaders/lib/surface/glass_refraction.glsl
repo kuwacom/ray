@@ -49,12 +49,6 @@ vec3 glassBoxPlanes(vec3 pos, ivec3 cell, vec3 stepDir, vec3 invDir) {
     return (vec3(cell) + max(stepDir, 0.0) - pos) * invDir;
 }
 
-vec4 glassBoxExit(vec3 planes, vec3 stepDir) {
-    if (planes.x <= min(planes.y, planes.z)) return vec4(stepDir.x, 0.0, 0.0, planes.x);
-    if (planes.y <= planes.z) return vec4(0.0, stepDir.y, 0.0, planes.y);
-    return vec4(0.0, 0.0, stepDir.z, planes.z);
-}
-
 vec3 glassRayStep(vec3 direction) { return mix(vec3(-1.0), vec3(1.0), greaterThanEqual(direction, vec3(0.0))); }
 
 vec3 glassRayCellStep(vec3 planes, float distance, vec3 stepDir) {
@@ -74,19 +68,19 @@ float glassWaterLength(vec3 pos, vec3 direction, ivec3 cell, float limit) {
     vec3 stepDir = glassRayStep(direction);
     vec3 invAbs = 1.0 / max(abs(direction), vec3(EPS));
     vec3 planes = glassBoxPlanes(pos, cell, stepDir, stepDir * invAbs);
-    vec4 edge = glassBoxExit(planes, stepDir);
-    vec3 crossed = glassRayCellStep(planes, edge.w, stepDir);
+    float edge = minOf(planes);
+    vec3 crossed = glassRayCellStep(planes, edge, stepDir);
     cell += ivec3(crossed);
-    if (edge.w >= limit || !glassVoxelWater(glassVoxel(cell))) return clamp(edge.w, 0.0, limit);
+    if (edge >= limit || !glassVoxelWater(glassVoxel(cell))) return clamp(edge, 0.0, limit);
     planes += abs(crossed) * invAbs;
-    edge = glassBoxExit(planes, stepDir);
-    crossed = glassRayCellStep(planes, edge.w, stepDir);
+    edge = minOf(planes);
+    crossed = glassRayCellStep(planes, edge, stepDir);
     cell += ivec3(crossed);
-    if (edge.w >= limit || !glassVoxelWater(glassVoxel(cell))) return clamp(edge.w, 0.0, limit);
+    if (edge >= limit || !glassVoxelWater(glassVoxel(cell))) return clamp(edge, 0.0, limit);
     planes += abs(crossed) * invAbs;
-    edge = glassBoxExit(planes, stepDir);
-    cell += ivec3(glassRayCellStep(planes, edge.w, stepDir));
-    return edge.w >= limit || !glassVoxelWater(glassVoxel(cell)) ? clamp(edge.w, 0.0, limit) : limit;
+    edge = minOf(planes);
+    cell += ivec3(glassRayCellStep(planes, edge, stepDir));
+    return edge >= limit || !glassVoxelWater(glassVoxel(cell)) ? clamp(edge, 0.0, limit) : limit;
 }
 
 float glassSideDistance(ivec3 cell, ivec3 stepDir, float first, float stride, float limit) {
@@ -140,9 +134,12 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
         vec3 tangentA = abs(face.y) > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
         vec3 tangentB = vec3(1.0) - abs(face) - tangentA;
         if (second == BLOCK_AIR && third == id) {
-            // 全面が隠れたブロックは影パスに出ない。両脇と奥が同じ材質のときは塊の内部として扱う
-            ivec3 lateral = ivec3(tangentA);
-            if (unpackVoxelBlockId(glassVoxel(back + lateral)) == id && unpackVoxelBlockId(glassVoxel(back - lateral)) == id) second = id;
+            // 全面が隠れたブロックは影パスに出ない。床際でも左右と奥が同じ材質なら塊の内部として扱う
+            ivec3 a = ivec3(tangentA);
+            ivec3 b = ivec3(tangentB);
+            bool filled = (unpackVoxelBlockId(glassVoxel(back + a)) == id && unpackVoxelBlockId(glassVoxel(back - a)) == id)
+                || (unpackVoxelBlockId(glassVoxel(back + b)) == id && unpackVoxelBlockId(glassVoxel(back - b)) == id);
+            if (filled) second = id;
         }
         if (glassPathCube(second)) axialDepth = glassPathCube(third) ? 3.0 : 2.0;
         farAxialDepth = axialDepth;
