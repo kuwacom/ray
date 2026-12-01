@@ -176,7 +176,7 @@ void main() {
         }
 #endif
 #ifdef GLASS_CAUSTIC_SPRITE
-        storeGlassSprite(blockId, texcoord, mc_midTexCoord, normalPlayer, at_midBlock.xyz);
+        if ((gl_VertexID & 3) == 0) storeGlassSprite(blockId, texcoord, mc_midTexCoord, normalPlayer, at_midBlock.xyz);
 #endif
 #if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1
         int glassColor = stainedGlassColorIndex(blockId);

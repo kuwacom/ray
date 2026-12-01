@@ -192,7 +192,7 @@ void main() {
 #endif
 #ifdef GLASS_CAUSTIC_SPRITE
     // 未登録の印は確保直後の内容に頼らない。0 でなければ影パスが書けず、未初期化の傾きが残る
-    if (i < GLASS_SPRITE_TYPES) lightBins.glassSpriteScale[i] = 0u;
+    if (i < GLASS_SPRITE_TYPES) lightBinsGlass.glassSpriteScale[i] = 0u;
 #endif
     if (i < LIGHT_CULL_BUCKETS) globalLights.cullHist[i] = 0u;
 

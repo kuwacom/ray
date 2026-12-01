@@ -44,18 +44,21 @@
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/common/samplers.glsl"
 #include "/lib/ids/block_ids.glsl"
-#include "/lib/light/glass_sprite.glsl"
-#include "/lib/common/shading_types.glsl"
-#include "/lib/common/transforms.glsl"
 #include "/lib/buffers/images.glsl"
-#include "/lib/buffers/block_data.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/common/noise.glsl"
+#include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
+#include "/lib/light/voxel_read.glsl"
+#include "/lib/light/voxel_color.glsl"
+#include "/lib/light/voxel.glsl"
+#include "/lib/light/glass_sprite.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/common/transforms.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
@@ -64,9 +67,6 @@
 #include "/lib/light/light_bins.glsl"
 #include "/lib/light/far_lights.glsl"
 #include "/lib/buffers/entity_tris.glsl"
-#include "/lib/light/voxel_read.glsl"
-#include "/lib/light/voxel_color.glsl"
-#include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/glass_pane.glsl"
@@ -107,15 +107,15 @@
 #include "/lib/surface/glass_caustic.glsl"
 #include "/lib/surface/caustic_photons.glsl"
 #include "/lib/surface/glass_caustic_geometry.glsl"
-#include "/lib/surface/glass_tilt.glsl"
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
+#include "/lib/surface/glass_optics.glsl"
+#include "/lib/surface/glass_tilt.glsl"
 #include "/lib/surface/reflector_shape.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #if GLASS_MATERIAL > 0
-    #include "/lib/surface/glass_optics.glsl"
 #endif
 // END GENERATED includes
 
@@ -209,7 +209,7 @@ bool glassBlockExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segment
         ivec3 nextCell = cell;
         nextCell[axis] += stepDir[axis];
         int id = causticBlockId(nextCell);
-        if (glassSpriteIndex(id) < 0 || glassCausticPane(id)) {
+        if (glassCausticSpriteIndex(id) < 0 || glassCausticPane(id)) {
             q = p + d * t;
             N = vec3(0.0);
             N[axis] = float(stepDir[axis]);
@@ -234,11 +234,23 @@ vec2 glassFaceUv(vec3 p, ivec3 cell, vec3 U, vec3 V) {
     return vec2(dot(rel, U), dot(rel, V)) + 0.5;
 }
 
-vec3 glassBentDirection(vec3 d, bool pane, int sprite, ivec3 worldCell, int face, vec2 uv, vec3 U, vec3 V,
-                        int exitSprite, ivec3 exitWorld, int exitFace, vec2 exitUv, vec3 exitU, vec3 exitV) {
-    vec2 a = glassPhotonTilt(worldCell, face, uv, sprite, pane, U, GLASS_CAUSTIC_MODE);
-    vec2 b = glassPhotonTilt(exitWorld, exitFace, exitUv, exitSprite, pane, exitU, GLASS_CAUSTIC_MODE);
-    vec3 dev = GLASS_CAUSTIC_STRENGTH * GLASS_IOR_DELTA * (a.x * U + a.y * V + b.x * exitU + b.y * exitV);
+struct GlassPhotonFace {
+    ivec3 cell;
+    ivec3 worldCell;
+    int id;
+    int sprite;
+    int face;
+    vec3 U;
+    vec3 V;
+};
+
+vec3 glassFaceSlope(GlassPhotonFace f, vec2 uv, bool pane) {
+    vec2 tilt = glassPhotonTilt(f.cell, f.worldCell, f.id, f.face, uv, f.sprite, pane, f.U, f.V, GLASS_CAUSTIC_MODE);
+    return tilt.x * f.U + tilt.y * f.V;
+}
+
+vec3 glassBentDirection(vec3 d, bool pane, GlassPhotonFace entry, vec2 uv, GlassPhotonFace exit, vec2 exitUv) {
+    vec3 dev = GLASS_CAUSTIC_STRENGTH * GLASS_IOR_DELTA * (glassFaceSlope(entry, uv, pane) + glassFaceSlope(exit, exitUv, pane));
     // レイのトレースで正規化するので、ここでは平らな場合は d と厳密に同じままにする
     return d + (dev - dot(dev, d) * d);
 }
@@ -305,7 +317,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         axis = glassCausticFaceAxis(face);
         N = glassCausticFaceNormal(face);
         int front = causticBlockId(cell + ivec3(N));
-        if ((glassSpriteIndex(front) >= 0 && !glassCausticPane(front)) || reflectorCausticFullBlock(front)) return;
+        if ((glassCausticSpriteIndex(front) >= 0 && !glassCausticPane(front)) || reflectorCausticFullBlock(front)) return;
     }
     vec3 U, V;
     glassCausticFaceBasis(axis, N[axis], U, V);
@@ -358,9 +370,10 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     glassCausticFaceBasis(exitAxis, exitN[exitAxis], exitU, exitV);
     if (exitAxis == 1 && exitN.y < 0.0) exitV = -exitV;
     vec2 exitUv = glassFaceUv(q, exitCell, exitU, exitV);
-    int exitSprite = exitCell == cell ? sprite : glassSpriteIndex(fetchVoxelBlockId(exitCell));
+    int exitId = exitCell == cell ? id : fetchVoxelBlockId(exitCell);
+    int exitSprite = exitCell == cell ? sprite : glassCausticSpriteIndex(exitId);
 #if GLASS_CAUSTIC_MODE == 1
-    if (lightBins.glassSpriteScale[exitSprite] == 0u) return;
+    if (lightBinsGlass.glassSpriteScale[exitSprite] == 0u) return;
 #endif
     if (directional) {
         float vis = causticIncidentVisibility(p);
@@ -392,9 +405,11 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     vec3 qu = causticOnPlane(pu, dU, exitAxis, q[exitAxis]);
     vec3 qv = causticOnPlane(pv, dV, exitAxis, q[exitAxis]);
     int entryFace = axis * 2 + (N[axis] < 0.0 ? 1 : 0);
-    vec3 r = glassBentDirection(d, pane, sprite, worldCell, entryFace, uv, U, V, exitSprite, exitWorld, exitFace, exitUv, exitU, exitV);
-    vec3 ru = glassBentDirection(dU, pane, sprite, worldCell, entryFace, uv + vec2(du * span, 0.0), U, V, exitSprite, exitWorld, exitFace, glassFaceUv(qu, exitCell, exitU, exitV), exitU, exitV);
-    vec3 rv = glassBentDirection(dV, pane, sprite, worldCell, entryFace, uv + vec2(0.0, du), U, V, exitSprite, exitWorld, exitFace, glassFaceUv(qv, exitCell, exitU, exitV), exitU, exitV);
+    GlassPhotonFace entry = GlassPhotonFace(cell, worldCell, id, sprite, entryFace, U, V);
+    GlassPhotonFace exit = GlassPhotonFace(exitCell, exitWorld, exitId, exitSprite, exitFace, exitU, exitV);
+    vec3 r = glassBentDirection(d, pane, entry, uv, exit, exitUv);
+    vec3 ru = glassBentDirection(dU, pane, entry, uv + vec2(du * span, 0.0), exit, glassFaceUv(qu, exitCell, exitU, exitV));
+    vec3 rv = glassBentDirection(dV, pane, entry, uv + vec2(0.0, du), exit, glassFaceUv(qv, exitCell, exitU, exitV));
 #if GLASS_CAUSTIC_MODE == 1
     if (r == d && ru == dU && rv == dV) return;
 #endif
@@ -443,9 +458,9 @@ void main() {
     if (glassSourceCode == 0u) return;
     ivec3 cell = glassSourceCell(glassSourceCode - 1u);
     int id = fetchVoxelBlockId(cell);
-    int sprite = glassSpriteIndex(id);
+    int sprite = glassCausticSpriteIndex(id);
 #if GLASS_CAUSTIC_MODE == 1
-    if (lightBins.glassSpriteScale[sprite] == 0u) return;
+    if (lightBinsGlass.glassSpriteScale[sprite] == 0u) return;
 #endif
     float distance = reflectorCausticSourceDistance(cell);
     uint groups = glassCausticPhotonSide(distance, GLASS_CAUSTIC_MODE) / GLASS_PHOTON_GROUP_SIDE;

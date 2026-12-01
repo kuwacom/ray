@@ -12,9 +12,16 @@
 const float GLASS_SHADOW_KIND = 0.625;
 // 散乱は薄く留め、ガラスの色の大半は合成時に影と同じ透過率で付ける
 const float COLORED_GLASS_SCATTER = 0.05;
+#if GLASS_MATERIAL == 2
+const float CLEAR_GLASS_SCATTER = 0.02;
+#endif
 
 float glassCoreScatter(bool clearGlass) {
+#if GLASS_MATERIAL == 2
+    return clearGlass ? CLEAR_GLASS_SCATTER : COLORED_GLASS_SCATTER;
+#else
     return clearGlass ? 0.0 : COLORED_GLASS_SCATTER;
+#endif
 }
 #endif
 

@@ -193,8 +193,10 @@ void main() {
 #if GLASS_MATERIAL > 0
     vec4 surface = texelFetch(colortex5, texel, 0);
     decodeTranslucentData(surface, nT, lmT, matT);
+    int surfaceFlags = decodeId8(unpack2x8(surface.a).y);
 #else
     decodeTranslucentData(texelFetch(colortex5, texel, 0), nT, lmT, matT);
+    const int surfaceFlags = 0;
 #endif
     vec4 translucent = texelFetch(TEX_TRANSLUCENT, texel, 0);
     outTranslucent = translucent;
@@ -230,7 +232,7 @@ void main() {
 #if GLASS_MATERIAL > 0
         int backId = BLOCK_AIR;
         if (isGlassMaterial(matT)) {
-            int tintIndex = decodeId8(unpack2x8(surface.a).y) & ~STAINED_GLASS_DOF_BEHIND;
+            int tintIndex = translucentTintIndex(surfaceFlags);
             int surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
             backId = glassBackCell(surfPlayer, faceRef, surfaceId);
         }
@@ -240,7 +242,7 @@ void main() {
         imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, 0.0));
 #endif
 #if RAY_BLOCK_REFLECTIONS > 0
-        if (translucentRoughness(matT) < MIRROR_ROUGHNESS) outRefraction = texelFetch(TEX_EARLY_MIRROR, texel, 0);
+        if (translucentRoughness(matT, surfaceFlags) < MIRROR_ROUGHNESS) outRefraction = texelFetch(TEX_EARLY_MIRROR, texel, 0);
 #endif
         return;
     }

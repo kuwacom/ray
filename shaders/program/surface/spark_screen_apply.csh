@@ -191,10 +191,7 @@ void main() {
         vec2 lm;
         int mat;
         decodeTranslucentData(surfaceData, normal, lm, mat);
-        int tintIndex = int(round(unpack2x8(surfaceData.a).y * UNORM8_MAX));
-#if defined DOF || GLASS_MATERIAL > 0
-        tintIndex &= ~STAINED_GLASS_DOF_BEHIND;
-    #endif
+        int tintIndex = translucentTintIndex(decodeId8(unpack2x8(surfaceData.a).y));
         float surfaceDist = length(screenToPlayer(vec3(uv, d0)));
         T = sparkSurfaceTransmission(texel, dir, dist, surfaceDist, mat, normal, tintIndex);
         if (mat == MAT_WATER && isEyeInWater == 1) waterDist = surfaceDist;

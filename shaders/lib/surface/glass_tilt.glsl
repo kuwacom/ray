@@ -4,9 +4,15 @@
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
+//@include "/lib/common/voxel_space.glsl"
+//@include "/lib/ids/id_decode.glsl"
+//@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/glass_sprite.glsl"
+//@include "/lib/light/voxel.glsl"
+//@include "/lib/light/voxel_read.glsl"
+//@include "/lib/surface/glass_optics.glsl"
 
-#if defined GLASS_CAUSTIC || defined REFLECTOR_GLASS_CAUSTIC
+#if GLASS_MATERIAL == 2 || defined GLASS_CAUSTIC || defined REFLECTOR_GLASS_CAUSTIC
 const float GLASS_IOR_DELTA = 0.5;
 
 // 高さの勾配。正のふくらみの中心へ光を寄せるため、法線の接線成分とは符号が逆
@@ -55,19 +61,123 @@ vec2 glassSurfaceTilt(ivec3 worldCell, int face, vec2 uv, int sprite, const int 
     return vec2(0.0);
 }
 
-vec2 glassPhotonTilt(ivec3 cell, int face, vec2 uv, int sprite, bool pane, vec3 U, const int mode) {
+vec2 glassPaneSpriteUv(vec2 uv, bool flip) {
+    // バニラの腕はスプライトの左右を中央の柱の両側に割り振る
+    float u = flip ? 1.0 - uv.x : uv.x;
+    uv.x = u < 0.5 ? u + 9.0 / 16.0 : u - 9.0 / 16.0;
+    return uv;
+}
+
+#if GLASS_MATERIAL == 2
+const float GLASS_SURFACE_EDGE = 1.0 / float(GLASS_SPRITE_SIDE);
+
+bool glassContinues(ivec3 other, int id, vec3 N, bool pane, vec2 uv, vec3 U) {
+    if (!isInVoxelVolume(other) || fetchVoxelBlockId(other) != id) return false;
+    if (pane) {
+        // 上下の隣では腕の長さが異なる場合がある。水平方向の同じ板同士は必ず接続する
+        if (min(uv.x, 1.0 - uv.x) < 2.0 * GLASS_SURFACE_EDGE) return true;
+        int axis = abs(N.x) > 0.5 ? 0 : 2;
+        float u = U.x + U.z < 0.0 ? 1.0 - uv.x : uv.x;
+        return glassPaneFaceContains(glassPaneFace(glassPaneLinks(other), axis, N[axis]), u);
+    }
+    ivec3 front = other + ivec3(N);
+    if (!isInVoxelVolume(front)) return false;
+    int frontId = fetchVoxelBlockId(front);
+    return frontId != id && !isVoxelOpaque(frontId) && !isGlassOrIceCube(frontId);
+}
+
+float glassSeamDistance(ivec3 cell, int id, vec2 uv, bool pane, vec3 U, vec3 V) {
+    vec2 edges = min(uv, 1.0 - uv);
+    const float band = 2.0 * GLASS_SURFACE_EDGE;
+    if (minOf(edges) >= band) return band;
+    ivec3 du = ivec3(U) * (uv.x < 0.5 ? -1 : 1);
+    ivec3 dv = ivec3(V) * (uv.y < 0.5 ? -1 : 1);
+    vec3 N = cross(V, U);
+    bool u = edges.x < band && glassContinues(cell + du, id, N, pane, uv, U);
+    bool v = edges.y < band && glassContinues(cell + dv, id, N, pane, uv, U);
+    // 斜めにだけ接するセルは同じ面の一部にしない
+    if (u && v && !glassContinues(cell + du + dv, id, N, pane, uv, U)) return band;
+    return min(u ? edges.x : band, v ? edges.y : band);
+}
+
+vec2 glassRealTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, float seam, const int mode) {
+    bool flip = pane && U.x + U.z < 0.0;
+    vec2 spriteUv = pane ? glassPaneSpriteUv(uv, flip) : uv;
+    vec2 detail = glassSurfaceTilt(worldCell, face, spriteUv, sprite, 1);
+    if (flip) detail.x = -detail.x;
+    if (mode >= 2) detail += glassSurfaceTilt(worldCell, face, uv, sprite, mode);
+    // 位相をワールド座標に固定すると、テクスチャの縁を消した所でも面の揺れがセルをまたぐ
+    const float period = 64.0;
+    const vec3 wave = (2.0 * PI / period) * vec3(8.0, 5.0, 7.0);
+    vec3 position = vec3(worldCell & 63) + 0.5 + (uv.x - 0.5) * U + (uv.y - 0.5) * V;
+    vec2 wobble = 0.015 * cos(dot(position, wave)) * vec2(dot(wave, U), dot(wave, V));
+    return wobble + smoothstep(GLASS_SURFACE_EDGE, 2.0 * GLASS_SURFACE_EDGE, seam) * detail;
+}
+#endif
+
+#if defined GBUF_WATER && (GLASS_MATERIAL == 2 || (GLASS_MATERIAL == 1 && ((defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE >= 2) || (defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE >= 2))))
+#define GLASS_SURFACE_DETAIL
+vec3 glassShadingNormal(int id, vec3 player, vec3 normal, out bool frosted) {
+    frosted = false;
+    vec3 N = glassFaceAxis(normal);
+    vec3 p = playerToVoxel(player);
+    ivec3 cell = ivec3(floor(p - GLASS_FACE_INSET * N));
+    vec3 rel = p - vec3(cell) - 0.5;
+    bool pane = glassCausticPane(id);
+    // 板の細い端には、本体の絵を引き伸ばさない
+    if (pane && (N.y != 0.0 || abs(abs(dot(rel, N)) - GLASS_PANE_HALF_THICKNESS) > GLASS_FACE_INSET)) return normal;
+    vec3 U = N.y != 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(N.z, 0.0, -N.x);
+    vec3 V = cross(U, N);
+    vec2 uv = vec2(dot(rel, U), dot(rel, V)) + 0.5;
+    int axis = N.x != 0.0 ? 0 : N.y != 0.0 ? 1 : 2;
+    int face = axis * 2 + int(N[axis] < 0.0);
+    ivec3 worldCell = getCameraBlock() - VOXEL_HALF + cell;
+    // 透過と反射に異なる手続き模様を選んだ時は、面の大きな形を透過側に合わせる
+#if defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE >= 2
+    int mode = glassCausticTarget(id) ? GLASS_CAUSTIC_MODE : 0;
+#else
+    int mode = 0;
+#endif
+#if defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE >= 2
+    if (mode == 0 && (isGlassBlock(id) || pane)) mode = REFLECTOR_GLASS_CAUSTIC_MODE;
+#endif
+#if GLASS_MATERIAL == 2
+    int sprite = glassSpriteIndex(id);
+    float seam = glassSeamDistance(cell, id, uv, pane, U, V);
+    if (seam > GLASS_SURFACE_EDGE && (id == BLOCK_ICE || (id != BLOCK_TINTED_GLASS && (isGlassBlock(id) || pane)))) {
+        vec2 spriteUv = pane ? glassPaneSpriteUv(uv, U.x + U.z < 0.0) : uv;
+        frosted = glassSpriteFrost(sprite, spriteUv);
+    }
+    vec2 tilt = glassRealTilt(worldCell, face, uv, sprite, pane, U, V, seam, mode);
+#else
+    vec2 tilt = glassSurfaceTilt(worldCell, face, uv, 0, mode);
+#endif
+    return normalize(N - (U * tilt.x + V * tilt.y));
+}
+#endif
+
+vec2 glassPhotonTilt(ivec3 cell, ivec3 worldCell, int id, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, const int mode) {
+#if GLASS_MATERIAL == 2
+    float seam = glassSeamDistance(cell, id, uv, pane, U, V);
+    return glassRealTilt(worldCell, face, uv, sprite, pane, U, V, seam, mode);
+#else
 #ifdef GLASS_CAUSTIC_SPRITE
     if (pane && mode == 1) {
-        // バニラの腕はスプライトの左右を中央の柱の両側に割り振る
+#if GLASS_MATERIAL == 1
+        return vec2(0.0);
+#else
         bool flip = U.x + U.z < 0.0;
-        float u = flip ? 1.0 - uv.x : uv.x;
-        uv.x = u < 0.5 ? u + 9.0 / 16.0 : u - 9.0 / 16.0;
-        vec2 tilt = glassSpriteTilt(sprite, uv);
+        vec2 tilt = glassSurfaceTilt(worldCell, face, glassPaneSpriteUv(uv, flip), sprite, mode);
         if (flip) tilt.x = -tilt.x;
         return tilt;
+#endif
     }
 #endif
-    return glassSurfaceTilt(cell, face, uv, sprite, mode);
+#if GLASS_MATERIAL == 1
+    if (mode == 1) return vec2(0.0);
+#endif
+    return glassSurfaceTilt(worldCell, face, uv, sprite, mode);
+#endif
 }
 #endif
 

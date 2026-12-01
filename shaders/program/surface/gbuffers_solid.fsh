@@ -540,6 +540,9 @@ void main() {
     SurfaceParams sp = estimateSurfaceParams(estimateId, albedo.rgb);
     const bool estimated = true;
 #endif
+#if defined GBUF_TERRAIN && GLASS_MATERIAL == 2
+    if (estimated) estimateOpaqueIce(blockBase, sp);
+#endif
     // 一部だけ金属のものは、PBR テクスチャの値があればそちらを使い、無い (推定の) 時だけ金属の画素を置き換える
     if (estimated) sp = applyMetalGate(sp, metalGate, texRgb);
     bool autoMetal = estimated && labPbrMetalId(sp.f0) == METAL_ALBEDO;

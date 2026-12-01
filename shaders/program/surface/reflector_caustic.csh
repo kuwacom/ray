@@ -63,13 +63,13 @@
 #include "/lib/buffers/images.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/glass_pane.glsl"
-#include "/lib/light/glass_sprite.glsl"
-#include "/lib/light/reflector_near.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
-#include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
+#include "/lib/light/glass_sprite.glsl"
+#include "/lib/light/reflector_near.glsl"
+#include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
@@ -82,6 +82,10 @@
 #include "/lib/sky/cloud_styles.glsl"
 #include "/lib/common/pre_exposure.glsl"
 #include "/lib/sky/clouds.glsl"
+#include "/lib/common/gbuffer.glsl"
+#include "/lib/surface/material.glsl"
+#include "/lib/surface/brdf.glsl"
+#include "/lib/surface/glass_optics.glsl"
 #include "/lib/surface/glass_tilt.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_columns.glsl"
@@ -103,9 +107,6 @@
 #include "/lib/sky/celestial.glsl"
 #include "/lib/sky/sh.glsl"
 #include "/lib/sky/sky_color.glsl"
-#include "/lib/common/gbuffer.glsl"
-#include "/lib/surface/material.glsl"
-#include "/lib/surface/brdf.glsl"
 #include "/lib/surface/reflector_shape.glsl"
 #include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/water_glitter.glsl"
@@ -327,12 +328,12 @@ const int REFLECTOR_CAUSTIC_HOPS = 2;
 const int REFLECTOR_CAUSTIC_HOPS = 1;
 #endif
 
-ReflectorFacet causticFacet(int kind, int id, ivec3 cell, int face, vec2 uv, vec3 u) {
+ReflectorFacet causticFacet(int kind, int id, ivec3 cell, int face, vec2 uv, vec3 u, vec3 v) {
 #ifdef REFLECTOR_GLASS_CAUSTIC
     if (kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_PANE) {
         // 傾きは高さの勾配。反射の法線の接線成分は逆向き
         ivec3 worldCell = getCameraBlock() - VOXEL_HALF + cell;
-        vec2 tilt = glassPhotonTilt(worldCell, face, uv, glassSpriteIndex(id), kind == REFLECTOR_KIND_PANE, u, REFLECTOR_GLASS_CAUSTIC_MODE);
+        vec2 tilt = glassPhotonTilt(cell, worldCell, id, face, uv, glassSpriteIndex(id), kind == REFLECTOR_KIND_PANE, u, v, REFLECTOR_GLASS_CAUSTIC_MODE);
         return ReflectorFacet(-GLASS_CAUSTIC_STRENGTH * tilt, 1.0);
     }
 #endif
@@ -490,7 +491,7 @@ bool prepareCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect
     // 板と接する幅だけ出射しない。残りの面積で光束を再正規化しない
     if (kind == REFLECTOR_KIND_GLASS && glassContactAt(frontId, front, axis, q)) return false;
 #endif
-    ReflectorFacet f = causticFacet(kind, id, cell, facetFace, uv, U);
+    ReflectorFacet f = causticFacet(kind, id, cell, facetFace, uv, U, V);
     if (f.bright <= 0.0) return false;
     vec3 n = causticNormal(f.tilt, N, U, V);
     // 隣の光子の線 (足跡)。同じ面の上の u, v に 1 つ先
@@ -559,8 +560,8 @@ void emitCausticPhoton(ivec3 cell, int id, int kind, float sourceWeight, int s, 
     vec3 U = p.U, V = p.V;
     vec3 N = p.N;
     vec2 stepUv = p.stepUv;
-    vec2 tiltU = causticFacet(kind, id, cell, p.facetFace, p.uv + vec2(stepUv.x, 0.0), U).tilt;
-    vec2 tiltV = causticFacet(kind, id, cell, p.facetFace, p.uv + vec2(0.0, stepUv.y), U).tilt;
+    vec2 tiltU = causticFacet(kind, id, cell, p.facetFace, p.uv + vec2(stepUv.x, 0.0), U, V).tilt;
+    vec2 tiltV = causticFacet(kind, id, cell, p.facetFace, p.uv + vec2(0.0, stepUv.y), U, V).tilt;
 #if REFLECTOR_CAUSTIC_STRENGTH != 100
     const float contrast = REFLECTOR_CAUSTIC_STRENGTH / 100.0;
     tiltU *= contrast;

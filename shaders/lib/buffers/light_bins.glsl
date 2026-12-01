@@ -152,11 +152,16 @@ const int GLASS_CAUSTIC_DATA = GLASS_CAUSTIC_KEYS + GLASS_CAUSTIC_SLOTS;
 const int GLASS_CAUSTIC_UINTS = GLASS_CAUSTIC_SLOTS * (1 + GLASS_CAUSTIC_STRIDE);
 const int GLASS_CAUSTIC_NEAR_SET = 3;
 #endif
-#if (defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE == 1) || (defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE == 1)
+#if GLASS_MATERIAL == 2 || (defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE == 1) || (defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE == 1)
 #define GLASS_CAUSTIC_SPRITE
 const int GLASS_SPRITE_SIDE = 16;
 const int GLASS_SPRITE_AREA = GLASS_SPRITE_SIDE * GLASS_SPRITE_SIDE;
-const int GLASS_SPRITE_TYPES = 17;
+const int GLASS_CAUSTIC_SPRITE_TYPES = 17;
+#if GLASS_MATERIAL == 2
+const int GLASS_SPRITE_TYPES = GLASS_CAUSTIC_SPRITE_TYPES + 4;
+#else
+const int GLASS_SPRITE_TYPES = GLASS_CAUSTIC_SPRITE_TYPES;
+#endif
 #endif
 
 #ifdef WATER_LIGHT_COLUMNS
@@ -206,11 +211,6 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
 #else
     uint causticList[REFLECTOR_CAUSTIC_LIST_ALLOC];
 #endif
-#ifdef GLASS_CAUSTIC_SPRITE
-    // 影マップで捨てる中のテクセルも含め、反射と透過で使うテクスチャの傾きは影の頂点で記録する
-    layout(offset = LIGHT_BINS_SPRITE_OFFSET) uint glassSpriteScale[GLASS_SPRITE_TYPES];
-    uint glassSprite[GLASS_SPRITE_AREA * GLASS_SPRITE_TYPES];
-#endif
 #ifdef WATER_REFLECT
     layout(offset = LIGHT_BINS_WATER_REFLECT_OFFSET) uint waterReflectList[WATER_REFLECT_LIST_ALLOC];
 #endif
@@ -226,6 +226,14 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     // 細かい窓の外の光源 (VOXEL_FAR_RANGE) の表とビンも後ろに置く (lib/light/light_bins.glsl)
     layout(offset = LIGHT_BINS_LIGHTS_OFFSET) uint binLights[]; // 要素数: LIGHT_BIN_ARRAY_ALLOC
 } lightBins;
+
+#ifdef GLASS_CAUSTIC_SPRITE
+// 影で捨てるテクセルも含めて光と面で共有する。固定長の表を全パスのリンクに持ち込まない
+layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsGlassBuffer {
+    layout(offset = LIGHT_BINS_SPRITE_OFFSET) uint glassSpriteScale[GLASS_SPRITE_TYPES];
+    uint glassSprite[]; // GLASS_SPRITE_AREA * GLASS_SPRITE_TYPES
+} lightBinsGlass;
+#endif
 
 #ifdef SSBO_LIGHT_BINS_TILES
 #ifdef CAUSTIC_TRANSMISSION

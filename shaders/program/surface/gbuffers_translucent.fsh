@@ -32,6 +32,7 @@
     //@include "/lib/common/glass_transfer.glsl"
     //@include "/lib/surface/glass_frame.glsl"
     //@include "/lib/surface/glass_optics.glsl"
+    //@include "/lib/surface/glass_tilt.glsl"
 #endif
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
@@ -110,6 +111,8 @@
     #include "/lib/light/voxel_color.glsl"
     #include "/lib/light/voxel.glsl"
     #include "/lib/surface/glass_optics.glsl"
+    #include "/lib/light/glass_sprite.glsl"
+    #include "/lib/surface/glass_tilt.glsl"
 #endif
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/phase.glsl"
@@ -241,6 +244,9 @@ bool isBuriedGlassFace(int id, vec3 playerPos, vec3 normal) {
 
 #if GLASS_MATERIAL > 0
 const float GLASS_BACKGROUND_ALPHA = 0.3;
+#if GLASS_MATERIAL == 2
+const float FROSTED_GLASS_SCATTER = 0.12;
+#endif
 #if GLASS_SMOOTH_FRAME >= 2
 const vec4 GLASS_FRAME_COAT = vec4(0.8, 0.8, 0.8, 0.55);
 #endif
@@ -426,9 +432,16 @@ void main() {
 #if defined GBUF_WATER && GLASS_MATERIAL > 0
     bool keepGlassFace = glass;
     bool scatterColoredGlass = false;
+#ifdef GLASS_SURFACE_DETAIL
+    vec3 glassNormal = normalPlayer;
+    bool frosted = false;
+#endif
     if (glass) {
         bool clearGlass = blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE;
         bool frame = false;
+#ifdef GLASS_SURFACE_DETAIL
+        glassNormal = glassShadingNormal(blockId, viewToPlayer(viewPos), normalPlayer, frosted);
+#endif
         // true/false は旧設定の保存値。数値の選択肢だけ描画範囲を変える
 #if GLASS_SMOOTH_FRAME >= 2
         if (clearGlass) {
@@ -451,9 +464,15 @@ void main() {
     #endif
         }
         if (!frame) {
-            albedo.a = glassCoreScatter(clearGlass);
+            albedo.a = clearGlass ? 0.0 : glassCoreScatter(false);
             scatterColoredGlass = albedo.a > 0.0;
         }
+    #if GLASS_MATERIAL == 2
+        if (clearGlass) {
+            frosted = frosted || frame;
+            if (!frame && frosted) albedo = vec4(vec3(1.0), FROSTED_GLASS_SCATTER);
+        }
+    #endif
         if (clearGlass && albedo.a < 0.01) {
             // 消した内側の枠も水側に譲らないと、元の枠の形に水槽の屈折が途切れる
             vec3 axis = glassFaceAxis(normalPlayer);
@@ -463,6 +482,9 @@ void main() {
                 uint waterData = fetchVoxelBlockData(back);
                 keepGlassFace = !voxelIsWaterMedium(waterData, unpackVoxelBlockId(waterData));
             }
+    #if GLASS_MATERIAL == 2
+            if (keepGlassFace) albedo = vec4(vec3(1.0), CLEAR_GLASS_SCATTER);
+    #endif
         }
     }
     if (albedo.a < 0.01 && !keepGlassFace) {
@@ -595,6 +617,13 @@ void main() {
 
 #if defined GBUF_WATER && GLASS_MATERIAL > 0
     vec3 color = vec3(0.0);
+    #if GLASS_MATERIAL == 2
+    // 澄んだ地のごく薄い散乱には、画素ごとの影と手持ち光源のレイを辿らない
+    if (glass && albedo.a == CLEAR_GLASS_SCATTER) {
+        vec3 ambient = getSkyIrradiance(geoNormal) * skylightCurve(lmcoord.y) + minAmbientIrradiance();
+        color = evalDiffuseIrradiance(m, ambient);
+    } else
+    #endif
     if (!glass || albedo.a > 0.0) color = forwardDiffuse(m, playerPos, shadeNormal, geoNormal, V, dither, shiny, directScale);
 #else
     vec3 color = forwardDiffuse(m, playerPos, shadeNormal, geoNormal, V, dither, shiny, directScale);
@@ -631,6 +660,9 @@ void main() {
     if (isTintBlock(blockId)) tintIndex = getTintIndex(blockId) + 1;
 #if GLASS_MATERIAL > 0
     if (glass && albedo.a < GLASS_BACKGROUND_ALPHA) tintIndex |= STAINED_GLASS_DOF_BEHIND;
+    #if GLASS_MATERIAL == 2
+    if (frosted) tintIndex |= TRANSLUCENT_FROSTED;
+    #endif
 #else
     #ifdef DOF
         // 重ねた後の不透明度では複数枚のガラスを枠と誤認するので、この面のアルファで区別する
@@ -644,7 +676,11 @@ void main() {
     outWaterBehind = outColor;
 #endif
 #ifndef GBUF_PARTICLES_TRANSLUCENT
+    #ifdef GLASS_SURFACE_DETAIL
+    outData = encodeTranslucentDataTint(glassNormal, lmcoord, materialId, tintIndex);
+    #else
     outData = encodeTranslucentDataTint(geoNormal, lmcoord, materialId, tintIndex);
+    #endif
 #endif
 #ifdef GBUF_ENTITIES_TRANSLUCENT
     // 半透明の描画は距離順に並べ替えられて頂点の対応が崩れ、at_velocity が使えない (三人称の自分が大きくぶれる)
