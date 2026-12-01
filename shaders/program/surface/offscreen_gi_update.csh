@@ -105,6 +105,8 @@ layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(64, 1, 1);
 
 #ifdef RAY_WATER_OFFSCREEN_GI
+const float OFFSCREEN_GI_PUBLISH_STEP = 2.0 / 127.0;
+
 uint offscreenGiPack(vec3 delta) {
     uint exponent = (floatBitsToUint(maxOf(abs(delta))) >> 23u) + 1u;
     float scale = uintBitsToFloat(exponent << 23u);
@@ -164,8 +166,11 @@ void main() {
     bool complete = count == OFFSCREEN_GI_BATCH;
     if (!complete) waterVoxelFace.faces[pendingIndex][lane] = rgb;
     // 初回は見え始めるまで待たせず、以降は揃った組だけを出す。古い照明が後の組に混ざり続けることも防ぐ
+    // 最初の組の後は、値が詰めた形の 2 刻みを超えて動いた時だけ更新する。量子化の境で同じ日陰を点滅させないため
+    float publishedScale = uintBitsToFloat((prev.w >> 24u) << 23u);
+    bool publish = !settled || (complete && maxOf(abs(delta - offscreenGiUnpack(prev.w))) > publishedScale * OFFSCREEN_GI_PUBLISH_STEP);
     uint nextState = (settled ? OFFSCREEN_GI_BATCH : 0u) | count;
     uint stamp = ((uint(frameCounter) & OFFSCREEN_GI_FRAME_MASK) << 8u) | (nextState << 3u) | face;
-    waterVoxelFace.faces[valueIndex] = uvec4(key, stamp, !settled || complete ? rgb : prev.w);
+    waterVoxelFace.faces[valueIndex] = uvec4(key, stamp, publish ? rgb : prev.w);
 #endif
 }
