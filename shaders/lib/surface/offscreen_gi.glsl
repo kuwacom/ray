@@ -25,6 +25,7 @@ const uint OFFSCREEN_GI_REFRESH = 4u;
 const uint OFFSCREEN_GI_EXPIRE = 32u;
 const float OFFSCREEN_GI_WARMUP = 4.0;
 const float OFFSCREEN_GI_FACE_EPS = 0.02;
+const float OFFSCREEN_GI_DARK_SKY = 2.0 / 15.0;
 const ivec3 OFFSCREEN_GI_REQUEST_RADIUS = ivec3(64);
 
 // X/Z は各 26 bit、Y は 12 bit。カメラが動いても同じ面は同じキーを使う
@@ -63,6 +64,9 @@ void requestOffscreenGi(uint slot, ivec3 cell, uint face, float skyLm) {
 }
 
 vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec2 texel) {
+    // 屋根を置いた直後の面には外で蓄積した光が残る。空がほとんど届かない面は今のライトマップに合わせる
+    float skylight = smoothstep(OFFSCREEN_GI_DARK_SKY, GI_SKY_GATE_LIGHTMAP, skyLm);
+    if (skylight <= 0.0) return vec4(0.0);
     vec3 local = hitVoxel - vec3(cell) - 0.5;
     if (abs(dot(local, normal) - 0.5) > OFFSCREEN_GI_FACE_EPS) return vec4(0.0);
     bool xFace = abs(normal.x) > 0.5;
@@ -105,7 +109,7 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
     if (weight <= 0.0) return vec4(0.0);
     // 隣の面が壁に隠れて値がない時は、当たり自身の面だけで最後まで置き換える
     float edge = giVoxelWeight(voxelToPlayer(hitVoxel + normal * 0.1));
-    return vec4(sum / weight, max(weight, center) * edge);
+    return vec4(sum / weight, max(weight, center) * edge * skylight);
 }
 #endif
 
