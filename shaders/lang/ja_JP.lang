@@ -2021,8 +2021,15 @@ value.RAY_AUTHOR.1=kuwacom
 option.RAY_REPO=リポジトリ
 value.RAY_REPO.1=github.com/kuwacom/ray
 
-screen.GLASS_CAUSTIC_OPTIONS=ガラスの透過光
-screen.GLASS_CAUSTIC_OPTIONS.comment=ガラスを通る光の模様を調整する。表面で反射する光は「反射光」で調整する
+screen.GLASS_CAUSTIC_OPTIONS=ガラス
+screen.GLASS_CAUSTIC_OPTIONS.comment=ガラスの質感と、ガラスを通る光の模様を調整する。表面で反射する光は「反射光」で調整する
+option.GLASS_MATERIAL=ガラスの質感
+option.GLASS_MATERIAL.comment=テクスチャのままでは元の見た目を使う。つるつるでは面全体が映り込み、既定で枠を隠す。リアルでは外周に枠を残す。つるつるとリアルでは、色付きの影と同じ色で奥が透けて見える
+value.GLASS_MATERIAL.0=テクスチャのまま
+value.GLASS_MATERIAL.1=つるつる
+value.GLASS_MATERIAL.2=リアル
+option.GLASS_SMOOTH_FRAME=つるつるのガラスの枠
+option.GLASS_SMOOTH_FRAME.comment=「つるつる」のときに、つながったガラスの外周だけにテクスチャの枠を残す
 option.GLASS_CAUSTIC_MODE=ガラスの透過光の模様
 option.GLASS_CAUSTIC_MODE.comment=ガラスを通る太陽・月・設置光源・手持ち光源の模様。平面では光が直進する。設置光源の数は「模様を出す光源の数」で調整できる
 value.GLASS_CAUSTIC_MODE.0=平面

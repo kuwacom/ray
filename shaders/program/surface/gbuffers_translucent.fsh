@@ -28,6 +28,9 @@
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/surface/surface.glsl"
+#if defined GBUF_WATER && GLASS_MATERIAL > 0
+    //@include "/lib/surface/glass_optics.glsl"
+#endif
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
 //@include "/lib/light/firework_light.glsl"
@@ -95,6 +98,14 @@
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
+#if defined GBUF_WATER && GLASS_MATERIAL > 0
+    #include "/lib/buffers/block_data.glsl"
+    #include "/lib/light/block_data.glsl"
+    #include "/lib/light/voxel_read.glsl"
+    #include "/lib/light/voxel_color.glsl"
+    #include "/lib/light/voxel.glsl"
+    #include "/lib/surface/glass_optics.glsl"
+#endif
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
@@ -222,6 +233,38 @@ bool isBuriedGlassFace(int id, vec3 playerPos, vec3 normal) {
     int axis = a.x > 0.5 ? 0 : a.y > 0.5 ? 1 : 2;
     return isVoxelOpaque(frontId) || glassContactAt(frontId, front, axis, q);
 }
+
+#if GLASS_MATERIAL > 0
+// 散乱は薄く留め、ガラスの色の大半は合成時に影と同じ透過率で付ける
+const float COLORED_GLASS_SCATTER = 0.05;
+const float GLASS_BACKGROUND_ALPHA = 0.3;
+
+#if GLASS_MATERIAL == 2 || defined GLASS_SMOOTH_FRAME
+const float GLASS_FRAME_WIDTH = 1.0 / 16.0;
+
+bool hasAdjacentGlassFace(ivec3 cell, ivec3 normal, int id) {
+    ivec3 front = cell + normal;
+    return isInVoxelVolume(cell) && isInVoxelVolume(front)
+        && fetchVoxelBlockId(cell) == id && fetchVoxelBlockId(front) == BLOCK_AIR;
+}
+
+bool hasOuterGlassFrame(vec3 q, ivec3 normal, int id) {
+    ivec3 cell = ivec3(floor(q));
+    vec3 local = fract(q);
+    ivec3 edge = (ivec3(greaterThanEqual(local, vec3(1.0 - GLASS_FRAME_WIDTH)))
+        - ivec3(lessThan(local, vec3(GLASS_FRAME_WIDTH)))) * (1 - abs(normal));
+    if (edge == ivec3(0)) return false;
+    int axis = normal.x != 0 ? 1 : 0;
+    ivec3 a = ivec3(0);
+    a[axis] = edge[axis];
+    ivec3 b = edge - a;
+    // 角は斜めのブロックも含めて面が揃わないと、凹んだ外周の枠が欠ける
+    if (a != ivec3(0) && !hasAdjacentGlassFace(cell + a, normal, id)) return true;
+    if (b != ivec3(0) && !hasAdjacentGlassFace(cell + b, normal, id)) return true;
+    return a != ivec3(0) && b != ivec3(0) && !hasAdjacentGlassFace(cell + edge, normal, id);
+}
+#endif
+#endif
 #endif
 
 // colortex5.a の予備 8bit に透過色の index (+1, 0 = なし) を入れる
@@ -376,6 +419,10 @@ void main() {
     vec3 faceCross = mat3(gbufferModelViewInverse) * cross(dFdx(viewPos), dFdy(viewPos));
     // バニラが異なる材質の接面を描いても、反射用の深度と法線には残さない
     if (isBuriedGlassFace(blockId, viewToPlayer(viewPos), normalPlayer)) discard;
+#if GLASS_MATERIAL > 0
+    bool glass = isGlassBlock(blockId) || isGlassPaneBlock(blockId);
+    if (glass) albedo.a = tex.a; // バニラの頂点 AO でブロックごとの吸収に差を付けない
+#endif
 #endif
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
     // 光る粒 (花火の火花など) と花火の閃光は照らさず発光だけにする。小さな粒はテクスチャの代わりに丸い点で描くので、捨てる判定もその後
@@ -395,7 +442,34 @@ void main() {
         return;
     }
 #endif
+#if defined GBUF_WATER && GLASS_MATERIAL > 0
+    bool keepGlassFace = glass;
+    bool scatterColoredGlass = false;
+    if (glass) {
+        ivec3 glassAxis = ivec3(glassFaceAxis(normalPlayer));
+        vec3 glassInside = playerToVoxel(viewToPlayer(viewPos)) - vec3(glassAxis) * GLASS_FACE_INSET;
+        bool clearGlass = blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE;
+        bool frame = false;
+#if GLASS_MATERIAL == 2 || defined GLASS_SMOOTH_FRAME
+        if (albedo.a >= 0.01) frame = hasOuterGlassFrame(glassInside, glassAxis, blockId);
+#endif
+        if (!frame) {
+            scatterColoredGlass = !clearGlass && albedo.a >= 0.01;
+            albedo.a = scatterColoredGlass ? COLORED_GLASS_SCATTER : 0.0;
+        }
+        if (clearGlass && albedo.a < 0.01) {
+            // 消した内側の枠も水側に譲らないと、元の枠の形に水槽の屈折が途切れる
+            ivec3 back = ivec3(floor(glassInside)) - glassAxis;
+            if (isInVoxelVolume(back)) {
+                uint waterData = fetchVoxelBlockData(back);
+                keepGlassFace = !voxelIsWaterMedium(waterData, unpackVoxelBlockId(waterData));
+            }
+        }
+    }
+    if (albedo.a < 0.01 && !keepGlassFace) {
+#else
     if (albedo.a < 0.01) {
+#endif
 #if defined GBUF_WATER && RAY_BLOCK_REFLECTIONS >= 2
         // 深度にも半透明の層にも書かない。反射を受けるためだけに面を残し、水の屈折や DoF は元の深度を使う
         recordClearGlass(ivec2(gl_FragCoord.xy), gl_FragCoord.z, blockId, viewPos, normalPlayer, lmcoord);
@@ -436,6 +510,9 @@ void main() {
 
     GBufferData g = gbufferDefault();
     g.albedo = srgbToLinear(albedo.rgb);
+#if defined GBUF_WATER && GLASS_MATERIAL > 0
+    if (scatterColoredGlass) g.albedo = glassCellTransmittance(blockId);
+#endif
     bool shiny = false;
 #if defined GBUF_ENTITIES_TRANSLUCENT && defined AUTO_METAL_PARTS
     // 装備 (防具・馬鎧) はこの経路で描かれる。金属の判定は G バッファ経路 (gbuffers_solid.fsh) と同じ
@@ -517,7 +594,12 @@ void main() {
     }
 #endif
 
+#if defined GBUF_WATER && GLASS_MATERIAL > 0
+    vec3 color = vec3(0.0);
+    if (!glass || albedo.a > 0.0) color = forwardDiffuse(m, playerPos, shadeNormal, geoNormal, V, dither, shiny, directScale);
+#else
     vec3 color = forwardDiffuse(m, playerPos, shadeNormal, geoNormal, V, dither, shiny, directScale);
+#endif
     if (materialId == MAT_NETHER_PORTAL) color += m.albedo * getVisibleEmissionLuminance() * EMISSION_STRENGTH;
 #ifdef GBUF_FORWARD_OPAQUE
     // G バッファ経路 (solid.fsh の estimateEmission) と同じく、発光エンティティは明るい画素だけ光らせる
@@ -548,10 +630,14 @@ void main() {
 #ifdef GBUF_WATER
     // 光を散乱する割合は a (既定のブレンドで a が掛かる)。残り (1 - a) の透過分に composite2 が透過色を掛ける
     if (isTintBlock(blockId)) tintIndex = getTintIndex(blockId) + 1;
+#if GLASS_MATERIAL > 0
+    if (glass && albedo.a < GLASS_BACKGROUND_ALPHA) tintIndex |= STAINED_GLASS_DOF_BEHIND;
+#else
     #ifdef DOF
         // 重ねた後の不透明度では複数枚のガラスを枠と誤認するので、この面のアルファで区別する
         if (materialId == MAT_STAINED_GLASS && tex.a < STAINED_GLASS_DOF_ALPHA) tintIndex |= STAINED_GLASS_DOF_BEHIND;
     #endif
+#endif
 #endif
 
     outColor = vec4(color, albedo.a);

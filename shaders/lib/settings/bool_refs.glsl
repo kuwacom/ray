@@ -90,6 +90,8 @@
 #endif
 #ifdef SHADOW_COLORED
 #endif
+#ifdef GLASS_SMOOTH_FRAME
+#endif
 #ifdef ENTITY_SHADOWS
 #endif
 #ifdef BLOCK_ENTITY_SHADOWS

@@ -43,6 +43,9 @@ float translucentRoughness(int mat) {
     if (mat == MAT_ICE) return 0.1;
     if (mat == MAT_SLIME_HONEY) return 0.35;
     if (mat == MAT_TRANSLUCENT) return 0.15;
+#if GLASS_MATERIAL == 1
+    if (mat == MAT_GLASS || mat == MAT_STAINED_GLASS) return 0.0;
+#endif
     return 0.03;
 }
 

@@ -23,6 +23,10 @@
 //@include "/lib/common/water_normal.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/surface/material.glsl"
+#if GLASS_MATERIAL > 0
+    //@include "/lib/surface/glass_optics.glsl"
+    //@include "/lib/common/glass_depth.glsl"
+#endif
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
@@ -88,6 +92,18 @@
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
+#if GLASS_MATERIAL > 0
+    #include "/lib/ids/entity_ids.glsl"
+    #include "/lib/ids/reflector_ids.glsl"
+    #include "/lib/ids/id_decode.glsl"
+    #include "/lib/buffers/block_data.glsl"
+    #include "/lib/light/block_data.glsl"
+    #include "/lib/light/voxel_read.glsl"
+    #include "/lib/light/voxel_color.glsl"
+    #include "/lib/light/voxel.glsl"
+    #include "/lib/surface/glass_optics.glsl"
+    #include "/lib/common/glass_depth.glsl"
+#endif
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
@@ -176,7 +192,7 @@ void main() {
     int matT;
     decodeTranslucentData(data, nT, lmT, matT);
     int tintIndex = int(round(unpack2x8(data.a).y * UNORM8_MAX));
-#ifdef DOF
+#if defined DOF || GLASS_MATERIAL > 0
     tintIndex &= ~STAINED_GLASS_DOF_BEHIND;
 #endif
     float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
@@ -225,6 +241,10 @@ void main() {
 
     // 水の波の法線はかすめ角で視線の裏を向くことがあり、そのまま表裏を決めると画素ごとに反射が水の上下へ入れ替わる。水の表裏は面の向きで決める
     vec3 faceRef = matT != MAT_WATER ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
+#if GLASS_MATERIAL > 0
+    bool glass = isGlassMaterial(matT);
+    if (glass) faceRef = glassFaceAxis(nT);
+#endif
     vec3 N = dot(faceRef, V) < 0.0 ? -nT : nT;
     float NoV = saturate(dot(N, V));
     vec3 floorPlayer = screenToPlayer(vec3(texcoord, d1));
@@ -484,10 +504,37 @@ void main() {
         }
 #endif
         vec3 transmit = vec3(1.0 - translucent.a);
+#if GLASS_MATERIAL > 0
+        vec3 reflectionWeight = vec3(F);
+        float glassF0 = GLASS_F0;
+        if (glass) {
+            ivec3 cell = ivec3(floor(playerToVoxel(surfPlayer) - faceRef * GLASS_FACE_INSET));
+            int id = isInVoxelVolume(cell) ? fetchVoxelBlockId(cell) : BLOCK_AIR;
+            int surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
+            int backId = BLOCK_AIR;
+            // 経路追跡を入れるまでは、立方体の面の直裏に接する 1 セルまでを数える
+            if (id == surfaceId && isGlassBlock(id)) {
+                ivec3 back = cell - ivec3(faceRef);
+                if (isInVoxelVolume(back)) backId = fetchVoxelBlockId(back);
+            }
+            vec3 ti = glassCellTransmittance(surfaceId);
+            if (isGlassBlock(backId)) ti *= glassCellTransmittance(backId);
+            // 吸収の距離は入射角ではなくガラス内の屈折角で伸びる
+            float cosInside = sqrt(1.0 - (1.0 - sqr(NoV)) / sqr(ior));
+            vec3 slabTransmission;
+            glassSlabFresnel(F, pow(ti, vec3(1.0 / cosInside)), reflectionWeight, slabTransmission);
+            transmit *= slabTransmission;
+            glassF0 = glassOpticalF0(ior);
+        } else {
+#endif
         if (tintIndex > 0) {
             vec4 tint = getTint(tintIndex - 1);
             transmit *= mix(vec3(1.0), tint.rgb, tint.a * GLASS_TINT_STRENGTH);
         }
+#if GLASS_MATERIAL > 0
+            transmit *= 1.0 - F;
+        }
+#endif
         vec3 refl = surfaceEnv;
 #if RAY_BLOCK_REFLECTIONS > 0
         if (roughness < MIRROR_ROUGHNESS) {
@@ -501,18 +548,31 @@ void main() {
         vec3 glassSunVis = texelFetch(TEX_WATER_SUNVIS, texel, 0).rgb * getCloudSunDiscVisibility();
         float glassAlpha = max(roughness * roughness, MIN_ROUGHNESS);
         // 前方で照らした拡散 (translucent.rgb) は鏡面で反射する F の分を除く (太陽の鏡面を足すので、その分だけ明るくならないように)
+#if GLASS_MATERIAL > 0
+        vec3 spec = refl * reflectionWeight + sunSpecular(N, V, glassF0, glassAlpha, glassSunVis) + localLightSpecular(lights, N, V, glassF0, glassAlpha, false, handScale);
+#else
         vec3 spec = refl * F + sunSpecular(N, V, GLASS_F0, glassAlpha, glassSunVis) + localLightSpecular(lights, N, V, GLASS_F0, glassAlpha, false, handScale);
+#endif
 #ifdef FIREWORK_LIGHT
         if (fireworkLit) {
             float gain = SPECULAR_BLOCK_STRENGTH;
     #if RAY_BLOCK_REFLECTIONS > 0 && defined FIREWORK_GLOW
             if (roughness < MIRROR_ROUGHNESS && fireworkLight.sparkDraw.x != 0u) gain *= FIREWORK_MIRROR_LOBE_SCALE;
     #endif
+#if GLASS_MATERIAL > 0
+            spec += dielectricSpecular(N, V, glassF0, glassAlpha, firework, 1.0, 1.0, false) * gain;
+#else
             spec += dielectricSpecular(N, V, GLASS_F0, glassAlpha, firework, 1.0, 1.0, false) * gain;
+#endif
         }
 #endif
+#if GLASS_MATERIAL > 0
+        color = behind * transmit + translucent.rgb * (1.0 - F) + spec;
+        float glassSparkle = luminance(sparkleExcess(spec, getExposure())) + behindExcess * luminance(transmit);
+#else
         color = behind * transmit * (1.0 - F) + translucent.rgb * (1.0 - F) + spec;
         float glassSparkle = luminance(sparkleExcess(spec, getExposure())) + behindExcess * luminance(transmit) * (1.0 - F);
+#endif
         outColor = vec4(hdrToStore(color), 1.0 + saturate(glassSparkle / max(luminance(color), 1e-6)));
         return;
     }

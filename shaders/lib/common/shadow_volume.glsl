@@ -17,11 +17,14 @@
 
 float shadowDepthPerBlock() { return abs(shadowProjection[2][2]) * SHADOW_DEPTH_SCALE * 0.5; }
 
+// 影マップとガラス越しの色で、透過率の彩度と上限を揃える
+#define COLORED_SHADOW_TRANSMITTANCE(transmittance) min(applySaturation(transmittance, SHADOW_COLORED_SATURATION), 1.0)
+
 #ifdef SHADOW_COLORED
 vec3 shadowTransmittanceColor(vec2 uv) {
     vec4 c = texture(shadowcolor0, uv);
     // 色の濃さ (SHADOW_COLORED_SATURATION) は透過率に輝度を保って掛ける。0 で灰色 (白い光が暗くなって通る)
-    return min(applySaturation(mix(vec3(1.0), srgbToLinear(c.rgb), c.a), SHADOW_COLORED_SATURATION), 1.0);
+    return COLORED_SHADOW_TRANSMITTANCE(mix(vec3(1.0), srgbToLinear(c.rgb), c.a));
 }
 #endif
 

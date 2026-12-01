@@ -29,6 +29,11 @@
 //@include "/lib/common/water_normal.glsl"
 //@include "/lib/surface/screen_trace.glsl"
 //@include "/lib/surface/reflection.glsl"
+#if GLASS_MATERIAL > 0
+    //@include "/lib/surface/glass_optics.glsl"
+    //@include "/lib/common/glass_depth.glsl"
+    //@include "/lib/sky/sky_color.glsl"
+#endif
 //@include "/lib/common/front_depth.glsl"
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/surface/water_shading.glsl"
@@ -145,6 +150,10 @@
 #include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflection.glsl"
+#if GLASS_MATERIAL > 0
+    #include "/lib/surface/glass_optics.glsl"
+    #include "/lib/common/glass_depth.glsl"
+#endif
 #include "/lib/surface/composite_specular.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_self.glsl"
@@ -292,12 +301,21 @@ void main() {
     vec3 V = -surfPlayer / max(dist, 1e-4);
     // 表裏は合成 (composite2) と同じく面の向きで決める
     vec3 faceRef = !water ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
+#if GLASS_MATERIAL > 0
+    if (isGlassMaterial(matT)) faceRef = glassFaceAxis(nT);
+#endif
     vec3 N = dot(faceRef, V) < 0.0 ? -nT : nT;
     bool below = isEyeInWater == 1;
     bool side = abs(N.y) < 0.5;
     // ガラスの PCSS もここで求め、composite2 に影マップのトレースを展開させない
     vec3 sunVis = vec3(0.0);
+#if GLASS_MATERIAL > 0
+    // ガラスは鏡面にだけ可視率を使うので、光が裏から来て鏡面が 0 の画素は影を読まない
+    bool receivesSun = water ? !below && !side : !isGlassMaterial(matT) || dot(N, getCelestialLight().direction) > 0.0;
+    if (receivesSun) {
+#else
     if (!water || (!below && !side)) {
+#endif
         sunVis = surfaceSunVisibility(surfPlayer, water ? vec3(0.0, 1.0, 0.0) : N, lmT.y, dither);
     }
     if (!water) {

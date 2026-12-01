@@ -2021,8 +2021,15 @@ value.RAY_AUTHOR.1=kuwacom
 option.RAY_REPO=Repository
 value.RAY_REPO.1=github.com/kuwacom/ray
 
-screen.GLASS_CAUSTIC_OPTIONS=Glass Transmission
-screen.GLASS_CAUSTIC_OPTIONS.comment=Adjusts patterns from light passing through glass. Use Reflected Light to adjust light reflected off its surface.
+screen.GLASS_CAUSTIC_OPTIONS=Glass
+screen.GLASS_CAUSTIC_OPTIONS.comment=Adjusts how glass looks and the patterns cast by transmitted light. Use Reflected Light to adjust light reflected off its surface.
+option.GLASS_MATERIAL=Glass Material
+option.GLASS_MATERIAL.comment=Texture preserves the original look. Smooth makes the pane reflective and hides its frame by default. Realistic keeps exterior framing. Both Smooth and Realistic use the same glass tint as colored shadows.
+value.GLASS_MATERIAL.0=Texture
+value.GLASS_MATERIAL.1=Smooth
+value.GLASS_MATERIAL.2=Realistic
+option.GLASS_SMOOTH_FRAME=Smooth Glass Frame
+option.GLASS_SMOOTH_FRAME.comment=Keeps the texture's frame along the outside edge of connected glass in Smooth mode.
 option.GLASS_CAUSTIC_MODE=Glass Transmission Pattern
 option.GLASS_CAUSTIC_MODE.comment=Changes the pattern of sun, moon, placed and held lights passing through glass. Flat leaves the light paths straight. Pattern Lights controls the number of placed lights.
 value.GLASS_CAUSTIC_MODE.0=Flat

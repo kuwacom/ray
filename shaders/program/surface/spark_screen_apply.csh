@@ -180,7 +180,7 @@ void main() {
         int mat;
         decodeTranslucentData(surfaceData, normal, lm, mat);
         int tintIndex = int(round(unpack2x8(surfaceData.a).y * UNORM8_MAX));
-    #ifdef DOF
+#if defined DOF || GLASS_MATERIAL > 0
         tintIndex &= ~STAINED_GLASS_DOF_BEHIND;
     #endif
         float surfaceDist = length(screenToPlayer(vec3(uv, d0)));
