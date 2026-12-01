@@ -88,6 +88,7 @@
 #include "/lib/surface/caustic_footprint.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_refract.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"

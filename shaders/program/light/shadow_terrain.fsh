@@ -1,7 +1,7 @@
 /*
  * shadow_solid (PROGRAM_SHADOW_SOLID) / shadow_cutout / shadow_water (地形) と shadow (PROGRAM_SHADOW_FALLBACK) のフラグメント: 影マップの色・法線を書く
  * shadowcolor0: 最も太陽側の面の色 (半透明は透過色 + 不透明度)
- * shadowcolor1: rg = 法線 (oct), b = スカイライト, a = 種別 (0=不透明 0.5=半透明 1=水)
+ * shadowcolor1: rg = 法線 (oct), b = スカイライト, a = 種別 (0=不透明 0.5=半透明 0.625=計算済みのガラス透過 1=水)
  * light モジュール (RSM で使う内容は surface モジュールと調整)
  */
 //@include "/lib/common/common.glsl"
@@ -11,6 +11,9 @@
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/block_data.glsl"
+#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+    //@include "/lib/common/glass_transfer.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -39,6 +42,9 @@
 #include "/lib/common/noise.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
+#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+    #include "/lib/common/glass_transfer.glsl"
+#endif
 // END GENERATED includes
 
 in vec2 texcoord;
@@ -59,9 +65,16 @@ void main() {
 #else
     vec4 albedo = texture(gtexture, texcoord) * vec4(glcolor.rgb, 1.0);
 #endif
+#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+    bool glass = isGlassBlock(blockId) || isGlassPaneBlock(blockId);
+#endif
 #ifndef PROGRAM_SHADOW_SOLID
     // 不透明の段 (shadow_solid) はバニラもアルファを見ずに描くので抜かない。discard の無い本文は深度を早く書けて、後ろの面のフラグメントが走らない
+#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+    if (!glass && albedo.a < 0.1) discard;
+#else
     if (albedo.a < 0.1) discard;
+#endif
 #endif
 
     float kind = 0.0;
@@ -69,12 +82,23 @@ void main() {
         kind = 1.0;
         albedo = vec4(albedo.rgb, 0.3);
     } else if (isTintBlock(blockId)) {
+#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+        kind = glass ? GLASS_SHADOW_KIND : 0.5;
+#else
         kind = 0.5;
+#endif
         /*
          * テクスチャの不透明度 (色ガラスで 0.3-0.5 程度) で白と混ぜると透過色がほぼ白になり、
          * 半透明のブレンドでさらに薄まって色ガラスの日だまりが白かった。透過色の表の値を不透明で書く
          */
+#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+        // 視線では前方の層が散乱分を引くので、影に残す直達光からも同じ割合を引く
+        bool clearGlass = blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE;
+        float scatter = glass ? glassCoreScatter(clearGlass, albedo.a) : 0.0;
+        albedo = vec4(linearToSrgb(tintTransmittance * (1.0 - scatter)), 1.0);
+#else
         albedo = vec4(linearToSrgb(tintTransmittance), 1.0);
+#endif
     } else {
         // RSM の VPL の色。G バッファと同じ色の付いた固体の反射率 (ALBEDO_*_STRENGTH) を掛ける
         albedo.a = 1.0;

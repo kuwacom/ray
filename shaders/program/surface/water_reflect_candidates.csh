@@ -80,6 +80,7 @@
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
 #include "/lib/surface/reflector_shape.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"

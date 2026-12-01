@@ -547,9 +547,16 @@ vec3 reflectorSunVisibility(vec3 qPlayer, vec3 n, bool colorTint) {
 #ifdef SHADOW_COLORED
     if (colorTint && opaque > 0.0) {
         float allVis = shadowCompareBilinear(shadowtex0, uv, z);
+#if GLASS_MATERIAL > 0
+        if (allVis < opaque) {
+            float kind = texture(shadowcolor1, uv).a;
+            if (abs(kind - 0.5) < 0.25) return vec3(allVis) + (opaque - allVis) * shadowTransmittanceColor(uv, kind);
+        }
+#else
         if (allVis < opaque && abs(texture(shadowcolor1, uv).a - 0.5) < 0.25) {
             return vec3(allVis) + (opaque - allVis) * shadowTransmittanceColor(uv);
         }
+#endif
     }
 #endif
     return vec3(opaque);

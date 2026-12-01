@@ -273,6 +273,17 @@ void main() {
     float dist = isSky ? fogRenderDistance() : length(playerPos);
 #if GLASS_MATERIAL > 0
     float surfaceDist = fogDepth == depth ? dist : length(screenToPlayer(vec3(texcoord, depth)));
+    vec3 glassFogTint = vec3(1.0);
+    if (fogDepth != depth) {
+        // 窓の奥で散乱した光もガラスを通る。VL の積分は合計だけを持つので前後を距離の比で割り振る
+        vec3 through = texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0).gba;
+        glassFogTint = mix(through, vec3(1.0), saturate(surfaceDist / dist));
+    }
+    #ifdef VL
+    // 空気中と水中を別々に呼ぶと、深度を読む 4 タップが 2 か所に展開される
+    vec4 fogLayer;
+    if (isEyeInWater <= 1) fogLayer = upsampleVolumetrics(texel, linearizeDepth(fixedDepth));
+    #endif
 #endif
     float outdoor = 1.0;
     // 地形の手前の雲 (空気中のみ)。フォグの後に重ねる
@@ -289,7 +300,11 @@ void main() {
         }
         if (outdoor > 0.0) {
             vec3 T = fogAerialTransmittance(cameraPosition.y + playerPos.y, fogScenicDistance(dist, fogScenicInvD()), outdoor);
+#if GLASS_MATERIAL > 0
+            color = color * T + fogAirRadiance(dir) * (1.0 - T) * outdoor * glassFogTint;
+#else
             color = color * T + fogAirRadiance(dir) * (1.0 - T) * outdoor;
+#endif
             // 白飛び分にも地形と同じ空中遠近の透過率だけを掛ける
             sparkle *= luminance(T);
         }
@@ -327,7 +342,11 @@ void main() {
         vec3 extinction = waterExtinction();
         vec3 transmittance = exp(-extinction * dist);
 #ifdef VL
+    #if GLASS_MATERIAL > 0
+        vec3 inscatter = fogLayer.rgb;
+    #else
         vec3 inscatter = upsampleVolumetrics(texel, linearizeDepth(fixedDepth)).rgb;
+    #endif
 #else
         vec3 ambient = shEvalIrradiance(vec3(0.0, 1.0, 0.0)) * 0.5 * RCP_PI * (1.0 - getCaveFactor() * 0.8) + getCelestialLight().irradiance * 0.05;
         vec3 inscatter = ambient * waterScattering() / extinction * (1.0 - transmittance) * exp(-waterLightExtinction() * 3.0);
@@ -349,7 +368,11 @@ void main() {
         scatterCoeff = vec3(0.0);
     } else {
 #ifdef VL
+    #if GLASS_MATERIAL > 0
+        vec4 fog = fogLayer;
+    #else
         vec4 fog = upsampleVolumetrics(texel, linearizeDepth(fixedDepth));
+    #endif
 #else
         float ambientOpen = isSky ? 1.0 - getCaveFactor() : outdoor;
     #ifdef CAVE_LEAK_PREVENTION
@@ -361,6 +384,9 @@ void main() {
         vec4 fog = fogAnalyticSegment(dir, 0.0, dist, fogLightingSetup(dir), sunVisibility, max(ambientOpen, 0.05), outdoor);
 #endif
         // VL の内散乱は空中遠近の影の分を引いてあり、深度の境で低解像度の値が隣の画素から来ると負になりうる
+#if GLASS_MATERIAL > 0
+        fog.rgb *= glassFogTint;
+#endif
         color = max(color * fog.a + fog.rgb, 0.0);
         sparkle *= fog.a;
         beamFogT = fog.a;

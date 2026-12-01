@@ -3,8 +3,9 @@
 
 //@include "/lib/settings.glsl"
 //@include "/lib/common/math.glsl"
-//@include "/lib/common/shadow_volume.glsl"
+//@include "/lib/common/glass_transfer.glsl"
 //@include "/lib/light/voxel.glsl"
+//@include "/lib/common/voxel_space.glsl"
 
 #if GLASS_MATERIAL > 0
 // ガラスは GLASS_IOR (1.5)、水は WATER_IOR (1.333) と同じ値を使う
@@ -25,6 +26,22 @@ vec3 glassFaceAxis(vec3 n) {
 
 vec3 glassCellTransmittance(int id) {
     return COLORED_SHADOW_TRANSMITTANCE(floodCellTransmittance(id));
+}
+
+// 経路追跡を入れるまでは、立方体の面の直裏に接する 1 セルまでを数える
+int glassBackCell(vec3 playerPos, vec3 face, int surfaceId) {
+    if (!isGlassBlock(surfaceId)) return BLOCK_AIR;
+    ivec3 cell = ivec3(floor(playerToVoxel(playerPos) - face * GLASS_FACE_INSET));
+    if (!isInVoxelVolume(cell) || fetchVoxelBlockId(cell) != surfaceId) return BLOCK_AIR;
+    ivec3 back = cell - ivec3(face);
+    if (!isInVoxelVolume(back)) return BLOCK_AIR;
+    int backId = fetchVoxelBlockId(back);
+    return isGlassBlock(backId) ? backId : BLOCK_AIR;
+}
+
+vec3 glassAbsorption(vec3 cellTransmittance, float cosine, float ior) {
+    float cosInside = sqrt(1.0 - (1.0 - sqr(cosine)) / sqr(ior));
+    return pow(cellTransmittance, vec3(1.0 / cosInside));
 }
 
 // 空気に挟まれた平行な面では、内側の往復ごとに F² Ti² が掛かるので幾何級数にできる

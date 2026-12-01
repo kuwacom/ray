@@ -26,6 +26,12 @@
 //@include "/lib/common/water_refract.glsl"
 //@include "/lib/surface/waving.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
+#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+    //@include "/lib/common/glass_transfer.glsl"
+    //@include "/lib/surface/brdf.glsl"
+    //@include "/lib/surface/glass_optics.glsl"
+    //@include "/lib/surface/material.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -74,6 +80,14 @@
 #include "/lib/surface/waving.glsl"
 #include "/lib/buffers/surface_scratch.glsl"
 #include "/lib/surface/water_voxel_face.glsl"
+#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+    #include "/lib/common/glass_transfer.glsl"
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/gbuffer.glsl"
+    #include "/lib/surface/material.glsl"
+    #include "/lib/surface/brdf.glsl"
+    #include "/lib/surface/glass_optics.glsl"
+#endif
 // END GENERATED includes
 
 // 草・花・作物 (葉・つる・サトウキビ・水中の植物は大きいので残す)
@@ -288,6 +302,15 @@ void main() {
 #ifdef SHADOW_COLORED
     // shadowtex0 の深度も透過色も、ガラスを出る面ではなく光が入る面に置く
     bool dropGlassExit = glassNoL < 0.0 && (isGlassOrIceCube(blockId) || isGlassPaneBlock(blockId));
+    #if GLASS_MATERIAL > 0
+    if (!dropGlassExit && (isGlassBlock(blockId) || isGlassPaneBlock(blockId))) {
+        // 影マップの 1 層で板の両界面を数える。別の面で再び透過率を掛けない
+        float cosine = saturate(glassNoL);
+        vec3 absorption = glassAbsorption(COLORED_SHADOW_TRANSMITTANCE(tintTransmittance), cosine, GLASS_IOR);
+        vec3 reflection;
+        glassSlabFresnel(fresnelDielectric(cosine, GLASS_IOR), absorption, reflection, tintTransmittance);
+    }
+    #endif
 #else
     const bool dropGlassExit = false;
 #endif

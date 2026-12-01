@@ -84,6 +84,7 @@
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_space.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_refract.glsl"
@@ -171,7 +172,7 @@
 
 /* RENDERTARGETS: 0,14 */
 layout(location = 0) out vec4 outColor;
-// r = 半透明の不透明度。composite19 のビーコンの光線が読む (colortex4 は composite2 の後に光芒が使う)
+// r = 半透明の不透明度 (ビーコン)、gba = ガラスの透過率 (奥のフォグの内散乱)。colortex4 は composite2 の後に光芒が使う
 layout(location = 1) out vec4 outTranslucentAlpha;
 
 const float GLASS_F0 = 0.04;
@@ -505,25 +506,19 @@ void main() {
 #endif
         vec3 transmit = vec3(1.0 - translucent.a);
 #if GLASS_MATERIAL > 0
+        vec4 sunAndBack = texelFetch(TEX_WATER_SUNVIS, texel, 0);
         vec3 reflectionWeight = vec3(F);
         float glassF0 = GLASS_F0;
         if (glass) {
-            ivec3 cell = ivec3(floor(playerToVoxel(surfPlayer) - faceRef * GLASS_FACE_INSET));
-            int id = isInVoxelVolume(cell) ? fetchVoxelBlockId(cell) : BLOCK_AIR;
             int surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
-            int backId = BLOCK_AIR;
-            // 経路追跡を入れるまでは、立方体の面の直裏に接する 1 セルまでを数える
-            if (id == surfaceId && isGlassBlock(id)) {
-                ivec3 back = cell - ivec3(faceRef);
-                if (isInVoxelVolume(back)) backId = fetchVoxelBlockId(back);
-            }
+            int backId = int(sunAndBack.a);
             vec3 ti = glassCellTransmittance(surfaceId);
-            if (isGlassBlock(backId)) ti *= glassCellTransmittance(backId);
+            if (backId != BLOCK_AIR) ti *= glassCellTransmittance(backId);
             // 吸収の距離は入射角ではなくガラス内の屈折角で伸びる
-            float cosInside = sqrt(1.0 - (1.0 - sqr(NoV)) / sqr(ior));
             vec3 slabTransmission;
-            glassSlabFresnel(F, pow(ti, vec3(1.0 / cosInside)), reflectionWeight, slabTransmission);
+            glassSlabFresnel(F, glassAbsorption(ti, NoV, ior), reflectionWeight, slabTransmission);
             transmit *= slabTransmission;
+            outTranslucentAlpha.gba = transmit;
             glassF0 = glassOpticalF0(ior);
         } else {
 #endif
@@ -545,7 +540,11 @@ void main() {
 #ifdef CAMERA_PL
         refl *= polarizerReflection(V, N, ior);
 #endif
+#if GLASS_MATERIAL > 0
+        vec3 glassSunVis = sunAndBack.rgb * getCloudSunDiscVisibility();
+#else
         vec3 glassSunVis = texelFetch(TEX_WATER_SUNVIS, texel, 0).rgb * getCloudSunDiscVisibility();
+#endif
         float glassAlpha = max(roughness * roughness, MIN_ROUGHNESS);
         // 前方で照らした拡散 (translucent.rgb) は鏡面で反射する F の分を除く (太陽の鏡面を足すので、その分だけ明るくならないように)
 #if GLASS_MATERIAL > 0

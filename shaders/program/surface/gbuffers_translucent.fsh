@@ -29,6 +29,7 @@
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/surface/surface.glsl"
 #if defined GBUF_WATER && GLASS_MATERIAL > 0
+    //@include "/lib/common/glass_transfer.glsl"
     //@include "/lib/surface/glass_optics.glsl"
 #endif
 //@include "/lib/sky/sky.glsl"
@@ -91,6 +92,7 @@
 #include "/lib/common/water_normal.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/common/shadow_space.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_refract.glsl"
@@ -235,8 +237,6 @@ bool isBuriedGlassFace(int id, vec3 playerPos, vec3 normal) {
 }
 
 #if GLASS_MATERIAL > 0
-// 散乱は薄く留め、ガラスの色の大半は合成時に影と同じ透過率で付ける
-const float COLORED_GLASS_SCATTER = 0.05;
 const float GLASS_BACKGROUND_ALPHA = 0.3;
 
 #if GLASS_MATERIAL == 2 || defined GLASS_SMOOTH_FRAME
@@ -454,8 +454,8 @@ void main() {
         if (albedo.a >= 0.01) frame = hasOuterGlassFrame(glassInside, glassAxis, blockId);
 #endif
         if (!frame) {
-            scatterColoredGlass = !clearGlass && albedo.a >= 0.01;
-            albedo.a = scatterColoredGlass ? COLORED_GLASS_SCATTER : 0.0;
+            albedo.a = glassCoreScatter(clearGlass, albedo.a);
+            scatterColoredGlass = albedo.a > 0.0;
         }
         if (clearGlass && albedo.a < 0.01) {
             // 消した内側の枠も水側に譲らないと、元の枠の形に水槽の屈折が途切れる
