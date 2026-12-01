@@ -121,7 +121,7 @@ vec3 reflectorReflectance(int kind, int id, ivec3 cell, float cosI) {
     // 裏の面の反射は板を往復して色が付く
     vec4 t = getTint(getTintIndex(id));
 #if GLASS_MATERIAL > 0
-    vec3 tr = t.rgb * (1.0 - max(t.a, 0.0));
+    vec3 tr = t.rgb;
 #else
     vec3 tr = t.rgb * (1.0 - t.a);
 #endif

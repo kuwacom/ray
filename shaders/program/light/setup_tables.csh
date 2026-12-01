@@ -110,6 +110,8 @@ vec4 opticalGlassStaticTint(int index) {
         // 氷やゲルは素材の吸収色をそのまま使う。染料向けの彩度を重ねると夜のスライムが発光色に見えた
         tint.rgb *= 1.0 - tint.a;
     } else {
+        // 水も表で散乱を引いておくと、透過色を読むレイごとに色変換を展開せずに済む
+        if (id == BLOCK_WATER) tint.rgb *= 1.0 - tint.a;
         return tint;
     }
     // 負の a は散乱と彩度を適用済みの印。レイのループ内で ID の範囲を判定し直さない

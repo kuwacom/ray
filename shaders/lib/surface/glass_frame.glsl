@@ -22,17 +22,6 @@ bool clearGlassFrameContains(vec3 p, ivec3 faceCell, int faceId) {
     return id == BLOCK_GLASS || (id == BLOCK_GLASS_PANE && glassContactAt(id, cell, 1, p));
 }
 
-// 辺を横切る断面の 4 象限を調べる。2 象限が直線に並ぶなら面が続く。1/3 は外角/内角で線を残す
-bool clearGlassFrameEdge(vec3 p, vec3 normal, vec3 edge, ivec3 faceCell, int id) {
-    vec3 inside = p - normal * GLASS_FRAME_PROBE;
-    vec3 outside = p + normal * GLASS_FRAME_PROBE;
-    bool a = clearGlassFrameContains(inside - edge, faceCell, id);
-    bool b = clearGlassFrameContains(inside + edge, faceCell, id);
-    bool c = clearGlassFrameContains(outside - edge, faceCell, id);
-    bool d = clearGlassFrameContains(outside + edge, faceCell, id);
-    return (a != b || c != d) && (a != c || b != d);
-}
-
 float clearGlassFrameDistance(float p, bool panePlanes, out float boundary) {
     float local = fract(p);
     boundary = round(p);
@@ -60,13 +49,13 @@ bool hasOuterGlassFrame(vec3 p, vec3 normal, int id) {
         int tangent = (axis + offset) % 3;
         float boundary;
         if (clearGlassFrameDistance(p[tangent], panePlanes && tangent != 1, boundary) >= GLASS_FRAME_WIDTH) continue;
-        vec3 edgePoint = p;
-        edgePoint[tangent] = boundary;
-        vec3 edge = vec3(0.0);
-        edge[tangent] = GLASS_FRAME_PROBE;
-        if (clearGlassFrameEdge(edgePoint, normal, edge, cell, id)) return true;
-        corner[tangent] = boundary;
         outward[tangent] = p[tangent] <= boundary ? GLASS_FRAME_PROBE : -GLASS_FRAME_PROBE;
+        vec3 otherSide = p;
+        otherSide[tangent] = boundary + outward[tangent];
+        // 描いている面の側は内がガラス、外が空き。辺の向こうも同じなら平面が続き、異なれば内角か外角になる
+        vec3 probe = normal * GLASS_FRAME_PROBE;
+        if (!clearGlassFrameContains(otherSide - probe, cell, id) || clearGlassFrameContains(otherSide + probe, cell, id)) return true;
+        corner[tangent] = boundary;
     }
     // L 字の同一平面では 2 辺が続いていても、斜めだけ欠けた所に凹角の継ぎが要る
     return dot(outward, outward) > GLASS_FRAME_PROBE * GLASS_FRAME_PROBE

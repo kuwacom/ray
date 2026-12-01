@@ -76,9 +76,10 @@ vec3 floodCellTransmittance(int voxelId) {
     if (isTintBlock(voxelId)) {
         vec4 t = getTint(getTintIndex(voxelId));
 #if GLASS_MATERIAL > 0
-        if (t.a < 0.0) return t.rgb;
-#endif
+        return t.rgb;
+#else
         return voxelTintTransmittance(voxelId, t.rgb * (1.0 - t.a));
+#endif
     }
     return vec3(1.0);
 }

@@ -194,11 +194,12 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
             // 辺や角に触れただけのセル、板の実体へ光が入らない区間では色付けしない
             if (tLeave <= tEnter || (isGlassPaneBlock(id) && !glassPaneRayEntry(cell, origin, rdInv, tEnter, tLeave, lightT))) return vec3(1.0);
             vec4 t = getTint(getTintIndex(id));
-    #if GLASS_MATERIAL > 0
-            if (t.a < 0.0) return t.rgb;
-    #endif
 #endif
+#if GLASS_MATERIAL > 0
+            vec3 cellT = t.rgb;
+#else
             vec3 cellT = voxelTintTransmittance(id, t.rgb * (1.0 - t.a));
+#endif
             /*
              * 水はセルを通る長さで減衰させる。1 セル 1 回の透過率だと、光が横切るセルの数が変わる所 (水のブロックの
               * 境目を受け面へ写した線) で明るさが 16% ずつ段になり、水の中の床や壁にブロックの境目の線が出る。従来のガラスは 1 回のまま
