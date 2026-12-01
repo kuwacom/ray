@@ -15,6 +15,15 @@
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/sky/atmosphere.glsl"
 
+const vec3 END_SKY_COLOR = vec3(0.045, 0.030, 0.070) * PHYSICAL_DIMENSION;
+
+// 画面 1 ピクセルの見込み角 (rad)。星と円盤の縁のアンチエイリアス幅
+float skyPixelAngle() { return 2.0 / (viewHeight * gbufferProjection[1][1]); }
+
+// 月の位相角 (0 = 満月, PI = 新月)。moonPhase: 0 満月 -> 4 新月 -> 7
+float moonPhaseAngle() { return float(moonPhase) * (PI / 4.0); }
+
+#ifndef SKY_SKIP_BACKGROUND
 // 太陽と月の円盤の放射を照度から決める時の周縁減光 (I(mu) = 1 - u (1 - mu)) の係数
 const float SUN_LIMB_DARKENING = 0.6;
 const float SUN_DISK_HDR_MAX = 60000.0;
@@ -39,14 +48,10 @@ const float AIRGLOW_RADIANCE = 6e-5 * PHYSICAL_NIGHT_SKY;
 const vec3 MILKY_WAY_POLE = vec3(0.3302, 0.5503, 0.7670); // 天球座標での銀河面の法線 (正規化済み)
 const vec3 MILKY_WAY_CORE = vec3(0.9184, -0.0, -0.3954);   // 銀河中心の方向 (銀河面上)
 
-const vec3 END_SKY_COLOR = vec3(0.045, 0.030, 0.070) * PHYSICAL_DIMENSION;
 const vec3 END_NEBULA_COLOR = vec3(0.30, 0.18, 0.55);
 const vec3 END_NEBULA_COLOR_COOL = vec3(0.10, 0.20, 0.50); // 星雲の寒色側 (紫一色だと平板なので色相に幅を持たせる)
 const float END_ZENITH_DARKEN = 0.3;    // 天頂の暗さ (END_SKY_COLOR に対する倍率)。地平線ほど星雲の光が積もって明るい
 const float END_NEBULA_RADIANCE = 0.16 * PHYSICAL_DIMENSION; // 星雲の最も明るい所の放射 (END_NEBULA_COLOR に対する倍率)
-
-// 画面 1 ピクセルの見込み角 (rad)。星と円盤の縁のアンチエイリアス幅
-float skyPixelAngle() { return 2.0 / (viewHeight * gbufferProjection[1][1]); }
 
 // 視線を天球座標へ (x = 太陽方向, z = 極)。夜空が太陽と一緒に回る
 vec3 toCelestial(vec3 dir) {
@@ -89,9 +94,6 @@ vec3 skySunDisk(vec3 dir, vec3 sunDir, vec3 illuminance, vec3 viewT) {
 #endif
     return peak * limb * coverage;
 }
-
-// 月の位相角 (0 = 満月, PI = 新月)。moonPhase: 0 満月 -> 4 新月 -> 7
-float moonPhaseAngle() { return float(moonPhase) * (PI / 4.0); }
 
 /*
  * 月面。Lommel-Seeliger 反射 (月の表土で満月が縁まで平らに明るい) で位相を付ける。SUN_MOON_STYLE 2 は海とクレーターを含む写真の明暗を掛ける
@@ -218,5 +220,6 @@ vec3 renderEndSky(vec3 dir) {
 #endif
     return result;
 }
+#endif
 
 #endif

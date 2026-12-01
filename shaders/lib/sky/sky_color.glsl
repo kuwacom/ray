@@ -389,6 +389,7 @@ vec3 skyBelowHorizon(vec3 dir, vec3 sky) {
 #endif
 }
 
+#ifndef SKY_SKIP_BACKGROUND
 /*
  * 背景の空 (deferred30 が空のピクセルに描く)
  * vanillaSky: gbuffers_skytextured が colortex0 に描いたもの (SUN_MOON_STYLE=0 の太陽月テクスチャ等)
@@ -423,5 +424,6 @@ vec3 renderSky(vec3 dir, vec3 vanillaSky) {
     return getSkyRadiance(dir) + vanillaSky;
 #endif
 }
+#endif
 
 #endif
