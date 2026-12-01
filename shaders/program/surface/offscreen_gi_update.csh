@@ -104,11 +104,10 @@ layout(local_size_x = 64) in;
 const ivec3 workGroups = ivec3(64, 1, 1);
 
 #ifdef RAY_WATER_OFFSCREEN_GI
-uint offscreenGiPack(vec3 irradiance) {
-    vec3 e = max(irradiance, 0.0);
-    uint exponent = (floatBitsToUint(maxOf(e)) >> 23u) + 1u;
+uint offscreenGiPack(vec3 delta) {
+    uint exponent = (floatBitsToUint(maxOf(abs(delta))) >> 23u) + 1u;
     float scale = uintBitsToFloat(exponent << 23u);
-    return packUnorm4x8(vec4(e / scale, 0.0)) | (exponent << 24u);
+    return packSnorm4x8(vec4(delta / scale, 0.0)) | (exponent << 24u);
 }
 #endif
 
@@ -149,8 +148,10 @@ void main() {
     vec3 skyIrr;
     vec3 gi = voxelIndirect(voxelToPlayer(samplePos), vec3(normal), vec3(normal), skyLm, noise, 1, skyIrr);
     vec3 irradiance = gi * GI_EFFECTIVE_STRENGTH + skyIrr * GI_RAY_SKY_GAIN;
-    if (count > 1u) irradiance = mix(offscreenGiUnpack(prev.w), irradiance, 1.0 / float(count));
+    // ピクセルごとに空の近似を引き直すと屈折のリンクが伸びるので、補正の差分まで面で求める
+    vec3 delta = offscreenGiSkyDelta(vec3(normal), skyLm, irradiance);
+    if (count > 1u) delta = mix(offscreenGiUnpack(prev.w), delta, 1.0 / float(count));
     uint stamp = ((uint(frameCounter) & OFFSCREEN_GI_FRAME_MASK) << 8u) | (count << 3u) | face;
-    waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot] = uvec4(key, stamp, offscreenGiPack(irradiance));
+    waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot] = uvec4(key, stamp, offscreenGiPack(delta));
 #endif
 }

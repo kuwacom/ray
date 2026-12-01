@@ -47,7 +47,7 @@ uint offscreenGiCount(uvec4 entry, uvec2 key, uint face, uint age) {
 
 // 共通指数で夜の照度も相対精度を保つ。露出は記録しないのでフレームごとに変わってもそのまま混ぜられる
 vec3 offscreenGiUnpack(uint rgb) {
-    return unpackUnorm4x8(rgb).rgb * uintBitsToFloat((rgb >> 24u) << 23u);
+    return unpackSnorm4x8(rgb).rgb * uintBitsToFloat((rgb >> 24u) << 23u);
 }
 
 ivec2 offscreenGiAxes(int axis) {
@@ -110,8 +110,10 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
     float edge = giVoxelWeight(voxelToPlayer(hitVoxel + normal * 0.1));
     return vec4(sum / weight, max(weight, center) * edge);
 }
+#endif
 
-vec3 offscreenGiSkyDelta(vec3 normal, float skyLm, vec4 cachedGi) {
+#ifdef OFFSCREEN_GI_UPDATE
+vec3 offscreenGiSkyDelta(vec3 normal, float skyLm, vec3 irradiance) {
     // shadeSecondaryHit の空を置き換え、レイが運ぶ分を SH と二重に数えない (surface_lights.glsl)
     vec3 sky = getSkyIrradiance(normal);
     vec3 ground = getSkyGroundIrradiance(normal);
@@ -124,7 +126,7 @@ vec3 offscreenGiSkyDelta(vec3 normal, float skyLm, vec4 cachedGi) {
 #ifndef GI_RAY_SKY
     remaining *= lmWeight;
 #endif
-    return (cachedGi.rgb + remaining - sky * lmWeight) * cachedGi.a;
+    return irradiance + remaining - sky * lmWeight;
 }
 #endif
 #endif

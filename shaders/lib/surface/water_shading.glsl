@@ -271,7 +271,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         // 重い照明のループにキャッシュの読み書きを展開すると、屈折のリンクが伸びる
         float sky = textured ? hitSky : skyLm;
         vec4 cachedGi = sampleOffscreenGi(hit.cell, hit.voxel, hit.normal, sky, ivec2(gl_FragCoord.xy));
-        voxelColor += hitAlbedo * RCP_PI * offscreenGiSkyDelta(hit.normal, sky, cachedGi);
+        voxelColor = max(voxelColor + hitAlbedo * RCP_PI * cachedGi.rgb * cachedGi.a, 0.0);
         giWeight = cachedGi.a;
     }
 #endif
