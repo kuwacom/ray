@@ -72,14 +72,14 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
     uint face = 2u * uint(axis) + uint(normal[axis] > 0.0);
     ivec3 origin = getCameraBlock() - VOXEL_HALF;
     ivec3 base = cell;
-    base[axes.x] -= int(local[axes.x] < 0.0);
-    base[axes.y] -= int(local[axes.y] < 0.0);
+    ivec2 centerOffset = ivec2(lessThan(vec2(local[axes.x], local[axes.y]), vec2(0.0)));
+    base[axes.x] -= centerOffset.x;
+    base[axes.y] -= centerOffset.y;
     vec2 f = fract(vec2(local[axes.x], local[axes.y]));
-    ivec2 phase = ivec2(frameCounter & 3, (frameCounter >> 2) & 3);
-    bool request = all(equal((texel + phase) & 3, ivec2(0)));
     vec3 sum = vec3(0.0);
     float weight = 0.0;
     float center = 0.0;
+    uint requestSlot = OFFSCREEN_GI_SLOTS;
     for (int i = 0; i < 4; ++i) {
         ivec2 offset = ivec2(i & 1, i >> 1);
         ivec3 p = base;
@@ -90,15 +90,20 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
         uvec4 entry = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot];
         uint age = offscreenGiAge(entry);
         uint count = offscreenGiCount(entry, key, face, age);
-        if (request && (count < OFFSCREEN_GI_HISTORY || age >= OFFSCREEN_GI_REFRESH)) {
-            requestOffscreenGi(slot, p, face, skyLm);
-        }
         float confidence = saturate(float(count) / OFFSCREEN_GI_WARMUP);
         vec2 w = mix(1.0 - f, f, vec2(offset));
         float tapWeight = w.x * w.y * confidence;
         sum += offscreenGiUnpack(entry.w) * tapWeight;
         weight += tapWeight;
-        if (p == cell) center = confidence;
+        if (offset == centerOffset) {
+            center = confidence;
+            if (count < OFFSCREEN_GI_HISTORY || age >= OFFSCREEN_GI_REFRESH) requestSlot = slot;
+        }
+    }
+    // 隣の面は当たりになった画素から要求する。補間のたびに同じ候補を 4 回追加しない
+    ivec2 phase = ivec2(frameCounter & 3, (frameCounter >> 2) & 3);
+    if (requestSlot < OFFSCREEN_GI_SLOTS && all(equal((texel + phase) & 3, ivec2(0)))) {
+        requestOffscreenGi(requestSlot, cell, face, skyLm);
     }
     if (weight <= 0.0) return vec4(0.0);
     // 隣の面が壁に隠れて値がない時は、当たり自身の面だけで最後まで置き換える
