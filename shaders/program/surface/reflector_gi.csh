@@ -137,13 +137,15 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 // deferred10 と同じ dispatch (作業グループの番号で照り返しのチェッカーを決める)
-#if GI_RES == 1
+#if !defined REFLECTOR_LIGHT
+    const ivec3 workGroups = ivec3(1, 1, 1);
+#elif GI_RES == 1
     const vec2 workGroupsRender = vec2(1.0, 1.0);
 #else
     const vec2 workGroupsRender = vec2(0.5, 0.5);
 #endif
 
-// REFLECTOR_LIGHT が無い時はプログラムごと止まる (gen_wrappers.py)。本文は空にしてコンパイルだけ通す
+// REFLECTOR_LIGHT が無い時も deferred10_b の前に残ることがあるので、本文は空にする (gen_wrappers.py)
 #ifdef REFLECTOR_LIGHT
 #if defined REFLECTOR_BOUNCE && REFLECTOR_BOUNCES > 0
 const int REFLECTOR_HOPS = REFLECTOR_BOUNCES;

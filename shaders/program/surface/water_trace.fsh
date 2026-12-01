@@ -19,6 +19,7 @@
 #define IMG_GI_RAW
 #define IMG_BLOCKLIGHT_RAW
 #define WATER_VOXEL_FACE_READ
+#define OFFSCREEN_GI_READ
 #define WATER_CAUSTICS_SECONDARY
 #define SECONDARY_HAND_SHADOWS
 #define SSBO_SPARK_SCREEN
@@ -156,6 +157,7 @@
     #include "/lib/common/glass_depth.glsl"
 #endif
 #include "/lib/surface/composite_specular.glsl"
+#include "/lib/surface/offscreen_gi.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/water_underside.glsl"

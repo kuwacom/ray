@@ -81,11 +81,37 @@ vec3 secondaryHitSky(vec3 normal, float skyLm) {
 }
 
 // caustics: 水の下の点にコースティクスを掛ける。2 つの点の照明の比だけに使う時は両方 false にして軽くする
-vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, bool caustics) {
+vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, bool caustics
+#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
+    , vec4 cachedGi
+#endif
+) {
+    vec3 sky = secondaryHitSky(normal, skyLm);
+#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
+    if (cachedGi.a > 0.0) {
+        // 空と地面のうち、レイで置き換えた分を SH と二重に数えない (surface_lights.glsl)
+        vec3 ground = getSkyGroundIrradiance(normal);
+    #ifdef GI_TRACES_SKY
+        vec3 remainingSky = max(getSkyIrradiance(normal) - ground, 0.0) * (1.0 - LOOK_GI_SKY_OCCLUSION)
+            + ground * (1.0 - GI_GROUND_REPLACE);
+    #else
+        vec3 remainingSky = max(getSkyIrradiance(normal) - ground * GI_GROUND_REPLACE, 0.0);
+    #endif
+    #ifndef GI_RAY_SKY
+        remainingSky *= skylightCurve(skyLm);
+    #endif
+        sky = mix(sky, cachedGi.rgb + remainingSky, cachedGi.a);
+    }
+#endif
     return albedo * RCP_PI * (surfaceVolumeSun(playerPos, normal, skyLm, caustics)
-        + sampleFloodfill(playerPos, normal) + secondaryHitSky(normal, skyLm) + minAmbientIrradiance());
+        + sampleFloodfill(playerPos, normal) + sky + minAmbientIrradiance());
 }
 
+#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
+vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, bool caustics) {
+    return shadeSecondaryHit(playerPos, normal, albedo, skyLm, caustics, vec4(0.0));
+}
+#endif
 vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm) { return shadeSecondaryHit(playerPos, normal, albedo, skyLm, true); }
 
 /*

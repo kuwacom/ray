@@ -160,6 +160,7 @@
 #include "/lib/common/front_depth.glsl"
 #include "/lib/surface/reflection.glsl"
 #include "/lib/surface/composite_specular.glsl"
+#include "/lib/surface/offscreen_gi.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/common/specular_sparkle.glsl"
 #include "/lib/common/jitter.glsl"

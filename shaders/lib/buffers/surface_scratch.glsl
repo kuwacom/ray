@@ -12,14 +12,15 @@ const int WATER_FACE_COUNT = 32 * 8 * 32 * 5;
 #endif
 const int SURFACE_SCRATCH_VEC4_COUNT = WATER_FACE_COUNT;
 
-#if defined WATER_VOXEL_FACE_WRITE || defined WATER_VOXEL_FACE_READ || defined REFLECTION_VOXEL_FACE_READ
-    #ifdef WATER_VOXEL_FACE_WRITE
+#if defined WATER_VOXEL_FACE_WRITE || defined WATER_VOXEL_FACE_READ || defined REFLECTION_VOXEL_FACE_READ || defined OFFSCREEN_GI_UPDATE
+    #if defined WATER_VOXEL_FACE_WRITE || (defined RAY_WATER_OFFSCREEN_GI && (defined OFFSCREEN_GI_READ || defined OFFSCREEN_GI_UPDATE))
         #define WATER_VOXEL_FACE_ACCESS
     #else
         #define WATER_VOXEL_FACE_ACCESS readonly
     #endif
 layout(std430, binding = 6) WATER_VOXEL_FACE_ACCESS buffer WaterVoxelFaceBuffer {
     uvec4 faces[]; // UV (左下・右下・左上)、頂点の色とスカイライト。要素数: SURFACE_SCRATCH_VEC4_COUNT
+                   // RAY_WATER_OFFSCREEN_GI の照度と要求はこの直後 (lib/surface/offscreen_gi.glsl)
 } waterVoxelFace;
 #endif
 #else

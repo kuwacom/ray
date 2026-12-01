@@ -31,6 +31,7 @@
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/surface/gi.glsl"
 //@include "/lib/surface/lighting.glsl"
+//@include "/lib/surface/offscreen_gi.glsl"
 //@include "/lib/surface/reflection.glsl"
 //@include "/lib/surface/surface_lights.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
@@ -226,6 +227,9 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     vec3 Efloor = vec3(0.0);
     vec3 Ehit = vec3(0.0);
     bool hasRef = false;
+#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
+    float giWeight = 0.0;
+#endif
     for (int i = found ? 0 : 2; i < (wantFloor ? 4 : 3); i++) {
         vec3 P = i == 1 ? q : hit.player;
         vec3 N = hit.normal;
@@ -241,7 +245,16 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             if (isInVoxelVolume(floorCell)) block = fetchVoxelBlockId(floorCell);
         }
         // 水底の基準 (3) は 5 タップの平均でコースティクスの模様がならされているので、基準の側もコースティクス抜きで照らす
+#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
+        vec4 cachedGi = vec4(0.0);
+        if (i == 2 && !self) {
+            cachedGi = sampleOffscreenGi(hit.cell, hit.voxel, N, sky, ivec2(gl_FragCoord.xy));
+            giWeight = cachedGi.a;
+        }
+        vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2, cachedGi);
+#else
         vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2);
+#endif
         if (self) return E * selfAlbedo;
         if (i == 0) {
             Ehit = E;
@@ -277,6 +290,9 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         if (n > 0.0 && luminance(Efloor) > 1e-6 * PHYSICAL_DARKEST) {
             // 輝度の比だけ (色ごとの比にすると影の 1 タップの色の差で染まる)。表の色と画面の像の明るさの段を消す
             float tone = clamp(luminance(sum / n) / luminance(Efloor), WATER_REFRACT_D_TONE_CLAMP.x, WATER_REFRACT_D_TONE_CLAMP.y);
+#if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
+            tone = mix(tone, 1.0, giWeight);
+#endif
             voxelColor *= tone;
         }
     }

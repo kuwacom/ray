@@ -87,6 +87,7 @@ BODIES: dict[str, str] = {
     "gbuffers_lightning.fsh": "surface/lightning.fsh",
     "deferred10.csh": "surface/gi_raw.csh",
     "deferred10_a.csh": "surface/reflector_gi.csh",
+    "deferred10_b.csh": "surface/offscreen_gi_update.csh",
     "deferred11.fsh": "surface/gi_denoise.fsh",
     "deferred30.fsh": "surface/opaque_shading.fsh",
     "composite.csh": "surface/reflection_trace.csh",
@@ -177,7 +178,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "deferred8": ["csh"],
     "deferred9": {"csh": None, "csh_a": None, "csh_b": ("surface/water_reflect.csh", ("WATER_TRANSMIT_PASS",))},
     # deferred10_a は反射光を GI の生値に足す (GI と 1 本にするとリンクが超線形に伸びる)
-    "deferred10": ["csh", "csh_a"],
+    "deferred10": ["csh", "csh_a", "csh_b"],
     "deferred11": fullscreen("fsh"),
     # GI の蓄積の後の空間フィルタ。2 段目 (GI_DENOISE 4) は同じ本体を倍の間隔で
     "deferred12": {"vsh": FULLSCREEN_VSH, "fsh": ("surface/gi_filter.fsh", ())},
@@ -267,6 +268,7 @@ class Disable:
 WATER_TRANSMIT_OFF = "!defined WATER_LAMP_CAUSTICS || WATER_CAUSTICS_STRENGTH == 0"
 WATER_CAUSTIC_OFF = "!defined WATER_WAVES || !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
 WATER_POINT_OFF = "!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0"
+WATER_OFFSCREEN_GI_OFF = "!defined WATER_OFFSCREEN_GI || GI_MODE != 3 || WATER_REFRACTION < 1 || WATER_REFRACTION_MODE != 2"
 CELESTIAL_WORLDS = ("world0", "world1")
 DISABLED: list[Disable] = [
     Disable(("prepare3", "composite2_b"), "#if BLOCK_REFLECTIONS < 2 && (BLOCK_REFLECTIONS >= 0 || REFLECTIONS < 2)"),
@@ -275,7 +277,9 @@ DISABLED: list[Disable] = [
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
     Disable(("deferred12",), "#if GI_MODE == 0 || GI_DENOISE < 3"),
     Disable(("deferred13",), "#if GI_MODE == 0 || GI_DENOISE < 4"),
-    Disable(("deferred10_a",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"),
+    # Iris は欠けた接尾辞で読み込みを止めるので、間接光が有効なら _a は空のパスを残す
+    Disable(("deferred10_a",), f"#if (!defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)) && ({WATER_OFFSCREEN_GI_OFF})"),
+    Disable(("deferred10_b",), f"#if {WATER_OFFSCREEN_GI_OFF}"),
     # lib/light/reflector_near.glsl の REFLECTOR_CAUSTIC と同じ条件 (properties からは internal.glsl の #undef が見えないので親の設定も書く)
     Disable(("deferred_c",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
             " || (REFLECTOR_GLASS_CAUSTIC_MODE == 0 && (REFLECTOR_PATTERN_MODE != 1 || (!defined REFLECTOR_GEM_PATTERN && !defined REFLECTOR_METAL_PATTERN)))"

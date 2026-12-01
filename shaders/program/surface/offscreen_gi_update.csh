@@ -1,0 +1,156 @@
+#define OFFSCREEN_GI_UPDATE
+#define TRACE_VOXEL_RAY_VISIBILITY
+#define TRACE_GI_GLASS
+//@include "/lib/settings.glsl"
+//@include "/lib/common/math.glsl"
+//@include "/lib/common/noise.glsl"
+//@include "/lib/common/uniforms.glsl"
+//@include "/lib/common/voxel_space.glsl"
+//@include "/lib/light/voxel.glsl"
+//@include "/lib/light/voxel_read.glsl"
+//@include "/lib/surface/gi_voxel.glsl"
+//@include "/lib/surface/offscreen_gi.glsl"
+// BEGIN GENERATED includes (tools/gen_includes.py)
+#include "/lib/settings/look.glsl"
+#include "/lib/settings/light.glsl"
+#include "/lib/settings/surface.glsl"
+#include "/lib/settings/sky.glsl"
+#include "/lib/settings/post.glsl"
+#include "/lib/settings/internal.glsl"
+#include "/lib/settings/bool_refs.glsl"
+#include "/lib/settings.glsl"
+#include "/lib/common/constants.glsl"
+#include "/lib/common/math.glsl"
+#include "/lib/common/samplers.glsl"
+#include "/lib/common/uniforms.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/common/color.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/ids/reflector_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
+#include "/lib/buffers/block_data.glsl"
+#include "/lib/light/block_data.glsl"
+#include "/lib/light/voxel_read.glsl"
+#include "/lib/light/voxel_color.glsl"
+#include "/lib/light/voxel.glsl"
+#include "/lib/common/dimension.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/buffers/global_lights.glsl"
+#include "/lib/light/light_bins.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
+#include "/lib/light/sky_height.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/buffers/entity_tris.glsl"
+#include "/lib/light/floodfill.glsl"
+#include "/lib/light/entity_tri.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/light/glass_pane.glsl"
+#include "/lib/light/trace.glsl"
+#include "/lib/common/celestial_shape.glsl"
+#include "/lib/common/look_presets.glsl"
+#include "/lib/common/polarizer.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/phase.glsl"
+#include "/lib/sky/atmosphere.glsl"
+#include "/lib/sky/celestial.glsl"
+#include "/lib/common/frame_offset.glsl"
+#include "/lib/sky/cloud_styles.glsl"
+#include "/lib/common/pre_exposure.glsl"
+#include "/lib/sky/clouds.glsl"
+#include "/lib/sky/sh.glsl"
+#include "/lib/sky/sky_color.glsl"
+#include "/lib/buffers/slots.glsl"
+#include "/lib/surface/gi.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/common/exposure.glsl"
+#include "/lib/common/gbuffer.glsl"
+#include "/lib/settings/capabilities.glsl"
+#include "/lib/light/hand_pose.glsl"
+#include "/lib/light/far_lights.glsl"
+#include "/lib/light/light_select.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/light/water_lamp.glsl"
+#include "/lib/surface/visible_emission.glsl"
+#include "/lib/light/hand_light.glsl"
+#include "/lib/common/shadow_space.glsl"
+#include "/lib/common/water_glitter.glsl"
+#include "/lib/common/water_lod.glsl"
+#include "/lib/common/water_normal.glsl"
+#include "/lib/common/water.glsl"
+#include "/lib/common/water_refract.glsl"
+#include "/lib/common/shadow_volume.glsl"
+#include "/lib/surface/sun_shadow.glsl"
+#include "/lib/light/light_def.glsl"
+#include "/lib/light/light_table_data.glsl"
+#include "/lib/light/light_table.glsl"
+#include "/lib/light/blocklight.glsl"
+#include "/lib/surface/surface_lights.glsl"
+#include "/lib/buffers/surface_scratch.glsl"
+#include "/lib/surface/water_voxel_face.glsl"
+#include "/lib/surface/lighting.glsl"
+#include "/lib/surface/gi_voxel.glsl"
+#include "/lib/surface/offscreen_gi.glsl"
+// END GENERATED includes
+
+layout(local_size_x = 64) in;
+const ivec3 workGroups = ivec3(64, 1, 1);
+
+#ifdef RAY_WATER_OFFSCREEN_GI
+uint offscreenGiPack(vec3 irradiance) {
+    vec3 e = max(irradiance, 0.0);
+    uint exponent = (floatBitsToUint(maxOf(e)) >> 23u) + 1u;
+    float scale = uintBitsToFloat(exponent << 23u);
+    return packUnorm4x8(vec4(e / scale, 0.0)) | (exponent << 24u);
+}
+#endif
+
+void main() {
+#ifdef RAY_WATER_OFFSCREEN_GI
+    uint slot = gl_GlobalInvocationID.x;
+    uint index = OFFSCREEN_GI_REQUESTS + (slot >> 2u);
+    uint lane = slot & 3u;
+    uint request = waterVoxelFace.faces[index][lane];
+    if (request == 0u) return;
+    waterVoxelFace.faces[index][lane] = 0u;
+
+    ivec3 local = ivec3((uvec3(request) >> uvec3(0u, 7u, 14u)) & 127u) - OFFSCREEN_GI_REQUEST_RADIUS;
+    ivec3 worldCell = getPreviousCameraBlock() + local;
+    ivec3 cell = worldCell - getCameraBlock() + VOXEL_HALF;
+    uint face = (request >> 21u) & 7u;
+    int axis = int(face >> 1u);
+    ivec3 normal = ivec3(0);
+    normal[axis] = int(face & 1u) * 2 - 1;
+    ivec3 front = cell + normal;
+    if (!isInVoxelVolume(cell) || !isInVoxelVolume(front) || !isVoxelOpaque(fetchVoxelBlockId(cell))) return;
+    int frontId = fetchVoxelBlockId(front);
+    if (isVoxelOpaque(frontId) || isShapeOccluderWithoutTrace(frontId)) return;
+
+    uvec2 key = offscreenGiKey(worldCell);
+    uvec4 prev = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot];
+    uint count = min(offscreenGiCount(prev, key, face, offscreenGiAge(prev)) + 1u, OFFSCREEN_GI_HISTORY);
+    vec3 seed = hash3(uvec3(key, face));
+    vec2 jitter = fract(seed.yz + r2Sequence(frameCounter)) - 0.5;
+    // 面の境だけでレイが隣のセルから始まらないよう、面内でわずかに縮める
+    vec3 samplePos = vec3(cell) + 0.5 + 0.5 * vec3(normal);
+    ivec2 axes = offscreenGiAxes(axis);
+    samplePos[axes.x] += jitter.x * (1.0 - OFFSCREEN_GI_FACE_EPS);
+    samplePos[axes.y] += jitter.y * (1.0 - OFFSCREEN_GI_FACE_EPS);
+    vec2 xi = fract(seed.xy + r2Sequence(frameCounter * GI_OFFSCREEN_RAYS));
+    vec4 noise = vec4(xi, fract(seed.z + r1Sequence(frameCounter)), 0.0);
+    float skyLm = float((request >> 24u) & 127u) / 127.0;
+    vec3 skyIrr;
+    vec3 gi = voxelIndirect(voxelToPlayer(samplePos), vec3(normal), vec3(normal), skyLm, noise, 1, skyIrr);
+    vec3 irradiance = gi * GI_EFFECTIVE_STRENGTH + skyIrr * GI_RAY_SKY_GAIN;
+    if (count > 1u) irradiance = mix(offscreenGiUnpack(prev.w), irradiance, 1.0 / float(count));
+    uint stamp = ((uint(frameCounter) & OFFSCREEN_GI_FRAME_MASK) << 8u) | (count << 3u) | face;
+    waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot] = uvec4(key, stamp, offscreenGiPack(irradiance));
+#endif
+}

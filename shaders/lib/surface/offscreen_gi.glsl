@@ -1,0 +1,109 @@
+#ifndef SURFACE_OFFSCREEN_GI_GLSL
+#define SURFACE_OFFSCREEN_GI_GLSL
+
+//@include "/lib/settings.glsl"
+//@include "/lib/buffers/frame_data.glsl"
+//@include "/lib/buffers/surface_scratch.glsl"
+//@include "/lib/common/math.glsl"
+//@include "/lib/common/noise.glsl"
+//@include "/lib/common/uniforms.glsl"
+//@include "/lib/common/voxel_space.glsl"
+//@include "/lib/surface/gi.glsl"
+
+#if defined RAY_WATER_OFFSCREEN_GI && (defined OFFSCREEN_GI_READ || defined OFFSCREEN_GI_UPDATE)
+// 各バケツに照度 16 B と要求 4 B。UV の表と CCD はこの領域に触らない
+const uint OFFSCREEN_GI_SLOTS = 4096u;
+const uint OFFSCREEN_GI_VALUES = uint(SURFACE_SCRATCH_VEC4_COUNT);
+const uint OFFSCREEN_GI_REQUESTS = OFFSCREEN_GI_VALUES + OFFSCREEN_GI_SLOTS;
+const uint OFFSCREEN_GI_FRAME_MASK = 0xFFFFFFu;
+const uint OFFSCREEN_GI_COORD_MASK = 0x3FFFFFFu;
+const uint OFFSCREEN_GI_HISTORY = 31u;
+const uint OFFSCREEN_GI_REFRESH = 4u;
+const uint OFFSCREEN_GI_EXPIRE = 32u;
+const float OFFSCREEN_GI_WARMUP = 4.0;
+const float OFFSCREEN_GI_FACE_EPS = 0.02;
+const ivec3 OFFSCREEN_GI_REQUEST_RADIUS = ivec3(64);
+
+// X/Z は各 26 bit、Y は 12 bit。カメラが動いても同じ面は同じキーを使う
+uvec2 offscreenGiKey(ivec3 worldCell) {
+    uvec3 c = uvec3(worldCell);
+    return (c.xz & OFFSCREEN_GI_COORD_MASK) | (uvec2(c.y, c.y >> 6u) << 26u);
+}
+
+uint offscreenGiSlot(uvec2 key, uint face) {
+    return pcgHash(key.x ^ pcgHash(key.y ^ face)) & (OFFSCREEN_GI_SLOTS - 1u);
+}
+
+uint offscreenGiAge(uvec4 entry) {
+    return (uint(frameCounter) - (entry.z >> 8u)) & OFFSCREEN_GI_FRAME_MASK;
+}
+
+uint offscreenGiCount(uvec4 entry, uvec2 key, uint face, uint age) {
+    if (entry.xy != key || (entry.z & 7u) != face || age >= OFFSCREEN_GI_EXPIRE
+        || float(age) > frameData.skyParams[1].y) return 0u;
+    return (entry.z >> 3u) & OFFSCREEN_GI_HISTORY;
+}
+
+// 共通指数で夜の照度も相対精度を保つ。露出は記録しないのでフレームごとに変わってもそのまま混ぜられる
+vec3 offscreenGiUnpack(uint rgb) {
+    return unpackUnorm4x8(rgb).rgb * uintBitsToFloat((rgb >> 24u) << 23u);
+}
+
+ivec2 offscreenGiAxes(int axis) {
+    return axis == 0 ? ivec2(2, 1) : axis == 1 ? ivec2(0, 2) : ivec2(0, 1);
+}
+
+#ifdef OFFSCREEN_GI_READ
+void requestOffscreenGi(uint slot, ivec3 cell, uint face, float skyLm) {
+    uvec3 c = uvec3(cell - VOXEL_HALF + OFFSCREEN_GI_REQUEST_RADIUS);
+    if (any(greaterThanEqual(c, uvec3(2 * OFFSCREEN_GI_REQUEST_RADIUS)))) return;
+    uint request = c.x | (c.y << 7u) | (c.z << 14u) | (face << 21u)
+        | (uint(round(saturate(skyLm) * 127.0)) << 24u) | 0x80000000u;
+    // 同じバケツを 1 スレッドだけが取得し、次のフレームの compute はレイと履歴の更新を重複させない
+    atomicCompSwap(waterVoxelFace.faces[OFFSCREEN_GI_REQUESTS + (slot >> 2u)][slot & 3u], 0u, request);
+}
+
+vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec2 texel) {
+    vec3 local = hitVoxel - vec3(cell) - 0.5;
+    if (abs(dot(local, normal) - 0.5) > OFFSCREEN_GI_FACE_EPS) return vec4(0.0);
+    int axis = abs(normal.x) > 0.5 ? 0 : abs(normal.y) > 0.5 ? 1 : 2;
+    ivec2 axes = offscreenGiAxes(axis);
+    uint face = 2u * uint(axis) + uint(normal[axis] > 0.0);
+    ivec3 origin = getCameraBlock() - VOXEL_HALF;
+    ivec3 base = cell;
+    base[axes.x] -= int(local[axes.x] < 0.0);
+    base[axes.y] -= int(local[axes.y] < 0.0);
+    vec2 f = fract(vec2(local[axes.x], local[axes.y]));
+    ivec2 phase = ivec2(frameCounter & 3, (frameCounter >> 2) & 3);
+    bool request = all(equal((texel + phase) & 3, ivec2(0)));
+    vec3 sum = vec3(0.0);
+    float weight = 0.0;
+    float center = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        ivec2 offset = ivec2(i & 1, i >> 1);
+        ivec3 p = base;
+        p[axes.x] += offset.x;
+        p[axes.y] += offset.y;
+        uvec2 key = offscreenGiKey(origin + p);
+        uint slot = offscreenGiSlot(key, face);
+        uvec4 entry = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot];
+        uint age = offscreenGiAge(entry);
+        uint count = offscreenGiCount(entry, key, face, age);
+        if (request && (count < OFFSCREEN_GI_HISTORY || age >= OFFSCREEN_GI_REFRESH)) {
+            requestOffscreenGi(slot, p, face, skyLm);
+        }
+        float confidence = saturate(float(count) / OFFSCREEN_GI_WARMUP);
+        vec2 w = mix(1.0 - f, f, vec2(offset));
+        float tapWeight = w.x * w.y * confidence;
+        sum += offscreenGiUnpack(entry.w) * tapWeight;
+        weight += tapWeight;
+        if (p == cell) center = confidence;
+    }
+    if (weight <= 0.0) return vec4(0.0);
+    // 隣の面が壁に隠れて値がない時は、当たり自身の面だけで最後まで置き換える
+    float edge = giVoxelWeight(voxelToPlayer(hitVoxel + normal * 0.1));
+    return vec4(sum / weight, max(weight, center) * edge);
+}
+#endif
+#endif
+#endif
