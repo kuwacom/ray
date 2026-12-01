@@ -2,7 +2,6 @@
 #define SURFACE_OFFSCREEN_GI_GLSL
 
 //@include "/lib/settings.glsl"
-//@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/surface_scratch.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
@@ -32,7 +31,8 @@ uvec2 offscreenGiKey(ivec3 worldCell) {
 }
 
 uint offscreenGiSlot(uvec2 key, uint face) {
-    return pcgHash(key.x ^ pcgHash(key.y ^ face)) & (OFFSCREEN_GI_SLOTS - 1u);
+    uint zAndY = (key.y << 16u) | (key.y >> 16u);
+    return pcgHash(key.x ^ zAndY ^ (face * 0x9E3779B9u)) & (OFFSCREEN_GI_SLOTS - 1u);
 }
 
 uint offscreenGiAge(uvec4 entry) {
@@ -40,18 +40,13 @@ uint offscreenGiAge(uvec4 entry) {
 }
 
 uint offscreenGiCount(uvec4 entry, uvec2 key, uint face, uint age) {
-    if (entry.xy != key || (entry.z & 7u) != face || age >= OFFSCREEN_GI_EXPIRE
-        || float(age) > frameData.skyParams[1].y) return 0u;
+    if (entry.xy != key || (entry.z & 7u) != face || age >= OFFSCREEN_GI_EXPIRE) return 0u;
     return (entry.z >> 3u) & OFFSCREEN_GI_HISTORY;
 }
 
 // 共通指数で夜の照度も相対精度を保つ。露出は記録しないのでフレームごとに変わってもそのまま混ぜられる
 vec3 offscreenGiUnpack(uint rgb) {
     return unpackSnorm4x8(rgb).rgb * uintBitsToFloat((rgb >> 24u) << 23u);
-}
-
-ivec2 offscreenGiAxes(int axis) {
-    return axis == 0 ? ivec2(2, 1) : axis == 1 ? ivec2(0, 2) : ivec2(0, 1);
 }
 
 #ifdef OFFSCREEN_GI_READ
@@ -67,24 +62,23 @@ void requestOffscreenGi(uint slot, ivec3 cell, uint face, float skyLm) {
 vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec2 texel) {
     vec3 local = hitVoxel - vec3(cell) - 0.5;
     if (abs(dot(local, normal) - 0.5) > OFFSCREEN_GI_FACE_EPS) return vec4(0.0);
-    int axis = abs(normal.x) > 0.5 ? 0 : abs(normal.y) > 0.5 ? 1 : 2;
-    ivec2 axes = offscreenGiAxes(axis);
-    uint face = 2u * uint(axis) + uint(normal[axis] > 0.0);
+    bool xFace = abs(normal.x) > 0.5;
+    bool yFace = abs(normal.y) > 0.5;
+    uint face = xFace ? uint(normal.x > 0.0) : yFace ? 2u + uint(normal.y > 0.0) : 4u + uint(normal.z > 0.0);
+    vec2 onFace = vec2(xFace ? local.z : local.x, yFace ? local.z : local.y);
+    ivec3 axisU = xFace ? ivec3(0, 0, 1) : ivec3(1, 0, 0);
+    ivec3 axisV = yFace ? ivec3(0, 0, 1) : ivec3(0, 1, 0);
     ivec3 origin = getCameraBlock() - VOXEL_HALF;
-    ivec3 base = cell;
-    ivec2 centerOffset = ivec2(lessThan(vec2(local[axes.x], local[axes.y]), vec2(0.0)));
-    base[axes.x] -= centerOffset.x;
-    base[axes.y] -= centerOffset.y;
-    vec2 f = fract(vec2(local[axes.x], local[axes.y]));
+    ivec2 centerOffset = ivec2(lessThan(onFace, vec2(0.0)));
+    ivec3 base = cell - axisU * centerOffset.x - axisV * centerOffset.y;
+    vec2 f = fract(onFace);
     vec3 sum = vec3(0.0);
     float weight = 0.0;
     float center = 0.0;
     uint requestSlot = OFFSCREEN_GI_SLOTS;
     for (int i = 0; i < 4; ++i) {
         ivec2 offset = ivec2(i & 1, i >> 1);
-        ivec3 p = base;
-        p[axes.x] += offset.x;
-        p[axes.y] += offset.y;
+        ivec3 p = base + axisU * offset.x + axisV * offset.y;
         uvec2 key = offscreenGiKey(origin + p);
         uint slot = offscreenGiSlot(key, face);
         uvec4 entry = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot];
@@ -113,6 +107,10 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
 #endif
 
 #ifdef OFFSCREEN_GI_UPDATE
+ivec2 offscreenGiAxes(int axis) {
+    return axis == 0 ? ivec2(2, 1) : axis == 1 ? ivec2(0, 2) : ivec2(0, 1);
+}
+
 vec3 offscreenGiSkyDelta(vec3 normal, float skyLm, vec3 irradiance) {
     // shadeSecondaryHit の空を置き換え、レイが運ぶ分を SH と二重に数えない (surface_lights.glsl)
     vec3 sky = getSkyIrradiance(normal);

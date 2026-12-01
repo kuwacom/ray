@@ -2,6 +2,7 @@
 #define TRACE_VOXEL_RAY_VISIBILITY
 #define TRACE_GI_GLASS
 //@include "/lib/settings.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/uniforms.glsl"
@@ -19,6 +20,7 @@
 #include "/lib/settings/internal.glsl"
 #include "/lib/settings/bool_refs.glsl"
 #include "/lib/settings.glsl"
+#include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/constants.glsl"
 #include "/lib/common/math.glsl"
 #include "/lib/common/samplers.glsl"
@@ -56,7 +58,6 @@
 #include "/lib/common/look_presets.glsl"
 #include "/lib/common/polarizer.glsl"
 #include "/lib/common/shading_types.glsl"
-#include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
 #include "/lib/sky/celestial.glsl"
@@ -116,6 +117,9 @@ void main() {
     uint slot = gl_GlobalInvocationID.x;
     uint index = OFFSCREEN_GI_REQUESTS + (slot >> 2u);
     uint lane = slot & 3u;
+    uint valueIndex = OFFSCREEN_GI_VALUES + slot;
+    // 時刻が飛んだら全バケツをここで捨て、屈折で面を読むたびに確かめずに済むようにする
+    if (frameData.skyParams[1].y == 0.0) waterVoxelFace.faces[valueIndex] = uvec4(0u);
     uint request = waterVoxelFace.faces[index][lane];
     if (request == 0u) return;
     waterVoxelFace.faces[index][lane] = 0u;
@@ -133,7 +137,7 @@ void main() {
     if (isVoxelOpaque(frontId) || isShapeOccluderWithoutTrace(frontId)) return;
 
     uvec2 key = offscreenGiKey(worldCell);
-    uvec4 prev = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot];
+    uvec4 prev = waterVoxelFace.faces[valueIndex];
     uint count = min(offscreenGiCount(prev, key, face, offscreenGiAge(prev)) + 1u, OFFSCREEN_GI_HISTORY);
     vec3 seed = hash3(uvec3(key, face));
     vec2 jitter = fract(seed.yz + r2Sequence(frameCounter)) - 0.5;
@@ -152,6 +156,6 @@ void main() {
     vec3 delta = offscreenGiSkyDelta(vec3(normal), skyLm, irradiance);
     if (count > 1u) delta = mix(offscreenGiUnpack(prev.w), delta, 1.0 / float(count));
     uint stamp = ((uint(frameCounter) & OFFSCREEN_GI_FRAME_MASK) << 8u) | (count << 3u) | face;
-    waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot] = uvec4(key, stamp, offscreenGiPack(delta));
+    waterVoxelFace.faces[valueIndex] = uvec4(key, stamp, offscreenGiPack(delta));
 #endif
 }
