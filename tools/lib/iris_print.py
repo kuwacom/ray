@@ -13,9 +13,11 @@ Java: RAY_JAVA_HOME、JAVA_HOME、PATH の javac の順に探す (javac が要�
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import zipfile
@@ -26,6 +28,7 @@ from lib.paths import CACHE as TOOLS_CACHE
 CACHE = TOOLS_CACHE / "iris_print"
 JAVA_SRC = Path(__file__).resolve().parent / "IrisPrint.java"
 NESTED_JARS = ("glsl-transformer", "antlr4-runtime")
+CheckResult = tuple[str, str, str | None, bool]
 
 # NV のアセンブリのループ。回数が分かったループは `REP.S {n, 0, 0, 0};`、分からないものは `REP.S ;`
 REP_RE = re.compile(r"^\s*REP(?:\.\w+)?\s*(\{)?", re.M)
@@ -73,8 +76,8 @@ class IrisPrinter:
     def __init__(self) -> None:
         self.jar = find_iris_jar()
         self.bin = find_java_bin()
-        digest = hashlib.sha256(self.jar.read_bytes() + JAVA_SRC.read_bytes()).hexdigest()[:16]
-        self.dir = CACHE / digest
+        self.digest = hashlib.sha256(self.jar.read_bytes() + JAVA_SRC.read_bytes()).hexdigest()
+        self.dir = CACHE / self.digest[:16]
         if not (self.dir / "IrisPrint.class").exists():
             self._prepare()
         self.cp = os.pathsep.join([str(self.dir)] + [str(p) for p in sorted(self.dir.glob("*.jar"))])
@@ -112,6 +115,35 @@ class IrisPrinter:
             return [(tmp / f"{i}.out").read_text(encoding="utf-8") for i in range(len(sources))]
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class CheckCache:
+    """
+    # CheckCache
+    印字済みの本文に対応するアセンブリと余裕の判定を保存する
+    rig の別ジョブでも再利用できるよう、結果単位で更新する
+    """
+
+    def __init__(self) -> None:
+        root = Path(os.environ.get("RAY_IRIS_PRINT_CACHE", TOOLS_CACHE))
+        root.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(root / "iris_checks.sqlite3")
+        self.db.execute("CREATE TABLE IF NOT EXISTS checks (key TEXT PRIMARY KEY, result TEXT NOT NULL)")
+
+    def get(self, key: str) -> CheckResult | None:
+        row = self.db.execute("SELECT result FROM checks WHERE key = ?", (key,)).fetchone()
+        if row is None:
+            return None
+        asm, note, warn, short = json.loads(row[0])
+        return asm, note, warn, short
+
+    def put(self, keys: list[str], result: CheckResult) -> None:
+        value = json.dumps(result, ensure_ascii=False)
+        with self.db:
+            self.db.executemany("INSERT OR REPLACE INTO checks VALUES (?, ?)", ((key, value) for key in keys))
+
+    def close(self) -> None:
+        self.db.close()
 
 
 MAIN_RE = re.compile(r"\bvoid\s+main\s*\(\s*(?:void)?\s*\)\s*\{")
