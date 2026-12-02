@@ -21,8 +21,11 @@
 //@include "/lib/common/water.glsl"
 //@include "/lib/buffers/images.glsl"
 //@include "/lib/ids/block_ids.glsl"
+//@include "/lib/ids/id_decode.glsl"
+//@include "/lib/ids/light_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/block_data.glsl"
+//@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_color.glsl"
@@ -31,9 +34,11 @@
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/surface/gi.glsl"
 //@include "/lib/surface/lighting.glsl"
+//@include "/lib/surface/material_emission.glsl"
 //@include "/lib/surface/offscreen_gi.glsl"
 //@include "/lib/surface/reflection.glsl"
 //@include "/lib/surface/surface_lights.glsl"
+//@include "/lib/surface/visible_emission.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 
@@ -195,9 +200,26 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, out WaterRefractHit hit, out fl
     hit = WaterRefractHit(hitPlayer, hitNormal, hitVoxel, hitCell, hitBlock, screenColor, wS);
     return WATER_VOXEL_HIT;
 }
+vec3 waterRefractEmission(WaterRefractHit hit, int light, uint flags, vec3 albedo, bool textured) {
+    vec3 srgb = linearToSrgb(albedo);
+    float emission = estimateEmission(srgb, MAT_EMISSIVE_BLOCK);
+    bool facing = isFacingLight(light);
+    if (facing) {
+        float shell = light == LIGHT_JACK_O_LANTERN ? JACK_O_LANTERN_SHELL_EMISSION : 0.0;
+        emission = facingLightEmission(emission, srgb, hit.normal, blockLightFacing(hit.block), shell);
+    }
+    // アトラスが読める面は画面内と同じテクセルの発光を使う。平均色しかない面は光る範囲の割合で補う
+    if (!textured && !facing && (flags & LIGHT_FLAG_EMISSION_MASK) != 0u) {
+        int face = lightFaceClass(abs(hit.normal.y) > 0.5 ? 1 : 0, hit.normal.y);
+        emission = lightMaskEnergy(readLightMask(light, face));
+    }
+    // 屈折の地形レイで当たる光源は不透明な面なので、炎・手持ち等の種類の分岐は展開しない
+    return visibleEmissionRadiance(albedo, emission, emissionBlockGain(flags));
+}
+
 // 地形と水に入った自分は同じ照明を使い、重い影・網目の本文を別々に展開しない
 vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
-                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv) {
+                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess) {
     if (!self && hit.screenWeight >= 1.0) return hit.screenColor;
     // 画面外でも屈折先の面で着色する。画面上の別セルから模様や照度を借りると、目印の色も置き換わる
     float footprint = 2.0 * length(hit.player) * maxOf(texelSize() / vec2(gbufferProjection[0][0], gbufferProjection[1][1]))
@@ -205,6 +227,17 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     vec3 hitAlbedo;
     float hitSky;
     bool textured = !self && readWaterVoxelFace(hit.cell, hit.voxel, hit.normal, footprint, hit.block, hitAlbedo, hitSky);
+    int light = !self && hit.block > BLOCK_LIGHT_BASE && hit.block <= BLOCK_LIGHT_LAST ? getBlockLightIndex(hit.block) : LIGHT_NONE;
+    uint emissionFlags = 0u;
+    bool emissive = false;
+    if (light != LIGHT_NONE) {
+        LightDef def = getLightDef(light);
+        emissive = resolveLightLevel(def, float(unpackVoxelEmission(fetchVoxelBlockData(hit.cell)))) > 0.0;
+        emissionFlags = def.info.x;
+    } else if (!self && hit.block == BLOCK_SOLID) {
+        emissive = isGenericLightVoxel(fetchVoxelBlockData(hit.cell));
+        emissionFlags = LIGHT_FLAG_OCCLUDES;
+    }
 
     /*
      * 水底の点はコースティクス (1 点に波テクスチャ 9 回) が照明の費用の大半を占め、画面の外を指す近景の下端と遠景の帯の
@@ -219,8 +252,8 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     vec3 q;
     ivec2 qt;
     // 未登録のブロックはすべて BLOCK_SOLID なので、ID だけでは同じ模様か分からない
-    bool found = !self && !textured && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, true, q, qt);
-    bool wantFloor = !self && !textured && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
+    bool found = !self && !textured && !emissive && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, true, q, qt);
+    bool wantFloor = !self && !textured && !emissive && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
     vec3 voxelColor = vec3(0.0);
     vec3 Efloor = vec3(0.0);
     vec3 Ehit = vec3(0.0);
@@ -255,8 +288,10 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             ivec3 cell = i == 2 ? hit.cell : ivec3(floor(playerToVoxel(P - N * VOXEL_HIT_INSET)));
             vec3 albedo = textured ? hitAlbedo : readVoxelAlbedo(readVoxelBlock(cell), block, N);
             vec3 lit = shadeSecondaryHitReflectedFrom(E, P, N, albedo, ivec2(-1));
-            if (i == 2) voxelColor = lit;
-            else Efloor = lit;
+            if (i == 2) {
+                voxelColor = lit;
+                if (emissive) hitAlbedo = albedo;
+            } else Efloor = lit;
         }
     }
 #if defined RAY_WATER_OFFSCREEN_GI && defined OFFSCREEN_GI_READ
@@ -286,6 +321,11 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             float tone = clamp(luminance(sum / n) / luminance(Efloor), WATER_REFRACT_D_TONE_CLAMP.x, WATER_REFRACT_D_TONE_CLAMP.y);
             voxelColor *= tone;
         }
+    }
+    if (emissive) {
+        vec3 glow = waterRefractEmission(hit, light, emissionFlags, hitAlbedo, textured);
+        voxelColor += glow;
+        excess += visibleEmissionExcess(glow) * (1.0 - hit.screenWeight);
     }
     return mix(voxelColor, hit.screenColor, hit.screenWeight);
 }

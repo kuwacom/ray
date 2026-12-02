@@ -27,6 +27,7 @@
 //@include "/lib/common/specular_sparkle.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/surface/material.glsl"
+//@include "/lib/surface/material_emission.glsl"
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
 //@include "/lib/surface/surface_lights.glsl"
@@ -97,6 +98,7 @@
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
+#include "/lib/surface/material_emission.glsl"
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
@@ -656,14 +658,14 @@ void main() {
 
     vec3 glow = vec3(0.0);
     if (lava) color += lavaRadiance(g.albedo) * EMISSION_STRENGTH;
-    else if (g.emission > 0.0) glow = g.albedo * g.emission * (getVisibleEmissionLuminance() * emissionGain(playerPos, g.geoNormal, g.materialId, hand) * EMISSION_STRENGTH);
+    else if (g.emission > 0.0) glow = visibleEmissionRadiance(g.albedo, g.emission, emissionGain(playerPos, g.geoNormal, g.materialId, hand));
     color += glow + specSum;
     float texelPx = SPARKLE_TEXEL_SIZE / max(waterFootprint(length(playerPos), abs(dot(g.geoNormal, V))), 1e-5);
     float texelGate = puddleWeight > 0.0 ? 1.0 : smoothstep(SPARKLE_TEXEL_PX.x, SPARKLE_TEXEL_PX.y, texelPx);
     float sparkle = hand ? 0.0 : luminance(sparkleExcess(specSum, getExposure())) * texelGate;
 #ifdef EMISSION_GLARE
     // 発光の白飛び分も鏡面と同じく線形の短い履歴で TAA の外へ渡す。小さな炎は TAA の箱で潰れて滲みに届かない
-    if (!hand) sparkle += luminance(sparkleExcess(glow, getExposure()));
+    if (!hand) sparkle += visibleEmissionExcess(glow);
 #endif
     // 鏡面の白飛び分を a = 1 + 割合で composite2 -> composite19 -> composite20 (TAA の後に足す) へ渡す
     outColor = vec4(hdrToStore(color), 1.0 + saturate(sparkle / max(luminance(color), 1e-6)));

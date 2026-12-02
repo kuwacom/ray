@@ -21,6 +21,10 @@ const float EMISSION_AREA_GAIN = 1.0;
 // 開いたアイブロッサムの発光は暗い夜でも白く飛びやすいので、他の光源より抑える (設定 1.0 で淡く光る程度)
 const float EYEBLOSSOM_GLOW_GAIN = 0.3;
 
+float emissionBlockGain(uint flags) {
+    return (flags & LIGHT_FLAG_OCCLUDES) != 0u ? EMISSION_BLOCK_BRIGHTNESS * EMISSION_AREA_GAIN : EMISSION_POINT_GAIN;
+}
+
 // 光源の種類ごとの見た目の明るさ (設定 EMISSION_*_BRIGHTNESS) x 倍率。種類は光源の表のフラグ。表に種類のない光源は倍率だけ
 float emissionKindGain(uint flags) {
     if ((flags & LIGHT_FLAG_KIND_TORCH) != 0u) return EMISSION_TORCH_BRIGHTNESS * EMISSION_POINT_GAIN;
@@ -28,8 +32,7 @@ float emissionKindGain(uint flags) {
     if ((flags & LIGHT_FLAG_KIND_LANTERN) != 0u) return EMISSION_LANTERN_BRIGHTNESS * EMISSION_POINT_GAIN;
     if ((flags & LIGHT_FLAG_KIND_BEACON) != 0u) return EMISSION_BEACON_BRIGHTNESS * EMISSION_POINT_GAIN;
     if ((flags & LIGHT_FLAG_KIND_EYEBLOSSOM) != 0u) return EYEBLOSSOM_BRIGHTNESS * EYEBLOSSOM_GLOW_GAIN * EMISSION_POINT_GAIN;
-    if ((flags & LIGHT_FLAG_OCCLUDES) != 0u) return EMISSION_BLOCK_BRIGHTNESS * EMISSION_AREA_GAIN;
-    return EMISSION_POINT_GAIN;
+    return emissionBlockGain(flags);
 }
 
 #endif

@@ -156,6 +156,8 @@
     #include "/lib/common/glass_depth.glsl"
 #endif
 #include "/lib/surface/composite_specular.glsl"
+#include "/lib/common/specular_sparkle.glsl"
+#include "/lib/surface/material_emission.glsl"
 #include "/lib/surface/offscreen_gi.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_self.glsl"
