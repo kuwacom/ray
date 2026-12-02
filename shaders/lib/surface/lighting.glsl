@@ -211,7 +211,7 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
     #else
         // colortex6 は近距離の放射込み。除く時は、近距離の放射の無い影なし照度に deferred2 の可視率 (colortex7) を掛ける
         E = nearField ? texelFetch(colortex6, screenTexel, 0).rgb
-                      : secondaryHitBinLights(fromVoxel, normal, false, strongest) * texelFetch(colortex7, screenTexel, 0).rgb;
+                      : secondaryHitBinLights(fromVoxel, normal, false, strongest) * texelFetch(TEX_BLOCKLIGHT_HIST, screenTexel, 0).rgb;
     #endif
     } else if (isInLightVolume(fromVoxel)) {
         E = secondaryHitBinLights(fromVoxel, normal, nearField, strongest);

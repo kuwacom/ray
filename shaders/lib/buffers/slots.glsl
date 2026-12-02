@@ -24,9 +24,11 @@
 #define TEX_BLOOM         colortex14  // composite23 -> final
 #define TEX_GODRAYS       colortex4   // composite12 -> composite19 (左上 1/GODRAYS_RES、scale.composite12-14)
 #define TEX_SPARKLE_HIST  colortex8   // composite20 (永続) -> final
-#define TEX_WATER_BEHIND  colortex14  // deferred30 -> composite1 (水より先に描かれた半透明の地形の色。deferred30 が 0 にし、gbuffers_water が colortex4 と同じブレンドで重ね、composite1 が屈折した向きで読む)
-#define TEX_WATER_REFR    colortex14  // composite1 -> composite2
+#define TEX_WATER_BEHIND  colortex14  // deferred30 -> composite2_c (水より先に描かれた半透明の地形の色。deferred30 が 0 にし、gbuffers_water が colortex4 と同じブレンドで重ね、屈折した向きで読む。方式 D 以外は composite1 まで)
+#define TEX_WATER_REFR    TEX_WATER_BEHIND // composite1 -> composite2 (方式 D 以外。composite1 で奥の層から屈折先に切り替わる)
 #define TEX_GLASS_MIRROR  TEX_WATER_REFR // composite1 -> composite2 (水の屈折と排他、P 倍)
+#define TEX_BLOCKLIGHT_HIST colortex7 // deferred2 (永続) -> deferred30
+#define TEX_WATER_REFR_SPLIT TEX_BLOCKLIGHT_HIST // composite1 -> composite2 (方式 D。履歴を読み直さず、同じ番号の反対側に書く。composite2 の後に元へ戻す)
 #define TEX_TRANSLUCENT_ALPHA colortex14 // composite2 -> composite20_a (r = 半透明の不透明度、gba = ガラスの透過率。ビーコンの光線・火花・フォグが読む)
 #define TEX_GI_AUX        colortex10  // deferred11 (永続) -> deferred10 (GI_EXTRA_RAYS、前フレームの値)
 #define TEX_SURFACE_MIRROR giRawSampler         // composite1 -> composite2 (水か不透明面の鏡面 SSR、P 倍。image は TEX_GI_RAW と共用)
@@ -46,6 +48,8 @@
  * deferred の側は毎フレーム、読む範囲 (左上 1/RES) を全部書き直してから読むので、水の値は次のフレームに残らない
  */
 #define STORE_SURFACE_MIRROR giRawImg
+#define STORE_TRANSLUCENT    colorimg4
+#define STORE_WATER_REFR     colorimg7
 #define STORE_EARLY_MIRROR   blockLightAuxImg
 #define STORE_WATER_SUNVIS   blockLightRawImg
 #define STORE_GI_RAW         giRawImg

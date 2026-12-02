@@ -1,6 +1,6 @@
 /*
  * 水面の屈折 (composite1) と合成 (composite2): 屈折 (方式 A / B / D)・水中の内散乱・水面の反射・側面の水の厚み・太陽のきらめき・白波の泡
- * surface モジュール。texcoord は composite_specular.glsl が宣言する
+ * surface モジュール (フラグメントと compute で共有)
  */
 #ifndef SURFACE_WATER_SHADING_GLSL
 #define SURFACE_WATER_SHADING_GLSL
@@ -106,7 +106,7 @@ vec2 softClampRefractUv(vec2 uv, vec2 tuv) {
     return uv + sign(d) * room * tanh(abs(d) / room);
 }
 
-#ifdef WATER_VOXEL_FACE_READ
+#if defined WATER_REFRACTION_RESOLVE || defined WATER_SELF_REFRACTION
 struct WaterRefractHit {
     vec3 player;
     vec3 normal;
@@ -116,8 +116,9 @@ struct WaterRefractHit {
     vec3 screenColor;
     float screenWeight;
 };
+#endif
 
-#if WATER_REFRACTION_MODE == 2
+#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
 const int WATER_VOXEL_OUTSIDE = -1;
 const int WATER_VOXEL_MISS = 0;
 const int WATER_VOXEL_HIT = 1;
@@ -130,6 +131,7 @@ float waterRefractScreenWeight(vec2 uv) {
     return smoothstep(0.5, WATER_REFRACT_D_BLEND_PIXELS, minOf(min(uv, 1.0 - uv) * viewSize()));
 }
 
+#ifdef WATER_REFRACTION_RESOLVE
 bool waterRefractScreenHit(vec3 hitPlayer, vec3 hitNormal, ivec3 hitCell, int hitBlock, vec3 surfPlayer, vec3 dir,
                            out vec2 uv, out ivec2 texel) {
     vec3 hitView = playerToView(hitPlayer);
@@ -193,13 +195,9 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, out WaterRefractHit hit, out fl
     hit = WaterRefractHit(hitPlayer, hitNormal, hitVoxel, hitCell, hitBlock, screenColor, wS);
     return WATER_VOXEL_HIT;
 }
-#endif
-
-#if (WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2) || defined WATER_SELF_REFRACTION
 // 地形と水に入った自分は同じ照明を使い、重い影・網目の本文を別々に展開しない
 vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
-                          bool self, vec3 selfAlbedo) {
-#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv) {
     if (!self && hit.screenWeight >= 1.0) return hit.screenColor;
     // 画面外でも屈折先の面で着色する。画面上の別セルから模様や照度を借りると、目印の色も置き換わる
     float footprint = 2.0 * length(hit.player) * maxOf(texelSize() / vec2(gbufferProjection[0][0], gbufferProjection[1][1]))
@@ -233,7 +231,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         float sky = textured ? hitSky : skyLm;
         int block = self ? BLOCK_AIR : hit.block;
         if (i == 3) {
-            GBufferData g = readGBuffer(ivec2(gl_FragCoord.xy));
+            GBufferData g = readGBuffer(texel);
             P = floorPlayer;
             N = g.geoNormal;
             sky = g.lightmap.y;
@@ -265,7 +263,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     if (textured) {
         // 平均色の枝には水底の明るさを合わせる処理があるので、補正の無いテクスチャの枝だけで面の照度を読む
         // 重い照明のループにキャッシュの読み書きを展開すると、屈折のリンクが伸びる
-        vec4 cachedGi = sampleOffscreenGi(hit.cell, hit.voxel, hit.normal, hitSky, ivec2(gl_FragCoord.xy));
+        vec4 cachedGi = sampleOffscreenGi(hit.cell, hit.voxel, hit.normal, hitSky, texel);
         voxelColor = max(voxelColor + hitAlbedo * RCP_PI * cachedGi.rgb * cachedGi.a, 0.0);
     }
 #endif
@@ -277,10 +275,10 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         float n = 0.0;
         for (int k = 0; k < 5; k++) {
             vec2 off = k == 0 ? vec2(0.0) : vec2(k == 1 || k == 2 ? -1.0 : 1.0, k == 1 || k == 3 ? -1.0 : 1.0);
-            vec2 uv = clamp(texcoord + off * r, vec2(0.0), vec2(1.0));
-            float dk = texture(depthtex1, uv).r;
-            if (dk >= 1.0 || isHandDepth(dk) || distance(screenToPlayer(vec3(uv, dk)), floorPlayer) > matchDist) continue;
-            sum += hdrFromStore(texture(colortex0, uv).rgb);
+            vec2 tapUv = clamp(uv + off * r, vec2(0.0), vec2(1.0));
+            float dk = textureLod(depthtex1, tapUv, 0.0).r;
+            if (dk >= 1.0 || isHandDepth(dk) || distance(screenToPlayer(vec3(tapUv, dk)), floorPlayer) > matchDist) continue;
+            sum += hdrFromStore(textureLod(colortex0, tapUv, 0.0).rgb);
             n += 1.0;
         }
         if (n > 0.0 && luminance(Efloor) > 1e-6 * PHYSICAL_DARKEST) {
@@ -290,9 +288,6 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         }
     }
     return mix(voxelColor, hit.screenColor, hit.screenWeight);
-#else
-    return shadeSecondaryHit(hit.player, hit.normal, selfAlbedo, skyLm);
-#endif
 }
 #endif
 #endif

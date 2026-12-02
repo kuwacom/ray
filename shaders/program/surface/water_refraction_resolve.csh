@@ -1,0 +1,214 @@
+// composite2_c: 水上から見た方式 D で、画面だけでは決まらなかった屈折先を求める
+#define IMG_COLORIMG4
+#define IMG_COLORIMG7
+#define IMG_BLOCKLIGHT_RAW
+#define WATER_VOXEL_FACE_READ
+#define WATER_REFRACTION_RESOLVE
+#define OFFSCREEN_GI_READ
+#define WATER_CAUSTICS_SECONDARY
+#define SECONDARY_HAND_SHADOWS
+//@include "/lib/buffers/slots.glsl"
+//@include "/lib/common/color.glsl"
+//@include "/lib/common/gbuffer.glsl"
+//@include "/lib/common/noise.glsl"
+//@include "/lib/common/pre_exposure.glsl"
+//@include "/lib/common/samplers.glsl"
+//@include "/lib/common/transforms.glsl"
+//@include "/lib/common/uniforms.glsl"
+//@include "/lib/common/water.glsl"
+//@include "/lib/surface/composite_specular.glsl"
+//@include "/lib/surface/water_refraction_trace.glsl"
+//@include "/lib/surface/water_shading.glsl"
+// BEGIN GENERATED includes (tools/gen_includes.py)
+#include "/lib/common/samplers.glsl"
+#include "/lib/settings/look.glsl"
+#include "/lib/settings/light.glsl"
+#include "/lib/settings/surface.glsl"
+#include "/lib/settings/sky.glsl"
+#include "/lib/settings/post.glsl"
+#include "/lib/settings/internal.glsl"
+#include "/lib/settings/bool_refs.glsl"
+#include "/lib/settings.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/buffers/slots.glsl"
+#include "/lib/common/constants.glsl"
+#include "/lib/common/math.glsl"
+#include "/lib/common/color.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/common/uniforms.glsl"
+#include "/lib/common/gbuffer.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/buffers/frame_data.glsl"
+#include "/lib/common/pre_exposure.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/common/dimension.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/common/water_glitter.glsl"
+#include "/lib/common/water_lod.glsl"
+#include "/lib/common/water_normal.glsl"
+#include "/lib/common/water.glsl"
+#include "/lib/common/polarizer.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/ids/block_ids.glsl"
+#include "/lib/ids/material_ids.glsl"
+#include "/lib/surface/material.glsl"
+#include "/lib/surface/brdf.glsl"
+#include "/lib/common/frame_offset.glsl"
+#include "/lib/common/look_presets.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/surface/gi.glsl"
+#include "/lib/common/exposure.glsl"
+#include "/lib/buffers/block_data.glsl"
+#include "/lib/buffers/global_lights.glsl"
+#include "/lib/ids/entity_ids.glsl"
+#include "/lib/ids/light_ids.glsl"
+#include "/lib/ids/reflector_ids.glsl"
+#include "/lib/ids/id_decode.glsl"
+#include "/lib/light/block_data.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/light/voxel_read.glsl"
+#include "/lib/light/voxel_color.glsl"
+#include "/lib/light/voxel.glsl"
+#include "/lib/light/floodfill.glsl"
+#include "/lib/settings/capabilities.glsl"
+#include "/lib/light/hand_pose.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/light/light_bins.glsl"
+#include "/lib/light/far_lights.glsl"
+#include "/lib/buffers/entity_tris.glsl"
+#include "/lib/light/entity_tri.glsl"
+#include "/lib/light/glass_pane.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
+#include "/lib/light/trace.glsl"
+#include "/lib/light/light_select.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/light/water_lamp.glsl"
+#include "/lib/surface/visible_emission.glsl"
+#include "/lib/light/hand_light.glsl"
+#include "/lib/common/shadow_space.glsl"
+#include "/lib/common/glass_transfer.glsl"
+#include "/lib/common/water_refract.glsl"
+#include "/lib/common/shadow_volume.glsl"
+#include "/lib/surface/sun_shadow.glsl"
+#include "/lib/light/light_def.glsl"
+#include "/lib/light/light_table_data.glsl"
+#include "/lib/light/light_table.glsl"
+#include "/lib/light/blocklight.glsl"
+#include "/lib/common/phase.glsl"
+#include "/lib/sky/cloud_styles.glsl"
+#include "/lib/sky/clouds.glsl"
+#include "/lib/common/celestial_shape.glsl"
+#include "/lib/sky/atmosphere.glsl"
+#include "/lib/sky/celestial.glsl"
+#include "/lib/sky/sh.glsl"
+#include "/lib/sky/sky_color.glsl"
+#include "/lib/surface/surface_lights.glsl"
+#include "/lib/buffers/surface_scratch.glsl"
+#include "/lib/surface/water_voxel_face.glsl"
+#include "/lib/surface/lighting.glsl"
+#include "/lib/common/front_depth.glsl"
+#include "/lib/common/joint_bilateral.glsl"
+#include "/lib/surface/screen_trace.glsl"
+#include "/lib/surface/reflection.glsl"
+#include "/lib/sky/fog_template.glsl"
+#include "/lib/sky/climate.glsl"
+#include "/lib/sky/fog_styles.glsl"
+#include "/lib/sky/fog.glsl"
+#include "/lib/surface/composite_specular.glsl"
+#include "/lib/surface/water_self.glsl"
+#include "/lib/surface/offscreen_gi.glsl"
+#include "/lib/surface/water_shading.glsl"
+#include "/lib/surface/water_refraction_trace.glsl"
+// END GENERATED includes
+
+layout(local_size_x = 8, local_size_y = 8) in;
+const vec2 workGroupsRender = vec2(1.0, 1.0);
+
+void main() {
+#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
+    vec4 seed = imageLoad(STORE_WATER_REFR, texel);
+    if (!(seed.a < 0.0)) return;
+
+    vec2 uv = (vec2(texel) + 0.5) / viewSize();
+    float d0 = texelFetch(depthtex0, texel, 0).r;
+    float d1 = texelFetch(depthtex1, texel, 0).r;
+    vec3 N;
+    vec2 lm;
+    int mat;
+    decodeTranslucentData(texelFetch(colortex5, texel, 0), N, lm, mat);
+    vec3 surfView = screenToView(vec3(uv, d0));
+    vec3 surfPlayer = viewToPlayer(surfView);
+    vec3 floorPlayer = screenToPlayer(vec3(uv, d1));
+    float dist = length(surfPlayer);
+    vec3 V = -surfPlayer / max(dist, 1e-4);
+    if (V.y * sign(N.y) < 0.0) N = -N;
+    vec3 refrDir = refract(-V, N, 1.0 / WATER_IOR);
+    float dither = interleavedGradientNoise(vec2(texel) + 0.5, frameCounter);
+    float floorDist = d1 >= 1.0 ? WATER_SKY_PATH : distance(floorPlayer, surfPlayer);
+
+    vec2 sUv = pendingWaterRefractionUv(seed);
+    bool sValid = seed.b > 0.0;
+    WaterRefractHit voxelHit;
+    float pathLen, behindExcess;
+    int status = waterRefractVoxel(surfPlayer, refrDir, voxelHit, pathLen, behindExcess);
+
+    vec3 behind = vec3(0.0);
+    vec2 behindUv = sUv;
+    float behindW = sValid ? waterRefractScreenWeight(sUv) : 0.0;
+    vec3 behindDir = refrDir;
+    vec2 screenUv = vec2(-1.0);
+    // 両方不明で窓内のときの着地は変えず、有限の床だけは未知の距離で吸収しない
+    if (status != WATER_VOXEL_HIT && (sValid || status == WATER_VOXEL_OUTSIDE)) {
+        behindW = 1.0;
+        if (sValid) {
+            // ボクセルで当たらなくても、画面の像は端で引き伸ばさずそのまま使える
+            float depth = texelFetch(depthtex1, ivec2(sUv * viewSize()), 0).r;
+            pathLen = dot(screenToPlayer(vec3(sUv, depth)) - surfPlayer, refrDir);
+        } else {
+            vec3 flatRefr = refract(-V, vec3(0.0, 1.0, 0.0), 1.0 / WATER_IOR);
+            bool skyDirect;
+            pathLen = floorDist;
+            traceWaterFallback(uv, surfPlayer, surfView, V, refrDir, flatRefr, false, true, d0, d1,
+                floorDist, -1.0, vec3(0.0), dither, behindUv, behindDir, pathLen, skyDirect);
+        }
+        vec4 sColor = hdrFromStore(textureLod(colortex0, behindUv, 0.0));
+        behind = sColor.rgb;
+        behindExcess = behindSparkle(sColor);
+        screenUv = behindUv;
+    }
+
+    float selfT = -1.0;
+    vec3 selfAlbedo = vec3(0.0);
+#ifdef WATER_SELF_REFRACTION
+    WaterRefractHit selfHit;
+    selfT = traceWaterSelf(surfPlayer, refrDir, pathLen, false, false, selfHit, selfAlbedo);
+    if (selfT >= 0.0) voxelHit = selfHit;
+#endif
+    // ボクセルの枝で同じ交点の画面色まで決めるので、異なる深さの色と距離は混ぜない
+    if (status == WATER_VOXEL_HIT || selfT >= 0.0) {
+        behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv);
+    }
+#ifdef WATER_CHROMATIC_ABERRATION
+    if (selfT < 0.0) {
+        applyWaterChromaticAberration(uv, screenUv, surfView, V, refrDir, vec3(0.0, 1.0, 0.0),
+            WATER_IOR, d0, pathLen, false, behind);
+    }
+#endif
+
+    // 元の半透明色は同じ画素だけを読み、奥の層の近傍は別のテクスチャから読む
+    vec4 translucent = imageLoad(STORE_TRANSLUCENT, texel);
+    vec4 resolved = resolveWaterBehindLayer(texel, uv, translucent, surfPlayer, surfView, behindDir,
+        behindUv, behindW, d1, pathLen, floorDist, dither);
+    imageStore(STORE_TRANSLUCENT, texel, resolved);
+    if (selfT >= 0.0) {
+        pathLen = selfT;
+        behindExcess = 0.0;
+    }
+    imageStore(STORE_WATER_REFR, texel, vec4(hdrToStore(behind), pathLen));
+    vec3 sunVis = imageLoad(STORE_WATER_SUNVIS, texel).rgb;
+    imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, behindExcess));
+#endif
+}

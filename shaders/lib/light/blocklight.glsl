@@ -12,6 +12,8 @@
 #ifndef LIGHT_BLOCKLIGHT_GLSL
 #define LIGHT_BLOCKLIGHT_GLSL
 
+//@include "/lib/buffers/slots.glsl"
+
 //@include "/lib/settings.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/constants.glsl"
@@ -215,7 +217,7 @@ LightSample blockSpecularSample(LightInstance L, vec3 voxelPos, float scale) {
 
 // deferred2 の可視率 (colortex7) の輝度。トレースした光源全体の比で、光源ごとの可視率ではない
 float blockSpecularSharedVisibility(ivec2 texel) {
-    return saturate(luminance(texelFetch(colortex7, texel, 0).rgb));
+    return saturate(luminance(texelFetch(TEX_BLOCKLIGHT_HIST, texel, 0).rgb));
 }
 
 // 光源の直接光の重み (floodfill の範囲と、細かい窓の外のボクセルの範囲)。外はバニラのライトマップ

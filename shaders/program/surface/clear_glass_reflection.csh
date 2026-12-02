@@ -126,7 +126,12 @@
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
+#if RAY_BLOCK_REFLECTIONS >= 2
 const vec2 workGroupsRender = vec2(0.5, 0.5);
+#else
+// composite2_c を読ませるために残す空パスは 1 グループで足りる
+const ivec3 workGroups = ivec3(1, 1, 1);
+#endif
 
 void main() {
 #if RAY_BLOCK_REFLECTIONS >= 2

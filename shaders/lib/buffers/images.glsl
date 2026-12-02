@@ -99,12 +99,18 @@ layout(r32ui) uniform uimage3D voxelFarImg;
 uniform usampler3D voxelFarSampler;
 
 // colortex を compute から書くための image (フォーマットは formats.glsl と一致)
-// 時間で分け合う枠 (8・10・14。lib/buffers/slots.glsl) は区間を取り違えないよう、ここに置かない (使うなら slots.glsl に区間を足してから)
+// 時間で分け合う枠 (lib/buffers/slots.glsl) は区間を確認し、書く側も STORE_* の論理名を使う
 #ifdef IMG_COLORIMG0
 layout(rgba16f) uniform image2D colorimg0;
 #endif
+#ifdef IMG_COLORIMG4
+layout(rgba16f) uniform image2D colorimg4;
+#endif
 #ifdef IMG_COLORIMG6
 layout(rgba16f) uniform image2D colorimg6;
+#endif
+#ifdef IMG_COLORIMG7
+layout(rgba16f) uniform image2D colorimg7;
 #endif
 #ifdef IMG_COLORIMG12
 layout(rgba16f) uniform image2D colorimg12;

@@ -90,9 +90,9 @@
 #include "/lib/light/water_lamp.glsl"
 #include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
+#include "/lib/buffers/slots.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
-#include "/lib/buffers/slots.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
