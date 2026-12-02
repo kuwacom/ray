@@ -4,6 +4,8 @@
 #define IMG_BLOCKLIGHT_RAW
 #define WATER_VOXEL_FACE_READ
 #define WATER_REFRACTION_RESOLVE
+#define TRACE_WATER_PLANT_FACE
+#define TRACE_SHAPE_ANY_HIT
 #define OFFSCREEN_GI_READ
 #define WATER_CAUSTICS_SECONDARY
 #define SECONDARY_HAND_SHADOWS
@@ -17,6 +19,7 @@
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/water.glsl"
 //@include "/lib/surface/composite_specular.glsl"
+//@include "/lib/surface/water_plant_face.glsl"
 //@include "/lib/surface/water_refraction_trace.glsl"
 //@include "/lib/surface/water_shading.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -116,7 +119,10 @@
 #include "/lib/sky/fog_styles.glsl"
 #include "/lib/sky/fog.glsl"
 #include "/lib/surface/composite_specular.glsl"
+#include "/lib/surface/water_plant_face.glsl"
 #include "/lib/surface/water_self.glsl"
+#include "/lib/common/specular_sparkle.glsl"
+#include "/lib/surface/material_emission.glsl"
 #include "/lib/surface/offscreen_gi.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_refraction_trace.glsl"
@@ -189,7 +195,7 @@ void main() {
 #endif
     // ボクセルの枝で同じ交点の画面色まで決めるので、異なる深さの色と距離は混ぜない
     if (status == WATER_VOXEL_HIT || selfT >= 0.0) {
-        behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv);
+        behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess);
     }
 #ifdef WATER_CHROMATIC_ABERRATION
     if (selfT < 0.0) {
