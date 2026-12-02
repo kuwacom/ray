@@ -39,7 +39,9 @@ import argparse
 import concurrent.futures as cf
 import ctypes
 import hashlib
+import io
 import json
+import multiprocessing as mp
 import os
 import re
 import shutil
@@ -49,8 +51,9 @@ import sys
 import tempfile
 import time
 import uuid
+from collections import deque
 from collections.abc import Iterator
-from contextlib import closing, nullcontext
+from contextlib import closing, nullcontext, redirect_stdout
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1093,12 +1096,46 @@ def read_ray_settings(path: str) -> dict[str, str]:
     return out
 
 
+@dataclass
+class ProgramMeasurement:
+    """検査の集計と、親プロセスがプログラム順に出す診断"""
+
+    comp: float
+    link: float
+    links: list[float]
+    ok: bool
+    stats: str | None
+    note: str = ""
+    warn: str | None = None
+    margin_short: bool = False
+    diagnostics: str = ""
+
+
+def measure_program(stages: list[StageSource], reps: int, nonce: str, asm: bool, all_stages: bool,
+                    margin: int | None) -> ProgramMeasurement:
+    """同じコンテキストで原本と余裕を測り、判定をまとめて返す"""
+    comps, links, ok = [], [], True
+    for i in range(reps):
+        comp, link, linked = cold_build_time(stages, f"{nonce}{i}")
+        comps.append(comp)
+        links.append(link)
+        ok &= linked
+    with redirect_stdout(io.StringIO()) as diagnostics:
+        stats = asm_stats(stages, all_stages, show_errors=True) if asm and ok else None
+        ok &= not asm or stats is not None
+        note, warn, short, measured = (cliff_check(stages, stats, margin) if margin is not None and stats
+                                        else ("", None, False, True))
+    comp, link = (statistics.median(comps), statistics.median(links)) if reps else (0.0, 0.0)
+    return ProgramMeasurement(comp, link, links, ok and measured, stats, note, warn, short, diagnostics.getvalue())
+
+
 def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str, vs.Option], features: list[str],
                   flt: str, sections: list[str], all_programs: bool, reps: int = 1, asm: bool = False,
                   all_stages: bool = False, env: vs.Env | None = None,
                   printer: iris_print.IrisPrinter | None = None, glslang: str | None = None, margin: int = 0,
                   affected: dict[tuple[str, str], set[str]] | None = None,
-                  persist: iris_print.CheckCache | None = None) -> int:
+                  persist: iris_print.CheckCache | None = None,
+                  executor: cf.ProcessPoolExecutor | None = None) -> int:
     """
     --time / --asm: 有効なプログラムのコールドのコンパイル時間とアセンブリの統計を表示する。同じ本文は 1 回の実行の中で 1 回だけ測る
     reps が 2 以上なら回ごとに nonce を変えて繰り返し、時間は中央値 (リンクは全回の値も表示)。0 ならアセンブリだけ
@@ -1106,7 +1143,7 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
     """
     nonce = uuid.uuid4().hex[:12]
     env = env or vs.ENVS[0]
-    seen: dict[tuple[str, str], tuple[float, float, list[float], bool, str | None, str, str | None]] = {}
+    seen: dict[tuple[str, str], ProgramMeasurement] = {}
     total = 0.0
     count = failed = cached = 0
     cliffs: list[str] = []
@@ -1126,73 +1163,103 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
         for path in vs.SHADERS.rglob("*"):
             if path.suffix in suffixes:
                 vs.read_lines(path)
-    for cfg_name, ov, worlds in configs:
-        for world in worlds:
-            config_total = weighted = 0.0
-            programs = link_count = 0
-            for pname, stages in program_sources(ov, options, features, env, world, flt, sections, all_programs):
-                prog_key = f"{world}/{pname.removesuffix('.csh')}"
-                if affected is not None and pname not in affected[cfg_name, world]:
-                    continue
-                key = pname, run_key(stages)
-                line = f"[{env.name}/{cfg_name}] {prog_key:36s} "
-                reused = key in seen
-                if not reused:
-                    raw_key = vs.SuccessCache.key(print_key, key[1]) if persist else ""
-                    hit = persist.get(raw_key) if persist else None
-                    if printer and hit is None:
-                        printed = iris_stages(stages, printer, glslang or "", tmpdir)
-                        if printed is None:
-                            failed += 1
-                            print(line + " FAIL (glslang -E)", flush=True)
-                            continue
+
+    def prepare(programs: Iterator[tuple[str, list[StageSource]]], selected: set[str] | None) -> Iterator[
+            tuple[tuple[str, str], list[str], bool, ProgramMeasurement | cf.Future[ProgramMeasurement] | None]]:
+        # 前処理しながらリンクを進め、行と診断は従来のプログラム順に返す
+        pending = deque()
+        in_flight: dict[str, cf.Future[ProgramMeasurement]] = {}
+        for pname, stages in programs:
+            if selected is not None and pname not in selected:
+                continue
+            key = pname, run_key(stages)
+            cache_keys = []
+            hit = None
+            result: ProgramMeasurement | cf.Future[ProgramMeasurement] | None = None
+            if key not in seen:
+                if persist:
+                    raw_key = vs.SuccessCache.key(print_key, key[1])
+                    hit = persist.get(raw_key)
+                if printer and hit is None:
+                    printed = iris_stages(stages, printer, glslang or "", tmpdir)
+                    if printed is not None:
                         stages = printed
                         if persist:
                             printed_key = vs.SuccessCache.key(check_key, run_key(stages))
                             hit = persist.get(printed_key)
-                            if hit is not None:
-                                persist.put([raw_key], hit)
-                    comps, links, ok = [], [], True
-                    for i in range(reps):
-                        c, l, o = cold_build_time(stages, f"{nonce}{i}")
-                        comps.append(c)
-                        links.append(l)
-                        ok &= o
-                    if hit is not None:
-                        st, note, warn, margin_short = hit
-                        cached += 1
+                            cache_keys = [raw_key] if hit is not None else [raw_key, printed_key]
+                else:
+                    printed = stages
+                if hit is not None:
+                    result = ProgramMeasurement(0.0, 0.0, [], True, *hit)
+                elif printed is not None:
+                    measure_args = stages, reps, nonce, asm, all_stages, margin if printer else None
+                    if executor:
+                        if cache_keys:
+                            result = in_flight.get(printed_key)
+                        if result is None:
+                            result = executor.submit(measure_program, *measure_args)
+                            if cache_keys:
+                                in_flight[printed_key] = result
                     else:
-                        st = asm_stats(stages, all_stages, show_errors=True) if asm and ok else None
-                        ok &= not asm or st is not None
-                        note, warn, margin_short, measured = (cliff_check(stages, st, margin) if printer and st
-                                                               else ("", None, False, True))
-                        ok &= measured
-                        if persist and ok and st and st != "no-asm":
-                            persist.put([raw_key, printed_key], (st, note, warn, margin_short))
-                    comp, link = (statistics.median(comps), statistics.median(links)) if reps else (0.0, 0.0)
-                    if margin_short:
-                        margin_failures.append(f"[{cfg_name}] {prog_key}: {note}")
-                    seen[key] = comp, link, links, ok, st, note, warn
-                    total += comp + link
+                        result = measure_program(*measure_args)
+            pending.append((key, cache_keys, hit is not None, result))
+            while pending:
+                first = pending[0][-1]
+                if isinstance(first, cf.Future) and not first.done():
+                    break
+                yield pending.popleft()
+        yield from pending
+
+    for cfg_name, ov, worlds in configs:
+        for world in worlds:
+            config_total = weighted = 0.0
+            programs = link_count = 0
+            sources = program_sources(ov, options, features, env, world, flt, sections, all_programs)
+            selected = affected[cfg_name, world] if affected is not None else None
+            for key, cache_keys, hit, result in prepare(sources, selected):
+                pname = key[0]
+                prog_key = f"{world}/{pname.removesuffix('.csh')}"
+                line = f"[{env.name}/{cfg_name}] {prog_key:36s} "
+                reused = key in seen
+                if not reused:
+                    if result is None:
+                        failed += 1
+                        print(line + " FAIL (glslang -E)", flush=True)
+                        continue
+                    measurement = result.result() if isinstance(result, cf.Future) else result
+                    if measurement.diagnostics:
+                        print(measurement.diagnostics, end="", flush=True)
+                    if persist and cache_keys and measurement.ok and measurement.stats and measurement.stats != "no-asm":
+                        persist.put(cache_keys, (measurement.stats, measurement.note, measurement.warn,
+                                                 measurement.margin_short))
+                    if measurement.margin_short:
+                        margin_failures.append(f"[{cfg_name}] {prog_key}: {measurement.note}")
+                    seen[key] = measurement
+                    total += measurement.comp + measurement.link
                     count += 1
-                    failed += not ok
-                comp, link, links, ok, st, note, warn = seen[key]
+                    failed += not measurement.ok
+                    cached += hit
+                measurement = seen[key]
                 if reps:
-                    line += f"{comp + link:7.2f}s (compile {comp:6.2f} link {link:6.2f}"
-                    line += (" all " + " ".join(f"{x:.2f}" for x in links) if reps > 1 else "") + ")"
-                    if ok:
+                    line += (f"{measurement.comp + measurement.link:7.2f}s "
+                             f"(compile {measurement.comp:6.2f} link {measurement.link:6.2f}")
+                    line += (" all " + " ".join(f"{x:.2f}" for x in measurement.links) if reps > 1 else "") + ")"
+                    if measurement.ok:
                         uses = estimated_links(pname, env)
-                        config_total += comp + link
-                        weighted += uses * (comp + link)
+                        config_total += measurement.comp + measurement.link
+                        weighted += uses * (measurement.comp + measurement.link)
                         link_count += uses
                         programs += 1
                         if env.name == "latest":
                             line += f" x{uses}"
-                if warn and not reused:
-                    cliffs.append(f"[{cfg_name}] {prog_key}: {warn}")
+                if measurement.warn and not reused:
+                    cliffs.append(f"[{cfg_name}] {prog_key}: {measurement.warn}")
                 if reused:
                     line += " (reused)"
-                print(line + ("" if ok else "  FAIL") + (f"  [{st}]" if st else "") + (f"  {note}" if note else ""), flush=True)
+                print(line + ("" if measurement.ok else "  FAIL")
+                      + (f"  [{measurement.stats}]" if measurement.stats else "")
+                      + (f"  {measurement.note}" if measurement.note else ""), flush=True)
             if reps:
                 summary = f"[{env.name}/{cfg_name}] {world}: {programs} programs, cold sum {config_total:.1f}s"
                 if env.name == "latest":
@@ -1232,7 +1299,8 @@ def main() -> int:
     ap.add_argument("--section", default="", help=f"プログラム名の先頭で区切る (カンマ区切り。例 {','.join(SECTIONS)})")
     ap.add_argument("--world", default="", help="ディメンションを指定 (カンマ区切り。例 world-1,world1。--full の DEFAULT 以外は既定 world0)")
     ap.add_argument("--gpu", default="", help="NVIDIA の描画 GPU を番号か名前の一部で選ぶ (例 1070。ゲームと別の GPU で回す)")
-    ap.add_argument("-j", "--jobs", type=int, help=f"glslang -E とドライバのコンパイルの並列数 (既定: glslang は CPU 数、ドライバは {DRIVER_THREADS}。1 で逐次)")
+    ap.add_argument("-j", "--jobs", type=int, help=f"並列数 (既定: glslang は CPU 数、ドライバは {DRIVER_THREADS}、"
+                    "--iris-print は 1)。--iris-print では別コンテキストでプログラム単位に検査する。--time は逐次")
     ap.add_argument("--full", action="store_true", help="既定値 x 3 ディメンション + 全プロファイル")
     ap.add_argument("--quick", action="store_true", help="既定値 x world0 のみ (既定の動作。互換のため残す)")
     ap.add_argument("--no-cache", action="store_true", help="検査結果のキャッシュを使わずリンクし直す (ドライバのキャッシュは別)")
@@ -1313,10 +1381,14 @@ def main() -> int:
     if measuring:
         try:
             cache = closing(iris_print.CheckCache()) if printer and not args.time and not args.no_cache else nullcontext()
-            with cache as persist:
+            jobs = args.jobs or 1
+            workers = (cf.ProcessPoolExecutor(max_workers=jobs, mp_context=mp.get_context("spawn"),
+                                              initializer=open_context, initargs=(args.gpu,))
+                       if printer and not args.time and jobs > 1 else nullcontext())
+            with cache as persist, workers as executor:
                 return time_programs(configs, options, features, args.filter, sections, args.all_programs,
                                      args.reps if args.time else 0, args.asm or args.iris_print, args.all_stages, env,
-                                     printer, glslang, args.margin, affected, persist)
+                                     printer, glslang, args.margin, affected, persist, executor)
         finally:
             glfw.destroy_window(win)
             glfw.terminate()
