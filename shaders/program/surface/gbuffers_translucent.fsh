@@ -5,7 +5,7 @@
  *
  * 水: 色は書かず (a = 0)、法線とライトマップだけを colortex5 に残す。水の見た目 (屈折・吸収・反射・泡・太陽の鏡面) は
  *     composite2 でまとめて計算する (屈折先の深度と経路長が要るため)
- * ガラス等: 拡散だけを前方で照らす。鏡面 (太陽・手持ち光源・ブロックライト・反射) と透過は composite2 が掛ける
+ * ガラス等: 拡散や体積の散乱を前方で照らす。鏡面 (太陽・手持ち光源・ブロックライト・反射) と透過は composite2 が掛ける
  *     透過色は block_data の tints 表 (光源シャドウ・色付き影と同じ色) を使うので、その index を colortex5 に残す
  * 半透明パーティクル: 普通のアルファ合成。colortex5 は書かない (水面の情報を上書きして穴が開くのを防ぐ)。自己発光する粒は専用の層に取る
  * 半透明エンティティ / ブロックエンティティ: Iris 26.1 はプレイヤー (スキンが entityTranslucent)・文字・旗の模様などを
@@ -47,6 +47,9 @@
 //@include "/lib/surface/generated_normal.glsl"
 //@include "/lib/light/hand_pose.glsl"
 //@include "/lib/light/glass_pane.glsl"
+#if defined GBUF_WATER && GLASS_MATERIAL > 0
+    //@include "/lib/surface/translucent_volume.glsl"
+#endif
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
     //@include "/lib/surface/particle_glow.glsl"
     //@include "/lib/surface/spark_screen.glsl"
@@ -169,6 +172,11 @@
 #include "/lib/surface/entity_sss.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/generated_normal.glsl"
+#if defined GBUF_WATER && GLASS_MATERIAL > 0
+    #include "/lib/light/glass_sprite.glsl"
+    #include "/lib/surface/glass_optics.glsl"
+    #include "/lib/surface/translucent_volume.glsl"
+#endif
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
     #include "/lib/surface/particle_glow.glsl"
     #include "/lib/surface/spark_screen.glsl"
@@ -441,6 +449,11 @@ void main() {
 #if defined GBUF_WATER && GLASS_MATERIAL > 0
     bool keepGlassFace = glass;
     bool scatterColoredGlass = false;
+#if GLASS_MATERIAL == 2
+    float footprint2 = max(dot(faceDx, faceDx), dot(faceDy, faceDy));
+#else
+    const float footprint2 = 0.0;
+#endif
 #ifdef GLASS_SURFACE_DETAIL
     vec3 glassNormal = normalPlayer;
     bool frosted = false;
@@ -454,7 +467,6 @@ void main() {
 #ifdef GLASS_SURFACE_DETAIL
     #if GLASS_MATERIAL == 2
         // 1 画素が 1 テクセルに近いと鏡面も霜もちらつく。遠い面やかすめる面では表を読まず平らな面へ寄せる
-        float footprint2 = max(dot(faceDx, faceDx), dot(faceDy, faceDy));
         float detail = 1.0 - smoothstep(sqr(0.35 * GLASS_SURFACE_EDGE), sqr(0.75 * GLASS_SURFACE_EDGE), footprint2);
         #if GLASS_DETAIL_QUALITY == 0
         // 広い窓や氷面では、遠くの凹凸のために画面全体の反射の向きを変えない
@@ -535,6 +547,37 @@ void main() {
         outWaterBehind = outColor;
         outData = encodeTranslucentDataTint(glassNormal, lmcoord, MAT_GLASS, flags);
         return;
+    }
+#endif
+
+#if defined GBUF_WATER && GLASS_MATERIAL > 0
+    if (isGlassVolume(blockId)) {
+        vec3 face = glassFaceAxis(normalPlayer);
+        vec3 voxel = playerToVoxel(playerPos);
+        if (blockId == BLOCK_ICE || isGlassVolumeShell(voxel, face)) {
+            vec3 eye = -normalize(playerPos);
+            vec3 normal = face;
+    #ifdef GLASS_SURFACE_DETAIL
+            normal = glassNormal;
+    #endif
+            ivec3 front = ivec3(floor(voxel + face * GLASS_FACE_INSET));
+            bool fromWater = isEyeInWater == 1;
+            if (isInVoxelVolume(front)) {
+                uint data = fetchVoxelBlockData(front);
+                fromWater = voxelIsWaterMedium(data, unpackVoxelBlockId(data));
+            }
+            outColor = shadeGlassVolume(blockId, playerPos, voxel, face, normal, eye, lmcoord, footprint2, fromWater);
+            int flags = (getTintIndex(blockId) + 1) | STAINED_GLASS_DOF_BEHIND;
+    #if GLASS_MATERIAL == 2
+            if (frosted) flags |= TRANSLUCENT_FROSTED;
+    #endif
+            gl_FragDepth = gl_FragCoord.z;
+            outWaterBehind = outColor;
+            outData = encodeTranslucentDataTint(normal, lmcoord, blockIdToMaterial(blockId), flags);
+            return;
+        }
+        // 芯の模様は外殻の内側にあるので、元のテクスチャで照らす
+        scatterColoredGlass = false;
     }
 #endif
 

@@ -25,6 +25,16 @@ float glassOpticalIor(int id) {
     return GLASS_IOR;
 }
 
+bool isGlassVolume(int id) { return id == BLOCK_ICE || id == BLOCK_SLIME || id == BLOCK_HONEY; }
+
+// 1 ブロックを 1 m とみなす。氷の緑とスライムの値は近似、ハチミツは 1 ブロックの透過色から換算
+const float ICE_ABSORPTION_SCALE = 1.0;
+vec3 glassVolumeAbsorption(int id) {
+    if (id == BLOCK_ICE) return vec3(0.50, 0.05, 0.005) * ICE_ABSORPTION_SCALE;
+    if (id == BLOCK_HONEY) return -log(vec3(0.831, 0.571, 0.037));
+    return vec3(0.60, 0.11, 0.78);
+}
+
 float glassThickness(int id, float normalY) {
     return isGlassPaneBlock(id) && abs(normalY) < 0.5 ? 2.0 / 16.0 : 1.0;
 }

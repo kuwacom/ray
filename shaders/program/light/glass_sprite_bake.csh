@@ -87,11 +87,14 @@ void main() {
     const float iceFrostContrast = 0.018;
     uint h = uint(round(height * 255.0));
     float contrast = sprite == GLASS_ICE_SPRITE ? iceFrostContrast : frostContrast;
-    bool frost = sprite <= GLASS_ICE_SPRITE && float(h) / 255.0 > spriteStats[0].y / innerArea + contrast;
+    float mean = spriteStats[0].y / innerArea;
+    bool frost = sprite <= GLASS_ICE_SPRITE && float(h) / 255.0 > mean + contrast;
+    // 氷は泡に使う平均との差を先に取っておくと、層ごとに読む語が 1 個で済む
+    if (sprite == GLASS_ICE_SPRITE) h = uint(round(saturate((height - mean) / GLASS_SPRITE_VOLUME_CONTRAST) * 255.0));
     uint word = packSnorm2x16(gradient * (maxSlope / max(spriteStats[0].x, minGradient)));
     uint gradX = ((word & 0xffffu) + 16u) & 0xffe0u;
     uint gradY = ((word >> 16u) + 8u) & 0xfff0u;
-    // 下位に高さと霜をまとめると、面は同じ語を 1 回だけ読めばよい
+    // 下位に高さ (氷は泡の濃さ) と霜をまとめると、面は同じ語を 1 回だけ読めばよい
     lightBinsGlass.glassSprite[base + lane] = gradX | (gradY << 16u) | (h & 0xfu) | ((h & 0xf0u) << 12u)
         | (frost ? GLASS_SPRITE_FROST : 0u);
     if (lane == 0) lightBinsGlass.glassSpriteScale[sprite] = GLASS_SPRITE_READY;
