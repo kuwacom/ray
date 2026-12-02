@@ -12,16 +12,27 @@
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/gbuffer.glsl"
+//@include "/lib/common/glass_transfer.glsl"
+//@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/water.glsl"
+//@include "/lib/common/voxel_space.glsl"
+//@include "/lib/ids/block_ids.glsl"
+//@include "/lib/ids/material_ids.glsl"
+//@include "/lib/light/trace.glsl"
+//@include "/lib/light/voxel.glsl"
 //@include "/lib/surface/composite_specular.glsl"
+//@include "/lib/surface/glass_optics.glsl"
+//@include "/lib/surface/lighting.glsl"
+//@include "/lib/surface/surface_lights.glsl"
 //@include "/lib/surface/water_plant_face.glsl"
 //@include "/lib/surface/water_refraction_trace.glsl"
 //@include "/lib/surface/water_shading.glsl"
+//@include "/lib/surface/water_voxel_face.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/common/samplers.glsl"
 #include "/lib/settings/look.glsl"
@@ -40,6 +51,7 @@
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/uniforms.glsl"
 #include "/lib/common/gbuffer.glsl"
+#include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/pre_exposure.glsl"
@@ -50,47 +62,46 @@
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"
 #include "/lib/common/water.glsl"
-#include "/lib/common/polarizer.glsl"
-#include "/lib/common/shading_types.glsl"
+#include "/lib/common/voxel_space.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
-#include "/lib/surface/material.glsl"
-#include "/lib/surface/brdf.glsl"
-#include "/lib/common/frame_offset.glsl"
-#include "/lib/common/look_presets.glsl"
-#include "/lib/common/voxel_space.glsl"
-#include "/lib/surface/gi.glsl"
-#include "/lib/common/exposure.glsl"
 #include "/lib/buffers/block_data.glsl"
-#include "/lib/buffers/global_lights.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/light/block_data.glsl"
-#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
+#include "/lib/light/entity_tri.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/light/glass_pane.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
+#include "/lib/light/trace.glsl"
+#include "/lib/common/polarizer.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/surface/material.glsl"
+#include "/lib/surface/brdf.glsl"
+#include "/lib/common/frame_offset.glsl"
+#include "/lib/common/look_presets.glsl"
+#include "/lib/surface/gi.glsl"
+#include "/lib/common/exposure.glsl"
+#include "/lib/buffers/global_lights.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/light/far_lights.glsl"
-#include "/lib/buffers/entity_tris.glsl"
-#include "/lib/light/entity_tri.glsl"
-#include "/lib/light/glass_pane.glsl"
-#include "/lib/light/voxel_lod.glsl"
-#include "/lib/light/voxel_far.glsl"
-#include "/lib/light/trace.glsl"
 #include "/lib/light/light_select.glsl"
 #include "/lib/common/water_columns.glsl"
 #include "/lib/light/water_lamp.glsl"
 #include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
 #include "/lib/common/shadow_space.glsl"
-#include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/water_refract.glsl"
 #include "/lib/common/shadow_volume.glsl"
 #include "/lib/surface/sun_shadow.glsl"
@@ -119,6 +130,7 @@
 #include "/lib/sky/fog_styles.glsl"
 #include "/lib/sky/fog.glsl"
 #include "/lib/surface/composite_specular.glsl"
+#include "/lib/surface/glass_optics.glsl"
 #include "/lib/surface/water_plant_face.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/common/specular_sparkle.glsl"
@@ -130,6 +142,49 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);
+
+#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+bool resolveOffscreenGlass(TranslucentSpan span, vec3 surfPlayer, vec3 dir, float skyLm,
+                           inout vec3 behind, inout float pathLen, inout float excess, out vec4 layer) {
+    if (span.id == BLOCK_AIR || span.enter >= pathLen) return false;
+    vec3 point = surfPlayer + dir * span.enter;
+    vec3 view = playerToView(point);
+    if (view.z < -near) {
+        vec3 screen = viewToScreen(view);
+        if (all(greaterThanEqual(screen.xy, vec2(0.0))) && all(lessThan(screen.xy, vec2(1.0)))) {
+            ivec2 texel = ivec2(screen.xy * viewSize());
+            // 同じ水の奥の層が画面にあるときは、その前方照明と模様を優先する
+            vec3 n;
+            vec2 lm;
+            int mat;
+            decodeTranslucentData(texelFetch(colortex5, texel, 0), n, lm, mat);
+            if (mat == MAT_WATER && texelFetch(depthtex1, texel, 0).r > screen.z
+                    && texelFetch(TEX_WATER_BEHIND, texel, 0).a > 0.0) return false;
+        }
+    }
+
+    float thickness = min(span.leave, pathLen) - span.enter;
+    vec3 tint = floodCellTransmittance(span.id);
+    tint = span.id == BLOCK_ICE ? exp(-glassVolumeAbsorption(span.id) * thickness) : pow(tint, vec3(thickness));
+    behind *= tint;
+    excess *= luminance(tint);
+    pathLen -= thickness;
+
+    vec3 voxel = playerToVoxel(point);
+    ivec3 cell = ivec3(floor(voxel + dir * (0.5 * (span.leave - span.enter))));
+    vec4 face;
+    float faceSky;
+    if (!readWaterGlassFace(cell, voxel, span.normal, face, faceSky)) {
+        // 面表の窓を出た所にも色は残すが、枠は復元できない
+        face = vec4(span.id == BLOCK_GLASS ? vec3(1.0) : tint, span.id == BLOCK_GLASS ? 0.0 : 0.05);
+        faceSky = skyLm;
+    }
+    // 奥の床と違って、面の散乱は水面とガラスの間だけで吸収される
+    vec3 irradiance = secondaryHitSky(span.normal, faceSky) + minAmbientIrradiance();
+    layer = vec4(hdrToStore(face.rgb * face.a * (irradiance * RCP_PI) * exp(-waterExtinction() * span.enter)), face.a);
+    return true;
+}
+#endif
 
 void main() {
 #if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
@@ -158,8 +213,9 @@ void main() {
     vec2 sUv = pendingWaterRefractionUv(seed);
     bool sValid = seed.b > 0.0;
     WaterRefractHit voxelHit;
+    TranslucentSpan glassSpan;
     float pathLen, behindExcess;
-    int status = waterRefractVoxel(surfPlayer, refrDir, voxelHit, pathLen, behindExcess);
+    int status = waterRefractVoxel(surfPlayer, refrDir, voxelHit, pathLen, behindExcess, glassSpan);
 
     vec3 behind = vec3(0.0);
     vec2 behindUv = sUv;
@@ -206,14 +262,15 @@ void main() {
 
     // 元の半透明色は同じ画素だけを読み、奥の層の近傍は別のテクスチャから読む
     vec4 translucent = imageLoad(STORE_TRANSLUCENT, texel);
-    vec4 resolved = resolveWaterBehindLayer(texel, uv, translucent, surfPlayer, surfView, behindDir,
-        behindUv, behindW, d1, pathLen, floorDist, dither);
+    float layerPath = selfT >= 0.0 ? selfT : pathLen;
+    vec4 layer;
+    vec4 resolved = resolveOffscreenGlass(glassSpan, surfPlayer, refrDir, lm.y, behind, layerPath, behindExcess, layer)
+        ? refractBehindLayer(translucent, texelFetch(TEX_WATER_BEHIND, texel, 0), layer)
+        : resolveWaterBehindLayer(texel, uv, translucent, surfPlayer, surfView, behindDir,
+            behindUv, behindW, d1, pathLen, floorDist, dither);
     imageStore(STORE_TRANSLUCENT, texel, resolved);
-    if (selfT >= 0.0) {
-        pathLen = selfT;
-        behindExcess = 0.0;
-    }
-    imageStore(STORE_WATER_REFR, texel, vec4(hdrToStore(behind), pathLen));
+    if (selfT >= 0.0) behindExcess = 0.0;
+    imageStore(STORE_WATER_REFR, texel, vec4(hdrToStore(behind), layerPath));
     vec3 sunVis = imageLoad(STORE_WATER_SUNVIS, texel).rgb;
     imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, behindExcess));
 #endif
