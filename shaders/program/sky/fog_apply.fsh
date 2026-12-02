@@ -26,6 +26,7 @@
 //@include "/lib/light/light.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/pre_exposure.glsl"
+//@include "/lib/sky/underwater_fog.glsl"
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_light.glsl"
 #endif
@@ -125,6 +126,7 @@
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
+#include "/lib/sky/underwater_fog.glsl"
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
@@ -139,13 +141,6 @@ layout(location = 0) out vec4 outColor;
 // アップサンプルの深度の重み (相対深度差に対する鋭さ)
 const float VL_UPSAMPLE_DEPTH_SHARPNESS = 20.0;
 const float WATER_BORDER_FOG = 0.25; // 水面に掛ける描画距離端のフォグの割合
-/*
- * 水中の内散乱の倍率。単散乱そのままだと水面近くの水が空の光で明るく光り、水面越しの空・地形との差が無い
- * 白っぽい一面の青になった。露出を下げるだけでは水面の明るさも一緒に沈むので、
- * 内散乱を弱めて深い所を暗く、水面 (スネルの窓) を相対的に明るく残す
- */
-const float WATER_FOG_INSCATTER = 0.5;
-
 vec4 fetchVolumetrics(ivec2 lowTexel) {
     lowTexel = clamp(lowTexel, ivec2(0), vlLowResSize() - 1);
     return hdrFromStore(vlWritesColortex12() ? texelFetch(colortex12, lowTexel, 0) : texelFetch(fogHistorySampler, lowTexel, 0));
@@ -340,19 +335,18 @@ void main() {
     vec3 scatterCoeff;
     float beamFogT = 1.0;
     if (isEyeInWater == 1) {
-        vec3 extinction = waterExtinction();
-        vec3 transmittance = exp(-extinction * dist);
+        vec3 transmittance;
 #ifdef VL
     #if GLASS_MATERIAL > 0
-        vec3 inscatter = fogLayer.rgb;
+        vec3 scatter = fogLayer.rgb;
     #else
-        vec3 inscatter = upsampleVolumetrics(texel, linearizeDepth(fixedDepth)).rgb;
+        vec3 scatter = upsampleVolumetrics(texel, linearizeDepth(fixedDepth)).rgb;
     #endif
+        vec3 inscatter = underwaterFogSegment(dist, true, scatter, transmittance);
 #else
-        vec3 ambient = shEvalIrradiance(vec3(0.0, 1.0, 0.0)) * 0.5 * RCP_PI * (1.0 - getCaveFactor() * 0.8) + getCelestialLight().irradiance * 0.05;
-        vec3 inscatter = ambient * waterScattering() / extinction * (1.0 - transmittance) * exp(-waterLightExtinction() * 3.0);
+        vec3 inscatter = underwaterFogSegment(dist, false, vec3(0.0), transmittance);
 #endif
-        color = color * transmittance + inscatter * WATER_FOG_INSCATTER;
+        color = color * transmittance + inscatter;
         // 媒質の内散乱は白飛び分に入れない (掛け忘れると割合が 1 に張り付き、画素全体が TAA を通らなくなる)
         sparkle *= luminance(transmittance);
         scatterCoeff = waterScattering();

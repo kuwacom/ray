@@ -11,7 +11,7 @@
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/material.glsl"
 
-#if GLASS_MATERIAL > 0
+#if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
 // ガラスは GLASS_IOR (1.5)、水は WATER_IOR (1.333) と同じ値を使う
 const float GLASS_OPTICAL_ICE_IOR = 1.309;
 const float GLASS_OPTICAL_HONEY_IOR = 1.50;
@@ -41,6 +41,7 @@ vec3 glassFaceAxis(vec3 n) {
 
 vec3 glassCellTransmittance(int id) { return getTint(getTintIndex(id)).rgb; }
 
+#if GLASS_MATERIAL > 0
 // 経路追跡を入れるまでは、立方体の面の直裏に接する 1 セルまでを数える
 int glassBackCell(vec3 playerPos, vec3 face, int surfaceId) {
     if (!isGlassBlock(surfaceId)) return BLOCK_AIR;
@@ -51,6 +52,7 @@ int glassBackCell(vec3 playerPos, vec3 face, int surfaceId) {
     int backId = fetchVoxelBlockId(back);
     return isGlassBlock(backId) ? backId : BLOCK_AIR;
 }
+#endif
 
 vec3 glassAbsorption(vec3 cellTint, float cosine, float ior, float thickness) {
     float cosInside = sqrt(1.0 - (1.0 - sqr(cosine)) / sqr(ior));

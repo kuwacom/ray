@@ -235,7 +235,7 @@ bool isGlassPaneBlock(int id) {
     return id == BLOCK_GLASS_PANE || uint(id - BLOCK_STAINED_GLASS_PANE) < 16u;
 }
 
-#if GLASS_MATERIAL > 0
+#if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
 bool isOpticalGlassBlock(int id) {
     return isGlassBlock(id) || isGlassPaneBlock(id) || id == BLOCK_ICE || id == BLOCK_SLIME || id == BLOCK_HONEY;
 }
