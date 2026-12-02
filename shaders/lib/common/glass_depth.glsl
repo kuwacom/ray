@@ -7,9 +7,7 @@
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/ids/material_ids.glsl"
 
-#if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
 bool isGlassMaterial(int mat) { return mat == MAT_GLASS || mat == MAT_STAINED_GLASS; }
-#endif
 
 #if GLASS_MATERIAL > 0
 bool glassUsesBackgroundDepth(float encoded) {

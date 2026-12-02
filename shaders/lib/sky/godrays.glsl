@@ -55,18 +55,21 @@ bool godraysLightUv(out vec2 lightUv, out float outside) {
 /*
  * 光を出す空の割合 (マスク)
  * 手を含まない不透明の深度 (depthtex2) の 2x2 のうち空の割合に、雲の透過率と光源からの角度の重みを掛ける。
- * 半透明 (ガラス・水) は遮蔽にしない (窓越しの光芒を残す)。
+ * 窓越しの空には半透明の合成と同じガラスの透過率を掛ける。水などは遮蔽にしない
  * 画面の外は 0 (端の画素を外へ延ばすと、画面の外の山に隠れた太陽の光が漏れる)
  */
-float evalGodraysSource(vec2 uv, vec3 lightView) {
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
+vec3 evalGodraysSource(vec2 uv, vec3 lightView) {
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return vec3(0.0);
     vec4 d = textureGather(depthtex2, uv, 0);
     float sky = dot(vec4(greaterThanEqual(d, vec4(1.0))), vec4(0.25));
-    if (sky <= 0.0) return 0.0;
+    if (sky <= 0.0) return vec3(0.0);
     // 深度 1 の逆投影は無限遠で NaN になりうるので、同じ向きになる中間の深度で求める
     vec3 v = normalize(screenToView(vec3(uv, 0.5)));
     float w = exp((dot(v, lightView) - 1.0) / (1.0 - cos(GODRAYS_SOURCE_ANGLE)));
-    return sky * w * getCloudLayer(ivec2(uv * viewSize())).a;
+    ivec2 texel = ivec2(uv * viewSize());
+    vec4 layer = texelFetch(TEX_TRANSLUCENT_TRANSMISSION, texel, 0);
+    vec3 transmission = layer.a < 0.0 ? layer.rgb : vec3(1.0);
+    return sky * w * getCloudLayer(texel).a * transmission;
 }
 
 /*
@@ -81,9 +84,9 @@ vec2 godraysTexUv(vec2 uv) {
 }
 
 // 低解像度の前のパスの結果 (双一次)。画面の外は 0
-float fetchGodrays(vec2 uv) {
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
-    return textureLod(TEX_GODRAYS, godraysTexUv(uv), 0.0).r;
+vec3 fetchGodrays(vec2 uv) {
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
+    return textureLod(TEX_GODRAYS, godraysTexUv(uv), 0.0).rgb;
 }
 
 /*
@@ -111,7 +114,7 @@ vec3 evalGodraysRadiance(vec2 uv, bool isSky, float dist, float localExtinction)
     if (!godraysLightUv(lightUv, outside)) return vec3(0.0);
     float medium = mix(GODRAYS_CLEAR_SHARE, 1.0, saturate(localExtinction / GODRAYS_FOG_REF));
     float nearFade = isSky ? 1.0 : saturate(dist / GODRAYS_NEAR_FADE);
-    return textureLod(TEX_GODRAYS, godraysTexUv(uv), 0.0).r * frameData.shadowLightIrradiance.rgb
+    return textureLod(TEX_GODRAYS, godraysTexUv(uv), 0.0).rgb * frameData.shadowLightIrradiance.rgb
          * (GODRAYS_GAIN * GODRAYS_STRENGTH * medium * nearFade * evalGodraysScale(outside));
 }
 

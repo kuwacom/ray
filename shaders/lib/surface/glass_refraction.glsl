@@ -229,6 +229,8 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
         ray.direction = reflect(incident, outFace);
         ray.thickness += returnDistance;
         ray.internalReflection = (1.0 - f) * tint * tint;
+        // 氷の上面で折り返すと、水中フォグは手前だけでなく氷を戻った所から映る物までにも掛かる
+        if (id == BLOCK_ICE && fromWater && parallel) ray.waterLength = max(behindDistance - ray.thickness, 0.0);
     } else {
         ray.direction = outside;
         if (parallel && fromWater == toWater) {

@@ -17,6 +17,7 @@
 //@include "/lib/sky/fog.glsl"
 //@include "/lib/common/celestial_shape.glsl"
 //@include "/lib/common/gbuffer.glsl"
+//@include "/lib/common/glass_depth.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
@@ -66,8 +67,9 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
-#include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
+#include "/lib/common/glass_depth.glsl"
+#include "/lib/ids/block_ids.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/light/voxel_read.glsl"
@@ -169,28 +171,38 @@ uint farHiddenTap(uint index) {
 #endif
 
 #if defined LENS_FLARE && defined HAS_SKY
+shared ivec3 sharedFlareTint;
+
 /*
  * レンズフレアの光源 (昼は太陽, 夜は月) の見え具合 -> FrameData.postParams[2].x (平滑化済み), .y (今フレーム)
  * 256 スレッドがそれぞれ光源の形 (丸い円盤 / バニラの四角) の中の 1 点を調べ、見えている割合を集計する (木の葉越し・雲の縁の部分的な遮蔽も割合で効く)
- * - 地形・手: 深度が空 (1.0) でなければ遮蔽
+ * - 地形・手: 深度が空 (1.0) でなければ遮蔽。ガラスは奥の不透明な深度で判定し、円盤の色から透過で変わった色を求める
  * - 雲: その点の明るさと空の平均の比 (雲に隠れると円盤が空と同じ明るさに落ちる)
  * - 画面の外: 一番近い画面端の画素で判定し、外へ離れるほど弱める (画面のすぐ外の太陽からもフレアは出る)
  * 1 画素ごとに final で判定していたのをここへ移し、時間方向にも平滑化してちらつきを抑える
  * バニラの四角では、見えている点の格子位置のモーメントも同じ重みで集計する (FrameData.postParams[3])。final が見えている部分の
  * 中心と広がりを求め、フレアの光源の位置と大きさを遮られていない部分に合わせる
  */
-uint flareVisibilityTap(uint index) {
+uint flareVisibilityTap(uint index, out vec2 tint) {
+    tint = vec2(-1.0);
     vec2 clamped;
     float outside;
     if (!lightDiscTap(index, clamped, outside)) return 0u;
     if (outside >= LENS_VIS_OFFSCREEN) return 0u;
-    if (texelFetch(depthtex0, ivec2(clamped * viewSize()), 0).r < 1.0) return 0u;
+    ivec2 texel = ivec2(clamped * viewSize());
+    float depth = texelFetch(depthtex0, texel, 0).r;
+    bool glass = depth < 1.0;
+    if (glass) {
+        if (isHandDepth(depth) || texelFetch(depthtex1, texel, 0).r < 1.0) return 0u;
+        int mat = decodeId8(unpack2x8(texelFetch(colortex5, texel, 0).a).x);
+        if (!isGlassMaterial(mat)) return 0u;
+    }
     float vis = 1.0 - smoothstep(0.0, LENS_VIS_OFFSCREEN, outside);
     // カメラが雲の中なら光源は雲に隠れる (画面の外の光源は画素の明るさでは分からないので、雲の中の濃さで隠す。frameData.skyParams[4].a)
     vis *= 1.0 - frameData.skyParams[4].a;
 #if CLOUDS >= 2
     // 円盤の点ごとの雲の透過率を掛ける (明るさの比だけだと、雲の縁で光る薄い雲や縁に隠れかけた円盤で見えている割合より多く残る)
-    vis *= saturate(texelFetch(colortex11, ivec2(clamped * viewSize()), 0).a);
+    vis *= saturate(texelFetch(colortex11, texel, 0).a);
 #endif
 #ifdef HAS_SUN_SHADOWS
     // 画面の外の太陽は端の画素しか見えない (洞窟の口や尾根の上の空が写っていても太陽は隠れている) ので、目の位置の影マップの判定を使う
@@ -202,7 +214,12 @@ uint flareVisibilityTap(uint index) {
         if (skyLum > 1e-6 * PHYSICAL_DARKEST) {
             // 歪曲・魚眼を TAA で組み立てた時は colortex0 が出力の座標なので、光源の出力の位置で読む
             vec2 colorUv = LENS_WARP_TAA ? lensForwardUv(clamped) : clamped;
-            float l = luminance(sanitizeColor(hdrFromStore(textureLod(colortex0, colorUv, 0.0).rgb)));
+            vec3 color = sanitizeColor(hdrFromStore(textureLod(colortex0, colorUv, 0.0).rgb));
+            float l = luminance(color);
+            if (glass && l > 1e-6 * PHYSICAL_DARKEST) {
+                // 円盤の明るさは下の可視率が受け持つ。透過で変化した色度だけをフレアへ渡す
+                tint = color.rb / l;
+            }
 #if SUN_MOON_STYLE == 1
             // 従来の丸い月は夜の円盤を白飛びさせるため、フレアの見え具合は増幅前の明るさで比べる
             if (frameData.shadowLightIrradiance.a <= 0.5) l /= moonDiscBoost(getSunDir().y, MOON_DISK_NIGHT_GAIN);
@@ -744,6 +761,9 @@ void main() {
     if (index == 0u) {
         sharedVisible = 0u;
         sharedFarHidden = 0u;
+    #ifdef LENS_FLARE
+        sharedFlareTint = ivec3(0);
+    #endif
     #if defined LENS_FLARE && SUN_MOON_STYLE == 0
         sharedMoments[0] = 0u;
         sharedMoments[1] = 0u;
@@ -755,8 +775,15 @@ void main() {
     barrier();
 #ifdef HAS_SKY
     #ifdef LENS_FLARE
-    uint tapVisible = flareVisibilityTap(index);
+    vec2 tint;
+    uint tapVisible = flareVisibilityTap(index, tint);
     atomicAdd(sharedVisible, tapVisible);
+    if (tapVisible > 0u && tint.x >= 0.0) {
+        ivec2 weighted = ivec2(round(tint * float(tapVisible)));
+        atomicAdd(sharedFlareTint.x, weighted.x);
+        atomicAdd(sharedFlareTint.y, weighted.y);
+        atomicAdd(sharedFlareTint.z, int(tapVisible));
+    }
         #if SUN_MOON_STYLE == 0
     uvec2 tapCell = uvec2(index % LENS_VIS_SQUARE_GRID, index / LENS_VIS_SQUARE_GRID);
     atomicAdd(sharedMoments[0], tapVisible * tapCell.x);
@@ -991,6 +1018,13 @@ void main() {
     float visSpeed = visNow < visPrev ? LENS_VIS_HIDE_SPEED : LENS_VIS_SPEED;
     float visBlend = 1.0 - exp(-visSpeed * dt);
     frameData.postParams[2].xy = vec2(mix(visPrev, visNow, visBlend), visNow);
+    float glassWeight = float(sharedFlareTint.z);
+    vec3 glassColor = vec3(float(sharedFlareTint.x), 0.0, float(sharedFlareTint.y));
+    // 各点の色度は輝度 1 なので、重みの合計と赤・青から緑を戻せる
+    glassColor.g = max(glassWeight - luminance(glassColor), 0.0) / luminance(vec3(0.0, 1.0, 0.0));
+    vec4 tintNow = vec4(glassColor, glassWeight) * visScale;
+    vec4 tintPrev = initialized ? frameData.postParams[12] : tintNow;
+    frameData.postParams[12] = mix(tintPrev, tintNow, visBlend);
     #if SUN_MOON_STYLE == 0
     // 見えている部分の位置と広がり。見え具合と同じ重みと平滑で持つので、final が割れば同じ時刻の重心と分散になる
     vec4 momentsNow = vec4(sharedMoments[0], sharedMoments[1], sharedMoments[2], sharedMoments[3]) * visScale;

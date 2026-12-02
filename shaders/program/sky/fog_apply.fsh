@@ -272,7 +272,7 @@ void main() {
     vec3 glassFogTint = vec3(1.0);
     if (fogDepth != depth) {
         // 窓の奥で散乱した光もガラスを通る。VL の積分は合計だけを持つので前後を距離の比で割り振る
-        vec3 through = texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0).gba;
+        vec3 through = texelFetch(TEX_TRANSLUCENT_TRANSMISSION, texel, 0).rgb;
         glassFogTint = mix(through, vec3(1.0), saturate(surfaceDist / dist));
     }
     #ifdef VL
@@ -421,7 +421,8 @@ void main() {
         float depthOpaque = texelFetch(depthtex1, texel, 0).r;
         float opaqueDist = depthOpaque >= 1.0 ? BEACON_BEAM_FAR : length(screenToPlayer(vec3(texcoord, fixHandDepth(depthOpaque))));
         bool front = depth < depthOpaque;
-        float frontAlpha = front ? texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0).r : 0.0;
+        vec4 layer = front ? texelFetch(TEX_TRANSLUCENT_TRANSMISSION, texel, 0) : vec4(1.0);
+        vec3 frontTransmission = layer.a < 0.0 ? layer.rgb : vec3(layer.a);
         float waterDist = opaqueDist;
         if (isEyeInWater == 1 && front) {
             vec3 normal;
@@ -433,9 +434,9 @@ void main() {
         // 地形と同じくジッターの分ずれた視線で求め、TAA で画素より細かく均す
         vec3 beamDir = normalize(viewToPlayerDir(screenToView(vec3(removeTaaJitter(texcoord), 1.0))));
 #if GLASS_MATERIAL > 0
-        color += evalBeaconBeams(beamDir, opaqueDist, front ? surfaceDist : opaqueDist, frontAlpha, beamFogT, dist, waterDist, texel);
+        color += evalBeaconBeams(beamDir, opaqueDist, front ? surfaceDist : opaqueDist, frontTransmission, beamFogT, dist, waterDist, texel);
 #else
-        color += evalBeaconBeams(beamDir, opaqueDist, front ? dist : opaqueDist, frontAlpha, beamFogT, dist, waterDist, texel);
+        color += evalBeaconBeams(beamDir, opaqueDist, front ? dist : opaqueDist, frontTransmission, beamFogT, dist, waterDist, texel);
 #endif
     }
 

@@ -575,12 +575,16 @@ void main() {
             vec2 lightUv = viewToScreen(shadowLightPosition).xy;
             if (distort && flareOutput) lightUv = lensForwardUv(lightUv);
             vec3 lightColor = sanitizeColor(frameData.shadowLightIrradiance.rgb);
-            vec3 lightTint = lightColor / max(luminance(lightColor), 1e-6 * PHYSICAL_MOON);
+            float lightLum = luminance(lightColor);
+            vec3 lightTint = lightColor / max(lightLum, 1e-6 * PHYSICAL_MOON);
+            // ガラス越しの部分だけ、元の光源の色を HDR から集めた色度で置き換える
+            vec4 glassFlare = frameData.postParams[12];
+            vec3 filteredLight = lightColor * max(vis - glassFlare.a, 0.0) + lightLum * glassFlare.rgb;
             // 太陽が沈むと光源は月に切り替わる (薄明は照度が小さいので境目は目立たない)
             float day = smoothstep(-0.1, 0.1, getSunDir().y);
             float gain = mix(LENS_MOON_FLARE, 1.0, day);
             float starGain = mix(LENS_MOON_STARBURST, 1.0, day);
-            hdr += lensFlare(uvFlare, lightUv, lightTint, starGain, flareVisibleBox(vis)) * lightColor * (vis * gain * FLARE_GAIN);
+            hdr += lensFlare(uvFlare, lightUv, lightTint, starGain, flareVisibleBox(vis)) * filteredLight * (gain * FLARE_GAIN);
         }
     }
 #endif
