@@ -94,9 +94,13 @@ float glassSideDistance(ivec3 cell, ivec3 stepDir, float first, float stride, fl
     if (first >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + stepDir)))) return first;
     float second = first + stride;
     if (second >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + 2 * stepDir)))) return second;
+#if GLASS_REFRACTION == 2
     float third = second + stride;
     // 見えている面の列が続くなら、奥行きの範囲で切る。セルごとの仮の側面で像がずれるのを防ぐ
     return third >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + 3 * stepDir))) ? third : limit;
+#else
+    return limit;
+#endif
 }
 
 GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 face, int id, float behindDistance) {
@@ -137,11 +141,22 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
     float farAxialDepth = axialDepth;
     int second = id;
     int third = id;
+#if GLASS_REFRACTION == 1
+    uint backData;
+    bool straightThroughCell = false;
+#endif
     if (!pane) {
         ivec3 axis = ivec3(face);
         ivec3 back = cell - axis;
+#if GLASS_REFRACTION == 1
+        backData = glassVoxel(back);
+        second = unpackVoxelBlockId(backData);
+        third = second == BLOCK_AIR || glassPathCube(second)
+            ? unpackVoxelBlockId(glassVoxel(back - axis)) : BLOCK_AIR;
+#else
         second = unpackVoxelBlockId(glassVoxel(back));
         third = unpackVoxelBlockId(glassVoxel(back - axis));
+#endif
         vec3 tangentA = abs(face.y) > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
         vec3 tangentB = vec3(1.0) - abs(face) - tangentA;
         if (second == BLOCK_AIR && third == id) {
@@ -155,11 +170,19 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
         if (glassPathCube(second)) axialDepth = glassPathCube(third) ? 3.0 : 2.0;
         farAxialDepth = axialDepth;
 
+#if GLASS_REFRACTION == 1
+        // 同じ列の隣のセルに出る 1 ブロックの板は、横の面との交差がない。裏の媒質もそのまま使える
+        float backDistance = axialDepth / axialCos;
+        straightThroughCell = axialDepth == 1.0 && ivec3(floor(pos + inside * backDistance - face * GLASS_FACE_INSET)) == back;
+        if (!straightThroughCell) {
+#endif
         vec3 stepDir = glassRayStep(inside);
         vec3 invAbs = 1.0 / max(abs(inside), vec3(EPS));
         vec3 planes = glassBoxPlanes(pos, cell, stepDir, stepDir * invAbs);
         // 並んだガラスではセルの境界を飛ばし、塊の外側の側面か裏の平面のうち手前を選ぶ
+#if GLASS_REFRACTION == 2
         float backDistance = axialDepth / axialCos;
+#endif
         vec3 faceA = stepDir * tangentA;
         vec3 faceB = stepDir * tangentB;
         float sideA = glassSideDistance(cell, ivec3(faceA), dot(planes, tangentA), dot(invAbs, tangentA), backDistance);
@@ -168,6 +191,9 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
             axialDepth = min(sideA, sideB) * axialCos;
             outFace = sideA <= sideB ? faceA : faceB;
         }
+#if GLASS_REFRACTION == 1
+        }
+#endif
     }
     ray.thickness = axialDepth / axialCos;
     ray.offset = inside * ray.thickness;
@@ -182,7 +208,11 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
 #endif
     vec3 exitPos = pos + ray.offset;
     cell = ivec3(floor(exitPos + outFace * GLASS_FACE_INSET));
+#if GLASS_REFRACTION == 1
+    uint next = straightThroughCell ? backData : glassVoxel(cell);
+#else
     uint next = glassVoxel(cell);
+#endif
     bool markedWater = glassVoxelWater(next);
     // 面のない水を補うのは、カメラが水中か、ガラスの下に水が隠れる下向きの出口だけ
     bool toWater = markedWater || ((below || outFace.y < 0.0) && unpackVoxelBlockId(next) == BLOCK_AIR
