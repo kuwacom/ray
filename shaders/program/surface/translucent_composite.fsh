@@ -280,12 +280,15 @@ void main() {
     float backgroundDepth = d1;
 #if GLASS_REFRACTION > 0
     bool traceGlass = hasSurface && glass;
-    GlassRefraction glassRay;
-    float projectedInternal = 0.0;
+    float glassEta, glassFresnel;
+    vec3 glassTransmission, glassReflection, glassScreenReflection;
+    float glassWaterPath = 0.0;
+    float glassWaterMu = 0.0;
     if (traceGlass) {
         vec3 face = backFace ? -faceRef : faceRef;
         float behindDist = d1 < 1.0 ? length(screenToPlayer(vec3(texcoord, d1))) - dist : WATER_SKY_PATH;
-        glassRay = glassRefraction(surfPlayer, -V, N, face, surfaceId, behindDist);
+        GlassRefraction glassRay = glassRefraction(surfPlayer, -V, N, face, surfaceId, behindDist);
+        float projectedInternal = 0.0;
         bool tir = maxOf(glassRay.internalReflection) > 0.0;
         if ((tir || maxOf(glassRay.transmission) > 0.0) && (d1 < 1.0 || tir || glassRay.direction != -V)) {
             vec3 direction = playerToViewDir(glassRay.direction);
@@ -329,6 +332,20 @@ void main() {
                 }
             }
         }
+        // 光源の処理まで出射位置や方向を保持しないよう、奥の深度で水の区間をここで確定する
+        glassWaterPath = glassRay.waterLength;
+        if (glassWaterPath > 0.0) {
+            if (backgroundDepth < 1.0) {
+                vec3 point = screenToPlayer(vec3(refrUv, backgroundDepth)) - surfPlayer - glassRay.offset;
+                glassWaterPath = min(glassWaterPath, max(dot(point, glassRay.direction), 0.0));
+            }
+            glassWaterMu = saturate(-glassRay.direction.y);
+        }
+        glassEta = glassRay.eta;
+        glassFresnel = glassRay.fresnel;
+        glassTransmission = glassRay.transmission;
+        glassReflection = glassRay.reflection + glassRay.internalReflection * (1.0 - projectedInternal);
+        glassScreenReflection = glassRay.internalReflection * (projectedInternal * (1.0 - translucent.a));
     }
 #endif
     // 不透明面とガラスの奥は同じ関数で鏡面を引く。呼び出しごとに展開されるため分岐の前で 1 回だけ呼ぶ (水は使わない)
@@ -367,7 +384,7 @@ void main() {
     bool side = water && abs(N.y) < 0.5;
     bool waterLighting = water && !below;
 #if GLASS_REFRACTION > 0
-    bool waterThroughGlass = traceGlass && glassRay.waterLength > 0.0;
+    bool waterThroughGlass = glassWaterPath > 0.0;
     waterLighting = waterLighting || (waterThroughGlass && !below);
 #endif
     vec3 color;
@@ -449,8 +466,8 @@ void main() {
 #endif
 #if GLASS_REFRACTION > 0
         if (traceGlass) {
-            eta = glassRay.eta;
-            F = glassRay.fresnel;
+            eta = glassEta;
+            F = glassFresnel;
         } else
 #endif
         F = fresnelDielectric(NoV, eta);
@@ -502,15 +519,12 @@ void main() {
 #endif
 #if GLASS_REFRACTION > 0
         if (traceGlass) {
-            if (refrUv != texcoord && (waterThroughGlass || cloudLayerBehind || cloudFogBehind)) {
+            if (refrUv != texcoord && (cloudLayerBehind || cloudFogBehind)) {
                 behindPlayer = screenToPlayer(vec3(refrUv, backgroundDepth));
-                if (cloudLayerBehind || cloudFogBehind) backgroundDir = normalize(behindPlayer);
+                backgroundDir = normalize(behindPlayer);
             }
-            pathLen = glassRay.waterLength;
-            if (waterThroughGlass) {
-                if (backgroundDepth < 1.0) pathLen = min(pathLen, max(dot(behindPlayer - surfPlayer - glassRay.offset, glassRay.direction), 0.0));
-                muView = saturate(-glassRay.direction.y);
-            }
+            pathLen = glassWaterPath;
+            muView = glassWaterMu;
         }
 #endif
 #if CLOUDS >= 2 && defined HAS_SKY
@@ -695,8 +709,8 @@ void main() {
         bool legacyTint = true;
 #if GLASS_REFRACTION > 0
         if (traceGlass) {
-            transmit *= glassRay.transmission;
-            reflectionWeight = glassRay.reflection + glassRay.internalReflection * (1.0 - projectedInternal);
+            transmit *= glassTransmission;
+            reflectionWeight = glassReflection;
             specF0 = glassOpticalF0(eta);
     #if GLASS_MATERIAL > 0
             outTranslucentAlpha.gba = transmit;
@@ -724,7 +738,7 @@ void main() {
             transmit *= mix(vec3(1.0), tint.rgb, tint.a * GLASS_TINT_STRENGTH);
         }
 #if GLASS_REFRACTION > 0
-        if (projectedInternal > 0.0) transmit += glassRay.internalReflection * (projectedInternal * (1.0 - translucent.a));
+        if (traceGlass) transmit += glassScreenReflection;
 #endif
         vec3 refl = surfaceEnv;
 #if RAY_BLOCK_REFLECTIONS > 0
