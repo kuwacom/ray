@@ -168,6 +168,8 @@
 #endif
 #ifdef WATER_PARALLAX
 #endif
+#ifdef WATER_REFRACTION_ENTITIES
+#endif
 #ifdef WATER_CAUSTICS
 #endif
 #ifdef WATER_CHROMATIC_ABERRATION

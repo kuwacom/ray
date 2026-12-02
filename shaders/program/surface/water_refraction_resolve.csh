@@ -264,12 +264,17 @@ void main() {
     vec4 translucent = imageLoad(STORE_TRANSLUCENT, texel);
     float layerPath = selfT >= 0.0 ? selfT : pathLen;
     vec4 layer;
-    vec4 resolved = resolveOffscreenGlass(glassSpan, surfPlayer, refrDir, lm.y, behind, layerPath, behindExcess, layer)
+    bool glassResolved = resolveOffscreenGlass(glassSpan, surfPlayer, refrDir, lm.y, behind, layerPath, behindExcess, layer);
+    vec4 resolved = glassResolved
         ? refractBehindLayer(translucent, texelFetch(TEX_WATER_BEHIND, texel, 0), layer)
         : resolveWaterBehindLayer(texel, uv, translucent, surfPlayer, surfView, behindDir,
             behindUv, behindW, d1, pathLen, floorDist, dither);
     imageStore(STORE_TRANSLUCENT, texel, resolved);
     if (selfT >= 0.0) behindExcess = 0.0;
+#ifdef RAY_WATER_ENTITY_REFRACTION
+    // ガラスを通った経路長と色はここで確定させ、後段は水だけの経路を補う
+    if (!glassResolved) layerPath = -layerPath;
+#endif
     imageStore(STORE_WATER_REFR, texel, vec4(hdrToStore(behind), layerPath));
     vec3 sunVis = imageLoad(STORE_WATER_SUNVIS, texel).rgb;
     imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, behindExcess));

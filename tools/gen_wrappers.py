@@ -98,6 +98,7 @@ BODIES: dict[str, str] = {
     "composite2_a.csh": "surface/water_barrier.csh",
     "composite2_b.csh": "surface/clear_glass_reflection.csh",
     "composite2_c.csh": "surface/water_refraction_resolve.csh",
+    "composite2_d.csh": "surface/water_entity_refraction.csh",
     "composite2.fsh": "surface/translucent_composite.fsh",
     # post
     "composite20.fsh": "post/taa.fsh",
@@ -198,7 +199,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     # 接尾辞付きの compute は途中が無効だと以降も読まれない。VL と独立な SSR は接尾辞なしに置く
     "composite1": fullscreen("fsh", "csh", "csh_a"),
     # composite2_a は composite1 の imageStore の後のバリアを Iris に出させる空の compute
-    "composite2": fullscreen("fsh", "csh_a", "csh_b", "csh_c"),
+    "composite2": fullscreen("fsh", "csh_a", "csh_b", "csh_c", "csh_d"),
     # 画面空間の光芒の 3 パス。ラッパーは #define 名前 しか書けないので、パスはマクロの有無で分ける
     "composite12": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_0",))},
     "composite13": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_1",))},
@@ -283,6 +284,7 @@ DISABLED: list[Disable] = [
     # Iris は欠けた接尾辞で読み込みを止めるので、方式 D が有効なら _b は空のパスを残す
     Disable(("composite2_b",), f"#if ({GLASS_REFLECTION_OFF}) && ({WATER_REFRACTION_D_OFF})"),
     Disable(("composite2_c",), f"#if {WATER_REFRACTION_D_OFF}"),
+    Disable(("composite2_d",), f"#if {WATER_REFRACTION_D_OFF} || !defined WATER_REFRACTION_ENTITIES || LIGHT_OCCLUSION_MODE != 1 || !defined LIGHT_ENTITY_OCCLUSION"),
     Disable(("composite20_a",), "#ifndef FIREWORK_GLOW"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),

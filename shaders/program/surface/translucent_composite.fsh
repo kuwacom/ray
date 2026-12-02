@@ -208,7 +208,12 @@ layout(location = 1) out vec4 outTranslucentTransmission;
 
 vec4 readWaterRefraction(ivec2 texel) {
 #if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+#ifdef RAY_WATER_ENTITY_REFRACTION
+    vec4 refr = hdrFromStore(texelFetch(TEX_WATER_REFR_SPLIT, texel, 0));
+    return vec4(refr.rgb, abs(refr.a));
+#else
     return hdrFromStore(texelFetch(TEX_WATER_REFR_SPLIT, texel, 0));
+#endif
 #else
     return hdrFromStore(texelFetch(TEX_WATER_REFR, texel, 0));
 #endif
