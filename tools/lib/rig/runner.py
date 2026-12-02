@@ -98,6 +98,8 @@ def check_command(rig: Rig, job: dict, source: Path) -> tuple[list[str], dict[st
     kind = spec["kind"]
     if kind == "custom":
         return spec["cmd"], env
+    if kind == "iris_print":
+        env["RAY_IRIS_PRINT_CACHE"] = str(rig.config.state / "cache")
     args = spec["args"].copy()
     if "ray" in spec:
         ray = out / "Ray.txt"

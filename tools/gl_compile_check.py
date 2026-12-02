@@ -14,7 +14,7 @@ glslangValidator は仕様の文法しか見ないので、ドライバ固有の
 使い方:
     uv run tools/gl_compile_check.py                    # 高速: 既定値 x world0 + 前回成功から変わったプログラムだけ
     uv run tools/gl_compile_check.py --full             # 既定値 x 3 ディメンション + 全プロファイル (world0)
-    uv run tools/gl_compile_check.py --no-cache         # キャッシュ (tools/.cache/gl_compile.json) を使わない
+    uv run tools/gl_compile_check.py --no-cache         # 検査結果のキャッシュを使わない (ドライバのキャッシュは別)
     uv run tools/gl_compile_check.py --profile MINIMAL  # 指定プロファイルのみ (DEFAULT で既定値)
     uv run tools/gl_compile_check.py --filter deferred  # プログラム名に文字列を含むものだけ
     uv run tools/gl_compile_check.py --gpu 1070         # 描画 GPU を選ぶ (ゲームを動かしていない GPU で回す)
@@ -50,6 +50,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Iterator
+from contextlib import closing, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1000,7 +1001,7 @@ def asm_stats(stages: list[StageSource], all_stages: bool = False, show_errors: 
 
     @param stages - プログラムのステージ
     @param all_stages - 頂点・ジオメトリも数える (既定はフラグメントとコンピュート)
-    @param show_errors - 最初のリンクに失敗したときはドライバの診断を出す (余裕の再リンクには出さない)
+    @param show_errors - リンクに失敗したときはドライバの診断を出す
     @returns 「ステージ lines=.. temps=.. ...」を `; ` でつないだ文字列。リンクに失敗したら None
     """
     p = start_link(stages, "error", start_compiles(stages), retrievable=True)
@@ -1038,7 +1039,7 @@ def iris_stages(stages: list[StageSource], printer: iris_print.IrisPrinter, glsl
     return [StageSource(s.path, s.stage, t, []) for s, t in zip(stages, printer.print_sources(pres))]
 
 
-def cliff_check(stages: list[StageSource], st: str, margin: int) -> tuple[str, str | None, bool]:
+def cliff_check(stages: list[StageSource], st: str, margin: int) -> tuple[str, str | None, bool, bool]:
     """
     ### cliff_check
     NVIDIA のコンパイラの最適化の打ち切りを見る。本文が限度を越えるとプログラム全体でループの回数の解析と
@@ -1047,31 +1048,33 @@ def cliff_check(stages: list[StageSource], st: str, margin: int) -> tuple[str, s
     @param stages - Iris の印字の後のステージ
     @param st - asm_stats の結果
     @param margin - 0 より大きければ、打ち切りの手前のプログラムに無害な式を 1, 2, 4.. 個 (margin まで) 足し、越える数を測る
-    @returns (表示に足す文字列, 打ち切り側なら警告の文, 測定した余裕が指定未満か)
+    @returns (表示に足す文字列, 打ち切り側なら警告の文, 測定した余裕が指定未満か, 測定に成功したか)
     """
     m = next((ASM_FIELD_RE.match(x) for x in st.split("; ") if ASM_FIELD_RE.match(x)), None)
     main_stage = next((s for s in stages if s.stage in ("frag", "comp")), None)
     if not m or main_stage is None:
-        return "", None, False
+        return "", None, False, True
     loops = iris_print.const_loops(main_stage.source)
     rep, rep_n = int(m.group(3)), int(m.group(4))
     # 打ち切り側では展開もされないので、ループは本文の定数のループ以上の数が残る (小さなプログラムで全部展開されて回数の分かる REP が無いのと分ける)
     if loops and rep >= loops and not rep_n:
         return f"cliff (定数のループ {loops}、REP.S {{n}} 0/{rep}、lmem {m.group(2)})", \
-            f"最適化の打ち切り側 (回数が定数のループ {loops} 個があるのに REP.S {{n}} が 0/{rep}、lmem {m.group(2)})", False
+            f"最適化の打ち切り側 (回数が定数のループ {loops} 個があるのに REP.S {{n}} が 0/{rep}、lmem {m.group(2)})", False, True
     if margin <= 0 or not rep_n:
-        return f"loops={loops}", None, False
+        return f"loops={loops}", None, False, True
     k = 1
     while True:
         padded = iris_print.pad_source(main_stage.source, main_stage.stage, k)
         if padded is None:
-            return f"loops={loops}", None, False
-        ps = asm_stats([StageSource(s.path, s.stage, padded, []) if s is main_stage else s for s in stages])
+            return f"余裕の測定用の main が見つからない (loops={loops})", None, False, False
+        ps = asm_stats([StageSource(s.path, s.stage, padded, []) if s is main_stage else s for s in stages], show_errors=True)
         pm = next((ASM_FIELD_RE.match(x) for x in (ps or "").split("; ") if ASM_FIELD_RE.match(x)), None)
-        if pm and int(pm.group(4)) == 0:
-            return f"余裕 <{k} (足すと lmem {m.group(2)} -> {pm.group(2)})", None, True
+        if pm is None:
+            return f"余裕の測定に失敗 (式 {k} 個)", None, False, False
+        if int(pm.group(4)) == 0:
+            return f"余裕 <{k} (足すと lmem {m.group(2)} -> {pm.group(2)})", None, True, True
         if k == margin:
-            return f"余裕 >={margin}", None, False
+            return f"余裕 >={margin}", None, False, True
         k = min(k * 2, margin)
 
 
@@ -1094,7 +1097,8 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
                   flt: str, sections: list[str], all_programs: bool, reps: int = 1, asm: bool = False,
                   all_stages: bool = False, env: vs.Env | None = None,
                   printer: iris_print.IrisPrinter | None = None, glslang: str | None = None, margin: int = 0,
-                  affected: dict[tuple[str, str], set[str]] | None = None) -> int:
+                  affected: dict[tuple[str, str], set[str]] | None = None,
+                  persist: iris_print.CheckCache | None = None) -> int:
     """
     --time / --asm: 有効なプログラムのコールドのコンパイル時間とアセンブリの統計を表示する。同じ本文は 1 回の実行の中で 1 回だけ測る
     reps が 2 以上なら回ごとに nonce を変えて繰り返し、時間は中央値 (リンクは全回の値も表示)。0 ならアセンブリだけ
@@ -1104,11 +1108,18 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
     env = env or vs.ENVS[0]
     seen: dict[tuple[str, str], tuple[float, float, list[float], bool, str | None, str, str | None]] = {}
     total = 0.0
-    count = failed = 0
+    count = failed = cached = 0
     cliffs: list[str] = []
     margin_failures: list[str] = []
     tmpdir = Path(tempfile.mkdtemp(prefix="ray_glcheck_"))
     t_all = time.perf_counter()
+    if persist and printer and glslang:
+        # 印字済みの本文が同一なら、ローダーや設定が別でもドライバが調べる内容は同じ
+        check_code = hashlib.sha256(Path(__file__).read_bytes() + Path(iris_print.__file__).read_bytes()).hexdigest()
+        check_key = vs.SuccessCache.key(check_code, gl_string(GL.GL_VENDOR), gl_string(GL.GL_RENDERER),
+                                        gl_string(GL.GL_VERSION), str(all_stages), str(margin))
+        print_key = vs.SuccessCache.key(check_key, printer.digest, vs.tool_version(glslang),
+                                        vs.tool_version(str(printer.bin / ("java.exe" if os.name == "nt" else "java"))))
     if printer:
         # リンクの途中で未読の本体だけ新しい版になると、先に読んだ共有コードと食い違う
         suffixes = {".glsl", *vs.STAGE_OF_EXT}
@@ -1127,23 +1138,38 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
                 line = f"[{env.name}/{cfg_name}] {prog_key:36s} "
                 reused = key in seen
                 if not reused:
-                    if printer:
+                    raw_key = vs.SuccessCache.key(print_key, key[1]) if persist else ""
+                    hit = persist.get(raw_key) if persist else None
+                    if printer and hit is None:
                         printed = iris_stages(stages, printer, glslang or "", tmpdir)
                         if printed is None:
                             failed += 1
                             print(line + " FAIL (glslang -E)", flush=True)
                             continue
                         stages = printed
+                        if persist:
+                            printed_key = vs.SuccessCache.key(check_key, run_key(stages))
+                            hit = persist.get(printed_key)
+                            if hit is not None:
+                                persist.put([raw_key], hit)
                     comps, links, ok = [], [], True
                     for i in range(reps):
                         c, l, o = cold_build_time(stages, f"{nonce}{i}")
                         comps.append(c)
                         links.append(l)
                         ok &= o
-                    st = asm_stats(stages, all_stages, show_errors=True) if asm and ok else None
-                    ok &= not asm or st is not None
+                    if hit is not None:
+                        st, note, warn, margin_short = hit
+                        cached += 1
+                    else:
+                        st = asm_stats(stages, all_stages, show_errors=True) if asm and ok else None
+                        ok &= not asm or st is not None
+                        note, warn, margin_short, measured = (cliff_check(stages, st, margin) if printer and st
+                                                               else ("", None, False, True))
+                        ok &= measured
+                        if persist and ok and st and st != "no-asm":
+                            persist.put([raw_key, printed_key], (st, note, warn, margin_short))
                     comp, link = (statistics.median(comps), statistics.median(links)) if reps else (0.0, 0.0)
-                    note, warn, margin_short = cliff_check(stages, st, margin) if printer and st else ("", None, False)
                     if margin_short:
                         margin_failures.append(f"[{cfg_name}] {prog_key}: {note}")
                     seen[key] = comp, link, links, ok, st, note, warn
@@ -1179,7 +1205,9 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
         print(f"[warn] {c}")
     for m in margin_failures:
         print(f"[warn] {m}")
-    print(f"\n{count} programs, cold sum {total:.1f}s, wall {time.perf_counter() - t_all:.1f}s, {failed} failed"
+    print(f"\n{count} programs" + (f", cold sum {total:.1f}s" if reps or not printer else "")
+          + f", wall {time.perf_counter() - t_all:.1f}s, {failed} failed"
+          + (f", {cached} cached" if persist else "")
           + (f", {len(cliffs)} cliff, {len(margin_failures)} below margin" if printer else ""))
     return 1 if failed or (margin > 0 and (cliffs or margin_failures)) else 0
 
@@ -1207,7 +1235,7 @@ def main() -> int:
     ap.add_argument("-j", "--jobs", type=int, help=f"glslang -E とドライバのコンパイルの並列数 (既定: glslang は CPU 数、ドライバは {DRIVER_THREADS}。1 で逐次)")
     ap.add_argument("--full", action="store_true", help="既定値 x 3 ディメンション + 全プロファイル")
     ap.add_argument("--quick", action="store_true", help="既定値 x world0 のみ (既定の動作。互換のため残す)")
-    ap.add_argument("--no-cache", action="store_true", help="前回成功したものも含めて全部リンクし直す")
+    ap.add_argument("--no-cache", action="store_true", help="検査結果のキャッシュを使わずリンクし直す (ドライバのキャッシュは別)")
     ap.add_argument("--limits", action="store_true", help="上限値の一覧を表示")
     ap.add_argument("--report", action="store_true", help="プログラムごとの使用数を表示")
     ap.add_argument("--warnings", action="store_true", help="ドライバの警告も表示")
@@ -1284,9 +1312,11 @@ def main() -> int:
 
     if measuring:
         try:
-            return time_programs(configs, options, features, args.filter, sections, args.all_programs,
-                                 args.reps if args.time else 0, args.asm or args.iris_print, args.all_stages, env,
-                                 printer, glslang, args.margin, affected)
+            cache = closing(iris_print.CheckCache()) if printer and not args.time and not args.no_cache else nullcontext()
+            with cache as persist:
+                return time_programs(configs, options, features, args.filter, sections, args.all_programs,
+                                     args.reps if args.time else 0, args.asm or args.iris_print, args.all_stages, env,
+                                     printer, glslang, args.margin, affected, persist)
         finally:
             glfw.destroy_window(win)
             glfw.terminate()
