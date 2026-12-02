@@ -9,7 +9,7 @@
  * - 他の括弧の中は説明で、検査は読まない
  * - 値に別の TEX_* を書くと同じ中身の別名になり、区間の重なりを問わない
  * - colortex は deferred / composite の 1 つのパスで前の用途を読み次の用途を書いてよい (Iris は読む側と書く側を分ける)。
- *   その時は前の用途の最後と次の用途の最初に同じパスを書く (composite2 の TEX_WATER_REFR -> TEX_TRANSLUCENT_ALPHA)
+ *   その時は前の用途の最後と次の用途の最初に同じパスを書く (composite2 の TEX_WATER_REFR -> TEX_TRANSLUCENT_TRANSMISSION)
  */
 #ifndef BUFFERS_SLOTS_GLSL
 #define BUFFERS_SLOTS_GLSL
@@ -29,7 +29,7 @@
 #define TEX_GLASS_MIRROR  TEX_WATER_REFR // composite1 -> composite2 (水の屈折と排他、P 倍)
 #define TEX_BLOCKLIGHT_HIST colortex7 // deferred2 (永続) -> deferred30
 #define TEX_WATER_REFR_SPLIT TEX_BLOCKLIGHT_HIST // composite1 -> composite2 (方式 D。履歴を読み直さず、同じ番号の反対側に書く。composite2 の後に元へ戻す)
-#define TEX_TRANSLUCENT_ALPHA colortex14 // composite2 -> composite20_a (r = 半透明の不透明度、gba = ガラスの透過率。ビーコンの光線・火花・フォグが読む)
+#define TEX_TRANSLUCENT_TRANSMISSION colortex14 // composite2 -> composite20_a (rgb = 透過率、a = 通常の透過率。ガラスは a < 0。光芒・ビーコン・火花・フォグが読む)
 #define TEX_GI_AUX        colortex10  // deferred11 (永続) -> deferred10 (GI_EXTRA_RAYS、前フレームの値)
 #define TEX_SURFACE_MIRROR giRawSampler         // composite1 -> composite2 (水か不透明面の鏡面 SSR、P 倍。image は TEX_GI_RAW と共用)
 #define TEX_EARLY_MIRROR   blockLightAuxSampler // composite1 -> composite1 (compute から fragment へ。ガラスの鏡面 SSR と水面のビーコンの像、P 倍)

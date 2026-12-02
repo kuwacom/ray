@@ -44,7 +44,7 @@
 in vec2 texcoord;
 
 /* RENDERTARGETS: 4 */
-layout(location = 0) out float outRays;
+layout(location = 0) out vec3 outRays;
 
 #if defined GODRAYS_PASS_0
     const float GODRAYS_SPAN = 1.0 / float(GODRAYS_SAMPLES * GODRAYS_SAMPLES);
@@ -61,13 +61,13 @@ void main() {
     vec2 lightUv;
     float outside;
     // 画面全体で同じ条件 (分岐は揃う)
-    if (!godraysLightUv(lightUv, outside)) { outRays = 0.0; return; }
+    if (!godraysLightUv(lightUv, outside)) { outRays = vec3(0.0); return; }
     vec3 lightView = normalize(shadowLightPosition);
     float span = GODRAYS_LENGTH * GODRAYS_SPAN;
     vec2 delta = (lightUv - texcoord) * span;
     // パスごとにノイズのチャンネルを変え、TAA で平均する
     float jitter = blueNoise(ivec2(gl_FragCoord.xy), frameCounter)[GODRAYS_NOISE_CHANNEL];
-    float sum = 0.0;
+    vec3 sum = vec3(0.0);
     float weightSum = 0.0;
     for (int k = 0; k < GODRAYS_SAMPLES; k++) {
         float t = (float(k) + jitter) / float(GODRAYS_SAMPLES);

@@ -117,32 +117,13 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
 #ifdef FIREWORK_GLOW
-vec3 sparkSurfaceTransmission(ivec2 texel, vec3 dir, float dist, float surfaceDist, int mat, vec3 normal, int tintIndex) {
-    if (mat == MAT_WATER) {
-        float eta = isEyeInWater == 1 ? 1.0 / WATER_IOR : WATER_IOR;
-        float F = fresnelDielectric(abs(dot(dir, normal)), eta);
-        // 屈折の奥の粒の位置は再探索しない。折り曲げない経路の水中区間だけ吸収させる
-        return (1.0 - F) * (isEyeInWater == 1 ? vec3(1.0) : exp(-waterExtinction() * (dist - surfaceDist)));
-    }
-#if GLASS_MATERIAL > 0
-    vec4 layer = texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0);
-    vec3 T = vec3(1.0 - layer.r);
-#else
-    vec3 T = vec3(1.0 - texelFetch(TEX_TRANSLUCENT_ALPHA, texel, 0).r);
-#endif
-    if (!isReflectiveTranslucent(mat)) return T;
-#if GLASS_MATERIAL > 0
-    if (tintIndex > 0 && isOpticalGlassBlock(BLOCK_WATER + tintIndex - 1)) {
-        // 合成側の透過率には、吸収・界面反射・枠の遮蔽がすでに含まれている
-        return layer.gba;
-    }
-#endif
-    float ior = mat == MAT_ICE ? ICE_IOR : GLASS_IOR;
-    if (tintIndex > 0) {
-        vec4 tint = getTint(tintIndex - 1);
-        T *= mix(vec3(1.0), tint.rgb, tint.a * GLASS_TINT_STRENGTH);
-    }
-    return T * (1.0 - fresnelDielectric(abs(dot(dir, normal)), ior));
+vec3 sparkSurfaceTransmission(ivec2 texel, vec3 dir, float dist, float surfaceDist, int mat, vec3 normal) {
+    // 合成側の透過率には、吸収・界面反射・枠の遮蔽がすでに含まれている
+    if (mat != MAT_WATER) return texelFetch(TEX_TRANSLUCENT_TRANSMISSION, texel, 0).rgb;
+    float eta = isEyeInWater == 1 ? 1.0 / WATER_IOR : WATER_IOR;
+    float F = fresnelDielectric(abs(dot(dir, normal)), eta);
+    // 屈折の奥の粒の位置は再探索しない。折り曲げない経路の水中区間だけ吸収させる
+    return (1.0 - F) * (isEyeInWater == 1 ? vec3(1.0) : exp(-waterExtinction() * (dist - surfaceDist)));
 }
 
 vec3 sparkFogTransmission(ivec2 texel, vec3 dir, float dist, float opaqueDist, float waterDist) {
@@ -191,9 +172,8 @@ void main() {
         vec2 lm;
         int mat;
         decodeTranslucentData(surfaceData, normal, lm, mat);
-        int tintIndex = translucentTintIndex(decodeId8(unpack2x8(surfaceData.a).y));
         float surfaceDist = length(screenToPlayer(vec3(uv, d0)));
-        T = sparkSurfaceTransmission(texel, dir, dist, surfaceDist, mat, normal, tintIndex);
+        T = sparkSurfaceTransmission(texel, dir, dist, surfaceDist, mat, normal);
         if (mat == MAT_WATER && isEyeInWater == 1) waterDist = surfaceDist;
     }
     float opaqueDist = d1 >= 1.0 ? CLOUD_RAY_FAR : length(screenToPlayer(vec3(uv, fixHandDepth(d1))));

@@ -25,8 +25,8 @@
 //@include "/lib/surface/material.glsl"
 #if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
     //@include "/lib/surface/glass_optics.glsl"
-    //@include "/lib/common/glass_depth.glsl"
 #endif
+//@include "/lib/common/glass_depth.glsl"
 #if GLASS_REFRACTION > 0
     //@include "/lib/surface/glass_refraction.glsl"
     //@include "/lib/sky/underwater_fog.glsl"
@@ -108,8 +108,8 @@
     #include "/lib/light/voxel_color.glsl"
     #include "/lib/light/voxel.glsl"
     #include "/lib/surface/glass_optics.glsl"
-    #include "/lib/common/glass_depth.glsl"
 #endif
+#include "/lib/common/glass_depth.glsl"
 #if GLASS_REFRACTION > 0
     #include "/lib/ids/entity_ids.glsl"
     #include "/lib/ids/reflector_ids.glsl"
@@ -202,8 +202,8 @@
 /* RENDERTARGETS: 0,14 */
 in vec2 texcoord;
 layout(location = 0) out vec4 outColor;
-// r = 半透明の不透明度 (ビーコン)、gba = ガラスの透過率 (奥のフォグの内散乱)。colortex4 は composite2 の後に光芒が使う
-layout(location = 1) out vec4 outTranslucentAlpha;
+// rgb = 奥に掛けた透過率、a = 通常の透過率。ガラスは a < 0 で光芒とビーコンに知らせる
+layout(location = 1) out vec4 outTranslucentTransmission;
 
 vec4 readWaterRefraction(ivec2 texel) {
 #if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
@@ -225,7 +225,7 @@ void main() {
     vec4 sceneIn = hdrFromStore(texelFetch(colortex0, texel, 0));
     vec3 scene = sceneIn.rgb;
     vec4 translucent = texelFetch(TEX_TRANSLUCENT, texel, 0);
-    outTranslucentAlpha = vec4(translucent.a, 0.0, 0.0, 0.0);
+    outTranslucentTransmission = vec4(1.0 - translucent.a);
     float d0 = texelFetch(depthtex0, texel, 0).r;
     float d1 = texelFetch(depthtex1, texel, 0).r;
     vec4 data;
@@ -713,7 +713,6 @@ void main() {
             reflectionWeight = glassReflection;
             specF0 = glassOpticalF0(eta);
     #if GLASS_MATERIAL > 0
-            outTranslucentAlpha.gba = transmit;
             legacyTint = false;
     #endif
         } else
@@ -727,7 +726,6 @@ void main() {
             vec3 slabTransmission;
             glassSlabFresnel(F, glassAbsorption(ti, NoV, eta, glassThickness(surfaceId, faceRef.y)), reflectionWeight, slabTransmission);
             transmit *= slabTransmission;
-            outTranslucentAlpha.gba = transmit;
             specF0 = glassOpticalF0(eta);
             legacyTint = false;
         } else
@@ -737,7 +735,10 @@ void main() {
             vec4 tint = getTint(tintIndex - 1);
             transmit *= mix(vec3(1.0), tint.rgb, tint.a * GLASS_TINT_STRENGTH);
         }
+        outTranslucentTransmission.rgb = transmit;
+        if (isGlassMaterial(matT)) outTranslucentTransmission.a = -1.0;
 #if GLASS_REFRACTION > 0
+        // 内部全反射の像はレンズへ直進した光に含めない
         if (traceGlass) transmit += glassScreenReflection;
 #endif
         vec3 refl = surfaceEnv;

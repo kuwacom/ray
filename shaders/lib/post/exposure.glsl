@@ -14,6 +14,7 @@
  * FrameData.postParams[8]: カメラの自動露出 (P・A・S) が決めた値 (composite25 が書く)。x = SS (秒), y = F 値, z = ISO, w = 限界の印 (CAMERA_LIMIT_*)
  * FrameData.postParams[9..10]: カメラの情報の文字 (lib/post/camera_info.glsl)
  * FrameData.postParams[11]: HDR のバッファの pre-exposure (begin が書く。lib/common/pre_exposure.glsl)。x = 今のフレーム, y = 前のフレーム, z = 1 枚ずつのシャッターの撮れた絵 (composite21_a が書く)
+ * FrameData.postParams[12]: rgb = ガラス越しの光源の色度の和, a = その部分の見え具合 (全体の見え具合と同じ重みと平滑)
  */
 #ifndef POST_EXPOSURE_GLSL
 #define POST_EXPOSURE_GLSL
