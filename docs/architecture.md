@@ -662,6 +662,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | SHADOW_SAMPLES | 12 | **4** | **4** | **8** | **8** | **8** | **8** | **8** | 12 | 12 | **24** | **24** | **24** | **32** | **32** |
 | SHADOW_COLORED | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | GLASS_MATERIAL | 2 | **0** | **0** | **0** | **0** | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| GLASS_DETAIL_QUALITY | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **1** | **1** | **1** |
 | GLASS_SMOOTH_FRAME | false | false | false | false | false | false | false | false | false | false | false | false | false | false | false |
 | GLASS_STAINED_DENSITY | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 |
 | GLASS_STAINED_COLOR_SOURCE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |

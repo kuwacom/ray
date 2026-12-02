@@ -34,7 +34,7 @@
     //@include "/lib/surface/glass_optics.glsl"
     //@include "/lib/surface/glass_tilt.glsl"
 #endif
-#if defined GBUF_WATER && GLASS_MATERIAL == 2
+#if defined GBUF_WATER && GLASS_MATERIAL == 2 && GLASS_DETAIL_QUALITY == 1
     //@include "/lib/sky/sh.glsl"
 #endif
 //@include "/lib/sky/sky.glsl"
@@ -117,7 +117,7 @@
     #include "/lib/light/glass_sprite.glsl"
     #include "/lib/surface/glass_tilt.glsl"
 #endif
-#if defined GBUF_WATER && GLASS_MATERIAL == 2
+#if defined GBUF_WATER && GLASS_MATERIAL == 2 && GLASS_DETAIL_QUALITY == 1
     #include "/lib/sky/sh.glsl"
 #endif
 #include "/lib/sky/sh.glsl"
@@ -456,6 +456,11 @@ void main() {
         // 1 画素が 1 テクセルに近いと鏡面も霜もちらつく。遠い面やかすめる面では表を読まず平らな面へ寄せる
         float footprint2 = max(dot(faceDx, faceDx), dot(faceDy, faceDy));
         float detail = 1.0 - smoothstep(sqr(0.35 * GLASS_SURFACE_EDGE), sqr(0.75 * GLASS_SURFACE_EDGE), footprint2);
+        #if GLASS_DETAIL_QUALITY == 0
+        // 広い窓や氷面では、遠くの凹凸のために画面全体の反射の向きを変えない
+        const vec2 closeDetail = vec2(4.0, 7.0);
+        detail *= 1.0 - smoothstep(sqr(closeDetail.x), sqr(closeDetail.y), dot(viewPos, viewPos));
+        #endif
         if (detail > 0.0) glassNormal = glassShadingNormal(blockId, playerPos, normalPlayer, detail, frosted);
     #else
         glassNormal = glassShadingNormal(blockId, playerPos, normalPlayer, 1.0, frosted);
@@ -519,10 +524,14 @@ void main() {
 #if defined GBUF_WATER && GLASS_MATERIAL == 2
     // 白い地の薄い散乱は、前方照明用の材質を組み立てずに書ける
     if (clearCore) {
-        vec3 ambient = frameData.skySH[0].rgb * (SH_Y0 * SH_COS_A0 * skylightCurve(lmcoord.y)) + minAmbientIrradiance();
         int flags = (getTintIndex(blockId) + 1) | STAINED_GLASS_DOF_BEHIND;
         gl_FragDepth = gl_FragCoord.z;
+    #if GLASS_DETAIL_QUALITY == 1
+        vec3 ambient = frameData.skySH[0].rgb * (SH_Y0 * SH_COS_A0 * skylightCurve(lmcoord.y)) + minAmbientIrradiance();
         outColor = vec4(ambient * RCP_PI, CLEAR_GLASS_SCATTER);
+    #else
+        outColor = vec4(0.0);
+    #endif
         outWaterBehind = outColor;
         outData = encodeTranslucentDataTint(glassNormal, lmcoord, MAT_GLASS, flags);
         return;

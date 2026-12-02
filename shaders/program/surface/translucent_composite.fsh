@@ -498,8 +498,16 @@ void main() {
             // 厚みのない近似ではガラスの平行な面の光は直進し、面の傾きの分だけずれる
             if (isGlassMaterial(matT)) bend -= dot(faceRef, V) < 0.0 ? -faceRef : faceRef;
     #endif
-            vec2 tuv = texcoord + playerToViewDir(bend).xy * THICK_TRANSLUCENT_REFRACTION;
-            if (validRefraction(tuv, d0)) refrUv = tuv;
+            vec2 offset = playerToViewDir(bend).xy * THICK_TRANSLUCENT_REFRACTION;
+    #if GLASS_MATERIAL == 2 && GLASS_DETAIL_QUALITY == 0
+            // ガラスのずれが画素より十分小さければ深度を引き直す価値がない。氷とゲルの元の屈折は残す
+            const float minGlassBendPx = 0.25;
+            vec2 pixelOffset = offset * vec2(viewWidth, viewHeight);
+            bool visibleBend = !isGlassMaterial(matT) || dot(pixelOffset, pixelOffset) >= sqr(minGlassBendPx);
+            if (visibleBend && validRefraction(texcoord + offset, d0)) refrUv = texcoord + offset;
+    #else
+            if (validRefraction(texcoord + offset, d0)) refrUv = texcoord + offset;
+    #endif
         }
 #endif
         vec4 behindRaw = hdrFromStore(texture(colortex0, refrUv));
