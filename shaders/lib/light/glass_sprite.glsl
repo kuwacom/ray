@@ -55,6 +55,11 @@ int glassSpriteIndex(int id) {
 #if GLASS_MATERIAL == 2
 const uint GLASS_SPRITE_FROST = 0x10u;
 const uint GLASS_SPRITE_SLOPE_MASK = 0xfff0ffe0u;
+const float GLASS_SPRITE_VOLUME_CONTRAST = 0.10;
+
+float glassSpriteBubble(uint word) {
+    return float((word & 0xfu) | ((word >> 12u) & 0xf0u)) * (1.0 / 255.0);
+}
 
 // 表の傾きはベイク時に正規化済み。面も光子も同じ語の傾きを読む
 vec2 glassSurfaceTilt(uint word) {

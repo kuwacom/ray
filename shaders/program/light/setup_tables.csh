@@ -23,6 +23,7 @@
 #if GLASS_MATERIAL > 0
     //@include "/lib/ids/id_decode.glsl"
     //@include "/lib/light/light_table.glsl"
+    //@include "/lib/surface/glass_optics.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -91,6 +92,11 @@
 #include "/lib/light/reflector_map_data.glsl"
 #include "/lib/ids/block_albedo.glsl"
 #if GLASS_MATERIAL > 0
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/gbuffer.glsl"
+    #include "/lib/surface/material.glsl"
+    #include "/lib/surface/brdf.glsl"
+    #include "/lib/surface/glass_optics.glsl"
 #endif
 // END GENERATED includes
 
@@ -107,8 +113,11 @@ vec4 opticalGlassStaticTint(int index) {
         tint.rgb = stainedGlassTransmittance(stainedGlassSettingSrgb(color));
     #endif
         tint.rgb = opticalGlassCellTint(tint, GLASS_STAINED_DENSITY);
-    } else if (isOpticalGlassBlock(id)) {
+    } else if (isGlassVolume(id)) {
         // 氷やゲルは素材の吸収色をそのまま使う。染料向けの彩度を重ねると夜のスライムが発光色に見えた
+        // 体積の散乱は前方のアルファに書くので、奥の色に掛ける表には吸収だけを入れる
+        tint.rgb = exp(-glassVolumeAbsorption(id));
+    } else if (isOpticalGlassBlock(id)) {
         tint.rgb *= 1.0 - tint.a;
     } else {
         // 水も表で散乱を引いておくと、透過色を読むレイごとに色変換を展開せずに済む
