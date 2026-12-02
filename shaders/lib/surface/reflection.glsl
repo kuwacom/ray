@@ -37,8 +37,14 @@ bool isReflectiveTranslucent(int mat) {
 }
 
 // 半透明の知覚的ラフネス (半透明は labPBR を読まないので材質ごとの固定値)
-float translucentRoughness(int mat) {
+float translucentRoughness(int mat, int flags) {
     if (mat == MAT_WATER) return 0.0;
+#if GLASS_MATERIAL == 2
+    const float frostedRoughness = 0.25;
+    const float gelRoughness = 0.05;
+    if ((flags & TRANSLUCENT_FROSTED) != 0) return frostedRoughness;
+    if (mat == MAT_SLIME_HONEY) return gelRoughness;
+#endif
     // 氷は PBR の質感を残して鏡にしない (0.02 の鏡面では氷の質感が失われた)
     if (mat == MAT_ICE) return 0.1;
     if (mat == MAT_SLIME_HONEY) return 0.35;
@@ -91,7 +97,8 @@ ReflectSurface getReflectSurface(ivec2 texel) {
         s.normal = nT;
         s.geoNormal = nT;
         // 防具は予備 8bit の滑らかさ (gbuffers_translucent.fsh)
-        s.perceptualRoughness = matT == MAT_METAL_ARMOR ? 1.0 - unpack2x8(dataT.a).y : translucentRoughness(matT);
+        float extra = unpack2x8(dataT.a).y;
+        s.perceptualRoughness = matT == MAT_METAL_ARMOR ? 1.0 - extra : translucentRoughness(matT, decodeId8(extra));
         s.skyLm = lmT.y;
     } else if (d1 < 1.0 && !isHandDepth(d1)) {
         GBufferData g = readGBuffer(texel);

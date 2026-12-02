@@ -99,8 +99,19 @@ vec4 encodeTranslucentData(vec3 normal, vec2 lightmap, int materialId) {
  */
 const float ARMOR_ENV_WEIGHT_SCALE = 1e-4;
 
-// 透過色の index は 0〜100 なので、予備 8bit の最上位で色付きガラスの透過部分を区別できる
+// 現在の透過色の index は 0〜46。予備 8bit の上位 2 bit はガラスの印に使う
 const int STAINED_GLASS_DOF_BEHIND = 0x80;
+const int TRANSLUCENT_FROSTED = 0x40;
+
+int translucentTintIndex(int flags) {
+#if GLASS_MATERIAL == 2
+    flags &= ~TRANSLUCENT_FROSTED;
+#endif
+#if defined DOF || GLASS_MATERIAL > 0
+    flags &= ~STAINED_GLASS_DOF_BEHIND;
+#endif
+    return flags;
+}
 
 #if GLASS_MATERIAL > 0
 bool translucentHasBackgroundDepth(uint data) {

@@ -228,7 +228,8 @@ void main() {
     vec3 normal;
     vec2 lm;
     int mat;
-    decodeTranslucentData(texelFetch(colortex5, texel, 0), normal, lm, mat);
+    vec4 data = texelFetch(colortex5, texel, 0);
+    decodeTranslucentData(data, normal, lm, mat);
     bool front = d0 < d1 && !isFrontHandDepth(d0, mat) && isReflectiveTranslucent(mat);
 #if REFLECTIONS > 0
     bool water = front && mat == MAT_WATER;
@@ -237,11 +238,16 @@ void main() {
 #endif
     if (water && !hasBeaconBeams()) return;
 #if RAY_BLOCK_REFLECTIONS > 0
+#if GLASS_MATERIAL == 2
+    int surfaceFlags = decodeId8(unpack2x8(data.a).y);
+#else
+    const int surfaceFlags = 0;
+#endif
 #if REFLECTIONS > 0
-    bool glass = front && !water && translucentRoughness(mat) < MIRROR_ROUGHNESS;
+    bool glass = front && !water && translucentRoughness(mat, surfaceFlags) < MIRROR_ROUGHNESS;
     bool opaque = !water && d1 < 1.0 && !isHandDepth(d1);
 #else
-    bool glass = front && mat != MAT_WATER && translucentRoughness(mat) < MIRROR_ROUGHNESS;
+    bool glass = front && mat != MAT_WATER && translucentRoughness(mat, surfaceFlags) < MIRROR_ROUGHNESS;
     bool opaque = !(front && mat == MAT_WATER) && d1 < 1.0 && !isHandDepth(d1);
 #endif
 #else

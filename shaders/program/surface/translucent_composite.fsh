@@ -202,10 +202,8 @@ void main() {
     vec2 lmT;
     int matT;
     decodeTranslucentData(data, nT, lmT, matT);
-    int tintIndex = int(round(unpack2x8(data.a).y * UNORM8_MAX));
-#if defined DOF || GLASS_MATERIAL > 0
-    tintIndex &= ~STAINED_GLASS_DOF_BEHIND;
-#endif
+    int surfaceFlags = decodeId8(unpack2x8(data.a).y);
+    int tintIndex = translucentTintIndex(surfaceFlags);
     float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
 
     bool hasSurface = d0 < d1 && !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
@@ -223,7 +221,7 @@ void main() {
         V = -surfPlayer / max(dist, 1e-4);
     }
     // 装備とガラスは同じ反射バッファを読む。背景と分ける前にまとめ、空の反射やバッファの補間を重複して展開しない
-    float roughness = armor ? 1.0 - unpack2x8(data.a).y : translucentRoughness(matT);
+    float roughness = armor ? 1.0 - unpack2x8(data.a).y : translucentRoughness(matT, surfaceFlags);
     vec3 surfaceEnv = vec3(0.0);
     if (armor || (hasSurface && matT != MAT_WATER)) {
         vec3 normal = dot(nT, V) < 0.0 ? -nT : nT;
@@ -490,9 +488,26 @@ void main() {
         float F = fresnelDielectric(NoV, ior);
         vec2 refrUv = texcoord;
 #if WATER_REFRACTION >= 1
-        if (matT == MAT_ICE || matT == MAT_SLIME_HONEY) {
-            vec2 tuv = texcoord + playerToViewDir(N).xy * THICK_TRANSLUCENT_REFRACTION;
-            if (validRefraction(tuv, d0)) refrUv = tuv;
+        if (matT == MAT_ICE || matT == MAT_SLIME_HONEY
+    #if GLASS_MATERIAL == 2 || (GLASS_MATERIAL > 0 && (GLASS_CAUSTIC_MODE >= 2 || REFLECTOR_GLASS_CAUSTIC_MODE >= 2))
+                || glass
+    #endif
+        ) {
+            vec3 bend = N;
+    #if GLASS_MATERIAL > 0
+            // 厚みのない近似ではガラスの平行な面の光は直進し、面の傾きの分だけずれる
+            if (isGlassMaterial(matT)) bend -= dot(faceRef, V) < 0.0 ? -faceRef : faceRef;
+    #endif
+            vec2 offset = playerToViewDir(bend).xy * THICK_TRANSLUCENT_REFRACTION;
+    #if GLASS_MATERIAL == 2 && GLASS_DETAIL_QUALITY == 0
+            // ガラスのずれが画素より十分小さければ深度を引き直す価値がない。氷とゲルの元の屈折は残す
+            const float minGlassBendPx = 0.25;
+            vec2 pixelOffset = offset * vec2(viewWidth, viewHeight);
+            bool visibleBend = !isGlassMaterial(matT) || dot(pixelOffset, pixelOffset) >= sqr(minGlassBendPx);
+            if (visibleBend && validRefraction(texcoord + offset, d0)) refrUv = texcoord + offset;
+    #else
+            if (validRefraction(texcoord + offset, d0)) refrUv = texcoord + offset;
+    #endif
         }
 #endif
         vec4 behindRaw = hdrFromStore(texture(colortex0, refrUv));

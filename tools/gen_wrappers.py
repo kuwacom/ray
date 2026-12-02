@@ -65,6 +65,7 @@ BODIES: dict[str, str] = {
     "prepare1.csh": "sky/sun_sky_light.csh",
     "prepare2.csh": "sky/cloud_weather.csh",
     "prepare3.csh": "surface/clear_glass_reset.csh",
+    "prepare4.csh": "light/glass_sprite_bake.csh",
     "deferred20.fsh": "sky/cloud_march.fsh",
     "deferred21.fsh": "sky/cloud_upscale.fsh",
     "composite_b.csh": "sky/reflector_fog.csh",
@@ -147,6 +148,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "prepare1": ["csh"],
     "prepare2": ["csh"],
     "prepare3": ["csh"],
+    "prepare4": ["csh"],
     # gbuffers
     "gbuffers_basic": shared("surface/gbuffers_solid", "GBUF_BASIC"),
     "gbuffers_line": shared("surface/gbuffers_solid", "GBUF_LINE"),
@@ -277,6 +279,7 @@ GLASS_REFLECTION_OFF = "BLOCK_REFLECTIONS < 2 && (BLOCK_REFLECTIONS >= 0 || REFL
 CELESTIAL_WORLDS = ("world0", "world1")
 DISABLED: list[Disable] = [
     Disable(("prepare3",), f"#if {GLASS_REFLECTION_OFF}"),
+    Disable(("prepare4",), "#if GLASS_MATERIAL != 2"),
     # Iris は欠けた接尾辞で読み込みを止めるので、方式 D が有効なら _b は空のパスを残す
     Disable(("composite2_b",), f"#if ({GLASS_REFLECTION_OFF}) && ({WATER_REFRACTION_D_OFF})"),
     Disable(("composite2_c",), f"#if {WATER_REFRACTION_D_OFF}"),

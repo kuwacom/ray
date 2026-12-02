@@ -148,6 +148,20 @@ SurfaceParams surfaceParamsDefault() {
     return p;
 }
 
+#if GLASS_MATERIAL == 2
+// 反射体 ID (tools/id_tables.py)。半透明の BLOCK_ICE とは分け、不透明のままにする
+const int PACKED_ICE_REFLECTOR_ID = 37;
+const int BLUE_ICE_REFLECTOR_ID = 38;
+
+void estimateOpaqueIce(int id, inout SurfaceParams p) {
+    bool blue = id == BLUE_ICE_REFLECTOR_ID;
+    if (id != PACKED_ICE_REFLECTOR_ID && !blue) return;
+    p.smoothness = blue ? 0.92 : 0.85;
+    p.f0 = 0.018;
+    p.sss = blue ? 0.6 : 0.5;
+}
+#endif
+
 /*
  * labPBR v1.3 の _s (specular) と _n (normal) のアルファ以外を読む
  * _s.b は 0-64 が porosity, 65-255 が SSS。_s.a は 0-254 が発光 (255 は「指定なし」)
