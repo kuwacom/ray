@@ -57,9 +57,9 @@ float glassVolumeSunVisibility(vec3 center, vec3 sunDir) {
 
 vec4 shadeGlassVolume(int id, vec3 position, vec3 voxel, vec3 face, vec3 normal, vec3 viewDir, vec2 lightmap, float footprint2, bool fromWater) {
     float ior = glassOpticalIor(id);
+    // 水と氷の屈折率は近い。水中は幾何の面に合わせ、法線の細部が臨界角をまたいで厚みが跳ぶのを防ぐ
+    if (fromWater) normal = face;
     vec3 ray = refract(-viewDir, normal, (fromWater ? WATER_IOR : 1.0) / ior);
-    // テクセルの法線で曲げても幾何の面から外へ出さない
-    if (dot(ray, face) > 0.0) ray = refract(-viewDir, face, (fromWater ? WATER_IOR : 1.0) / ior);
     if (dot(ray, ray) == 0.0) return vec4(0.0);
     ivec3 cell = ivec3(floor(voxel - face * GLASS_FACE_INSET));
     vec3 local = saturate(voxel - vec3(cell));
@@ -86,6 +86,8 @@ vec4 shadeGlassVolume(int id, vec3 position, vec3 voxel, vec3 face, vec3 normal,
     vec3 sigmaA = glassVolumeAbsorption(id);
     float baseScatter = id == BLOCK_ICE ? 0.045 : 0.075;
     float viewT = 1.0;
+    vec3 viewAbsorption = exp(-sigmaA * (0.5 * layerSize));
+    vec3 absorptionStep = viewAbsorption * viewAbsorption;
     vec3 radiance = vec3(0.0);
 #if GLASS_MATERIAL == 2
     const float bubbleTexel = 1.0 / float(GLASS_SPRITE_SIDE);
@@ -113,12 +115,12 @@ vec4 shadeGlassVolume(int id, vec3 position, vec3 voxel, vec3 face, vec3 normal,
         float stepT = exp(-sigmaS * layerSize);
         float weight = viewT * (1.0 - stepT);
         float sunPath = min((sunCos >= 0.0 ? distance : path - distance) * sunPathScale, GLASS_VOLUME_MAX_PATH);
-        vec3 viewAbsorption = exp(-sigmaA * distance);
         vec3 sunExtinction = exp(-(sigmaA + sigmaS) * sunPath);
         // 等方光は、散乱アルベドに応じて中で回り込む分を少し残す
         vec3 ambientTint = mix(viewAbsorption, sigmaS / (sigmaS + sigmaA), 1.0 - viewT * stepT);
         radiance += weight * (ambient * ambientTint + direct * viewAbsorption * sunExtinction);
         viewT *= stepT;
+        viewAbsorption *= absorptionStep;
     }
     // colortex4 と 14 は既定のブレンドで乗算される。背景の吸収は合成パスが 1 度だけ掛ける
     float opacity = 1.0 - viewT;

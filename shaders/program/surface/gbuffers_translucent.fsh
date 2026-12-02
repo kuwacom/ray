@@ -573,7 +573,8 @@ void main() {
     #endif
             gl_FragDepth = gl_FragCoord.z;
             outWaterBehind = outColor;
-            outData = encodeTranslucentDataTint(normal, lmcoord, blockIdToMaterial(blockId), flags);
+            int volumeMaterial = blockId == BLOCK_ICE ? MAT_ICE : MAT_SLIME_HONEY;
+            outData = encodeTranslucentDataTint(normal, lmcoord, volumeMaterial, flags);
             return;
         }
         // 芯の模様は外殻の内側にあるので、元のテクスチャで照らす
