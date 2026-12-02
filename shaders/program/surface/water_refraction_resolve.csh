@@ -4,6 +4,7 @@
 #define IMG_BLOCKLIGHT_RAW
 #define WATER_VOXEL_FACE_READ
 #define WATER_REFRACTION_RESOLVE
+#define TRACE_WATER_PLANT_FACE
 #define TRACE_SHAPE_ANY_HIT
 #define OFFSCREEN_GI_READ
 #define WATER_CAUSTICS_SECONDARY
@@ -18,6 +19,7 @@
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/water.glsl"
 //@include "/lib/surface/composite_specular.glsl"
+//@include "/lib/surface/water_plant_face.glsl"
 //@include "/lib/surface/water_refraction_trace.glsl"
 //@include "/lib/surface/water_shading.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -117,6 +119,7 @@
 #include "/lib/sky/fog_styles.glsl"
 #include "/lib/sky/fog.glsl"
 #include "/lib/surface/composite_specular.glsl"
+#include "/lib/surface/water_plant_face.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/common/specular_sparkle.glsl"
 #include "/lib/surface/material_emission.glsl"

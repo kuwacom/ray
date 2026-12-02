@@ -512,10 +512,18 @@ vec3 voxelRayCellVisibility(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, i
 }
 #endif
 
+#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+// 屈折のパスだけが SSBO の植物面とアトラスを読む
+bool hasWaterPlantFace(int id);
+bool traceWaterPlantFace(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, float t0, float t1,
+                         out float hitT, out vec3 hitNormal, inout uint faceColorSky);
+#endif
+
 /*
  * 視線方向のレイが最初に当たる固体ボクセル (反射・GI 用, surface モジュールが使う)
  * 戻り値: true なら hitVoxel に交点 (voxel 空間), hitNormal に面法線, hitBlockId にブロック ID
  * 開始セルは形のあるブロックの時だけ判定する。半透明・植物・光を遮らない光源 (たいまつ等) は素通りする。葉は当たる
+ * 画面外の屈折は開始セルも含めて、専用の記録がある植物にだけアルファで当たる
  * 部分形状は常に AABB で判定する (反射に形が映るため)。通常の当たり探しではエンティティは対象外。
  * コースティクスの出射だけ透過率とエンティティも同じ DDA で見て、着地までの区間を二度辿らない
  */
@@ -525,15 +533,28 @@ bool traceVoxelRayWithVisibility(vec3 originVoxel, vec3 dir, float maxDist, uint
 #elif defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
 bool traceReflectionVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool emissive, out uint hitPart, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     hitPart = REFLECT_LIGHT_NONE;
+#elif RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+bool traceWaterVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool cutout, out vec3 hitVoxel, out vec3 hitNormal,
+                         out int hitBlockId, out ivec3 hitCell, out uint plantFaceColorSky) {
+    plantFaceColorSky = 0u;
 #else
 bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
 #endif
     hitVoxel = originVoxel;
     hitNormal = vec3(0.0, 1.0, 0.0);
     hitBlockId = 0;
+#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+    // 屈折 resolve の向きは refract の単位ベクトル。共通のレイの呼び出しだけ正規化する
+    if (!cutout) {
+        float dl = length(dir);
+        if (dl < 1e-6) return false;
+        dir /= dl;
+    }
+#else
     float dl = length(dir);
     if (dl < 1e-6) return false;
     dir /= dl;
+#endif
 
     ivec3 cell = ivec3(floor(originVoxel));
     ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
@@ -543,7 +564,9 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
     vec3 tMax = mix(fr, 1.0 - fr, vec3(greaterThan(stepDir, ivec3(0)))) * tDelta;
     int maxSteps = min(int(maxDist * TRACE_STEPS_PER_BLOCK) + 2, TRACE_STEPS_CAP);
 
-#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
+#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+    int firstStep = cutout || isInVoxelVolume(cell) ? -1 : 0;
+#elif defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
     // 発光体が窓に接している時は、窓から押し出したセル自身にも小さな形があり得る
     // 始点も同じループで判定して、2 種類の形状の交差処理を重複して展開しない
     int firstStep = isInVoxelVolume(cell) ? -1 : 0;
@@ -577,7 +600,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #endif
 
     for (int i = firstStep; i < maxSteps; i++) {
-#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
+#if (defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)) || (RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE)
         bool initial = i < 0;
 #else
         const bool initial = false;
@@ -596,12 +619,21 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         int id = fetchVoxelBlockId(cell);
 #if defined TRACE_VOXEL_RAY_VISIBILITY && !defined TRACE_GI_GLASS
         if (id == BLOCK_AIR && flags == 0u) continue;
+#elif RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+        // 水入りの形は個別の ID を保つので、水そのものは形の分岐に入れる必要がない
+        if (id == BLOCK_AIR || id == BLOCK_WATER) continue;
 #else
         if (id == BLOCK_AIR) continue;
 #endif
         bool solid = false;
         float tHit = tEnter;
         vec3 n = -vec3(stepDir) * axis;
+#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+        if (cutout && hasWaterPlantFace(id)) {
+            solid = traceWaterPlantFace(cell, id, originVoxel - vec3(cell), dir, rdInv, tEnter,
+                min(minOf(tMax), maxDist), tHit, n, plantFaceColorSky);
+        } else
+#endif
         if (isShapeBlock(id)) {
             vec3 sn;
             float tLeave = minOf(tMax);
@@ -647,6 +679,9 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
             hitVoxel = originVoxel + dir * tHit;
             hitNormal = n;
             hitBlockId = id;
+#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+            hitCell = cell;
+#endif
             return true;
         }
 #ifdef TRACE_VOXEL_RAY_VISIBILITY
@@ -669,6 +704,14 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
     }
     return false;
 }
+
+#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
+    ivec3 cell;
+    uint plantFaceColorSky;
+    return traceWaterVoxelRay(originVoxel, dir, maxDist, false, hitVoxel, hitNormal, hitBlockId, cell, plantFaceColorSky);
+}
+#endif
 
 #ifdef TRACE_VOXEL_RAY_VISIBILITY
 // flags=0 の薄いラッパーでも水のリンク結果が変わるため、出射を求めるパスだけに透過版を持たせる

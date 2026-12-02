@@ -442,6 +442,9 @@ bool voxelScreenThroughWater(ivec2 texel, float depth, int block) {
     if (frontMat != MAT_WATER) return false;
     // ブロック ID は画面にはないので、不透明な地形か、葉の当たりと葉の材質が一致するかまで確かめる
     int mat = readMaterialId(texel);
+#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+    if (isSeagrassOrKelp(block)) return mat == MAT_UNDERWATER_PLANT;
+#endif
     return mat > MAT_NONE && mat != MAT_PLANT && mat < MAT_UNDERWATER_PLANT && (mat == MAT_LEAVES) == (block == BLOCK_LEAVES);
 }
 

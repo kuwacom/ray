@@ -22,6 +22,7 @@
 #define WATER_CAUSTICS_SECONDARY
 #define SECONDARY_HAND_SHADOWS
 #define SSBO_SPARK_SCREEN
+#define WATER_VOXEL_FACE_READ
 //@include "/lib/common/common.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -294,8 +295,9 @@ void main() {
         if (checkHeight) {
             vec2 sUv;
             float sPath;
-            bool sValid = traceWaterScreenD(texcoord, surfPlayer, surfView, floorPlayer, refrDir, d0, d1, dist, dither, sUv, sPath);
-            pending = !sValid || waterRefractScreenWeight(sUv) < 1.0;
+            bool voxelShape;
+            bool sValid = traceWaterScreenD(texcoord, surfPlayer, surfView, floorPlayer, refrDir, d0, d1, dist, dither, sUv, sPath, voxelShape);
+            pending = !sValid || voxelShape || waterRefractScreenWeight(sUv) < 1.0;
             if (pending) {
                 outRefraction = pendingWaterRefraction(sUv, sValid);
             } else {

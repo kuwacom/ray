@@ -38,6 +38,7 @@ const uint WATER_SHAPE_UV_MASK = 8191u;
 const uint WATER_SHAPE_VERTEX_T_MASK = 15u;
 const uint WATER_SHAPE_BOUNDARY = 1u << 30u;
 const int WATER_CORAL_WALL_FAN_COUNT = 4;
+const uint WATER_PICKLE_UV_MASK = 32767u;
 
 bool hasWaterPlantFace(int id) {
     return isSeagrassOrKelp(id) || uint(id - BLOCK_CORAL) < uint(2 + WATER_CORAL_WALL_FAN_COUNT)
@@ -123,23 +124,31 @@ bool storeWaterShapeFace(int i, int blockId, vec3 midOffset, vec3 normal, vec2 u
 
 void storeWaterPlantFace(int i, int blockId, vec3 normal, vec2 uv, vec2 midUv, vec3 tint, float sky, float emission) {
     bool pickle = blockId == BLOCK_LIGHT_BASE + LIGHT_SEA_PICKLE;
-    if (pickle && normal.z > -0.99) return;
     vec2 halfUv = abs(uv - midUv);
     vec2 lo = midUv - halfUv;
     vec2 hi = midUv + halfUv;
     uint countMinusOne = 0u;
     if (pickle) {
-        // 北向きの胴の UV (4,5) から 16x16 全体を取り出し、本数は光源レベル 6/9/12/15 から復元する
-        vec2 extent = 8.0 * halfUv.x * vec2(1.0, float(atlasSize.x) / float(atlasSize.y));
-        lo -= extent * (vec2(4.0, 5.0) / 16.0);
-        hi = lo + extent;
+        if (maxOf(abs(normal.xz)) < 0.99) return;
+        // 胴の 4 面で U が最小なのはモデルの南面 (0,5)。座標によるランダムな回転もこの面から復元する
+        vec2 atlas = vec2(atlasSize);
+        float side = round(8.0 * halfUv.x * atlas.x);
+        vec2 extent = side / atlas;
+        lo = round(lo * atlas) / atlas - vec2(0.0, extent.y * (5.0 / 16.0));
+        uvec2 q = WATER_PICKLE_UV_MASK - uvec2(round(saturate(lo) * float(WATER_PICKLE_UV_MASK)));
+        uint rotation = normal.x > 0.99 ? 3u : normal.x < -0.99 ? 1u : normal.z > 0.99 ? 0u : 2u;
+        atomicMax(waterVoxelFace.faces[i].y, max((q.x << 17u) | (q.y << 2u) | rotation, 1u));
+        uvec2 size = uvec2(round(extent * WATER_FACE_UV_LEVELS));
+        atomicMax(waterVoxelFace.faces[i].z, size.x | (size.y << 16u));
+        // 本数は光源レベル 6/9/12/15 から得る
         countMinusOne = uint(clamp(round(emission / 3.0) - 2.0, 0.0, 3.0));
+    } else {
+        uvec2 q0 = uvec2(round(saturate(lo) * WATER_FACE_UV_LEVELS));
+        uvec2 q1 = uvec2(round(saturate(hi) * WATER_FACE_UV_LEVELS));
+        atomicMax(waterVoxelFace.faces[i].y, max(q0.x | (q0.y << 16u), 1u));
+        atomicMax(waterVoxelFace.faces[i].z, q1.x | (q1.y << 16u));
     }
-    uvec2 q0 = uvec2(round(saturate(lo) * WATER_FACE_UV_LEVELS));
-    uvec2 q1 = uvec2(round(saturate(hi) * WATER_FACE_UV_LEVELS));
     // x は 0 のままなので、既存の単位面としては解釈されない
-    atomicMax(waterVoxelFace.faces[i].y, max(q0.x | (q0.y << 16u), 1u));
-    atomicMax(waterVoxelFace.faces[i].z, q1.x | (q1.y << 16u));
     uint colorSky = packUnorm4x8(vec4(tint, 0.0)) | (uint(round(saturate(sky) * 63.0)) << 24u);
     atomicMax(waterVoxelFace.faces[i].w, colorSky | (countMinusOne << 30u));
 }
@@ -158,6 +167,35 @@ float waterFaceSky(uint w) {
 }
 
 #ifdef WATER_VOXEL_FACE_READ
+#if RAY_WATER_SHAPE_FACES
+vec2 unpackWaterShapePosition(uint data) {
+    int index = int(data & WATER_SHAPE_VERTEX_T_MASK) - 1;
+    return 0.5 * vec2(index % 3, index / 3);
+}
+
+vec2 unpackWaterShapeUv(uint data, bvec2 highUv) {
+    uvec2 q = uvec2(data >> 17u, data >> 4u) & WATER_SHAPE_UV_MASK;
+    return vec2(mix(uvec2(WATER_SHAPE_UV_MASK) - q, q, highUv)) / float(WATER_SHAPE_UV_MASK);
+}
+
+bool waterShapeFaceUv(uvec3 data, out vec2 uv0, out vec2 du, out vec2 dv) {
+    if (any(equal(data & WATER_SHAPE_VERTEX_T_MASK, uvec3(0u)))) return false;
+    vec2 p0 = unpackWaterShapePosition(data.x);
+    mat2 positions = mat2(unpackWaterShapePosition(data.y) - p0, unpackWaterShapePosition(data.z) - p0);
+    float det = determinant(positions);
+    if (det == 0.0) return false;
+    vec2 s0 = unpackWaterShapeUv(data.x, bvec2(false));
+    mat2 deltaUv = mat2(unpackWaterShapeUv(data.y, bvec2(true, false)) - s0,
+                       unpackWaterShapeUv(data.z, bvec2(false, true)) - s0);
+    mat2 uvBasis = deltaUv * mat2(positions[1].y, -positions[0].y, -positions[1].x, positions[0].x) * (1.0 / det);
+    // 同じ向きの面の部分ごとに別の頂点を拾っても、セル全体の UV へ外挿できる
+    uv0 = s0 - uvBasis * p0;
+    du = uvBasis[0];
+    dv = uvBasis[1];
+    return true;
+}
+#endif
+
 bool readWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, int block, out vec3 albedo, out float sky) {
     int i = waterVoxelFaceCellBase(cell);
     if (i < 0) return false;
@@ -166,20 +204,39 @@ bool readWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, int 
     i += waterVoxelFaceOffset(axis, N[axis] > 0.0);
     uvec4 data = waterVoxelFace.faces[i];
     if (any(equal(data.xyz, uvec3(0u)))) return false;
-    // 地と重ねの隅が混ざった面 (印の違う隅がある) は読まない
-    if (any(notEqual(data.xyz & WATER_FACE_PLAIN, uvec3(data.w & WATER_FACE_PLAIN)))) return false;
-    vec2 uv0 = unpackWaterFaceUv(data.x);
-    vec2 du = unpackWaterFaceUv(data.y) - uv0;
-    vec2 dv = unpackWaterFaceUv(data.z) - uv0;
+    vec2 uv0, du, dv;
+#if RAY_WATER_SHAPE_FACES
+    bool shaped = (data.w & WATER_FACE_PLAIN) != 0u && all(equal(data.xyz & WATER_FACE_PLAIN, uvec3(0u))) && hasWaterShapeFace(block);
+    if (shaped) {
+        if (!waterShapeFaceUv(data.xyz, uv0, du, dv)) return false;
+    } else
+#endif
+    {
+        // 地と重ねの隅が混ざった面 (印の違う隅がある) は読まない
+        if (any(notEqual(data.xyz & WATER_FACE_PLAIN, uvec3(data.w & WATER_FACE_PLAIN)))) return false;
+        uv0 = unpackWaterFaceUv(data.x);
+        du = unpackWaterFaceUv(data.y) - uv0;
+        dv = unpackWaterFaceUv(data.z) - uv0;
+    }
     vec2 atlas = vec2(textureSize(waterTerrainAtlas, 0));
     // 同じ軸の UV が動くなら、別々の四角形の頂点を拾っている
-    if (maxOf(abs(du * atlas)) < 1.0 || maxOf(abs(dv * atlas)) < 1.0 || maxOf(min(abs(du * atlas), abs(dv * atlas))) > 0.5) return false;
+    vec2 uTexels = abs(du) * atlas;
+    vec2 vTexels = abs(dv) * atlas;
+    if (min(maxOf(uTexels), maxOf(vTexels)) < 1.0 || maxOf(min(uTexels, vTexels)) > 0.5) return false;
     ivec2 axes = waterVoxelFaceAxes(axis);
     vec3 p = hitVoxel - vec3(cell);
     vec2 f = saturate(vec2(p[axes.x], p[axes.y]));
-    float lod = log2(max(footprint * max(maxOf(abs(du * atlas)), maxOf(abs(dv * atlas))), 1.0));
+    float lod = log2(max(footprint * max(maxOf(uTexels), maxOf(vTexels)), 1.0));
     vec4 tint = unpackUnorm4x8(data.w);
-    vec3 rgb = textureLod(waterTerrainAtlas, uv0 + du * f.x + dv * f.y, lod).rgb;
+    vec2 uv = uv0 + du * f.x + dv * f.y;
+#if RAY_WATER_SHAPE_FACES
+    if (shaped) {
+        vec2 center = uv0 + 0.5 * (du + dv);
+        vec2 halfUv = max(0.5 * (abs(du) + abs(dv) - 1.0 / atlas), 0.0);
+        uv = clamp(uv, center - halfUv, center + halfUv);
+    }
+#endif
+    vec3 rgb = textureLod(waterTerrainAtlas, uv, lod).rgb;
     albedo = applyColorBlockAlbedo(block, srgbToLinear(rgb * tint.rgb), isPatternAlbedoBlock(block) ? colorBlockMeanMax(block) : 0.0);
     sky = waterFaceSky(data.w);
     return true;

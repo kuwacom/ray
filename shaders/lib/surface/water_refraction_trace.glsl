@@ -13,6 +13,7 @@
 //@include "/lib/common/water.glsl"
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
+//@include "/lib/ids/light_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/entity_tri.glsl"
 //@include "/lib/light/hand_pose.glsl"
@@ -22,6 +23,7 @@
 //@include "/lib/surface/screen_trace.glsl"
 //@include "/lib/surface/water_self.glsl"
 //@include "/lib/surface/water_shading.glsl"
+//@include "/lib/surface/water_voxel_face.glsl"
 
 #ifdef WATER_CHROMATIC_ABERRATION
 /*
@@ -155,8 +157,12 @@ vec2 pendingWaterRefractionUv(vec4 seed) {
 }
 #endif
 
+#ifndef WATER_REFRACTION_RESOLVE
+// 1 テクセル幅の突起を、床と同じ厚みの深度標本として複数のレイに広げない
+const float WATER_PICKLE_SCREEN_MARGIN = 1.0 / 16.0;
+
 bool traceWaterScreenD(vec2 uv, vec3 surfPlayer, vec3 surfView, vec3 floorPlayer, vec3 refrDir,
-                       float d0, float d1, float dist, float dither, out vec2 sUv, out float sPath) {
+                       float d0, float d1, float dist, float dither, out vec2 sUv, out float sPath, out bool voxelShape) {
     vec3 refrViewD = playerToViewDir(refrDir);
     sUv = uv;
     bool sValid = false;
@@ -172,6 +178,7 @@ bool traceWaterScreenD(vec2 uv, vec3 surfPlayer, vec3 surfView, vec3 floorPlayer
     if (sValid) sUv = viewToScreen(projected).xy;
 #endif
     sPath = 0.0;
+    voxelShape = false;
     sValid = sValid && all(greaterThanEqual(sUv, vec2(0.0))) && all(lessThan(sUv, vec2(1.0)));
     if (sValid) {
         ivec2 st = ivec2(sUv * viewSize());
@@ -179,15 +186,29 @@ bool traceWaterScreenD(vec2 uv, vec3 surfPlayer, vec3 surfView, vec3 floorPlayer
         sValid = ds < 1.0 && ds > d0 && !isHandDepth(ds);
         if (sValid) {
             // 画面の点が屈折した光線の上にあるか (投影の平らな水底の仮定が外れた所・手前の物を拾わない)
-            vec3 rel = screenToPlayer(vec3(sUv, ds)) - surfPlayer;
+            vec3 scenePlayer = screenToPlayer(vec3(sUv, ds));
+            vec3 rel = scenePlayer - surfPlayer;
             sPath = dot(rel, refrDir);
             vec3 offRay = rel - refrDir * sPath;
+            float offRaySq = dot(offRay, offRay);
             sValid = rel.y < WATER_REFRACT_SURFACE_EPS && sPath > 0.0
-                && dot(offRay, offRay) < sqr(WATER_REFRACT_D_MATCH * (1.0 + dist * 0.01));
+                && offRaySq < sqr(WATER_REFRACT_D_MATCH * (1.0 + dist * 0.01));
+#if defined WATER_VOXEL_FACE_READ && WATER_REFRACTION == 2
+            if (sValid && offRaySq > sqr(WATER_PICKLE_SCREEN_MARGIN) && readMaterialId(st) == MAT_EMISSIVE_BLOCK) {
+                ivec3 cell = ivec3(floor(playerToVoxel(scenePlayer)));
+                // レイから離れた突起は、記録がある範囲で画面外と同じ切り抜き面に当て直す
+                int base = waterVoxelFaceCellBase(cell);
+                if (base >= 0 && isInVoxelVolume(cell) && fetchVoxelBlockId(cell) == BLOCK_LIGHT_BASE + LIGHT_SEA_PICKLE) {
+                    uvec2 face = waterVoxelFace.faces[base].xy;
+                    voxelShape = face.x == 0u && face.y != 0u;
+                }
+            }
+#endif
         }
     }
     return sValid;
 }
+#endif
 #endif
 
 #if WATER_REFRACTION >= 1
@@ -303,7 +324,7 @@ float traceWaterSelf(vec3 surfPlayer, vec3 selfDir, float pathLen, bool below, b
             if (tri != ENTITY_TRI_NONE && drawn) {
                 vec3 n = entityTriNormal(tri);
                 vec3 hitNormal = dot(n, selfDir) > 0.0 ? -n : n;
-                voxelHit = WaterRefractHit(hitPlayer, hitNormal, vec3(0.0), ivec3(0), BLOCK_AIR, vec3(0.0), 0.0);
+                voxelHit = WaterRefractHit(hitPlayer, hitNormal, ivec3(0), BLOCK_AIR, vec3(0.0), 0.0, 0u);
                 selfAlbedo = entityTriAlbedo(tri);
                 selfT = tHit;
             }
