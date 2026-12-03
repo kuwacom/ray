@@ -161,8 +161,7 @@ def run_flow(session: GameSession, context: Context, flow: str, spec: dict, tag:
         reload_row = dict(variant=name, round=rnd, sec=round(sec, 3), ok=bool(status.get("ok")),
                           log_errors=session.logs[before:], not_applied=[])
         if not standalone:
-            marker = "Creating pipeline for dimension "
-            reload_row["dimension"] = next((line.rpartition(marker)[2] for line in reversed(session.last_logs) if marker in line), None)
+            reload_row["dimension"] = status.get("pipeline_dimension")
             steps = ("iris", "frames", "settle")
             reload_row["steps_sec"] = {
                 phase: item["sec"] for phase, item in zip(steps, status.get("results", [])) if "sec" in item

@@ -17,6 +17,7 @@ from lib.rig.reload_history import remember_reloads
 from lib.rig.restart import Client
 from lib.rig.sched import dependencies, plan
 from lib.rig.snapshot import extract, freeze, git
+from mc import shader_log_summary
 
 
 def test_slow_reload_requires_same_input_and_game_session(tmp_path: Path) -> None:
@@ -33,6 +34,16 @@ def test_slow_reload_requires_same_input_and_game_session(tmp_path: Path) -> Non
     assert remember_reloads(path, client, inputs, [row("alias", 341.), row("a", 350.)]) == {
         "version": "tree-a", "previous_sec": 60., "sec": 341., "versions": 2}
     assert remember_reloads(path, Client(21, 200., "test"), inputs, [row("a", 350.)]) is None
+
+
+def test_reload_dimension_survives_noisy_link_log(tmp_path: Path) -> None:
+    log = tmp_path / "logs/latest.log"
+    log.parent.mkdir()
+    log.write_text("Creating pipeline for dimension minecraft:overworld\n" + "shader C7011 warning\n" * 30,
+                   encoding="utf-8")
+    tail, dimension = shader_log_summary(tmp_path, 0, 20)
+    assert tail == ["shader C7011 warning"] * 20
+    assert dimension == "minecraft:overworld"
 
 
 @pytest.fixture
