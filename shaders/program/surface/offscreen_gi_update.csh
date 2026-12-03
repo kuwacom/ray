@@ -141,7 +141,9 @@ void main() {
 
     uvec2 key = offscreenGiKey(worldCell);
     uvec4 prev = waterVoxelFace.faces[valueIndex];
-    uint state = offscreenGiState(prev, key, face, offscreenGiAge(prev));
+    uint skyPacked = (request >> 24u) & 127u;
+    uint surface = offscreenGiSurface(face, skyPacked);
+    uint state = offscreenGiState(prev, key, surface, offscreenGiAge(prev));
     uint phase = state & (OFFSCREEN_GI_BATCH - 1u);
     bool settled = state >= OFFSCREEN_GI_BATCH;
     // 同じ面には同じ方向の列を繰り返し、光が変わらない時に更新だけで明るさが揺れないようにする
@@ -154,12 +156,11 @@ void main() {
     samplePos[axes.y] += jitter.y * (1.0 - OFFSCREEN_GI_FACE_EPS);
     vec2 xi = fract(seed.xy + r2Sequence(int(phase) * GI_OFFSCREEN_RAYS));
     vec4 noise = vec4(xi, fract(seed.z + r1Sequence(int(phase))), 0.0);
-    float skyLm = float((request >> 24u) & 127u) / 127.0;
+    float skyLm = float(skyPacked) / 127.0;
     vec3 skyIrr;
     vec3 gi = voxelIndirect(voxelToPlayer(samplePos), vec3(normal), vec3(normal), skyLm, noise, 1, skyIrr);
-    vec3 irradiance = gi * GI_EFFECTIVE_STRENGTH + skyIrr * GI_RAY_SKY_GAIN;
     // ピクセルごとに空の近似を引き直すと屈折のリンクが伸びるので、補正の差分まで面で求める
-    vec3 delta = offscreenGiSkyDelta(vec3(normal), skyLm, irradiance);
+    vec3 delta = gi * GI_EFFECTIVE_STRENGTH + offscreenGiSkyDelta(vec3(normal), skyLm, skyIrr * GI_RAY_SKY_GAIN);
     uint pendingIndex = OFFSCREEN_GI_PENDING + (slot >> 2u);
     uint count = phase + 1u;
     if (phase > 0u) delta = mix(offscreenGiUnpack(waterVoxelFace.faces[pendingIndex][lane]), delta, 1.0 / float(count));
@@ -171,7 +172,7 @@ void main() {
     float publishedScale = uintBitsToFloat((prev.w >> 24u) << 23u);
     bool publish = !settled || (complete && maxOf(abs(delta - offscreenGiUnpack(prev.w))) > publishedScale * OFFSCREEN_GI_PUBLISH_STEP);
     uint nextState = (settled ? OFFSCREEN_GI_BATCH : 0u) | count;
-    uint stamp = ((uint(frameCounter) & OFFSCREEN_GI_FRAME_MASK) << 8u) | (nextState << 3u) | face;
+    uint stamp = ((uint(frameCounter) & OFFSCREEN_GI_FRAME_MASK) << OFFSCREEN_GI_STAMP_SHIFT) | (nextState << 3u) | surface;
     waterVoxelFace.faces[valueIndex] = uvec4(key, stamp, publish ? rgb : prev.w);
 #endif
 }

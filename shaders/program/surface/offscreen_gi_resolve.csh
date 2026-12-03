@@ -49,7 +49,8 @@ void main() {
     uint slot = gl_GlobalInvocationID.x;
     uvec4 entry = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot];
     uint face = entry.z & 7u;
-    if (offscreenGiState(entry, entry.xy, face, offscreenGiAge(entry)) == 0u) return;
+    uint surface = entry.z & OFFSCREEN_GI_SURFACE_MASK;
+    if (offscreenGiState(entry, entry.xy, surface, offscreenGiAge(entry)) == 0u) return;
 
     // キーの Y は 12 bit の剰余で、ここではボクセルを読まず隣のキーを作るだけなので符号を戻さない
     uint y = (entry.x >> 26u) | ((entry.y >> 26u) << 6u);
@@ -64,7 +65,7 @@ void main() {
             cell[axes.y] += row - 1;
             uvec2 key = offscreenGiKey(cell);
             uvec4 neighbor = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + offscreenGiSlot(key, face)];
-            uint state = offscreenGiState(neighbor, key, face, offscreenGiAge(neighbor));
+            uint state = offscreenGiState(neighbor, key, surface, offscreenGiAge(neighbor));
             float confidence = saturate(float(state) / OFFSCREEN_GI_WARMUP);
             vec3 delta = offscreenGiUnpack(neighbor.w) * confidence;
             values[row * 3 + column] = vec4(delta, confidence);
