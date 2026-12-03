@@ -28,6 +28,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define GLASS_MATERIAL 2 // [0 1 2] ガラスの質感 0=テクスチャのまま 1=つるつる 2=リアル
 #define GLASS_DETAIL_QUALITY 0 // [0 1] リアルのガラスの描画品質 0=軽量 1=詳細
 #define GLASS_REFRACTION 0 // [0 1 2] ガラスの屈折 0=簡易 1=厚みを考慮 2=厚みと側面を詳細に
+//#define GLASS_REFRACTION_TRACE // ガラスの光路をボクセルで辿る
 #define GLASS_SMOOTH_FRAME false // [false true 2 3] 透明ガラスの枠。false=標準 true=つるつるでも標準の枠 2=手前の輪郭 3=奥まで
 #define GLASS_STAINED_DENSITY 0.67 // [0.00 0.25 0.50 0.67 0.80 1.00 1.25 1.50 2.00] 色付きガラスの吸収係数の倍率
 #define GLASS_STAINED_COLOR_SOURCE 0 // [0 1] 色付きガラスの色 0=設定 1=テクスチャ

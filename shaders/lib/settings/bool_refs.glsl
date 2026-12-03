@@ -90,6 +90,8 @@
 #endif
 #ifdef SHADOW_COLORED
 #endif
+#ifdef GLASS_REFRACTION_TRACE
+#endif
 #ifdef ENTITY_SHADOWS
 #endif
 #ifdef BLOCK_ENTITY_SHADOWS

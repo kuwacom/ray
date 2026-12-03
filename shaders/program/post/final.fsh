@@ -267,6 +267,10 @@ vec3 debugView(ivec2 texel, vec3 color) {
     if (path.r == 24) return vec3(1.0, 0.05, 0.05);
     if (path.r <= 26) return vec3(1.0, 0.4, 0.05);
     if (path.r == 27) return vec3(0.15, 0.8, 0.2);
+    if (path.r >= 40) {
+        if (path.r <= 44) return mix(vec3(0.04, 0.78, 0.3), vec3(0.08, 0.74, 0.92), float(path.r - 40) / 4.0);
+        return mix(vec3(0.6, 0.05, 0.72), vec3(1.0, 0.28, 0.68), float(path.a & 7) / 6.0);
+    }
     return vec3(0.2, 0.8, 0.95);
     #endif
 #else
