@@ -13,8 +13,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lib.rig.config import Config
 from lib.rig.controller import Rig, record
 from lib.rig.jobspec import load_job, normalize
+from lib.rig.reload_history import remember_reloads
+from lib.rig.restart import Client
 from lib.rig.sched import dependencies, plan
 from lib.rig.snapshot import extract, freeze, git
+
+
+def test_slow_reload_requires_same_input_and_game_session(tmp_path: Path) -> None:
+    path = tmp_path / "reloads.json"
+    client = Client(20, 100., "test")
+    inputs = {"a": ("tree-a", {"QUALITY": "1"}), "alias": ("tree-a", {"QUALITY": "1"}),
+              "other-settings": ("tree-a", {"QUALITY": "2"}), "b": ("tree-b", {"QUALITY": "1"})}
+
+    def row(name: str, sec: float, dimension: str = "minecraft:overworld") -> dict:
+        return dict(variant=name, ok=True, log_errors=[], not_applied=[], dimension=dimension, steps_sec={"iris": sec})
+
+    assert remember_reloads(path, client, inputs, [row("a", 300.), row("a", 60.), row("other-settings", 340.),
+                                                   row("a", 340., "minecraft:the_nether"), row("b", 340.)]) is None
+    assert remember_reloads(path, client, inputs, [row("alias", 341.), row("a", 350.)]) == {
+        "version": "tree-a", "previous_sec": 60., "sec": 341., "versions": 2}
+    assert remember_reloads(path, Client(21, 200., "test"), inputs, [row("a", 350.)]) is None
 
 
 @pytest.fixture

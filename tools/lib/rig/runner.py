@@ -211,8 +211,9 @@ def finish(rig: Rig, key: str, state: str, result: dict) -> None:
 
 
 def finish_game(rig: Rig, job: dict, game: str, state: str, result: dict) -> str:
-    from .games import handoff_successor, restore_for_idle
+    from .games import handoff_successor, restart_after_reload, restore_for_idle
 
+    restart_after_reload(rig, job, game, result)
     restore = result.get("restore")
     if restore and not restore["reloaded"] and not restore["errors"]:
         with rig.store.lock():
