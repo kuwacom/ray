@@ -875,7 +875,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
     int chainFace1 = -1;
     int chainFace2 = -1;
     float chainW = 0.0;
-#if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS
+#if defined REFLECTOR_SUN && defined HAS_SUN_SHADOWS && !defined OFFSCREEN_GI_UPDATE
     LightSample sun = getCelestialLight();
     sunDir = sun.direction;
     sunIrr = sun.irradiance * REFLECTOR_SUN_STRENGTH;
@@ -903,7 +903,11 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
     float topW[REFLECTOR_BLOCKLIGHT_COUNT];
     for (int j = 0; j < REFLECTOR_BLOCKLIGHT_COUNT; j++) { topIdx[j] = -1; topW[j] = 0.0; }
     // 手持ち光源はビンに入らないので、両手をビンの候補の後ろに同じ重みで並べる (1 つのループで本文を 1 つにする)
+#ifdef OFFSCREEN_GI_UPDATE
+    const uint hands = 0u;
+#else
     uint hands = REFLECTOR_BLOCKLIGHT_STRENGTH > 0.0 && reflectorHandsLit() ? uint(REFLECTOR_HANDS) : 0u;
+#endif
     for (uint k = 0u; k < count + hands; k++) {
         int ci = k < count ? int(k) : REFLECTOR_HAND_SLOT + int(k - count);
         LightInstance L = reflectorCandidate(bin, ci);

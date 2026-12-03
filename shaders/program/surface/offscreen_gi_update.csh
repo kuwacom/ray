@@ -1,16 +1,21 @@
 #define OFFSCREEN_GI_UPDATE
 #define TRACE_VOXEL_RAY_VISIBILITY
 #define TRACE_GI_GLASS
+#define TRACE_REFLECTOR_GLASS_EDGE
+#define REFLECTOR_LIGHT_LITE
 //@include "/lib/settings.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/surface/gi_voxel.glsl"
+//@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/offscreen_gi.glsl"
+//@include "/lib/surface/reflector_light.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -27,33 +32,33 @@
 #include "/lib/common/uniforms.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/common/voxel_space.glsl"
-#include "/lib/common/color.glsl"
+#include "/lib/common/dimension.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/buffers/block_data.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/ids/block_ids.glsl"
+#include "/lib/common/color.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
-#include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
+#include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
-#include "/lib/common/dimension.glsl"
-#include "/lib/buffers/light_bins.glsl"
-#include "/lib/buffers/global_lights.glsl"
-#include "/lib/light/light_bins.glsl"
-#include "/lib/light/voxel_lod.glsl"
-#include "/lib/light/voxel_far.glsl"
-#include "/lib/light/sky_height.glsl"
-#include "/lib/common/transforms.glsl"
-#include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/voxel_lod.glsl"
+#include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/buffers/global_lights.glsl"
+#include "/lib/light/light_bins.glsl"
+#include "/lib/light/sky_height.glsl"
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/common/look_presets.glsl"
 #include "/lib/common/polarizer.glsl"
@@ -100,6 +105,13 @@
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/gi_voxel.glsl"
 #include "/lib/surface/offscreen_gi.glsl"
+#include "/lib/light/glass_sprite.glsl"
+#include "/lib/light/reflector_near.glsl"
+#include "/lib/surface/material.glsl"
+#include "/lib/surface/brdf.glsl"
+#include "/lib/surface/reflector_shape.glsl"
+#include "/lib/surface/water_self.glsl"
+#include "/lib/surface/reflector_light.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 64) in;
@@ -161,6 +173,12 @@ void main() {
     vec3 gi = voxelIndirect(voxelToPlayer(samplePos), vec3(normal), vec3(normal), skyLm, noise, 1, skyIrr);
     // ピクセルごとに空の近似を引き直すと屈折のリンクが伸びるので、補正の差分まで面で求める
     vec3 delta = gi * GI_EFFECTIVE_STRENGTH + offscreenGiSkyDelta(vec3(normal), skyLm, skyIrr * GI_RAY_SKY_GAIN);
+#if defined REFLECTOR_LIGHT && defined REFLECTOR_BLOCKLIGHT
+    // deferred30 が受けるガラスなどからの反射光も、画面外では面側で蓄積する
+    ReflectorReceiver receiver = reflectorSurface(playerToVoxel(voxelRayOrigin(voxelToPlayer(samplePos), vec3(normal))),
+        vec3(normal), TRACE_ENTITY_SKIP_START, noise.z);
+    delta += reflectorLightAt(receiver, 1);
+#endif
     uint pendingIndex = OFFSCREEN_GI_PENDING + (slot >> 2u);
     uint count = phase + 1u;
     if (phase > 0u) delta = mix(offscreenGiUnpack(waterVoxelFace.faces[pendingIndex][lane]), delta, 1.0 / float(count));
