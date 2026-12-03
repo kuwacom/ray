@@ -304,6 +304,12 @@ const float CAUSTICS_FOCUS = 1.6;
 const vec2 CAUSTICS_LOD = vec2(0.03, 0.12);
 
 #ifdef WATER_CAUSTICS_DETAILED
+// 一様な太陽円盤を同じ分散のガウスで代用する。水中の円盤の直径は 0.53 度 / 屈折率、投影の標準偏差は直径の 1/4
+// 網目の明暗 1 組の代表幅 (最小の波の層の線幅 0.032 ブロックの約 2 倍) でガウスの周波数応答を評価する
+const float CAUSTICS_SUN_DIAMETER = (0.53 * PI / 180.0) / WATER_IOR;
+const float CAUSTICS_FINE_PERIOD = 0.064;
+const float CAUSTICS_DISK_FREQUENCY = (0.5 * PI * CAUSTICS_SUN_DIAMETER) / CAUSTICS_FINE_PERIOD;
+const float CAUSTICS_DISK_DECAY = 0.5 * CAUSTICS_DISK_FREQUENCY * CAUSTICS_DISK_FREQUENCY;
 /*
  * 詳しい版: 受け点へ届く光の出どころ (水面の点) を 1 回の不動点の反復で探してから J を測る。真上の点の J を受け点に置くと
  * 曲がりの大きい所がそのまま明るい斑になるだけで、実写の細く鋭い線の網目にならない (光が寄った先に明るさを置くと線に縮む)
@@ -388,6 +394,7 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
     vec2 hitFlat = causticsHit(p0, vec3(0.0, 1.0, 0.0), L, WATER_IOR, vertical);
     vec2 s = p0 - (hit - hitFlat);
     float blur = CAUSTICS_BLUR.x + CAUSTICS_BLUR.y * path;
+    float diskBlur = CAUSTICS_DISK_DECAY * path;
 #if WATER_DISPERSION > 0
     /*
      * 色ごとに、その色の光が受け点へ届く水面の点 (緑の点 s から、同じ傾きで屈折した時の着地のずれだけ戻した所) で集光率を測る。
@@ -402,13 +409,15 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
     float sinTheta2 = 1.0 - L.y * L.y;
     float cosT2 = 1.0 - sinTheta2 / (WATER_IOR * WATER_IOR);
     float waveGain = 1.0 + (CAUSTICS_DISPERSION_GAIN * max(WATER_DISPERSION / 100.0, 1.0) - 1.0) * cosT2;
-    vec3 ior = WATER_IOR + WATER_IOR_DISPERSION_REAL * waveGain;
+    // 色の縁は明暗の半分の周期で近似し、ガウスの指数の差 4 - 1 の一次近似で緑の着地へ寄せる
+    float dispersion = max(1.0 - 3.0 * diskBlur * path, 0.0);
+    vec3 ior = WATER_IOR + WATER_IOR_DISPERSION_REAL * (waveGain * dispersion);
     const vec3 iorFlat = WATER_IOR + WATER_IOR_DISPERSION * CAUSTICS_FLAT_DISPERSION_GAIN;
     float greenSlope = inversesqrt(WATER_IOR * WATER_IOR - sinTheta2);
     vec3 flatSlopeDelta = inversesqrt(iorFlat * iorFlat - sinTheta2) - greenSlope;
     // ずれは L.xz の長さにも比例するので、上限を掛ける前にその長さの分を割り戻す
     vec3 flatCap = CAUSTICS_FLAT_DISPERSION_CAP * (CAUSTICS_FLAT_DISPERSION_CAP_SIN / max(length(L.xz), CAUSTICS_FLAT_DISPERSION_CAP_SIN));
-    vec3 flatSlope = greenSlope + clamp(flatSlopeDelta, min(flatCap, 0.0), max(flatCap, 0.0));
+    vec3 flatSlope = greenSlope + dispersion * clamp(flatSlopeDelta, min(flatCap, 0.0), max(flatCap, 0.0));
     vec3 ratio;
     vec2 h0, a;
     for (int i = 0; i < 9; i++) {
@@ -431,7 +440,8 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
     vec3 ratio = vec3(causticsRatio(a, b, blur));
 #endif
     // 水の散乱が網目をならす (濁った水ほど浅い所で消える)
-    return mix(vec3(1.0), ratio, exp(-path * waterScattering().g));
+    // さらに太陽円盤の平均化で山の頭打ちだけでは残る谷をならす。吸収色は影の経路で掛ける
+    return mix(vec3(1.0), ratio, exp(-path * (waterScattering().g + diskBlur)));
 #else
     return vec3(1.0);
 #endif
