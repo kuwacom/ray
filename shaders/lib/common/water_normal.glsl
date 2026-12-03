@@ -339,7 +339,6 @@ const vec2 CAUSTICS_BLUR = vec2(0.05, 0.012);
 const float CAUSTICS_DISPERSION_GAIN = 16.0;
 const float CAUSTICS_FLAT_DISPERSION_GAIN = 5.8;
 const float CAUSTICS_FLAT_DISPERSION_CAP_GAIN = 7.0;
-const float CAUSTICS_COLOR_MIN_CONTRAST = 0.06;
 const float CAUSTICS_FLAT_DISPERSION_CAP_SIN = 0.5; // 旧版の昼 (天頂から 30 度) の角度
 const float CAUSTICS_FLAT_DISPERSION_CAP_SIN2 = CAUSTICS_FLAT_DISPERSION_CAP_SIN * CAUSTICS_FLAT_DISPERSION_CAP_SIN;
 const vec3 CAUSTICS_FLAT_DISPERSION_CAP_IOR = WATER_IOR
@@ -383,9 +382,9 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
     float path = depth;
 #endif
     // 山の頭打ちだけでは線の谷や色の縁が残る。円盤で網目を平均し、散乱した光は濃淡のない透過光に回す
-    float diskContrast = exp(-CAUSTICS_DISK_DECAY * path * path);
+    float diskBlur = CAUSTICS_DISK_DECAY * path * path;
     // 水の散乱が網目をならす (濁った水ほど浅い所で消える)
-    float contrast = diskContrast * exp(-path * waterScattering().g);
+    float contrast = exp(-path * waterScattering().g - diskBlur);
     // 散乱で網目が見分けられない所では、波を読む前に濃淡のない透過光へ戻す
     if (contrast <= CAUSTICS_RESOLVED_CONTRAST.x) return vec3(1.0);
     contrast *= smoothstep(CAUSTICS_RESOLVED_CONTRAST.x, CAUSTICS_RESOLVED_CONTRAST.y, contrast);
@@ -408,9 +407,8 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
     vec2 s = p0 - (hit - hitFlat);
     float blur = CAUSTICS_BLUR.x + CAUSTICS_BLUR.y * path;
 #if WATER_DISPERSION > 0
-    // 色の縁を明暗の半分の周期で見るとガウスの指数は 4 倍になる。見分けられない縁は滑らかに消し、緑の 3 点だけで明暗を描く
-    float colorContrast = diskContrast * diskContrast * diskContrast;
-    float dispersion = (colorContrast - CAUSTICS_COLOR_MIN_CONTRAST) / (1.0 - CAUSTICS_COLOR_MIN_CONTRAST);
+    // 色の縁は明暗の半分の周期なのでガウスの指数は 4 倍。上で引いた 1 倍分を除き、残りの指数を一次近似して緑の 3 点へ連続に移す
+    float dispersion = 1.0 - 3.0 * diskBlur;
     if (dispersion > 0.0) {
         /*
          * 色ごとに、その色の光が受け点へ届く水面の点 (緑の点 s から、同じ傾きで屈折した時の着地のずれだけ戻した所) で集光率を測る。
