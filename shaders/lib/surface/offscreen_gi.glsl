@@ -19,7 +19,9 @@ const uint OFFSCREEN_GI_PENDING = OFFSCREEN_GI_REQUESTS + OFFSCREEN_GI_SLOTS / 4
 #ifdef RAY_WATER_OFFSCREEN_GI_RESOLVE
 const uint OFFSCREEN_GI_ROWS = OFFSCREEN_GI_PENDING + OFFSCREEN_GI_SLOTS / 4u;
 #endif
-const uint OFFSCREEN_GI_FRAME_MASK = 0xFFFFFFu;
+const uint OFFSCREEN_GI_STAMP_SHIFT = 10u;
+const uint OFFSCREEN_GI_FRAME_MASK = (1u << (32u - OFFSCREEN_GI_STAMP_SHIFT)) - 1u;
+const uint OFFSCREEN_GI_SURFACE_MASK = 0x307u;
 const uint OFFSCREEN_GI_COORD_MASK = 0x3FFFFFFu;
 // 下位 4 bit は今の組の回数、次の 1 bit は表示側に最初の組が揃った印
 const uint OFFSCREEN_GI_BATCH = 16u;
@@ -43,11 +45,16 @@ uint offscreenGiSlot(uvec2 key, uint face) {
 }
 
 uint offscreenGiAge(uvec4 entry) {
-    return (uint(frameCounter) - (entry.z >> 8u)) & OFFSCREEN_GI_FRAME_MASK;
+    return (uint(frameCounter) - (entry.z >> OFFSCREEN_GI_STAMP_SHIFT)) & OFFSCREEN_GI_FRAME_MASK;
 }
 
-uint offscreenGiState(uvec4 entry, uvec2 key, uint face, uint age) {
-    if (entry.xy != key || (entry.z & 7u) != face || age >= OFFSCREEN_GI_EXPIRE) return 0u;
+// 屋根を置いたあと空の強い時の履歴を混ぜず、空が届かない所のブロックライトも蓄積する
+uint offscreenGiSurface(uint face, uint skyLm) {
+    return face | ((skyLm >> 5u) << 8u);
+}
+
+uint offscreenGiState(uvec4 entry, uvec2 key, uint surface, uint age) {
+    if (entry.xy != key || (entry.z & OFFSCREEN_GI_SURFACE_MASK) != surface || age >= OFFSCREEN_GI_EXPIRE) return 0u;
     return (entry.z >> 3u) & OFFSCREEN_GI_STATE_MASK;
 }
 
@@ -57,34 +64,33 @@ vec3 offscreenGiUnpack(uint rgb) {
 }
 
 #ifdef OFFSCREEN_GI_READ
-void requestOffscreenGi(uint slot, ivec3 cell, uint face, float skyLm) {
+void requestOffscreenGi(uint slot, ivec3 cell, uint face, uint skyLm) {
     uvec3 c = uvec3(cell - VOXEL_HALF + OFFSCREEN_GI_REQUEST_RADIUS);
     if (any(greaterThanEqual(c, uvec3(2 * OFFSCREEN_GI_REQUEST_RADIUS)))) return;
     uint request = c.x | (c.y << 7u) | (c.z << 14u) | (face << 21u)
-        | (uint(round(saturate(skyLm) * 127.0)) << 24u) | 0x80000000u;
+        | (skyLm << 24u) | 0x80000000u;
     // 同じバケツを 1 スレッドだけが取得し、次のフレームの compute はレイと履歴の更新を重複させない
     atomicCompSwap(waterVoxelFace.faces[OFFSCREEN_GI_REQUESTS + (slot >> 2u)][slot & 3u], 0u, request);
 }
 
 vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec2 texel) {
-    // 屋根を置いた直後の面には外で蓄積した光が残る。空がほとんど届かない面は今のライトマップに合わせる
-    float skylight = smoothstep(OFFSCREEN_GI_DARK_SKY, GI_SKY_GATE_LIGHTMAP, skyLm);
-    if (skylight <= 0.0) return vec4(0.0);
     vec3 local = hitVoxel - vec3(cell) - 0.5;
     if (abs(dot(local, normal) - 0.5) > OFFSCREEN_GI_FACE_EPS) return vec4(0.0);
     bool xFace = abs(normal.x) > 0.5;
     bool yFace = abs(normal.y) > 0.5;
     uint face = xFace ? uint(normal.x > 0.0) : yFace ? 2u + uint(normal.y > 0.0) : 4u + uint(normal.z > 0.0);
+    uint skyPacked = uint(round(saturate(skyLm) * 127.0));
+    uint surface = offscreenGiSurface(face, skyPacked);
     vec2 onFace = vec2(xFace ? local.z : local.x, yFace ? local.z : local.y);
 #ifdef RAY_WATER_OFFSCREEN_GI_RESOLVE
     uvec2 key = offscreenGiKey(getCameraBlock() - VOXEL_HALF + cell);
     uint slot = offscreenGiSlot(key, face);
     uvec4 entry = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot];
     uint age = offscreenGiAge(entry);
-    uint state = offscreenGiState(entry, key, face, age);
+    uint state = offscreenGiState(entry, key, surface, age);
     ivec2 phase = ivec2(frameCounter & 3, (frameCounter >> 2) & 3);
     if ((state < OFFSCREEN_GI_BATCH || age >= OFFSCREEN_GI_REFRESH) && all(equal((texel + phase) & 3, ivec2(0)))) {
-        requestOffscreenGi(slot, cell, face, skyLm);
+        requestOffscreenGi(slot, cell, face, skyPacked);
     }
     if (state == 0u) return vec4(0.0);
 
@@ -100,7 +106,7 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
     float scale = uintBitsToFloat(bottom.w << 23u);
     float center = saturate(float(state) / OFFSCREEN_GI_WARMUP);
     float edge = giVoxelWeight(voxelToPlayer(hitVoxel + normal * 0.1));
-    return vec4(blended.rgb * (scale / blended.a), max(blended.a, center) * edge * skylight);
+    return vec4(blended.rgb * (scale / blended.a), max(blended.a, center) * edge);
 #else
     ivec3 axisU = xFace ? ivec3(0, 0, 1) : ivec3(1, 0, 0);
     ivec3 axisV = yFace ? ivec3(0, 0, 1) : ivec3(0, 1, 0);
@@ -119,7 +125,7 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
         uint slot = offscreenGiSlot(key, face);
         uvec4 entry = waterVoxelFace.faces[OFFSCREEN_GI_VALUES + slot];
         uint age = offscreenGiAge(entry);
-        uint state = offscreenGiState(entry, key, face, age);
+        uint state = offscreenGiState(entry, key, surface, age);
         float confidence = saturate(float(state) / OFFSCREEN_GI_WARMUP);
         vec2 w = mix(1.0 - f, f, vec2(offset));
         float tapWeight = w.x * w.y * confidence;
@@ -133,12 +139,12 @@ vec4 sampleOffscreenGi(ivec3 cell, vec3 hitVoxel, vec3 normal, float skyLm, ivec
     // 隣の面は当たりになった画素から要求する。補間のたびに同じ候補を 4 回追加しない
     ivec2 phase = ivec2(frameCounter & 3, (frameCounter >> 2) & 3);
     if (requestSlot < OFFSCREEN_GI_SLOTS && all(equal((texel + phase) & 3, ivec2(0)))) {
-        requestOffscreenGi(requestSlot, cell, face, skyLm);
+        requestOffscreenGi(requestSlot, cell, face, skyPacked);
     }
     if (weight <= 0.0) return vec4(0.0);
     // 隣の面が壁に隠れて値がない時は、当たり自身の面だけで最後まで置き換える
     float edge = giVoxelWeight(voxelToPlayer(hitVoxel + normal * 0.1));
-    return vec4(sum / weight, max(weight, center) * edge * skylight);
+    return vec4(sum / weight, max(weight, center) * edge);
 #endif
 }
 #endif
@@ -150,7 +156,7 @@ ivec2 offscreenGiAxes(int axis) {
 #endif
 
 #ifdef OFFSCREEN_GI_UPDATE
-vec3 offscreenGiSkyDelta(vec3 normal, float skyLm, vec3 irradiance) {
+vec3 offscreenGiSkyDelta(vec3 normal, float skyLm, vec3 skyIrr) {
     // shadeSecondaryHit の空を置き換え、レイが運ぶ分を SH と二重に数えない (surface_lights.glsl)
     vec3 sky = getSkyIrradiance(normal);
     vec3 ground = getSkyGroundIrradiance(normal);
@@ -163,7 +169,9 @@ vec3 offscreenGiSkyDelta(vec3 normal, float skyLm, vec3 irradiance) {
 #ifndef GI_RAY_SKY
     remaining *= lmWeight;
 #endif
-    return irradiance + remaining - sky * lmWeight;
+    // 空の近似だけを絞り、暗い場所で光源から照り返す光まで引かない
+    float skyWeight = smoothstep(OFFSCREEN_GI_DARK_SKY, GI_SKY_GATE_LIGHTMAP, skyLm);
+    return (skyIrr + remaining - sky * lmWeight) * skyWeight;
 }
 #endif
 #endif

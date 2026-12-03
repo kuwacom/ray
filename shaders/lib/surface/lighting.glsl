@@ -81,9 +81,13 @@ vec3 secondaryHitSky(vec3 normal, float skyLm) {
 }
 
 // caustics: 水の下の点にコースティクスを掛ける。2 つの点の照明の比だけに使う時は両方 false にして軽くする
-vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, bool caustics) {
+vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, bool caustics, float floodScale) {
     return albedo * RCP_PI * (surfaceVolumeSun(playerPos, normal, skyLm, caustics)
-        + sampleFloodfill(playerPos, normal) + secondaryHitSky(normal, skyLm) + minAmbientIrradiance());
+        + sampleFloodfill(playerPos, normal) * floodScale + secondaryHitSky(normal, skyLm) + minAmbientIrradiance());
+}
+
+vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, bool caustics) {
+    return shadeSecondaryHit(playerPos, normal, albedo, skyLm, caustics, 1.0);
 }
 
 vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm) { return shadeSecondaryHit(playerPos, normal, albedo, skyLm, true); }
@@ -150,8 +154,9 @@ const float SECONDARY_BLOCKLIGHT_GAIN = 1.5 - 0.5 * GI_MULTI_BOUNCE;
  * 当たりのビンの光源の影なし照度。strongest: 一番強い光源 (無ければ -1)
  * GI (nearField = false) では溶岩の光を LAVA_GI_DIRECT_GAIN 倍にする
  */
-vec3 secondaryHitBinLights(vec3 fromVoxel, vec3 normal, bool nearField, out int strongest) {
+vec3 secondaryHitBinLights(vec3 fromVoxel, vec3 normal, bool nearField, out int strongest, out vec3 box) {
     strongest = -1;
+    box = vec3(0.0);
     if (!isInLightVolume(fromVoxel)) return vec3(0.0);
     int bin = lightBinIndex(ivec3(fromVoxel));
     uint n = lightBinCount(bin);
@@ -177,8 +182,19 @@ vec3 secondaryHitBinLights(vec3 fromVoxel, vec3 normal, bool nearField, out int 
     for (uint k = 0u; k < n; k++) {
 #endif
         int ci = lightBinEntry(bin, k);
+#ifdef WATER_REFRACTION_RESOLVE
+        LightInstance L = lightBinLight(bin, k);
+        vec3 e = evalLightIrradiance(L, fromVoxel, normal, normal, nearField, false);
+        if (nearField) {
+            // 着色点と同じ形態係数で、根元の光は影なし、離れた広がりは影付きにする
+            vec3 spread;
+            box += lightBoxTerms(L, fromVoxel, normal, false, spread);
+            if (maxOf(spread) > 0.0 && lightBoxSpreadReaches(L, fromVoxel, normal)) e += spread;
+        }
+#else
         LightInstance L = globalLights.lights[ci];
         vec3 e = evalLightIrradiance(L, fromVoxel, normal, normal, nearField);
+#endif
         if (maxOf(e) <= 0.0) continue;
         if (!nearField && isLavaLight(L)) e *= LAVA_GI_DIRECT_GAIN;
         E += e;
@@ -200,6 +216,7 @@ vec3 secondaryHitBinLights(vec3 fromVoxel, vec3 normal, bool nearField, out int 
 vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, float handScale, bool nearField) {
 #ifdef LIGHT_SHADOWS
     vec3 E = vec3(0.0);
+    vec3 box = vec3(0.0);
     vec3 fromVoxel = playerToVoxel(playerPos + normal * TRACE_NORMAL_OFFSET);
     int strongest = -1;
     bool offScreenBin = false;
@@ -211,10 +228,10 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
     #else
         // colortex6 は近距離の放射込み。除く時は、近距離の放射の無い影なし照度に deferred2 の可視率 (colortex7) を掛ける
         E = nearField ? texelFetch(colortex6, screenTexel, 0).rgb
-                      : secondaryHitBinLights(fromVoxel, normal, false, strongest) * texelFetch(TEX_BLOCKLIGHT_HIST, screenTexel, 0).rgb;
+                      : secondaryHitBinLights(fromVoxel, normal, false, strongest, box) * texelFetch(TEX_BLOCKLIGHT_HIST, screenTexel, 0).rgb;
     #endif
     } else if (isInLightVolume(fromVoxel)) {
-        E = secondaryHitBinLights(fromVoxel, normal, nearField, strongest);
+        E = secondaryHitBinLights(fromVoxel, normal, nearField, strongest, box);
         offScreenBin = true;
     }
     #ifdef HAND_LIGHT
@@ -313,7 +330,13 @@ vec3 secondaryHitBlockLight(vec3 playerPos, vec3 normal, ivec2 screenTexel, floa
             if (!placed) E += handE;
         #endif
         }
-        if (placed && nearField) E += sumBinBoxIrradiance(fromVoxel, normal);
+        if (placed && nearField) {
+        #ifdef WATER_REFRACTION_RESOLVE
+            E += box;
+        #else
+            E += sumBinBoxIrradiance(fromVoxel, normal);
+        #endif
+        }
     }
     return E;
 #else
@@ -907,7 +930,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
             + albedo * (emission * EMISSION_LUMINANCE * EMISSION_STRENGTH), 1.0);
     }
 #ifdef OFFSCREEN_GI_UPDATE
-    // 面の更新では GI の二次ヒットの光源を数え直さない。画面の点は影つきの直接光、画面外は既に足す floodfill を使う
+    // 画面の点は影付きの直接光を再利用し、画面外の点にも設置光源からの照り返しを残す
     vec3 E = vec3(0.0);
     #ifdef LIGHT_SHADOWS
     if (screenTexel.x >= 0) {
@@ -915,6 +938,13 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         E = direct.rgb * SECONDARY_BLOCKLIGHT_GAIN;
         #ifdef GI_HIT_DIRECT_REUSE
             E *= direct.a;
+        #endif
+    } else {
+        #ifdef RAY_WATER_OFFSCREEN_GI_RESOLVE
+            // 軽い版は floodfill の照度から、shadeSecondaryHitGi が足す間接光の分を引いて近似する
+            E = sampleFloodfillVolume(hitPlayer + hitNormal * 0.5) * max(1.0 - GI_HIT_FLOOD_SCALE, 0.0);
+        #else
+            E = secondaryHitBlockLight(hitPlayer, hitNormal, screenTexel, handLightIndirectScale(), false) * SECONDARY_BLOCKLIGHT_GAIN;
         #endif
     }
     #endif

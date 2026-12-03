@@ -283,7 +283,8 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             if (isInVoxelVolume(floorCell)) block = fetchVoxelBlockId(floorCell);
         }
         // 水底の基準 (3) は 5 タップの平均でコースティクスの模様がならされているので、基準の側もコースティクス抜きで照らす
-        vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2);
+        float floodScale = self || i < 2 ? 1.0 : GI_HIT_FLOOD_SCALE;
+        vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2, floodScale);
         if (self) return E * selfAlbedo;
         if (i == 0) {
             Ehit = E;
