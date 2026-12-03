@@ -84,6 +84,7 @@ from capabilities import ENVS, Env  # noqa: E402
 from gen_settings import CONST_RE, DEFINE_RE, Option  # noqa: E402
 from lib.paths import CACHE, ROOT, SHADERS  # noqa: E402
 from lib.properties import disabled_programs, read_properties_logical_lines, resolve_profile  # noqa: E402
+from lib.rig.store import file_lock, write_bytes  # noqa: E402
 
 
 PROPERTIES = SHADERS / "shaders.properties"
@@ -378,7 +379,7 @@ TOKEN_RE = re.compile(r"[A-Za-z_]\w*")
 # colortex の使用や RENDERTARGETS を含む define は、有効か無効かで loader_checks の結果が変わるので本文のキーから外さない
 KEEP_WORDS = ("colortex", "shadowcolor", "RENDERTARGETS", "DRAWBUFFERS")
 # 本文のキーの作り方を変えたら上げる (古い成功のキャッシュと混ざらないように)
-KEY_VERSION = "body-v2"
+KEY_VERSION = "body-v3"
 
 
 class WrapperInfo:
@@ -396,6 +397,7 @@ class WrapperInfo:
     def __init__(self, wrapper: Path):
         self.raw, self.linemap, candidates = expanded(wrapper)
         self.digest = hashlib.sha1("\n".join(self.raw).encode("utf-8", "surrogatepass")).hexdigest()
+        self.line_compat = wrapper.name.startswith("gbuffers_line.") and "compatibility" not in self.raw[0]
         # 名前 -> [(行, 正規表現の結果, const か)]
         self.index: dict[str, list[tuple[int, re.Match, bool]]] = {}
         for idx in candidates:
@@ -451,7 +453,8 @@ class WrapperInfo:
         if self.normalizable:
             changed = {i: ln for i, ln in changed.items() if i not in self.unref_idx}
         inject = [ln for name, ln in inject_lines(env, features) if not self.normalizable or name in self.words]
-        return SuccessCache.key(glslang_id, stage, KEY_VERSION, self.digest, repr(sorted(changed.items())), "\n".join(inject))
+        return SuccessCache.key(glslang_id, stage, KEY_VERSION, self.digest, str(self.line_compat),
+                                repr(sorted(changed.items())), "\n".join(inject))
 
 
 @functools.lru_cache(maxsize=None)
@@ -495,7 +498,7 @@ def build_source(wrapper: Path, overrides: dict[str, str | bool], options: dict[
     for idx, line in info.override_lines(overrides, options).items():
         lines[idx] = line
     assert lines[0].startswith("#version"), f"{wrapper}: 1 行目が #version ではない"
-    if wrapper.name.startswith("gbuffers_line.") and "compatibility" not in lines[0]:
+    if info.line_compat:
         # Iris は line の gl_Vertex などを core の変換で置き換えるが、ここでは再現しないので compatibility で読む
         lines[0] = lines[0].rstrip() + " compatibility"
     inject = [ln for _, ln in inject_lines(env, features)]
@@ -505,6 +508,9 @@ def build_source(wrapper: Path, overrides: dict[str, str | bool], options: dict[
 
 
 CACHE_DIR = CACHE
+SHARED_CACHE = os.environ.get("RAY_SHARED_VALIDATION_CACHE")
+SHARED_CHECKS = {"validate", "validate-loader", "slots"}
+CACHE_LIMIT = 60000
 
 
 class SuccessCache:
@@ -519,15 +525,17 @@ class SuccessCache:
     """
 
     def __init__(self, name: str, enabled: bool = True):
-        self.path = CACHE_DIR / f"{name}.json"
+        directory = Path(SHARED_CACHE) if SHARED_CACHE and name in SHARED_CHECKS else CACHE_DIR
+        self.path = directory / f"{name}.json"
         self.enabled = enabled
-        self.data: dict = {}
+        self.data: dict = self._read() if enabled else {}
         self.used: set[str] = set()
-        if enabled and self.path.exists():
-            try:
-                self.data = json.loads(self.path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                self.data = {}
+
+    def _read(self) -> dict:
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
 
     @staticmethod
     def key(*parts: str) -> str:
@@ -548,13 +556,19 @@ class SuccessCache:
         self.used.add(key)
 
     def save(self) -> None:
-        if not self.enabled:
+        if not self.enabled or not self.used:
             return
-        # 古いエントリが溜まり続けないよう、今回参照したものだけを残す (フルと高速で別ファイルにはしない)
+        # 古いエントリが溜まり続けないよう、今回参照したものを末尾に移し、上限を超えたら古いものから落とす
         # --full は本文と検査で約 2 万キーを使うので、その倍以上まで残す (超えたら部分実行が --full の分を捨ててしまう)
-        keep = {k: v for k, v in self.data.items() if k in self.used} if len(self.data) > 60000 else self.data
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(keep), encoding="utf-8")
+        with file_lock(self.path.with_suffix(".lock")):
+            # 並行するジョブが保存した成功結果も残し、読み手には書きかけを見せない
+            merged = self._read()
+            for key in self.used:
+                merged.pop(key, None)
+                merged[key] = self.data[key]
+            if len(merged) > CACHE_LIMIT:
+                merged = dict(list(merged.items())[-CACHE_LIMIT:])
+            write_bytes(self.path, json.dumps(merged).encode("utf-8"))
 
 
 def tool_version(exe: str) -> str:
@@ -564,6 +578,14 @@ def tool_version(exe: str) -> str:
         return f"{exe}:{st.st_size}:{int(st.st_mtime)}"
     except OSError:
         return exe
+
+
+@functools.lru_cache
+def validation_tool_id(exe: str) -> str:
+    # 共有時は同じ名前・大きさ・時刻でも異なるバイナリを区別する
+    if SHARED_CACHE:
+        return hashlib.sha256(Path(exe).read_bytes()).hexdigest()
+    return tool_version(exe)
 
 
 def find_glslang() -> str:
@@ -976,6 +998,7 @@ def main() -> int:
     if args.shaders:
         set_shaders_dir(args.shaders)
     cache = SuccessCache("validate", enabled=not args.no_cache)
+    loader_cache = SuccessCache("validate-loader", enabled=not args.no_cache)
 
     options = parse_settings()
     profiles = parse_profiles()
@@ -1011,7 +1034,7 @@ def main() -> int:
             sys.exit(f"--env: 未知のローダー (候補: {', '.join(e.name for e in ENVS)})")
 
     tmpdir = Path(tempfile.mkdtemp(prefix="ray_glsl_"))
-    glslang_id = tool_version(glslang)
+    glslang_id = validation_tool_id(glslang)
     loader: dict[str, str] = {}  # 同じ文面は最初の組だけ出す (文面 -> 表示)
     uses: list[loader_checks.ColortexUse] = []
     pairs: list[Pair] = []
@@ -1030,12 +1053,12 @@ def main() -> int:
     spawn = multiprocessing.get_context("spawn")
     with cf.ThreadPoolExecutor(max_workers=args.jobs) as ex, cf.ProcessPoolExecutor(max_workers=args.jobs, mp_context=spawn) as px:
         groups = plan_pairs(pairs, options, features, glslang_id)
-        scan_groups, scan_keys, scans = submit_scans(px, pairs, cache)
+        scan_groups, scan_keys, scans = submit_scans(px, pairs, loader_cache)
         cached, compiled = compile_groups(groups, options, features, glslang, tmpdir, cache, ex, args.jobs)
         for fut in cf.as_completed(scans):
             for sid, found, msgs in fut.result():
                 if not found and not msgs:
-                    cache.put(scan_keys[sid])
+                    loader_cache.put(scan_keys[sid])
                 for p in scan_groups[sid]:
                     uses += [replace(u, config=p.cfg_name) for u in found]
                     for m in msgs:
@@ -1071,6 +1094,7 @@ def main() -> int:
             problems.append(p)
     shutil.rmtree(tmpdir, ignore_errors=True)
     cache.save()
+    loader_cache.save()
     print(f"\n{len(pairs)} compiled ({len(groups)} distinct bodies: {compiled} compiled, {cached} unchanged, cached), "
           f"{failed} failed, {warned} with warnings, {len(problems)} static problem(s)")
     return 1 if failed or problems else 0

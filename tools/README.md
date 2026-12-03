@@ -91,6 +91,8 @@ uv run tools/check_slots.py --intervals --all       # colortex の論理名の�
 
 `validate_shaders.py` は、前処理の後の本文が同じ組を 1 回だけ glslang に掛けます。本文のキーは、コメントの外のどこからも参照されない `#define` (有効・無効・値の差) と、参照されない注入マクロの差を無視します。そのプログラムに効かない設定の差は、コンパイルの結果を変えないためです。glslang は起動に約 0.15〜0.2 秒かかるので、1 回の起動に最大 32 本のファイルを渡します (出力が読み切れないものは 1 本ずつやり直し、失敗の見え方は 1 本ずつと同じです)。ローダーの検査 (Python) は同じ本文なら 1 回にして、ラッパーごとに別のプロセスへ出し、問題が無かったものはキャッシュします。`--full` の `check_slots` の区間の検査も、本文が前回と同じなら `tools/.cache/slots.json` の結果を使います。検査のプロセスは numpy を読み込みますが、OpenBLAS が CPU 数に比例して領域をコミットする (24 スレッドで 1 プロセス約 750MB。並列にすると `MemoryError` の原因になった) ので、`validate_shaders.py` は読み込む前に `OPENBLAS_NUM_THREADS=1` にします
 
+`check_slots.py --intervals` は前処理を最大 16 本ずつまとめ、同じステージ・同じ前処理結果のリンク後の木を使い回します。設定ごとの読み書きと区間の判定はそれぞれ行います
+
 | オプション | 内容 |
 |---|---|
 | `--full` | 既定値を 3 ディメンションで、全プロファイルと検証用の組をオーバーワールドで検証します。検証用の組 (`validate_shaders.py` の `VALIDATION_SETS`) は、プロファイルに載せない機能 (アナログ) を ON にした設定で、利用者の画面には出ません |
@@ -277,6 +279,7 @@ uv run --project . tools/rig.py cancel <ID>               # 次の tick を待�
 - `settings` は `baseline` (既定)、`default`、または Ray.txt のパス。ジョブの `set`、版の `set` の順で重ねます。`compare` は `fps` を足すと撮影後に計測し、`loop: "variant"` を指定すると版ごとにまとめて場面を回ります。`abba` は撮影せずに frame_ms を計測し、`reload_time` は再読み込みを計測します (`cold` の既定は `true`、専用行のある版が必要)
 - frame_ms の判定に使うゲームだけ `[games.<名前>]` に `perf = true` を設定します (既定 `false`)。`abba` と `fps > 0` の `compare` はこの設定のあるゲームに限ります。撮影のみの `compare` と `reload_time` は制限しません
 - 検査の `kind` は `validate` / `gl` / `iris_print` / `check_slots` / `link_time` / `equiv` / `custom`。gl 系で Ray.txt を当てるには `ray` にパスか `baseline:<ゲーム名>` を指定します。`equiv` でコミットを比較するときは `args` に `--base <比較元>` を指定します。`custom` は信頼できるコマンドだけを `cmd` (引数の配列) に書き、`weight` (1 または 2)、`timeout_min`、必要なら `short` を指定します。`after` に先行ジョブの ID を並べると、その成功を待ちます
+- `validate` と `check_slots` は担当をまたいで検証済みの本文を再利用します。`[host]` に `shared_validation_cache = false` を指定すると担当ごとのキャッシュに戻ります。同じ本文でも検証し直すときは `args` に `--no-cache` を指定します
 - `priority` は -2〜2 の整数 (既定 0、高い方が先、`verify` の子にも適用)。同じ優先度なら実行可能になった順です。`aging_minutes` (既定 30 分) 以上待ったジョブは優先度にかかわらず先に並び、必要な資源を空けて待ちます。この時、重さ 2 の検査は、短い検査に使用中か空きの 1 枠を残せるなら `reserve_short` の未使用分も借りられます。既に走っているジョブは追い越しのために止めません
 - `link_time` は `"args": ["--filter", "deferred10"]` のように、反復込みで 1〜4 本・1 プロファイル・1 ディメンションに分けます。比較先は `against` に `tree` / `ref` を指定します。門の待ち時間はジョブの上限に含めません。停止を確認できなかった検査は `result.json` の `gate_warnings` に記録するので、計測結果を使う前に確認してください
 - `frame_ms`・再読み込み時間・リンク時間の計測中は検査を一時停止します。撮影だけの時間は止めません。`wait` は成功 0、失敗 1、`--timeout-min <分>` (例: `--timeout-min 3` は 180 秒) を超えた時は 2 を返します。この上限は `wait` 自体にだけ適用されます。画像・比較シート・検査ログは `tools/.rig/jobs/<ID>/` に集まります

@@ -292,6 +292,9 @@ MARK_RE = re.compile(RT_MARK + r"[ \t]+(\d[\d, \t]*)")
 STORE_RE = re.compile(r"\bimage(?:Store|Atomic\w+)\s*\(\s*(\w+)")
 NAME_RE = re.compile(r"'(\w+)' \(")
 EXT_OF_STAGE = {"vert": "vsh", "frag": "fsh", "geom": "gsh", "comp": "csh"}
+PREPROCESS_BATCH = 16
+PREPROCESS_END = "RAY_SLOT_PREPROCESS_END"
+END_RE = re.compile(rf"^{PREPROCESS_END} (\d+)\s*$", re.MULTILINE)
 
 # 設定の組: 名前 -> (上書き, ディメンション)。区間が設定で変わる所 (GI・雲・水・ブルーム・光芒・きらめき・debug) を選んだ
 CONFIGS: dict[str, tuple[dict[str, str | bool], tuple[str, ...]]] = {
@@ -325,33 +328,34 @@ def glslang_run(glslang: str, stage: str, src: str, args: list[str]) -> str:
     return p.stdout + p.stderr
 
 
-def scan_program(glslang: str, V, wrapper: Path, ov, options, features, cache=None, glslang_id: str = "",
-                 relevant: frozenset[str] = frozenset()) -> tuple[set[int], set[str], set[str]]:
-    """
-    (RENDERTARGETS の番号, imageStore の先, リンク後の木の名前)
+def mark_target(m: re.Match) -> str:
+    nums = m.group(2).strip()
+    if m.group(1) == "DRAWBUFFERS":
+        nums = ",".join(nums)
+    return f"{RT_MARK} {nums}"
 
-    cache があれば、本文と glslang が同じ間は前回の結果を使う。木の名前は relevant (枠の名前) に絞って残す
-    (全部の名前を残すと数 MB になる。絞っても判定に使うのは枠の名前だけなので結果は変わらない)
-    """
-    src, _ = V.build_source(wrapper, ov, options, features)
-    stage = V.STAGE_OF_EXT[wrapper.suffix]
-    key = ""
-    if cache is not None:
-        key = V.SuccessCache.key(glslang_id, stage, "slots-v1", ",".join(sorted(relevant)), src)
-        hit = cache.get(key)
-        if hit is not None:
-            return set(hit[0]), set(hit[1]), set(hit[2])
 
-    def mark(m: re.Match) -> str:
-        nums = m.group(2).strip()
-        if m.group(1) == "DRAWBUFFERS":
-            nums = ",".join(nums)
-        return f"{RT_MARK} {nums}"
-
+def preprocess_batch(glslang: str, sources: list[tuple[str, str]]) -> list[str]:
     # コメントは前処理で消えるので、RENDERTARGETS を印の行に変えて #if の評価を glslang に任せる
-    pre = glslang_run(glslang, stage, RT_RE.sub(mark, src), ["-E"])
-    rts = {int(t) for m in MARK_RE.finditer(pre) for t in m.group(1).split(",") if t.strip()}
-    stores = set(STORE_RE.findall(pre))
+    marked = [(stage, RT_RE.sub(mark_target, src)) for stage, src in sources]
+    with tempfile.TemporaryDirectory() as td:
+        names = []
+        for i, (stage, src) in enumerate(marked):
+            path = Path(td) / f"{i}.{stage}"
+            # 末尾なら glslang が展開する __LINE__ を変えない
+            path.write_text(f"{src}\n{PREPROCESS_END} {i}\n", encoding="utf-8")
+            names.append(str(path))
+        proc = subprocess.run([glslang, "-E", *names], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+    sections = END_RE.split(proc.stdout)
+    if (proc.returncode == 0 and not proc.stderr and not sections[-1].strip()
+            and sections[1::2] == [str(i) for i in range(len(sources))]):
+        return [part.strip() for part in sections[:-1:2]]
+    # 1 本に絞ると、他の本文の失敗に巻き込まれず従来の判定を続けられる
+    return [glslang_run(glslang, stage, src, ["-E"]).strip() for stage, src in marked]
+
+
+def linked_names(glslang: str, wrapper: Path, stage: str, src: str, relevant: frozenset[str]) -> list[str]:
     out = glslang_run(glslang, stage, src, ["-l", "-i"])
     at = out.find("Linked ")
     if at < 0:
@@ -359,10 +363,45 @@ def scan_program(glslang: str, V, wrapper: Path, ov, options, features, cache=No
     linked = out[at:]
     end = linked.find("Linker Objects")
     names = set(NAME_RE.findall(linked[:end] if end >= 0 else linked))
-    if cache is not None:
-        names &= relevant
-        cache.put(key, [sorted(rts), sorted(stores), sorted(names)])
-    return rts, stores, names
+    # 全ての名前を保持すると数 MB になるが、判定に使うのは枠の名前だけ
+    return sorted(names & relevant)
+
+
+def scan_programs(glslang: str, V, files: list[Path], ov, options, features, relevant: frozenset[str],
+                  cache, glslang_id: str, linked: dict[str, list[str]], jobs: int) -> dict:
+    """各ラッパーの RENDERTARGETS、imageStore の先、リンク後の木の名前を返す"""
+    keys, hits, misses = {}, {}, {}
+    names_id = ",".join(sorted(relevant))
+    for f in files:
+        src, _ = V.build_source(f, ov, options, features)
+        stage = V.STAGE_OF_EXT[f.suffix]
+        key = V.SuccessCache.key(glslang_id, stage, "slots-v1", names_id, src)
+        keys[f] = key
+        hit = cache.get(key)
+        if hit is not None:
+            hits[key] = hit
+        else:
+            misses.setdefault(key, (f, stage, src))
+
+    items = list(misses.items())
+    batches = [items[i:i + PREPROCESS_BATCH] for i in range(0, len(items), PREPROCESS_BATCH)]
+    prepared, need_link = {}, {}
+    with cf.ThreadPoolExecutor(jobs) as ex:
+        outputs = ex.map(lambda batch: preprocess_batch(glslang, [(stage, src) for _, (_, stage, src) in batch]), batches)
+        for batch, output in zip(batches, outputs):
+            for (key, (f, stage, src)), pre in zip(batch, output):
+                rts = {int(t) for m in MARK_RE.finditer(pre) for t in m.group(1).split(",") if t.strip()}
+                stores = set(STORE_RE.findall(pre))
+                link_key = V.SuccessCache.key(stage, pre)
+                prepared[key] = (sorted(rts), sorted(stores), link_key)
+                if link_key not in linked:
+                    need_link.setdefault(link_key, (f, stage, src))
+        scans = ex.map(lambda args: linked_names(glslang, *args, relevant), need_link.values())
+        linked.update(zip(need_link, scans))
+    for key, (rts, stores, link_key) in prepared.items():
+        hits[key] = [rts, stores, linked[link_key]]
+        cache.put(key, hits[key])
+    return {f: hits[key] for f, key in keys.items()}
 
 
 def config_macros(options, ov) -> dict[str, str]:
@@ -401,9 +440,10 @@ def interval_check(shaders: Path, config_names: list[str], jobs: int, verbose: b
     for s in slots:
         names_of.setdefault(target[s.name], []).append(s.name)
     glslang = V.find_glslang()
-    glslang_id = V.tool_version(glslang)
-    cache = V.SuccessCache("slots", enabled=use_cache) if use_cache else None
+    glslang_id = V.validation_tool_id(glslang)
+    cache = V.SuccessCache("slots", enabled=use_cache)
     relevant = frozenset(d for slot in names_of for d in direct_names(slot))
+    linked: dict[str, list[str]] = {}
     options = V.parse_settings()
     req, opt = V.parse_features()
     profiles = P.parse_profiles(shaders)
@@ -416,8 +456,7 @@ def interval_check(shaders: Path, config_names: list[str], jobs: int, verbose: b
         disabled = P.disabled_programs(P.preprocess_properties(shaders / "shaders.properties", config_macros(options, ov)))
         files = [f for w in worlds for f in sorted((shaders / w).iterdir())
                  if f.suffix in V.STAGE_OF_EXT and f"{w}/{f.stem}" not in disabled]
-        with cf.ThreadPoolExecutor(jobs) as ex:
-            res = dict(zip(files, ex.map(lambda f: scan_program(glslang, V, f, ov, options, req + opt, cache, glslang_id, relevant), files)))
+        res = scan_programs(glslang, V, files, ov, options, req + opt, relevant, cache, glslang_id, linked, jobs)
         for w in worlds:
             uses: dict[str, dict[str, set[str]]] = {}  # 枠 -> プログラム -> {"R", "W"}
             for f, (rts, stores, names) in res.items():
@@ -447,8 +486,7 @@ def interval_check(shaders: Path, config_names: list[str], jobs: int, verbose: b
                         continue
                     kind = "読み書きする" if len(progs[p]) > 1 else ("書く" if "W" in progs[p] else "読む")
                     problems.append(f"[{cfg}/{w}] {p} が {slot} ({', '.join(names_of[slot])}) を{kind}が、どの区間にも入らない")
-    if cache is not None:
-        cache.save()
+    cache.save()
     return problems
 
 
