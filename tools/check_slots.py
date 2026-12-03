@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib import affected  # noqa: E402
 from lib.paths import SHADERS  # noqa: E402
 
 SLOTS = "lib/buffers/slots.glsl"
@@ -419,13 +420,15 @@ def config_macros(options, ov) -> dict[str, str]:
     return macros
 
 
-def interval_check(shaders: Path, config_names: list[str], jobs: int, verbose: bool, V=None, use_cache: bool = True) -> list[str]:
+def interval_check(shaders: Path, config_names: list[str], jobs: int, verbose: bool, V=None, use_cache: bool = True,
+                   impact: affected.Impact | None = None) -> list[str]:
     """
     ### interval_check
     区間の検査 (glslang)。validate_shaders.py --full からも呼ぶ
 
     @param V - validate_shaders のモジュール (validate_shaders から呼ぶ時は自分を渡す。省略で読み込む)
     @param use_cache - 本文が前回と同じプログラムは glslang を掛けずに前回の結果を使う (tools/.cache/slots.json)
+    @param impact - 変更が届くプログラム。静的な区間の定義は常に全体から読む
     @returns 問題の一覧
     """
     if V is None:
@@ -454,8 +457,10 @@ def interval_check(shaders: Path, config_names: list[str], jobs: int, verbose: b
         else:
             ov, worlds = CONFIGS[cfg]
         disabled = P.disabled_programs(P.preprocess_properties(shaders / "shaders.properties", config_macros(options, ov)))
+        # 区間検査は同じパス名の compute と描画の読み書きをまとめる
         files = [f for w in worlds for f in sorted((shaders / w).iterdir())
-                 if f.suffix in V.STAGE_OF_EXT and f"{w}/{f.stem}" not in disabled]
+                 if f.suffix in V.STAGE_OF_EXT and f"{w}/{f.stem}" not in disabled
+                 and (impact is None or impact.includes(w, f.stem) or impact.includes(w, f"{f.stem}.csh"))]
         res = scan_programs(glslang, V, files, ov, options, req + opt, relevant, cache, glslang_id, linked, jobs)
         for w in worlds:
             uses: dict[str, dict[str, set[str]]] = {}  # 枠 -> プログラム -> {"R", "W"}
@@ -498,9 +503,11 @@ def main() -> int:
     ap.add_argument("-j", "--jobs", type=int, default=max(2, (os.cpu_count() or 4) - 2))
     ap.add_argument("-v", "--verbose", action="store_true", help="枠ごとの読み書きの並びを出す")
     ap.add_argument("--no-cache", action="store_true", help="--intervals で前回と同じ本文も glslang に掛け直す")
+    affected.add_argument(ap)
     args = ap.parse_args()
+    impact = affected.requested(SHADERS, args.changed)
     problems = check(SHADERS)
-    if args.intervals:
+    if args.intervals or impact is not None:
         from lib import properties as P
 
         names = [c for c in args.configs.split(",") if c]
@@ -508,7 +515,7 @@ def main() -> int:
             names = ["DEFAULT"]
             if args.all:
                 names = list(CONFIGS) + [f"PROFILE_{p}" for p in P.parse_profiles(SHADERS)]
-        problems += interval_check(SHADERS, names, args.jobs, args.verbose, use_cache=not args.no_cache)
+        problems += interval_check(SHADERS, names, args.jobs, args.verbose, use_cache=not args.no_cache, impact=impact)
     for p in problems:
         print(p)
     slots, _ = parse_slots(SHADERS)

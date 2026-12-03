@@ -111,8 +111,10 @@ def check_command(rig: Rig, job: dict, source: Path) -> tuple[list[str], dict[st
         args.extend(["--ray", str(ray)])
     if "against" in spec:
         args.extend(["--compare-shaders", str(extract(spec["against"], rig.config.state) / "shaders")])
-    if kind == "equiv":
+    if kind == "equiv" or spec.get("changed"):
         env["GIT_DIR"] = spec["source"]["git_dir"]
+    if spec.get("changed"):
+        env["RAY_CHECK_COMMIT"] = spec["source"]["commit"]
     return ["uv", "run", "--project", str(ROOT), "python", str(source / "tools" / SCRIPTS[kind]), *args], env
 
 

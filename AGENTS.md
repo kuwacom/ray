@@ -14,6 +14,10 @@ Iris 向け Minecraft シェーダーパック Ray のリポジトリ。人間�
 
 Python は uv で管理している (`pyproject.toml`, `uv.lock`)。最初に `uv sync` を実行し、スクリプトは必ず `uv run` で起動する。グローバルの Python に pip で入れない
 
+- 編集の途中: `validate_shaders.py --changed <基準>` と `gl_compile_check.py --changed <基準>`。必要に応じて変更した設定、`check_slots.py --intervals --changed <基準>`、`gl_compile_check.py --iris-print --cliff-only --changed <基準>` も見る
+- 合流の前: 絞り込みなしで既定の構文・実機 GL を検証し、変更した設定・ディメンション・旧ローダーの経路も確かめる
+- 長い検査: 設定や共有資源を変えたときや配布前は絞り込みなしの `--full`。大きなパスは極限++や実際の設定で `--iris-print --margin 32`、描画性能の採否は ABBA で確認する
+
 ```powershell
 uv run tools/validate_shaders.py          # glslang でコンパイル + 静的チェック (既定値・world0)
 uv run tools/validate_shaders.py --full   # 設定やプロファイルを変えたとき

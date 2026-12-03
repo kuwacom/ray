@@ -52,7 +52,7 @@ import tempfile
 import time
 import uuid
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, nullcontext, redirect_stdout
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -60,6 +60,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import validate_shaders as vs  # noqa: E402 - 同じディレクトリの前処理を再利用する
 from lib import iris_print  # noqa: E402
+from lib import affected as changes  # noqa: E402
 from lib.glsl_decls import stage_mismatches  # noqa: E402
 from lib.glsl_text import normalize  # noqa: E402
 from lib.properties import disabled_programs, preprocess_properties  # noqa: E402
@@ -882,23 +883,27 @@ def run_key(stages: list[StageSource]) -> str:
     return hashlib.sha1(key_src.encode()).hexdigest()
 
 
-def collect_programs(world: str, flt: str, sections: list[str] | None = None) -> dict[str, list[Path]]:
+def collect_programs(world: str, flt: str, sections: list[str] | None = None,
+                     impact: changes.Impact | None = None) -> dict[str, list[Path]]:
     progs: dict[str, list[Path]] = {}
     for f in sorted((vs.SHADERS / world).glob("*")):
         if f.suffix not in vs.STAGE_OF_EXT or flt not in f.stem:
             continue
         if sections and not any(f.stem.startswith(s) for s in sections):
             continue
-        progs.setdefault(f.stem if f.suffix != ".csh" else f"{f.stem}.csh", []).append(f)
+        name = changes.program_name(f)
+        if impact is None or impact.includes(world, name):
+            progs.setdefault(name, []).append(f)
     for files in progs.values():
         files.sort(key=lambda p: STAGE_ORDER.index(vs.STAGE_OF_EXT[p.suffix]))
     return progs
 
 
 def program_sources(ov: dict[str, str | bool], options: dict[str, vs.Option], features: list[str], env: vs.Env,
-                    world: str, flt: str, sections: list[str], all_programs: bool) -> Iterator[tuple[str, list[StageSource]]]:
+                     world: str, flt: str, sections: list[str], all_programs: bool,
+                     impact: changes.Impact | None = None) -> Iterator[tuple[str, list[StageSource]]]:
     disabled = unread_programs(ov, options, env)
-    for pname, files in collect_programs(world, flt, sections).items():
+    for pname, files in collect_programs(world, flt, sections, impact).items():
         if f"{world}/{pname.removesuffix('.csh')}" in disabled and not all_programs:
             continue
         stages = []
@@ -1033,6 +1038,11 @@ def asm_stats(stages: list[StageSource], all_stages: bool = False, show_errors: 
 
 ASM_FIELD_RE = re.compile(r"^(fp|cp) .*?\blmem=(\d+) .*?\bREP=(\d+) REPn=(\d+)")
 
+# ASM の採取・集計、余裕の判定、前処理・印字が変わるときは該当するキーの版を上げる
+ASM_PROBE_VERSION = "iris-asm-v1"
+CLIFF_CHECK_VERSION = "iris-cliff-v1"
+PRINT_INPUT_VERSION = "iris-print-v1"
+
 
 def iris_stages(stages: list[StageSource], printer: iris_print.IrisPrinter, glslang: str, tmpdir: Path) -> list[StageSource] | None:
     """glslang -E の後に Iris の glsl-transformer で印字し直した本文のステージ (ゲームのドライバが受け取る形)"""
@@ -1042,7 +1052,8 @@ def iris_stages(stages: list[StageSource], printer: iris_print.IrisPrinter, glsl
     return [StageSource(s.path, s.stage, t, []) for s, t in zip(stages, printer.print_sources(pres))]
 
 
-def cliff_check(stages: list[StageSource], st: str, margin: int) -> tuple[str, str | None, bool, bool]:
+def cliff_check(stages: list[StageSource], st: str, margin: int,
+                probe: Callable[[list[StageSource], int, bool], str | None]) -> tuple[str, str | None, bool, bool]:
     """
     ### cliff_check
     NVIDIA のコンパイラの最適化の打ち切りを見る。本文が限度を越えるとプログラム全体でループの回数の解析と
@@ -1070,7 +1081,7 @@ def cliff_check(stages: list[StageSource], st: str, margin: int) -> tuple[str, s
         padded = iris_print.pad_source(main_stage.source, main_stage.stage, k)
         if padded is None:
             return f"余裕の測定用の main が見つからない (loops={loops})", None, False, False
-        ps = asm_stats([StageSource(s.path, s.stage, padded, []) if s is main_stage else s for s in stages], show_errors=True)
+        ps = probe([StageSource(s.path, s.stage, padded, []) if s is main_stage else s for s in stages], k, False)
         pm = next((ASM_FIELD_RE.match(x) for x in (ps or "").split("; ") if ASM_FIELD_RE.match(x)), None)
         if pm is None:
             return f"余裕の測定に失敗 (式 {k} 個)", None, False, False
@@ -1109,10 +1120,11 @@ class ProgramMeasurement:
     warn: str | None = None
     margin_short: bool = False
     diagnostics: str = ""
+    cached_probes: int = 0
 
 
 def measure_program(stages: list[StageSource], reps: int, nonce: str, asm: bool, all_stages: bool,
-                    margin: int | None) -> ProgramMeasurement:
+                    margin: int | None, probe_key: str = "") -> ProgramMeasurement:
     """同じコンテキストで原本と余裕を測り、判定をまとめて返す"""
     comps, links, ok = [], [], True
     for i in range(reps):
@@ -1120,13 +1132,28 @@ def measure_program(stages: list[StageSource], reps: int, nonce: str, asm: bool,
         comps.append(comp)
         links.append(link)
         ok &= linked
-    with redirect_stdout(io.StringIO()) as diagnostics:
-        stats = asm_stats(stages, all_stages, show_errors=True) if asm and ok else None
+    probes = closing(iris_print.CheckCache()) if probe_key else nullcontext()
+    cached_probes = 0
+    with redirect_stdout(io.StringIO()) as diagnostics, probes as cache:
+        def probe(sources: list[StageSource], pad: int, all_stages: bool) -> str | None:
+            nonlocal cached_probes
+            if cache is None:
+                return asm_stats(sources, all_stages, show_errors=True)
+            key = vs.SuccessCache.key(probe_key, str(pad), str(all_stages), run_key(sources))
+            if (hit := cache.get_asm(key)) is not None:
+                cached_probes += 1
+                return hit
+            result = asm_stats(sources, all_stages, show_errors=True)
+            if result and result != "no-asm":
+                cache.put_asm(key, result)
+            return result
+
+        stats = probe(stages, 0, all_stages) if asm and ok else None
         ok &= not asm or stats is not None
-        note, warn, short, measured = (cliff_check(stages, stats, margin) if margin is not None and stats
+        note, warn, short, measured = (cliff_check(stages, stats, margin, probe) if margin is not None and stats
                                         else ("", None, False, True))
     comp, link = (statistics.median(comps), statistics.median(links)) if reps else (0.0, 0.0)
-    return ProgramMeasurement(comp, link, links, ok and measured, stats, note, warn, short, diagnostics.getvalue())
+    return ProgramMeasurement(comp, link, links, ok and measured, stats, note, warn, short, diagnostics.getvalue(), cached_probes)
 
 
 def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str, vs.Option], features: list[str],
@@ -1135,7 +1162,8 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
                   printer: iris_print.IrisPrinter | None = None, glslang: str | None = None, margin: int = 0,
                   affected: dict[tuple[str, str], set[str]] | None = None,
                   persist: iris_print.CheckCache | None = None,
-                  executor: cf.ProcessPoolExecutor | None = None) -> int:
+                  executor: cf.ProcessPoolExecutor | None = None, *,
+                  impact: changes.Impact | None = None, cliff_only: bool = False) -> int:
     """
     --time / --asm: 有効なプログラムのコールドのコンパイル時間とアセンブリの統計を表示する。同じ本文は 1 回の実行の中で 1 回だけ測る
     reps が 2 以上なら回ごとに nonce を変えて繰り返し、時間は中央値 (リンクは全回の値も表示)。0 ならアセンブリだけ
@@ -1145,17 +1173,18 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
     env = env or vs.ENVS[0]
     seen: dict[tuple[str, str], ProgramMeasurement] = {}
     total = 0.0
-    count = failed = cached = 0
+    count = failed = cached = cached_probes = 0
     cliffs: list[str] = []
     margin_failures: list[str] = []
     tmpdir = Path(tempfile.mkdtemp(prefix="ray_glcheck_"))
     t_all = time.perf_counter()
+    probe_key = ""
     if persist and printer and glslang:
         # 印字済みの本文が同一なら、ローダーや設定が別でもドライバが調べる内容は同じ
-        check_code = hashlib.sha256(Path(__file__).read_bytes() + Path(iris_print.__file__).read_bytes()).hexdigest()
-        check_key = vs.SuccessCache.key(check_code, gl_string(GL.GL_VENDOR), gl_string(GL.GL_RENDERER),
-                                        gl_string(GL.GL_VERSION), str(all_stages), str(margin))
-        print_key = vs.SuccessCache.key(check_key, printer.digest, vs.tool_version(glslang),
+        probe_key = vs.SuccessCache.key(ASM_PROBE_VERSION, gl_string(GL.GL_VENDOR), gl_string(GL.GL_RENDERER),
+                                         gl_string(GL.GL_VERSION))
+        check_key = vs.SuccessCache.key(CLIFF_CHECK_VERSION, probe_key, str(all_stages), str(margin))
+        print_key = vs.SuccessCache.key(PRINT_INPUT_VERSION, check_key, printer.digest, vs.tool_version(glslang),
                                         vs.tool_version(str(printer.bin / ("java.exe" if os.name == "nt" else "java"))))
     if printer:
         # リンクの途中で未読の本体だけ新しい版になると、先に読んだ共有コードと食い違う
@@ -1193,7 +1222,7 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
                 if hit is not None:
                     result = ProgramMeasurement(0.0, 0.0, [], True, *hit)
                 elif printed is not None:
-                    measure_args = stages, reps, nonce, asm, all_stages, margin if printer else None
+                    measure_args = stages, reps, nonce, asm, all_stages, margin if printer else None, probe_key
                     if executor:
                         if cache_keys:
                             result = in_flight.get(printed_key)
@@ -1215,7 +1244,7 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
         for world in worlds:
             config_total = weighted = 0.0
             programs = link_count = 0
-            sources = program_sources(ov, options, features, env, world, flt, sections, all_programs)
+            sources = program_sources(ov, options, features, env, world, flt, sections, all_programs, impact)
             selected = affected[cfg_name, world] if affected is not None else None
             for key, cache_keys, hit, result in prepare(sources, selected):
                 pname = key[0]
@@ -1240,6 +1269,7 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
                     count += 1
                     failed += not measurement.ok
                     cached += hit
+                    cached_probes += measurement.cached_probes
                 measurement = seen[key]
                 if reps:
                     line += (f"{measurement.comp + measurement.link:7.2f}s "
@@ -1274,9 +1304,9 @@ def time_programs(configs: list[tuple[str, dict, list[str]]], options: dict[str,
         print(f"[warn] {m}")
     print(f"\n{count} programs" + (f", cold sum {total:.1f}s" if reps or not printer else "")
           + f", wall {time.perf_counter() - t_all:.1f}s, {failed} failed"
-          + (f", {cached} cached" if persist else "")
+          + (f", {cached} cached, {cached_probes} cached probes" if persist else "")
           + (f", {len(cliffs)} cliff, {len(margin_failures)} below margin" if printer else ""))
-    return 1 if failed or (margin > 0 and (cliffs or margin_failures)) else 0
+    return 1 if failed or (margin > 0 and (cliffs or margin_failures)) or (cliff_only and cliffs) else 0
 
 
 def select_configs(args: argparse.Namespace, worlds: list[str]) -> list[tuple[str, dict, list[str]]]:
@@ -1315,19 +1345,26 @@ def main() -> int:
     ap.add_argument("--iris-print", action="store_true",
                     help="Iris の glsl-transformer で印字し直した本文 (ゲームと同じ形) で --asm を取り、NVIDIA の最適化の打ち切りの印があれば警告 "
                          "(Iris の jar は RAY_IRIS_JAR か $RAY_MC_DIR/mods、JDK は RAY_JAVA_HOME か JAVA_HOME)")
-    ap.add_argument("--margin", type=int, default=0, metavar="N",
-                    help="--iris-print で無害な式を N 個まで足して余裕を測り、打ち切りまたは余裕不足なら失敗する")
+    cliff = ap.add_mutually_exclusive_group()
+    cliff.add_argument("--margin", type=int, default=0, metavar="N",
+                       help="--iris-print で無害な式を N 個まで足して余裕を測り、打ち切りまたは余裕不足なら失敗する")
+    cliff.add_argument("--cliff-only", action="store_true",
+                       help="開発用: --iris-print で余裕の測定をせず、元の本文だけで打ち切りを検査し、検出したら失敗する")
     ap.add_argument("--ray", nargs="?", const="", metavar="Ray.txt", help="既定値の代わりに保存した設定 (Ray.txt) を当てる (パス省略で $RAY_MC_DIR/shaderpacks/Ray.txt)")
     ap.add_argument("--shaders", type=Path, help="検査するシェーダーのフォルダ (既定: このリポジトリの shaders/)")
     ap.add_argument("--env", help=f"ローダー (tools/capabilities.py の ENVS の名前。既定 {vs.ENVS[0].name})")
     comparison = ap.add_mutually_exclusive_group()
     comparison.add_argument("--change", metavar="KEY=VALUE", help="この設定を変えたとき前処理後の本文が変わるプログラムを列挙。--time でその分だけ計測")
     comparison.add_argument("--compare-shaders", type=Path, metavar="BEFORE", help="変更前の shaders フォルダ。--time で変わったプログラムだけ計測")
+    changes.add_argument(comparison)
     args = ap.parse_args()
+    if args.cliff_only and (not args.iris_print or args.time):
+        ap.error("--cliff-only は --iris-print と使う (--time とは併用不可)")
     env = vs.env_named(args.env)
     level = "warning" if args.warnings else "error"
     if args.shaders:
         vs.set_shaders_dir(args.shaders)
+    impact = changes.requested(vs.SHADERS, args.changed)
 
     options = vs.parse_settings()
     required, optional = vs.parse_features()
@@ -1387,8 +1424,9 @@ def main() -> int:
                        if printer and not args.time and jobs > 1 else nullcontext())
             with cache as persist, workers as executor:
                 return time_programs(configs, options, features, args.filter, sections, args.all_programs,
-                                     args.reps if args.time else 0, args.asm or args.iris_print, args.all_stages, env,
-                                     printer, glslang, args.margin, affected, persist, executor)
+                                      args.reps if args.time else 0, args.asm or args.iris_print, args.all_stages, env,
+                                      printer, glslang, args.margin, affected, persist, executor,
+                                      impact=impact, cliff_only=args.cliff_only)
         finally:
             glfw.destroy_window(win)
             glfw.terminate()
@@ -1419,7 +1457,7 @@ def main() -> int:
                     static_problems.append(f"[{cfg_name}] {p}")
 
             for world in worlds:
-                progs = collect_programs(world, args.filter, sections)
+                progs = collect_programs(world, args.filter, sections, impact)
                 # glslang -E はプロセス起動が重いので並列に回す。前回成功した入力のプログラムは -E も省く
                 stage_jobs: dict[tuple[str, int], StageSource] = {}
                 persist_keys: dict[str, str] = {}
@@ -1508,7 +1546,7 @@ def main() -> int:
         glfw.terminate()
     persist.save()
     # 全プログラムをリンクした時だけ、大きさなしの配列の検査が抜けていないか見る (キャッシュや絞り込みで省いたプログラムは見ていない)
-    if glslang and not args.filter and not sections and persisted == 0 and checked:
+    if glslang and not args.filter and not sections and (impact is None or impact.broad) and persisted == 0 and checked:
         for binding, const in sorted(ssbo_tail_counts().items()):
             if binding in allocated_bindings and binding not in TAIL_CHECKED:
                 static_problems.append(f"SSBO binding {binding}: 要素数 {const} を定義したプログラムが無く、確保量と比べられなかった")

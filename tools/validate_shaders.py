@@ -82,6 +82,8 @@ import include_deps  # noqa: E402
 import loader_checks  # noqa: E402
 from capabilities import ENVS, Env  # noqa: E402
 from gen_settings import CONST_RE, DEFINE_RE, Option  # noqa: E402
+from lib import affected  # noqa: E402
+from lib.glsl_text import INCLUDE_RE  # noqa: E402
 from lib.paths import CACHE, ROOT, SHADERS  # noqa: E402
 from lib.properties import disabled_programs, read_properties_logical_lines, resolve_profile  # noqa: E402
 from lib.rig.store import file_lock, write_bytes  # noqa: E402
@@ -218,7 +220,6 @@ IRIS_MACROS = {
     "MC_SPECULAR_MAP": "",
 }
 
-INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"([^"]+)"')
 ERROR_RE = re.compile(r"^(ERROR|WARNING): 0:(\d+): (.*)$")
 
 
@@ -994,9 +995,11 @@ def main() -> int:
     ap.add_argument("--shaders", type=Path, help="検証するシェーダーのフォルダ (既定: このリポジトリの shaders/)")
     ap.add_argument("--env", help="このローダーだけ検証する (カンマ区切り。tools/capabilities.py の ENVS の名前)")
     ap.add_argument("--colortex-report", type=Path, help="colortex の上限を超える使用の一覧を Markdown で書く")
+    affected.add_argument(ap)
     args = ap.parse_args()
     if args.shaders:
         set_shaders_dir(args.shaders)
+    impact = affected.requested(SHADERS, args.changed)
     cache = SuccessCache("validate", enabled=not args.no_cache)
     loader_cache = SuccessCache("validate-loader", enabled=not args.no_cache)
 
@@ -1047,6 +1050,8 @@ def main() -> int:
             for w in worlds:
                 for f in sorted((SHADERS / w).glob("*")):
                     if f.suffix in STAGE_OF_EXT and args.filter in f.name:
+                        if impact is not None and not impact.includes(w, affected.program_name(f)):
+                            continue
                         pairs.append(Pair(env, cfg_name, ov, f, f"{w}/{f.stem}" not in skipped))
     # glslang はプロセスとして起動するのでスレッドから呼べば並列に走る。ローダーの検査は Python の処理なので別のプロセスで回す
     # Linux の既定の fork は、コンパイルのスレッドが _EXPAND_LOCK を持った瞬間の状態を複製し、子が expanded() で永久に待つので spawn にそろえる
@@ -1089,7 +1094,8 @@ def main() -> int:
             write_colortex_report(args.colortex_report, rows, envs, configs)
     if args.full and not args.filter:
         # 分け合う枠の区間の外の読み書き (check_slots.py --intervals の既定値 x 3 ディメンション)。glslang を全プログラムにもう 1 回掛けるので --full だけ
-        for p in check_slots.interval_check(SHADERS, ["DEFAULT"], args.jobs, False, V=sys.modules[__name__], use_cache=not args.no_cache):
+        for p in check_slots.interval_check(SHADERS, ["DEFAULT"], args.jobs, False, V=sys.modules[__name__],
+                                            use_cache=not args.no_cache, impact=impact):
             print(f"[slots] {p}")
             problems.append(p)
     shutil.rmtree(tmpdir, ignore_errors=True)

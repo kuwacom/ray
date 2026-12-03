@@ -131,11 +131,24 @@ def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: l
                 blocked.startswith(arg.partition("=")[0]) for blocked in
                 ("--shaders", "--compare-shaders", "--ray", "--time", "--iris-print")) for arg in args):
             raise ValueError("検査の版・Ray.txt・計測モードは args ではなく kind / tree / against / ray で指定する")
+        if flag(args, "--changed"):
+            if kind not in {"validate", "gl", "iris_print", "check_slots"}:
+                raise ValueError("--changed は validate / gl / iris_print / check_slots に指定する")
+            ref = option_value(args, "--changed")
+            if not ref:
+                raise ValueError("--changed は比較元の ref が必要")
+            # 実行を待っている間にブランチの先端が動いても、提出時の版と比べる
+            i = next(i for i in reversed(range(len(args))) if args[i].partition("=")[0] == "--changed")
+            args[i:i + (1 if "=" in args[i] else 2)] = ["--changed", resolve_ref(Path(source["repo"]), ref)]
+            spec["changed"] = True
+        cliff_only = flag(args, "--cliff-only")
+        if cliff_only and (kind != "iris_print" or flag(args, "--margin")):
+            raise ValueError("--cliff-only は iris_print にだけ指定できる (--margin と併用不可)")
         full = flag(args, "--full")
         # 極限の段 (EXTREME・EXTREME_PLUS・EXTREME_PLUS2) は重い検査として枠を 2 つ取る
         extreme = any(name.startswith("EXTREME") for name in (option_value(args, "--profile") or "").upper().split(","))
         heavy = (kind in {"validate", "equiv", "iris_print"} and full) or (kind == "iris_print" and extreme)
-        slots_all = kind == "check_slots" and flag(args, "--intervals") and flag(args, "--all")
+        slots_all = kind == "check_slots" and flag(args, "--all") and (flag(args, "--intervals") or spec.get("changed"))
         weight = 2 if heavy else 1
         short = kind == "gl" or (kind == "check_slots" and not slots_all) or (kind == "validate" and not full)
         limit = config.limits[kind + ("_heavy" if heavy else "")]
@@ -147,7 +160,7 @@ def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: l
         if (kind in GL or kind == "equiv") and config.check_gpu and not flag(args, "--gpu"):
             args += ["--gpu", config.check_gpu]
         if kind == "iris_print":
-            args = ["--iris-print", "--margin", "32", *args]
+            args = ["--iris-print", *([] if cliff_only else ["--margin", "32"]), *args]
         elif kind == "link_time":
             if "filters" in check:
                 if flag(args, "--filter"):
