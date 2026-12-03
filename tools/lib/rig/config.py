@@ -33,6 +33,9 @@ class Config:
         host = data["host"]
         self.slots, self.reserve = host["slots"], host.get("reserve_short", 0)
         self.check_jobs, self.check_gpu = host.get("check_jobs", 1), host.get("check_gpu", "")
+        self.shared_validation_cache = host.get("shared_validation_cache", True)
+        if not isinstance(self.shared_validation_cache, bool):
+            raise ValueError("host.shared_validation_cache は真偽値")
         if not 0 <= self.reserve < self.slots or not 1 <= self.check_jobs <= 4:
             raise ValueError("host: slots > reserve_short >= 0、check_jobs は 1〜4")
         self.check_env: dict[str, str] = data.get("check_env", {})

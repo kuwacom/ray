@@ -93,9 +93,13 @@ def mark_paused(rig: Rig, job: dict, paused: bool) -> None:
 
 def check_command(rig: Rig, job: dict, source: Path) -> tuple[list[str], dict[str, str]]:
     spec, out = job["spec"], rig.store.out(job)
+    kind = spec["kind"]
     env = {**os.environ, **rig.config.check_env, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1",
            "RAY_TOOLS_CACHE": str(rig.config.state / "cache" / job["task"])}
-    kind = spec["kind"]
+    env.pop("RAY_SHARED_VALIDATION_CACHE", None)
+    if rig.config.shared_validation_cache and kind in {"validate", "check_slots"}:
+        # 古いスナップショットは共有ファイルへの並行書き込みに対応していない
+        env["RAY_SHARED_VALIDATION_CACHE"] = str(rig.config.state / "cache" / "_validation")
     if kind == "custom":
         return spec["cmd"], env
     if kind == "iris_print":
