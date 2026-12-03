@@ -179,8 +179,10 @@ float mirrorTraceDistance() { return max(SSR_MAX_DISTANCE, far * 1.5); }
  * viewPos / playerPos: 反射面, Ng: 視線側を向いた幾何法線 (始点を浮かせる), opaque: 不透明面 (自己交差の判定),
  * waterTop: 上から見た水面 (水面より下の物への誤検出の判定)
  * 戻り値 xy = 当たりの UV, z = 画面端の重み, w = 1 なら当たり
+ * hitLen は面から当たりまでの距離 (外れは maxDist)。遮り判定で復元済みの深度を使い、反射フォグのために深度を読み直さない
  */
-vec4 traceReflectionHit(vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dist, float maxDist, bool opaque, bool waterTop, float dither) {
+vec4 traceReflectionHit(vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dist, float maxDist, bool opaque, bool waterTop, float dither, out float hitLen) {
+    hitLen = maxDist;
     // 始点は幾何法線で浮かせる (テクスチャ法線で浮かせると傾いた分だけ面に近いまま始まる)
     vec3 start = viewPos + playerToViewDir(Ng) * (0.02 + dist * 0.002);
     vec4 hit = traceScreenRay(start, playerToViewDir(R), maxDist, SSR_STEPS, dither);
@@ -204,7 +206,13 @@ vec4 traceReflectionHit(vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dis
      */
     bool belowWater = waterTop && hitPlayer.y < playerPos.y - WATER_REFLECT_HIT_EPS;
     if (backface || selfPlane || belowWater) return vec4(0.0);
+    hitLen = distance(hitPlayer, playerPos);
     return vec4(hit.xy, screenEdgeFade(hit.xy), 1.0);
+}
+
+vec4 traceReflectionHit(vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dist, float maxDist, bool opaque, bool waterTop, float dither) {
+    float hitLen;
+    return traceReflectionHit(viewPos, playerPos, Ng, R, dist, maxDist, opaque, waterTop, dither, hitLen);
 }
 
 // 鏡面の当たった画素の放射輝度 (上限は掛けない。REFLECTION_MAX_EXPOSED)

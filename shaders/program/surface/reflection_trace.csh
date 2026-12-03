@@ -292,18 +292,18 @@ void main() {
         bool mirror = s.perceptualRoughness < MIRROR_ROUGHNESS || waterRough;
         float mirrorDist = mirrorTraceDistance();
         float maxDist = mirror ? mirrorDist : SSR_MAX_DISTANCE;
+        float screenLen = maxDist;
 #if REFLECTIONS == 4 && RAY_BLOCK_REFLECTIONS == 4
         const bool voxelOnly = true;
         vec4 hit = vec4(0.0);
 #elif RAY_HAS_VOXEL_ONLY_REFLECTIONS
         bool voxelOnly = reflectionMode == 4;
-        vec4 hit = voxelOnly ? vec4(0.0) : traceReflectionHit(s.viewPos, playerPos, Ng, R, dist, maxDist, !s.translucent, waterTop, noise.z);
+        vec4 hit = voxelOnly ? vec4(0.0) : traceReflectionHit(s.viewPos, playerPos, Ng, R, dist, maxDist, !s.translucent, waterTop, noise.z, screenLen);
 #else
-        vec4 hit = traceReflectionHit(s.viewPos, playerPos, Ng, R, dist, maxDist, !s.translucent, waterTop, noise.z);
+        vec4 hit = traceReflectionHit(s.viewPos, playerPos, Ng, R, dist, maxDist, !s.translucent, waterTop, noise.z, screenLen);
 #endif
         bool found = hit.w > 0.5;
         float edge = hit.z;
-        float screenLen = found ? distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos) : maxDist;
 #if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
 #if RAY_BLOCK_REFLECTIONS != REFLECTIONS
         if (reflectionMode >= 2 && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
@@ -311,13 +311,12 @@ void main() {
         if (dist < REFLECT_LIGHT_RECEIVER_RANGE) {
 #endif
             bool receiver = false;
-            float blockLm = 0.0;
 #if RAY_BLOCK_REFLECTIONS == 4
             bool dielectricImage = true;
 #endif
             if (s.translucent) {
-                blockLm = unpack2x8(texelFetch(colortex5, texel, 0).b).x;
-                receiver = waterSurface || s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS || s.materialId == MAT_ICE;
+                receiver = waterTop || s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS || s.materialId == MAT_ICE;
+                emissive = (receiver || waterSurface) && unpack2x8(texelFetch(colortex5, texel, 0).b).x > 0.0;
             } else if (s.perceptualRoughness < MIRROR_ROUGHNESS) {
                 float pomShadow, puddle;
                 readSurfaceExtra(texel, pomShadow, puddle);
@@ -326,18 +325,18 @@ void main() {
                 dielectricImage = receiver;
                 receiver = receiver || voxelOnly;
 #endif
-                if (receiver) blockLm = unpack2x8(texelFetch(colortex2, texel, 0).a).x;
+                emissive = receiver && unpack2x8(texelFetch(colortex2, texel, 0).a).x > 0.0;
             }
-            emissive = receiver && emissiveReflectionReceiver(dist, blockLm);
-            dynamicEmissive = receiver && !underside && dynamicReflectionAvailable();
+            dynamicEmissive = receiver && dynamicReflectionAvailable();
             // 合成が掛ける F と同じ材質の屈折率 (水たまりは水)
             float ior = s.materialId == MAT_ICE ? ICE_IOR : s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS ? GLASS_IOR : WATER_IOR;
             // 裏では直接光のローブを像へ渡していない。1/F でスネルの窓の物理的な反射率まで打ち消さない
 #if RAY_BLOCK_REFLECTIONS == 4
-            if (!underside && (emissive || dynamicEmissive) && dielectricImage) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
+            if ((emissive || dynamicEmissive) && dielectricImage)
 #else
-            if (!underside && (emissive || dynamicEmissive)) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
+            if (emissive || dynamicEmissive)
 #endif
+                imageGain = emissiveImageGain(underside ? 1.0 : fresnelDielectric(saturate(dot(N, V)), ior));
         }
 #if RAY_BLOCK_REFLECTIONS != REFLECTIONS
         bool shadeWorld = reflectionMode >= 3 && edge < 1.0;
