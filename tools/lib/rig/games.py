@@ -1,12 +1,14 @@
 import hashlib
 import shutil
 import time
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 
-from lib.game.flows import Context, GameStepError, Variant, rig_steps, run_flow
+from PIL import Image
+
+from lib.game.flows import Context, GameStepError, Variant, require_ok, rig_steps, run_flow
 from lib.game.pack_link import junction_target, same_path
-from lib.game.report import write_report
+from lib.game.report import wait_files, write_report
 from lib.game.session import GameSession, Restore
 from lib.game.scenes import load_scenes
 from mc import send_job
@@ -14,10 +16,13 @@ from shader_options import parse_options
 
 from .controller import Rig
 from .runner import Stopped, check_stop, log, measurement
+from .shots import capture_environment, reuse_shots
 from .snapshot import extract
 from .store import file_lock, read_json, write_bytes, write_json
 
 RESTORE_TIMEOUT = 600
+PRELUDE_KEYS = {"cmd", "close_screen", "clear_hostiles", "fov", "hud", "pause_on_lost_focus", "perspective", "wait"}
+PRELUDE_COMMANDS = {"effect", "fill", "gamemode", "gamerule", "kill", "setblock", "summon", "tick", "time", "weather"}
 
 
 def baseline(rig: Rig, key: str) -> Path:
@@ -32,11 +37,32 @@ def baseline(rig: Rig, key: str) -> Path:
         return path
 
 
+def handoff_successor(rig: Rig, job: dict, key: str) -> tuple[dict, dict] | None:
+    successor = rig.game_successor(job, key)
+    if successor is None:
+        return None
+    next_job, _ = successor
+    spec = next_job["spec"]
+    if spec.get("reuse_shots"):
+        return None
+    # 切り替え前の準備で撮影・次元移動・Iris のフレーム待ちをするジョブには、基準パックが要る
+    game_scenes = spec["scenes"][key]
+    prelude = game_scenes["setup"] + spec["extra"].get("before", [])
+    if spec.get("loop") == "scene":
+        prelude += next(iter(game_scenes["scenes"].values()))["steps"]
+    for step in prelude:
+        if step.keys() - PRELUDE_KEYS:
+            return None
+        if "cmd" in step:
+            cmd = step["cmd"]
+            if not isinstance(cmd, str) or cmd.removeprefix("/").partition(" ")[0] not in PRELUDE_COMMANDS:
+                return None
+    return successor
+
+
 def reload_on_close(rig: Rig, job: dict, key: str) -> bool:
     with rig.store.lock():
-        return not any(item["id"] != job["id"] and item["state"] == "queued"
-                       and item["eligible_at"] is not None and item["need"]["game"] == [key]
-                       for item in rig.store.jobs())
+        return handoff_successor(rig, job, key) is None
 
 
 def get_session(rig: Rig, key: str, job: dict | None, *, recovery: bool) -> GameSession:
@@ -94,6 +120,11 @@ def recover_game(rig: Rig, job: dict, state: str, reason: str) -> None:
     with file_lock(rig.store.locks / f"game-{key}.lock", wait=False) as acquired:
         if not acquired or rig.store.job(job["id"])["state"] != "running":
             return
+        if rig.store.game_state(key).get("job") != job["id"]:
+            # 既に次へ渡した直後に前の実行役が落ちても、次のジョブのゲームには触らない
+            with rig.store.lock():
+                rig.finish(job, state, {"reason": reason})
+            return
         result = restore_session(rig, key, job)
         shots_dir = rig.store.out(job) / "shots"
         details = {"reason": reason, "restore": result}
@@ -107,6 +138,20 @@ def recover_game(rig: Rig, job: dict, state: str, reason: str) -> None:
             rig.finish(job, state, details)
 
 
+def restore_for_idle(rig: Rig, job: dict, key: str, result: dict) -> None:
+    started = time.monotonic()
+    restore = result.get("restore")
+    if restore is None:
+        result["restore"] = restore_session(rig, key, job)
+    else:
+        try:
+            get_session(rig, key, job, recovery=True).reload_home(restore)
+        except (OSError, ValueError) as error:
+            restore["errors"].append(str(error))
+    timing = result.setdefault("timing", {})
+    timing["restore"] = timing.get("restore", 0.) + time.monotonic() - started
+
+
 def run_game(rig: Rig, job: dict, result: dict) -> str:
     spec = job["spec"]
     key = job["alloc"]["game"]
@@ -118,6 +163,7 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
     result.update(game=key, baseline_sha=hashlib.sha256(baseline_bytes).hexdigest(), variants={},
                   reloads=[], frame_ms=[], shots=[], report=None)
     variants = {}
+    started = time.monotonic()
     for name, variant_spec in spec["variants"].items():
         source = variant_spec["source"]
         pack = extract(source, rig.config.state)
@@ -130,15 +176,48 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
         header, base_values = parse_options(baseline_bytes.decode("utf-8")) if variant_spec["baseline"] else (variant_spec["header"], {})
         variants[name] = Variant(pack, header, base_values | variant_spec["values"], variant_spec["set"])
         result["variants"][name] = {field: source[field] for field in ("commit", "tree", "dirty")}
+    archive_sec = time.monotonic() - started
+    cached_paths, used = [], {}
+    reuse_sec = 0.
+
+    @cache
+    def viewport() -> tuple[int, int]:
+        # Minescript の版によらず、実際に PNG になるピクセル寸法を使う
+        name = f"{tag}-probe"
+        path = session.game / "screenshots" / f"{name}.png"
+        status, _ = session.run([{"screenshot": name}], timeout=check_stop(rig, job))
+        require_ok("viewport", status)
+        try:
+            wait_files([path])
+            with Image.open(path) as image:
+                return image.size
+        except SystemExit as error:
+            raise ValueError(str(error)) from error
+        finally:
+            path.unlink(missing_ok=True)
+
+    def cache_shots() -> frozenset[str]:
+        nonlocal cached_paths, used, reuse_sec
+        if action == "compare" and not spec["fps"]:
+            result["capture_environment"] = capture_environment(session.game)
+        if spec.get("reuse_shots"):
+            start = time.monotonic()
+            cached_paths, used = reuse_shots(rig.store, job, key, result["baseline_sha"], result["capture_environment"], viewport)
+            if used:
+                result["reused_shots"] = used
+            reuse_sec = time.monotonic() - start
+        return frozenset(used)
 
     def pending(steps: list[dict]) -> None:
         write_json(out / "recovery.json", {"after": steps})
 
     context = Context(lambda: measurement(rig, job, key, result), lambda: check_stop(rig, job), log, pending)
-    started = time.monotonic()
     try:
         with session:
-            timing, expected = run_flow(session, context, action, spec, tag, variants, result)
+            try:
+                _, expected = run_flow(session, context, action, spec, tag, variants, result, reuse_shots=cache_shots)
+            finally:
+                flow_ended = time.monotonic()
         state = "done"
     except GameStepError as error:
         state = "retry" if error.not_picked_up else "timeout" if error.timed_out else "failed"
@@ -148,23 +227,39 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
     except (OSError, ValueError) as error:
         state = "failed"
         result["reason"] = str(error)
+    timing = result.setdefault("timing", {})
+    timing.update(archive=archive_sec, restore=time.monotonic() - flow_ended)
+    if spec.get("reuse_shots"):
+        timing["reuse_shots"] = reuse_sec
     result["restore"] = session.restored
     if session.restored.get("errors") and state == "done":
         state = "failed"
     if action == "compare":
-        paths = session.collect_shots(f"{tag}_", out / "shots")
+        collect_started = time.monotonic()
+        paths = sorted(cached_paths + session.collect_shots(f"{tag}_", out / "shots"))
+        timing["collect"] = time.monotonic() - collect_started
         result["shots"] = [f"shots/{path.name}" for path in paths]
-        if state == "done" and not paths:
-            result["reason"] = "撮影が見つからない"
-            state = "failed"
     else:
         paths = []
+    if state == "done" and action == "compare":
+        stems = {p.stem for p in paths}
+        if not paths or (used and any(stem not in stems for rounds in expected.values()
+                                      for names in rounds.values() for stem in names)):
+            result["reason"] = "撮影が見つからない"
+            state = "failed"
     if state == "done" and action != "reload_time":
         # 連写ではフローの撮影名に通し番号が付くので、比較シートには先頭を使う
         def resolve_shot(stem: str) -> Path | None:
             return next((p for p in paths if p.stem == stem or p.stem.startswith(f"{stem}_")), None)
 
-        write_report(out, job["id"], spec, list(variants), expected, resolve_shot, result["frame_ms"],
-                     time.monotonic() - started, timing, session.logs, session.override_warnings, title=f"rig {action}")
+        report_started = time.monotonic()
+        try:
+            write_report(out, job["id"], spec, list(variants), expected, resolve_shot, result["frame_ms"],
+                         report_started - started, timing, session.logs, session.override_warnings,
+                         title=f"rig {action}", reused_shots=used)
+        except SystemExit as error:
+            result["reason"] = str(error)
+            return "failed"
+        timing["report"] = time.monotonic() - report_started
         result["report"] = "report.md"
     return state

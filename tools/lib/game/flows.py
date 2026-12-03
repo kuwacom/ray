@@ -71,13 +71,18 @@ def rig_steps(steps: list[Step], name: str, shoot: bool) -> list[Step]:
 
 
 def run_flow(session: GameSession, context: Context, flow: str, spec: dict, tag: str,
-             variants: dict[str, Variant], result: dict) -> tuple[dict[str, float], dict[str, dict[str, list[str]]]]:
+             variants: dict[str, Variant], result: dict, *, reuse_shots: Callable[[], frozenset[str]] = frozenset
+             ) -> tuple[dict[str, float], dict[str, dict[str, list[str]]]]:
     reload_only, shoot = flow == "reload_time", flow == "compare"
     conf = session.conf
     standalone = session.standalone
     # 単独 CLI の fps は reload+settle+shot のジョブの秒の内数
     reload_key = "reload+settle+shot" if standalone else "reload"
     timing = dict(prep=0.) | {reload_key: 0.} | ({} if standalone else {"shot": 0.}) | dict(fps=0., cleanup=0.)
+    if not standalone:
+        timing.update(switch=0., settings=0., setup=0., fps_wait=0.)
+        result["timing"] = timing
+        result["prep_steps_sec"] = {"move": 0., "cmd": 0., "wait": 0., "other": 0.}
     shots: dict[str, dict[str, list[str]]] = {}
     defaults: dict[str, dict] = {}
     reloads, frame_ms = result["reloads"], result["frame_ms"]
@@ -87,6 +92,17 @@ def run_flow(session: GameSession, context: Context, flow: str, spec: dict, tag:
             status, sec = session.run(steps, timeout=context.remaining())
             timing[operation] += sec
             require_ok(operation, status, standalone=standalone)
+            if not standalone and operation == "prep":
+                for step, item in zip(steps, status.get("results", [])):
+                    if "cmd" in step:
+                        cmd = step["cmd"].removeprefix("/")
+                        moves = cmd.startswith(("tp ", "teleport ")) or (
+                            cmd.startswith("execute in ") and " run tp " in cmd
+                        )
+                        kind = "move" if moves else "cmd"
+                    else:
+                        kind = "wait" if {"wait", "wait_frames", "wait_frame_time"} & step.keys() else "other"
+                    result["prep_steps_sec"][kind] += item.get("sec", 0.)
 
     def prepare(scene_name: str, tag_for_steps: str, following: str | None, *, first: bool = False) -> None:
         scene = scene_parts(conf["scenes"][scene_name])
@@ -127,7 +143,10 @@ def run_flow(session: GameSession, context: Context, flow: str, spec: dict, tag:
         context.remaining()
         if reload_only and spec["cold"]:
             set_nonce(variant.pack)
-        session.use(str(variant.pack) if variant.pack else None, variant.header, variant.values)
+        switch_sec, settings_sec = session.use(str(variant.pack) if variant.pack else None, variant.header, variant.values)
+        if not standalone:
+            timing["switch"] += switch_sec
+            timing["settings"] += settings_sec
         before = len(session.logs)
         context.log(f"reload {name}{rnd}" + (f" ({scene})" if scene else ""))
         if reload_only:
@@ -141,6 +160,11 @@ def run_flow(session: GameSession, context: Context, flow: str, spec: dict, tag:
         timing[reload_key] += sec
         reload_row = dict(variant=name, round=rnd, sec=round(sec, 3), ok=bool(status.get("ok")),
                           log_errors=session.logs[before:], not_applied=[])
+        if not standalone:
+            steps = ("iris", "frames", "settle")
+            reload_row["steps_sec"] = {
+                phase: item["sec"] for phase, item in zip(steps, status.get("results", [])) if "sec" in item
+            }
         if scene:
             reload_row["scene"] = scene
         reloads.append(reload_row)
@@ -159,16 +183,17 @@ def run_flow(session: GameSession, context: Context, flow: str, spec: dict, tag:
             run_steps(shot_steps(scene, name, rnd), "shot")
         if spec["fps"]:
             if spec["fps_wait"]:
-                run_steps([{"wait": spec["fps_wait"]}], "prep")
+                run_steps([{"wait": spec["fps_wait"]}], "fps_wait")
             with context.gate():
                 status, sec = session.fps(spec["fps"], context.remaining())
             require_ok("fps", status)
             save_fps(scene, name, rnd, status["results"][0], sec)
 
     if not reload_only and not standalone:
-        run_steps(conf["setup"] + NO_TILE_DROPS, "prep")
+        run_steps(conf["setup"] + NO_TILE_DROPS, "setup")
     if not standalone:
-        run_steps(rig_steps(spec["extra"].get("before", []), f"{tag}_extra", shoot), "prep")
+        run_steps(rig_steps(spec["extra"].get("before", []), f"{tag}_extra", shoot), "setup")
+    reused_shots = reuse_shots()
     order = variant_order(list(variants), spec["reps"] if reload_only else spec["rounds"])
     scenes = spec.get("scene_order", list(conf["scenes"]))
     scene_order = list(zip(scenes, [*scenes[1:], None]))
@@ -180,13 +205,26 @@ def run_flow(session: GameSession, context: Context, flow: str, spec: dict, tag:
             shots.pop(scene, None)
             prepare(scene, f"{tag}_{scene}", following, first=i == 0)
             for rnd, name in order:
-                reload(name, rnd, scene)
-                if not standalone:
-                    capture(scene, name, rnd)
+                if name in reused_shots:
+                    shot_steps(scene, name, rnd)
+                else:
+                    reload(name, rnd, scene)
+                    if not standalone:
+                        capture(scene, name, rnd)
             after()
     else:
+        previous = None
         for rnd, name in order:
-            reload(name, rnd)
+            if name in reused_shots:
+                for scene in scenes:
+                    shot_steps(scene, name, rnd)
+                continue
+            if spec.get("reuse_pipeline") and name == previous:
+                result.setdefault("reused_pipeline", []).append({"variant": name, "round": rnd})
+                context.log(f"reuse pipeline {name}{rnd}")
+            else:
+                reload(name, rnd)
+            previous = name
             for scene, following in scene_order:
                 prepare(scene, f"{tag}_{scene}_{name}{rnd}_prep", following)
                 capture(scene, name, rnd)

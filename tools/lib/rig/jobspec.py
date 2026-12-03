@@ -21,7 +21,8 @@ FORBIDDEN_STEPS = {"fps", "reload_shaders", "shader_pack"}
 SHOT_KEYS = {"screenshot", "burst", "shot"}
 LINK_PROGRAM_LIMIT = 4
 ARG_PREFIXES = {"--filter": "--fi", "--full": "--fu", "--profile": "--pr", "--jobs": "--j",
-                "--world": "--wo", "--section": "--se", "--base": "--ba", "--new": "--ne", "--reps": "--rep"}
+                "--world": "--wo", "--section": "--se", "--base": "--ba", "--new": "--ne", "--reps": "--rep",
+                "--all": "--a", "--intervals": "--in"}
 
 
 def load_job(stream: TextIO) -> dict:
@@ -87,13 +88,13 @@ def option_value(args: list[str], *names: str) -> str | None:
     return None
 
 
-def validate_link_filter(args: list[str], source: dict, dry: bool, *, comparison: bool = False) -> None:
-    flt = option_value(args, "--filter")
+def validate_link_filters(args: list[str], filters: list[str], source: dict, dry: bool, *, comparison: bool = False) -> None:
     profile = option_value(args, "--profile") or ""
     world = option_value(args, "--world") or "world0"
     sections = tuple(filter(None, (option_value(args, "--section") or "").split(",")))
-    if not flt or not flt.strip() or world not in {"world0", "world-1", "world1"} or "," in profile or flag(args, "--full"):
-        raise ValueError("link_time は --filter 必須。1 プロファイル・1 ディメンションに分ける")
+    if (not filters or any(not f.strip() for f in filters) or world not in {"world0", "world-1", "world1"}
+            or "," in profile or flag(args, "--full")):
+        raise ValueError("link_time は --filter または filters 必須。1 プロファイル・1 ディメンションに分ける")
     repo = Path(source["repo"])
     wrappers = f"shaders/{world}"
     if dry and source["dirty"]:
@@ -101,16 +102,20 @@ def validate_link_filter(args: list[str], source: dict, dry: bool, *, comparison
     else:
         files = git(repo, "ls-tree", "--name-only", source["commit"], f"{wrappers}/").decode().splitlines()
     stems = {(path.stem, path.suffix == ".csh") for file in files if (path := PurePosixPath(file)).suffix in
-             {".vsh", ".gsh", ".fsh", ".csh"} and flt in path.stem and (not sections or path.stem.startswith(sections))}
-    if not stems and not comparison:
-        raise ValueError("link_time の --filter に該当するプログラムがない")
+             {".vsh", ".gsh", ".fsh", ".csh"} and (not sections or path.stem.startswith(sections))}
+    counts = [sum(flt in stem for stem, _ in stems) for flt in filters]
+    if not comparison and 0 in counts:
+        raise ValueError("link_time の --filter または filters に該当するプログラムがない")
     reps = integer(int(option_value(args, "--reps") or "1"), "--reps")
-    if len(stems) * reps > LINK_PROGRAM_LIMIT:
-        raise ValueError(f"link_time の --filter を {LINK_PROGRAM_LIMIT} 本以下に絞る (反復込み {len(stems) * reps} 本)")
+    total = sum(counts) * reps
+    if total > LINK_PROGRAM_LIMIT:
+        raise ValueError(f"link_time の --filter または filters を合計 {LINK_PROGRAM_LIMIT} 本以下に絞る (反復込み {total} 本)")
 
 
 def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: list[str]) -> tuple[dict, dict, float]:
     kind = check.get("kind")
+    if "filters" in check and kind != "link_time":
+        raise ValueError("filters は link_time にだけ指定できる")
     spec = {"kind": kind, "source": source}
     if kind == "custom":
         cmd = strings(check.get("cmd"), "cmd")
@@ -130,7 +135,9 @@ def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: l
         # 極限の段 (EXTREME・EXTREME_PLUS・EXTREME_PLUS2) は重い検査として枠を 2 つ取る
         extreme = any(name.startswith("EXTREME") for name in (option_value(args, "--profile") or "").upper().split(","))
         heavy = (kind in {"validate", "equiv", "iris_print"} and full) or (kind == "iris_print" and extreme)
-        weight, short = (2 if heavy else 1), kind in {"gl", "check_slots"} or (kind == "validate" and not full)
+        slots_all = kind == "check_slots" and flag(args, "--intervals") and flag(args, "--all")
+        weight = 2 if heavy else 1
+        short = kind == "gl" or (kind == "check_slots" and not slots_all) or (kind == "validate" and not full)
         limit = config.limits[kind + ("_heavy" if heavy else "")]
         jobs = option_value(args, "-j", "--jobs")
         if jobs is None:
@@ -142,11 +149,20 @@ def check_spec(config: Config, source: dict, check: dict, dry: bool, warnings: l
         if kind == "iris_print":
             args = ["--iris-print", "--margin", "32", *args]
         elif kind == "link_time":
-            validate_link_filter(args, source, dry)
+            if "filters" in check:
+                if flag(args, "--filter"):
+                    raise ValueError("link_time の filters と --filter は併用不可")
+                filters = strings(check["filters"], "filters")
+                if len(set(filters)) != len(filters):
+                    raise ValueError("link_time の filters が重複")
+                spec["filters"] = filters
+            else:
+                filters = [option_value(args, "--filter") or ""]
+            validate_link_filters(args, filters, source, dry)
             args = ["--time", *args]
             if "against" in check:
                 spec["against"] = tree_spec(config, check["against"], dry, warnings)
-                validate_link_filter(args, spec["against"], dry, comparison=True)
+                validate_link_filters(args, filters, spec["against"], dry, comparison=True)
         elif kind == "equiv":
             repo = Path(source["repo"])
             base, new = option_value(args, "--base"), option_value(args, "--new")
@@ -305,13 +321,23 @@ def game_spec(config: Config, job: dict, dry: bool, warnings: list[str]) -> tupl
         loop = job.get("loop", "variant" if flow == "abba" else "scene")
         if loop not in ("scene", "variant"):
             raise ValueError("loop は scene / variant")
+        reuse_pipeline = job.get("reuse_pipeline", False)
+        if type(reuse_pipeline) is not bool or (reuse_pipeline and (flow != "abba" or loop != "variant")):
+            raise ValueError("reuse_pipeline は loop: variant の abba で使える真偽値")
+        reuse_shots = job.get("reuse_shots", {})
+        if not isinstance(reuse_shots, dict) or any(
+            name not in variants or not isinstance(key, str) or not JOB_ID.fullmatch(key)
+            for name, key in reuse_shots.items()
+        ) or (reuse_shots and (flow != "compare" or fps)):
+            raise ValueError("reuse_shots は撮影のみの compare で、版の名前と撮影済みのジョブ ID を指定する")
         crop, scale = None, 1
         if raw := job.get("crop"):
             box, _, zoom = raw.partition(":")
             crop, scale = [int(v) for v in box.split(",")], integer(int(zoom or 1), "crop の倍率")
             if len(crop) != 4 or crop[2] <= crop[0] or crop[3] <= crop[1]:
                 raise ValueError("crop は x0,y0,x1,y1[:倍率]")
-        spec.update(loop=loop, rounds=integer(job.get("rounds", 2), "rounds"),
+        spec.update(loop=loop, reuse_pipeline=reuse_pipeline, reuse_shots=reuse_shots,
+                    rounds=integer(job.get("rounds", 2), "rounds"),
                     settle=positive(job.get("settle", 6), "settle", allow_zero=True),
                     settle_frames=integer(job.get("settle_frames", 10), "settle_frames", 0),
                     fps=fps,
@@ -350,6 +376,9 @@ def normalize(config: Config, job: dict, *, dry: bool) -> tuple[list[tuple[dict,
     priority = job.get("priority", 0)
     if type(priority) is not int or not -2 <= priority <= 2:
         raise ValueError("priority は -2〜2 の整数")
+    coalesce = job.get("coalesce", False)
+    if type(coalesce) is not bool or (coalesce and (job.get("flow") != "compare" or job.get("fps", 0) != 0)):
+        raise ValueError("coalesce は撮影のみの compare で使える真偽値")
     warnings: list[str] = []
     if job.get("flow") in GAME_FLOWS:
         return [game_spec(config, job, dry, warnings)], warnings

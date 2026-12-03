@@ -2,7 +2,7 @@ import json
 import shutil
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -57,17 +57,21 @@ class GameSession:
                                  reloaded=False, errors=[str(error)])
 
     def run(self, steps: list[Step], *, timeout: float | None = None, log_lines: int = 20) -> tuple[dict, float]:
-        started = time.time()
+        started = time.monotonic()
         status, hits = self.send(self.game, {"steps": steps}, self.timeout if timeout is None else timeout, log_lines)
         self.logs.extend(h for h in hits if any(w in h.lower() for w in ("error", "exception", "fail")))
-        return status, time.time() - started
+        return status, time.monotonic() - started
 
-    def use(self, target: str | None, header: list[str], values: dict[str, str]) -> None:
+    def use(self, target: str | None, header: list[str], values: dict[str, str]) -> tuple[float, float]:
+        started = time.monotonic()
         if not self.standalone and target:
             restore_junction(self.link, target)
+        switched = time.monotonic()
         write_options(self.ray_txt, header, values)
+        written = time.monotonic()
         if self.standalone and target and not same_path(junction_target(self.link), Path(target).resolve()):
             set_junction(self.link, target)
+        return switched - started + (time.monotonic() - written), written - switched
 
     def check_applied(self, name: str, sets: dict[str, str], scene_name: str, defaults: dict) -> list[str]:
         warnings = []
@@ -114,18 +118,9 @@ class GameSession:
             return result
         cleanup = self.conf.get("teardown", []) + RESTORE_TILE_DROPS + DROP_CLEAR
 
-        def finish_steps(steps: list[Step], message: str, timeout: float, *, reload: bool = False) -> None:
-            before = len(self.logs)
-            try:
-                status, _ = self.run(steps, timeout=timeout, log_lines=0 if self.standalone else 20)
-                if status.get("timeout") or not status.get("ok") or (reload and len(self.logs) != before):
-                    suffix = f": {json.dumps(status, ensure_ascii=False)[:500]}" if self.standalone else ""
-                    errors.append(message + suffix)
-            except Exception as error:
-                errors.append(f"{message}: {error}")
-
         if not self.standalone:
-            finish_steps(restore.pending + restore.extra_after + cleanup, "場面の後片付けが失敗", min(30, self.timeout))
+            self.finish_steps(result, restore.pending + restore.extra_after + cleanup,
+                              "場面の後片付けが失敗", min(30, self.timeout))
             cleanup = []
         # 単独 CLI は従来の順序で戻し、最後に再読み込みまでを 1 ジョブで送る
         assets = ("ray_txt", "junction") if self.standalone else ("junction", "ray_txt")
@@ -142,15 +137,33 @@ class GameSession:
                     message += f'。手で戻す: rmdir "{self.link}" してから mklink /J "{self.link}" "{restore.home}" '
                     message += f'("{self.link}.abscene" が残っていれば rmdir)'
                 errors.append(message)
-        if result["junction_ok"] and restore.reload():
-            # 後片付けで非フォーカス時の一時停止を戻した後なので、フレームは待たない
-            finish_steps(cleanup + [{"reload_shaders": True}], "最後の再読み込みが失敗", self.timeout, reload=True)
-            result["reloaded"] = True
-            if not self.standalone and result["ray_txt_ok"] and restore.home and restore.baseline is not None:
-                self.verify_baseline(restore.home, restore.baseline, result)
+        if result["junction_ok"] and ((errors and not self.standalone) or restore.reload()):
+            self.reload_home(result, cleanup)
         elif self.standalone:
             errors.append("最後の再読み込みはしていない (戻せていない)")
         return result
+
+    def finish_steps(self, result: dict, steps: list[Step], message: str, timeout: float, *, reload: bool = False) -> None:
+        before = len(self.logs)
+        try:
+            status, sec = self.run(steps, timeout=timeout, log_lines=0 if self.standalone else 20)
+            if reload and not self.standalone:
+                result["reload_sec"] = round(sec, 3)
+                if items := status.get("results"):
+                    result["iris_sec"] = items[-1].get("sec")
+            if status.get("timeout") or not status.get("ok") or (reload and len(self.logs) != before):
+                suffix = f": {json.dumps(status, ensure_ascii=False)[:500]}" if self.standalone else ""
+                result["errors"].append(message + suffix)
+        except Exception as error:
+            result["errors"].append(f"{message}: {error}")
+
+    def reload_home(self, result: dict, cleanup: Sequence[Step] = ()) -> None:
+        # 後片付けで非フォーカス時の一時停止を戻した後なので、フレームは待たない
+        self.finish_steps(result, [*cleanup, {"reload_shaders": True}], "最後の再読み込みが失敗", self.timeout, reload=True)
+        result["reloaded"] = True
+        restore = self.restore
+        if not self.standalone and result["ray_txt_ok"] and restore.home and restore.baseline is not None:
+            self.verify_baseline(restore.home, restore.baseline, result)
 
     def verify_baseline(self, home: Path, baseline: bytes, result: dict) -> None:
         defaults = load_defaults(home / "shaders")
