@@ -479,11 +479,14 @@ void main() {
             if (tir && direction.z > 0.0) remaining = min(remaining, max((-near - exitView.z) / direction.z, 0.0) * 0.5);
             vec3 travel = direction * remaining;
             vec3 skyDirection = direction;
+            vec3 skyStart = exitView;
             if (glassRay.waterOutward != vec3(0.0)) {
                 // 水槽の対岸と隣の壁では出る向きが違う。水面の側面と同じく、実際の境の軸で水から出す
                 vec3 dryDirection = refract(glassRay.direction, -glassRay.waterOutward, WATER_IOR);
                 if (dot(dryDirection, dryDirection) > 0.5) skyDirection = playerToViewDir(dryDirection);
-                travel = direction * glassRay.waterLength + skyDirection * (remaining - glassRay.waterLength);
+                vec3 wetTravel = direction * glassRay.waterLength;
+                skyStart += wetTravel;
+                travel = wetTravel + skyDirection * (remaining - glassRay.waterLength);
             }
             vec3 target = d1 >= 1.0 && !tir ? skyDirection : exitView + travel;
 #ifdef GLASS_PATH_DEBUG
@@ -500,18 +503,12 @@ void main() {
                     bool valid = refrDepth > d0;
                     float match = 0.0;
                     if (tir || (d1 >= 1.0 && refrDepth < 1.0)) {
-                        vec3 rayDir = glassRay.direction;
-                        vec3 rayStart = glassRay.offset;
+                        vec3 rayDir = tir ? direction : skyDirection;
+                        vec3 rayStart = tir ? exitView : skyStart;
                         if (!tir) {
-                            vec3 startView = exitView;
-                            if (glassRay.waterOutward != vec3(0.0)) {
-                                rayStart += rayDir * glassRay.waterLength;
-                                startView += direction * glassRay.waterLength;
-                                rayDir = viewToPlayerDir(skyDirection);
-                            }
                             // 無限遠の向きから得た深度に、有限な出射点を持つ光路を 1 回だけ投影し直す
-                            float t = (-linearizeDepth(refrDepth) - startView.z) / skyDirection.z;
-                            vec2 alignedUv = viewToScreen(startView + skyDirection * max(t, 0.0)).xy;
+                            float t = (-linearizeDepth(refrDepth) - rayStart.z) / rayDir.z;
+                            vec2 alignedUv = viewToScreen(rayStart + rayDir * max(t, 0.0)).xy;
                             if (t > 0.0 && all(greaterThanEqual(alignedUv, vec2(0.0))) && all(lessThan(alignedUv, vec2(1.0)))) {
                                 ivec2 alignedTexel = ivec2(alignedUv * viewSize());
                                 float alignedDepth = texelFetch(depthtex1, alignedTexel, 0).r;
@@ -519,19 +516,18 @@ void main() {
                                     uv = alignedUv;
                                     refrTexel = alignedTexel;
                                     refrDepth = alignedDepth;
-                                    valid = refrDepth > d0;
                                 }
                             }
                         }
-                        vec3 relative = screenToPlayer(vec3(uv, refrDepth)) - surfPlayer;
+                        vec3 relative = screenToView(vec3(uv, refrDepth));
                         vec3 hit = relative - rayStart;
                         float alongRay = dot(hit, rayDir);
                         vec3 miss = hit - alongRay * rayDir;
                         // 空から有限面へ移る時も、方向の投影だけでは出射点からの光路が面に届いたとは限らない
                         float tolerance = GLASS_REFLECT_MATCH + max(alongRay, 0.0) * GLASS_REFLECT_MATCH_REL;
                         match = 1.0 - smoothstep(0.0, sqr(tolerance), dot(miss, miss));
-                        valid = (valid || tir) && refrDepth < 1.0 && alongRay > 0.0 && match > 0.0;
-                        if (tir && dot(rayDir, face) > 0.0) valid = valid && dot(relative, face) >= 0.0;
+                        valid = (refrDepth > d0 || tir) && refrDepth < 1.0 && alongRay > 0.0 && match > 0.0;
+                        if (tir && dot(glassRay.direction, face) > 0.0) valid = valid && dot(viewToPlayerDir(relative - surfView), face) >= 0.0;
                     }
                     if (valid && !isHandDepth(refrDepth)) {
                         refrUv = uv;
