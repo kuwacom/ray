@@ -39,15 +39,18 @@ def load_steps(arg: str) -> list:
     return steps
 
 
-def shader_log_tail(game_dir: Path, since_size: int, limit: int) -> list[str]:
+def shader_log_summary(game_dir: Path, since_size: int, limit: int) -> tuple[list[str], str | None]:
     # 今回のジョブ中に追記された分だけを見ることで過去のエラーと混同しない
     log = game_dir / "logs" / "latest.log"
     with open(log, "rb") as f:
         f.seek(since_size)
         lines = f.read().decode("utf-8", errors="replace").splitlines()
-    keys = ("iris", "shader", "error", "Ray", "Creating pipeline for dimension", "C7", "C1", "C0")
+    marker = "Creating pipeline for dimension "
+    # ドライバの警告が多いと表示する末尾にパイプライン作成行が残らない
+    dimension = next((line.rpartition(marker)[2] for line in reversed(lines) if marker in line), None)
+    keys = ("iris", "shader", "error", "Ray", marker, "C7", "C1", "C0")
     hits = [ln for ln in lines if any(k.lower() in ln.lower() for k in keys)]
-    return hits[-limit:]
+    return hits[-limit:], dimension
 
 
 def wait_agent_idle(game_dir: Path, timeout: float) -> bool:
@@ -118,7 +121,11 @@ def send_job(game_dir: Path, job: dict, timeout: float, log_lines: int = 15, *, 
             cmd_path.unlink(missing_ok=True)
         return {"timeout": True, "last_status": status}, []
 
-    logs = shader_log_tail(game_dir, log_size, log_lines) if log_path.exists() and log_lines > 0 else []
+    logs = []
+    if log_path.exists() and log_lines > 0:
+        logs, dimension = shader_log_summary(game_dir, log_size, log_lines)
+        if dimension is not None:
+            status["pipeline_dimension"] = dimension
     return status, logs
 
 
