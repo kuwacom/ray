@@ -23,16 +23,18 @@ def frame_groups(rows: list[dict]) -> dict[tuple[str, str], list[float]]:
 def wait_files(paths: list[Path], timeout: float = 30.0) -> None:
     # 撮影はゲームの側で非同期に書かれるので、大きさが止まるまで待つ
     deadline = time.time() + timeout
-    for p in paths:
-        last = -1
-        while time.time() < deadline:
+    pending = dict.fromkeys(paths, -1)
+    while pending and time.time() < deadline:
+        for p, last in list(pending.items()):
             size = p.stat().st_size if p.exists() else -1
             if size > 0 and size == last:
-                break
-            last = size
+                del pending[p]
+            else:
+                pending[p] = size
+        if pending:
             time.sleep(0.3)
-        else:
-            raise SystemExit(f"撮影が見つからない: {p}")
+    if pending:
+        raise SystemExit(f"撮影が見つからない: {next(iter(pending))}")
 
 
 def panel(path: Path, crop: tuple | None, scale: int) -> Image.Image:
@@ -67,8 +69,12 @@ def make_sheet(out: Path, scene: str, names: list[str], shots: dict, crop, scale
 
 def write_report(out: Path, tag: str, spec: dict, names: list[str], expected: dict[str, dict[str, list[str]]],
                  resolve_shot: Callable[[str], Path | None], frames: list[dict], total: float, timing: dict[str, float],
-                 logs: list[str], override_warnings: list[str], *, title: str = "ab_scene", labels: list[str] | None = None) -> str:
-    lines = [f"# {title} {tag}", "", f"版: {', '.join(labels or names)}。周 {spec['rounds']}、settle {spec['settle']} 秒", "",
+                 logs: list[str], override_warnings: list[str], *, title: str = "ab_scene", labels: list[str] | None = None,
+                 reused_shots: dict[str, str] | None = None) -> str:
+    lines = [f"# {title} {tag}", "", f"版: {', '.join(labels or names)}。周 {spec['rounds']}、settle {spec['settle']} 秒"]
+    if reused_shots:
+        lines.append("再利用した撮影: " + "、".join(f"{name} ({key})" for name, key in reused_shots.items()))
+    lines += ["",
              f"| シーン | 組 | mean | p99 | max | >{VISIBLE_STEP}/255 % | 平均色 |", "|---|---|---|---|---|---|---|"]
     for scene_name, per_variant in expected.items():
         per = {n: [path for stem in per_variant.get(n, []) if (path := resolve_shot(stem)) is not None] for n in names}

@@ -29,6 +29,19 @@ def record(job: dict, job_id: str, spec: dict, need: dict, limit: float, now: fl
                 result=None, fetched_at=None, notified_at=None)
 
 
+def same_capture(first: dict, second: dict) -> bool:
+    """再提出をまとめる場合も、撮影の順序と依頼元を揃える"""
+    if not all(first[key] == second[key] for key in ("flow", "task", "session", "note", "priority", "after", "need")):
+        return False
+
+    def ordered_spec(spec: dict) -> dict:
+        variants = [(name, variant | {"source": variant["source"]["tree"]}) for name, variant in spec["variants"].items()]
+        scenes = {key: conf | {"scenes": list(conf["scenes"].items())} for key, conf in spec["scenes"].items()}
+        return spec | {"variants": variants, "scenes": scenes}
+
+    return ordered_spec(first["spec"]) == ordered_spec(second["spec"])
+
+
 class Rig:
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -55,6 +68,11 @@ class Rig:
                     self.store.save(child)
             else:
                 parent = record(job, job_id, *entries[0], now)
+                if job.get("coalesce"):
+                    for waiting in self.store.jobs():
+                        if waiting["state"] == "queued" and same_capture(waiting, parent):
+                            self.schedule()
+                            return {"id": waiting["id"], "children": [], "coalesced": True}, warnings
             self.store.save(parent)
             self.schedule()
             return {"id": job_id, "children": parent["children"]}, warnings
@@ -83,26 +101,46 @@ class Rig:
         candidates = {name for job in queued for name in job["need"]["game"]}
         games = {name: self.store.game_state(name) for name in candidates}
         for job, alloc in plan(queued, running, games, self.config.slots, self.config.reserve,
-                               self.gate_closed(), now, self.config.aging):
-            key = alloc.get("game")
-            job.update(state="running", started_at=time.time(), alloc=alloc)
-            if key:
-                self.store.set_game(key, "busy", job=job["id"])
-            out = self.store.out(job)
-            out.mkdir(parents=True, exist_ok=True)
-            try:
-                project = self.config.root
-                if not (project / "tools/rig.py").is_file():
-                    raise FileNotFoundError(f"本体に tools/rig.py が無い: {project}")
-                worker = detached(project / "tools/rig.py", job["id"], project,
-                                  {**os.environ, "RAY_RIG_CONFIG": str(self.config.file)}, out / "run.log")
-                proc = identity(worker.pid)
-                job.update(runner_pid=worker.pid, runner_created=proc.create_time() if proc else None)
-                self.store.save(job)
-            except OSError as error:
-                self.release_game(job)
-                self.finish(job, "failed", {"reason": str(error)})
+                                self.gate_closed(), now, self.config.aging):
+            self.start(job, alloc)
         self.update_parents(jobs)
+
+    def start(self, job: dict, alloc: dict) -> bool:
+        key = alloc.get("game")
+        job.update(state="running", started_at=time.time(), alloc=alloc)
+        if key:
+            self.store.set_game(key, "busy", job=job["id"])
+        out = self.store.out(job)
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+            project = self.config.root
+            if not (project / "tools/rig.py").is_file():
+                raise FileNotFoundError(f"本体に tools/rig.py が無い: {project}")
+            worker = detached(project / "tools/rig.py", job["id"], project,
+                              {**os.environ, "RAY_RIG_CONFIG": str(self.config.file)}, out / "run.log")
+            proc = identity(worker.pid)
+            job.update(runner_pid=worker.pid, runner_created=proc.create_time() if proc else None)
+            self.store.save(job)
+            return True
+        except OSError as error:
+            self.release_game(job)
+            self.finish(job, "failed", {"reason": str(error)})
+            return False
+
+    def game_successor(self, owner: dict, key: str) -> tuple[dict, dict] | None:
+        """現在のジョブが完了した直後の、待ち順を保った割り当てを求める (sched.lock 内)"""
+        jobs = self.store.jobs()
+        states = {job["id"]: job["state"] for job in jobs}
+        states[owner["id"]] = "done"
+        now = time.time()
+        queued = [job | {"eligible_at": now if job["eligible_at"] is None else job["eligible_at"]} for job in jobs
+                  if job["state"] == "queued" and not job["children"] and job["need"]["game"]
+                  and dependencies(job, states) == "ready"]
+        running = [job for job in jobs if job["state"] == "running" and not job["children"] and job["id"] != owner["id"]]
+        games = {name: self.store.game_state(name) for name in self.config.games}
+        games[key] = {"state": "free"}
+        return next(((job, alloc) for job, alloc in plan(queued, running, games, self.config.slots, self.config.reserve,
+                                                        False, now, self.config.aging) if alloc.get("game") == key), None)
 
     def release_game(self, job: dict, reason: str | None = None) -> None:
         game = (job["alloc"] or {}).get("game")
@@ -163,8 +201,10 @@ class Rig:
 
     def clean_snapshots(self) -> None:
         held = {state["job"] for key in self.config.games if (state := self.store.game_state(key))["state"] == "hold"}
+        jobs = self.store.jobs()
+        held.update(job["alloc"]["handoff"] for job in jobs if job["state"] == "running" and "handoff" in (job["alloc"] or {}))
         live = set()
-        for job in self.store.jobs():
+        for job in jobs:
             if job["state"] not in ACTIVE and job["id"] not in held:
                 continue
             spec = job["spec"]

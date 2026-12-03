@@ -152,7 +152,11 @@ def run_check(rig: Rig, job: dict, result: dict) -> str:
     wait_check_gate(rig, job)
     source = extract(job["spec"]["source"], rig.config.state)
     cmd, env = check_command(rig, job, source)
-    result.update(command=cmd, source=job["spec"]["source"], exit_code=None, log="check.log")
+    filters = job["spec"].get("filters")
+    commands = [cmd + [f"--filter={flt}"] for flt in filters] if filters else [cmd]
+    result.update(command=commands[0], source=job["spec"]["source"], exit_code=None, log="check.log")
+    if filters:
+        result["commands"] = commands
     path = rig.store.out(job) / "check.log"
     measuring = job["spec"]["kind"] == "link_time"
     with path.open("wb") as stream:
@@ -160,41 +164,36 @@ def run_check(rig: Rig, job: dict, result: dict) -> str:
             wait_check_gate(rig, job)
             priority = 0 if measuring else getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
             with measurement(rig, job, "host", result) if measuring else nullcontext():
-                child = subprocess.Popen(cmd, cwd=source, env=env, stdout=stream, stderr=subprocess.STDOUT,
-                                          stdin=subprocess.DEVNULL, creationflags=priority)
-                result["exit_code"] = monitor_check(rig, job, child, measuring=measuring)
+                for index, command in enumerate(commands):
+                    check_stop(rig, job)
+                    if filters:
+                        stream.write(f"link_time --filter={filters[index]}\n".encode("utf-8"))
+                        stream.flush()
+                    child = subprocess.Popen(command, cwd=source, env=env, stdout=stream, stderr=subprocess.STDOUT,
+                                             stdin=subprocess.DEVNULL, creationflags=priority)
+                    result["exit_code"] = monitor_check(rig, job, child, measuring=measuring)
+                    if result["exit_code"] != 0:
+                        break
         finally:
             result["summary"] = path.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
     return "done" if result["exit_code"] == 0 else "failed"
 
 
-def run(rig: Rig, key: str) -> None:
-    isolate_runner()
-    with rig.store.lock():
-        job = rig.store.job(key)
-        if job["state"] != "running":
-            return
-        job.update(runner_pid=os.getpid(), runner_created=psutil.Process().create_time())
-        rig.store.save(job)
-    log(f"started {key} ({job['flow']})")
-    result: dict = {}
-    game = job["alloc"].get("game")
+def perform(rig: Rig, job: dict, result: dict) -> str:
     try:
-        if game:
+        if job["alloc"].get("game"):
             from .games import run_game
 
-            with file_lock(rig.store.locks / f"game-{game}.lock"):
-                current = rig.store.job(key)
-                if current["state"] != "running" or current["runner_pid"] != os.getpid():
-                    return
-                state = run_game(rig, job, result)
-        else:
-            state = run_check(rig, job, result)
+            return run_game(rig, job, result)
+        return run_check(rig, job, result)
     except Stopped as error:
-        state = error.state
+        return error.state
     except (OSError, ValueError) as error:
-        state = "failed"
         result["reason"] = str(error)
+        return "failed"
+
+
+def finish(rig: Rig, key: str, state: str, result: dict) -> None:
     with rig.store.lock():
         current = rig.store.job(key)
         restore = result.get("restore", {})
@@ -207,4 +206,52 @@ def run(rig: Rig, key: str) -> None:
             rig.finish(current, "cancelled" if state == "retry" else state, result)
         rig.schedule()
         rig.clean_snapshots()
+
+
+def finish_game(rig: Rig, job: dict, game: str, state: str, result: dict) -> str:
+    from .games import handoff_successor, restore_for_idle
+
+    restore = result.get("restore")
+    if restore and not restore["reloaded"] and not restore["errors"]:
+        with rig.store.lock():
+            current = rig.store.job(job["id"])
+            successor = handoff_successor(rig, current, game) if state == "done" and not current["cancel"] else None
+            if successor is not None:
+                next_job, allocation = successor
+                if rig.start(next_job, allocation | {"handoff": job["id"]}):
+                    restore["handoff"] = next_job["id"]
+                    rig.finish(current, state, result)
+                    rig.schedule()
+                    rig.clean_snapshots()
+                    return state
+                rig.store.set_game(game, "busy", job=job["id"])
+        # 片付けやレポートの間に次が取り下げられた場合は、空きにする前に基準パックを読む
+        restore_for_idle(rig, job, game, result)
+    elif restore is None and job["alloc"].get("handoff"):
+        restore_for_idle(rig, job, game, result)
+    if state == "done" and result.get("restore", {}).get("errors"):
+        state = "failed"
+    finish(rig, job["id"], state, result)
+    return state
+
+
+def run(rig: Rig, key: str) -> None:
+    isolate_runner()
+    with rig.store.lock():
+        job = rig.store.job(key)
+        if job["state"] != "running":
+            return
+        job.update(runner_pid=os.getpid(), runner_created=psutil.Process().create_time())
+        rig.store.save(job)
+    log(f"started {key} ({job['flow']})")
+    result: dict = {}
+    if game := job["alloc"].get("game"):
+        with file_lock(rig.store.locks / f"game-{game}.lock"):
+            current = rig.store.job(key)
+            if current["state"] != "running" or current["runner_pid"] != os.getpid():
+                return
+            state = finish_game(rig, job, game, perform(rig, job, result), result)
+    else:
+        state = perform(rig, job, result)
+        finish(rig, key, state, result)
     log(f"ended {key}: {state}")
