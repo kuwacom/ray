@@ -302,6 +302,12 @@ const float CAUSTICS_FINE_DEPTH = 0.6;
 const float CAUSTICS_FOCUS = 1.6;
 // 層を消す画素の大きさ (層の波長に対する割合)
 const vec2 CAUSTICS_LOD = vec2(0.03, 0.12);
+// 一様な太陽円盤を同じ分散のガウスで代用する。水中の円盤の直径は 0.53 度 / 屈折率、投影の標準偏差は直径の 1/4
+// 網目の明暗 1 組の代表幅 (最小の波の層の線幅 0.032 ブロックの約 2 倍) でガウスの周波数応答を評価する
+const float CAUSTICS_SUN_DIAMETER = (0.53 * PI / 180.0) / WATER_IOR;
+const float CAUSTICS_FINE_PERIOD = 0.064;
+const float CAUSTICS_DISK_FREQUENCY = (0.5 * PI * CAUSTICS_SUN_DIAMETER) / CAUSTICS_FINE_PERIOD;
+const float CAUSTICS_DISK_DECAY = 0.5 * CAUSTICS_DISK_FREQUENCY * CAUSTICS_DISK_FREQUENCY;
 
 #ifdef WATER_CAUSTICS_DETAILED
 /*
@@ -430,8 +436,14 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
     vec2 b = causticsHit(sz, causticsNormal(causticsSlope(sz, sea, t)), L, WATER_IOR, vertical) - h0;
     vec3 ratio = vec3(causticsRatio(a, b, blur));
 #endif
+    // 山の頭打ちだけでは線の谷や色の縁が残る。円盤で網目を平均し、散乱した光は濃淡のない透過光に回す
+    float diskContrast = exp(-CAUSTICS_DISK_DECAY * path * path);
+#if WATER_DISPERSION > 0
+    // 色の細い縁が解像できない深さでは明暗だけを残す。水の吸収色は影の経路で掛ける
+    ratio = mix(vec3(ratio.g), ratio, diskContrast);
+#endif
     // 水の散乱が網目をならす (濁った水ほど浅い所で消える)
-    return mix(vec3(1.0), ratio, exp(-path * waterScattering().g));
+    return mix(vec3(1.0), ratio, diskContrast * exp(-path * waterScattering().g));
 #else
     return vec3(1.0);
 #endif
@@ -487,7 +499,11 @@ float waterCaustics(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, float wate
     // 平らな水面なら 3 点とも同じだけずれるので面積は eps^2 のまま (比は厳密に 1)
     float ratio = (CAUSTICS_EPS * CAUSTICS_EPS) / max(area, 1e-6);
     // 深いほど焦点がずれてぼやけるので浅い所だけ強く出す
+#ifdef WATER_CAUSTICS_SECONDARY
+    float fade = exp(-path * (0.08 + CAUSTICS_DISK_DECAY * path));
+#else
     float fade = exp(-path * 0.08);
+#endif
     return mix(1.0, min(ratio, CAUSTICS_MAX), fade);
 #else
     return 1.0;
