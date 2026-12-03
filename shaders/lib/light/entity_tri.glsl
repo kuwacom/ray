@@ -208,11 +208,47 @@ void clearEntityTriangles(uint i) {
     if (i < uint(ENTITY_TRI_MAX_CLUSTERS * 6)) entityTris.clusterBounds[i] = (i % 6u) < 3u ? 0xFFFFFFFFu : 0u;
     if (i < uint(ENTITY_TRI_MAX_GROUPS * 6)) entityTris.groupBounds[i] = (i % 6u) < 3u ? 0xFFFFFFFFu : 0u;
     if (i < 4u) entityTris.counts[i] = 0u;
+#ifdef RAY_WATER_ENTITY_REFRACTION
+    if (i < uint(WATER_ENTITY_GRID_COLS)) entityTris.refractColumns[i] = uvec2(0u);
+#endif
 #ifdef GI_ENTITY_OCCLUSION_ACTIVE
     if (i < uint(GI_ENTITY_GRID_COLS)) entityTris.giEntityColumns[i] = uvec2(0u);
 #endif
 }
 #endif
+
+#if defined RAY_WATER_ENTITY_REFRACTION && defined SSBO_ENTITY_TRIS_REFRACT_WRITE
+// 屈折の画素ごとにグループの箱を全走査しないよう、影パスの後に領域全体の箱を求める
+void updateEntityRefractBounds() {
+    for (int region = 1; region < 3; region++) {
+        uint count = min(entityTris.counts[region], entityTriRegionCap(region));
+        int i = (region - 1) * 2;
+        if (count == 0u) {
+            entityTris.refractBounds[i] = vec4(0.0);
+            continue;
+        }
+        uint first = entityTriRegionStart(region) / uint(ENTITY_TRI_GROUP);
+        uint groups = (count + uint(ENTITY_TRI_GROUP - 1)) / uint(ENTITY_TRI_GROUP);
+        uvec3 lo = uvec3(0xffffffffu);
+        uvec3 hi = uvec3(0u);
+        for (uint g = first; g < first + groups; g++) {
+            uint base = g * 6u;
+            lo = min(lo, uvec3(entityTris.groupBounds[base], entityTris.groupBounds[base + 1u], entityTris.groupBounds[base + 2u]));
+            hi = max(hi, uvec3(entityTris.groupBounds[base + 3u], entityTris.groupBounds[base + 4u], entityTris.groupBounds[base + 5u]));
+        }
+        entityTris.refractBounds[i] = vec4(entityTriFloatFromOrdered(lo.x), entityTriFloatFromOrdered(lo.y), entityTriFloatFromOrdered(lo.z), 1.0);
+        entityTris.refractBounds[i + 1] = vec4(entityTriFloatFromOrdered(hi.x), entityTriFloatFromOrdered(hi.y), entityTriFloatFromOrdered(hi.z), 0.0);
+    }
+}
+#endif
+
+bool entityTriIntersectsBox(vec3 lo, vec3 hi, vec3 ro, vec3 rdInv, float t0, float t1) {
+    vec3 a = (lo - ENTITY_TRI_AABB_PAD - ro) * rdInv;
+    vec3 b = (hi + ENTITY_TRI_AABB_PAD - ro) * rdInv;
+    float tn = max(maxOf(min(a, b)), t0);
+    float tf = min(minOf(max(a, b)), t1);
+    return tn <= tf;
+}
 
 // 区間 [t0, t1] のレイが AABB (bounds の base から 6 uint) に入るか
 bool entityTriRayBox(bool group, uint index, vec3 ro, vec3 rdInv, float t0, float t1) {
@@ -229,11 +265,7 @@ bool entityTriRayBox(bool group, uint index, vec3 ro, vec3 rdInv, float t0, floa
         hi = vec3(entityTriFloatFromOrdered(entityTris.clusterBounds[base + 3u]), entityTriFloatFromOrdered(entityTris.clusterBounds[base + 4u]),
                   entityTriFloatFromOrdered(entityTris.clusterBounds[base + 5u]));
     }
-    vec3 a = (lo - ENTITY_TRI_AABB_PAD - ro) * rdInv;
-    vec3 b = (hi + ENTITY_TRI_AABB_PAD - ro) * rdInv;
-    float tn = max(maxOf(min(a, b)), t0);
-    float tf = min(minOf(max(a, b)), t1);
-    return tn <= tf;
+    return entityTriIntersectsBox(lo, hi, ro, rdInv, t0, t1);
 }
 
 // Möller-Trumbore (両面)。透明なセルに当たった場合は外れ。戻り値は当たった距離 (外れは負)

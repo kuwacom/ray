@@ -218,6 +218,10 @@ const int noiseTextureResolution = 256;
     #define WATER_SELF_REFRACTION 1
 #endif
 
+#if defined WATER_REFRACTION_ENTITIES && defined ENTITY_TRI_OCCLUSION && defined LIGHT_ENTITY_OCCLUSION && WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+    #define RAY_WATER_ENTITY_REFRACTION 1
+#endif
+
 // DEBUG_VIEW 12 で、光源の影のレイが辿ったセルの数を deferred1 が出す (program/light/block_light_trace.csh)
 #if DEBUG_VIEW == 12 && VOXEL_FAR_RANGE == 0
     #define VOXEL_RAY_STEP_DEBUG 1

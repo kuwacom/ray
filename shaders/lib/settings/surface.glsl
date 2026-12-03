@@ -242,6 +242,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define WATER_PARALLAX // 水面の視差
 #define WATER_REFRACTION 1 // [0 1 2] 0=なし 1=スクリーンスペース 2=レイトレース
 #define WATER_REFRACTION_MODE 2 // [0 1 2] 上から見た水の屈折の方式 0=波の分だけ (水底は実際の深さ) 1=端で弱める (屈折のまま画面の端で弱める) 2=ボクセルで辿る (屈折のまま画面外はボクセルで辿る。水底が浅く見える)
+#define WATER_REFRACTION_ENTITIES // 画面外の屈折にエンティティの三角形を半解像度で写す
 #define WATER_CAUSTICS // 水中のコースティクス
 #define WATER_CAUSTICS_STRENGTH 100 // [0 25 50 75 100 125 150 200 300] 水のコースティクスの模様の濃さ (%)
 #define WATER_DISPERSION 100 // [0 50 100 150 200 300] 水の分散 (波長で屈折率が違う) の強さ (%)。水底の網目の線の縁と、水中から見た水面の窓の縁が青と橙に分かれる

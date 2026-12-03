@@ -18,6 +18,7 @@
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_FRAME_DATA_WRITE
+#define SSBO_ENTITY_TRIS_REFRACT_WRITE
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/shadow_space.glsl"
@@ -29,7 +30,9 @@
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/light/trace.glsl"
+//@include "/lib/light/entity_tri.glsl"
 //@include "/lib/sky/sky.glsl"
+//@include "/lib/surface/water_entity_grid.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -99,6 +102,7 @@
 #include "/lib/sky/fog_styles.glsl"
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/sky.glsl"
+#include "/lib/surface/water_entity_grid.glsl"
 // END GENERATED includes
 
 #ifdef HAS_SKY
@@ -197,11 +201,20 @@ float eyeSunVisibility(float radius, float height) {
 #endif
 
 void main() {
+#ifdef RAY_WATER_ENTITY_REFRACTION
+    markWaterEntityColumns(gl_LocalInvocationIndex, gl_WorkGroupSize.x);
+#endif
 #ifdef HAS_SKY
     // 1 スレッドでレイを順に辿るとテクスチャを直列に待つので、レイごとに担当してから既存の 1 スレッドの計算へ戻る
     fogSkyOpen[gl_LocalInvocationIndex] = eyeFogRayOpen(int(gl_LocalInvocationIndex));
     barrier();
     if (gl_LocalInvocationIndex != 0u) return;
+#endif
+#ifdef RAY_WATER_ENTITY_REFRACTION
+    updateEntityRefractBounds();
+    // エンティティがないフレームは画面の探索自体を dispatch しない
+    bool refractEntities = (entityTris.counts[1] | entityTris.counts[2]) != 0u;
+    entityTris.refractDispatch = refractEntities ? uvec4(uvec2(ceil(viewSize() / 16.0)), 1u, 0u) : uvec4(0u, 1u, 1u, 0u);
 #endif
     // 時間方向の履歴の有効性 (雲・VL の蓄積が古い時刻の絵を引きずらないように)
     float prevTime = frameData.skyParams[1].x;
