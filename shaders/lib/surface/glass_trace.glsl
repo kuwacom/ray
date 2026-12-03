@@ -143,6 +143,7 @@ const int GLASS_TRACE_OUTSIDE = 3;
 const int GLASS_TRACE_TIR_LIMIT = 4;
 const int GLASS_TRACE_BUDGET = 5;
 const int GLASS_TRACE_UNSUPPORTED = 6;
+const int GLASS_TRACE_STEP_LIMIT = 7;
 
 struct GlassTrace {
     vec3 player;
@@ -224,7 +225,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
     float remaining = GLASS_TRACE_DISTANCE;
     float enter = 0.0;
     vec3 point = origin;
-    hit.stop = GLASS_TRACE_BUDGET;
+    hit.stop = GLASS_TRACE_STEP_LIMIT;
     for (int i = 0; i < GLASS_TRACE_STEPS; ++i) {
         hit.steps = i + 1;
         float edge = minOf(planes);
@@ -284,7 +285,6 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
         if (nextMedium != medium) {
             float nextIor = nextMedium == BLOCK_AIR ? 1.0 : nextMedium == BLOCK_WATER ? WATER_IOR : glassOpticalIor(nextMedium);
             if (ior != nextIor) {
-                if (interfaces == GLASS_TRACE_INTERFACES) break;
                 vec3 refracted = refract(direction, -outward, ior / nextIor);
                 if (dot(refracted, refracted) < 0.5) {
                     if (bounces == GLASS_TRACE_BOUNCES) {
@@ -298,7 +298,12 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
                     nextBlock = block;
                     refracted = reflect(direction, outward);
                 } else {
-                    if (interfaces == 1 && nextIor == frontIor && outward == -face) {
+                    // 全反射は専用の予算で止め、媒質を通過する界面の予算を消費しない
+                    if (interfaces == GLASS_TRACE_INTERFACES) {
+                        hit.stop = GLASS_TRACE_BUDGET;
+                        break;
+                    }
+                    if (interfaces == 1 && bounces == 0 && nextIor == frontIor && outward == -face) {
                         vec3 reflected;
                         glassSlabFresnel(f, exp2(logTint), reflected, hit.transmission);
                         hit.reflection = luminance(reflected);
@@ -307,8 +312,8 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
                         hit.transmission *= 1.0 - fresnelDielectric(dot(direction, outward), nextIor / ior);
                     }
                     hit.waterExit = hit.waterExit || (medium == BLOCK_WATER && nextMedium != BLOCK_WATER);
+                    ++interfaces;
                 }
-                ++interfaces;
                 direction = refracted;
                 origin = point;
                 enter = 0.0;
@@ -336,31 +341,34 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
 bool glassTraceScreenHit(GlassTrace hit, out vec2 pixel) {
     ivec2 texel;
     vec3 scenePlayer;
-    if (!voxelHitOnScreen(hit.player, hit.normal, texel, scenePlayer) || !voxelScreenMaterialMatches(texel, hit.block)) return false;
+    vec2 uv;
+    if (!voxelHitOnScreen(hit.player, hit.normal, texel, scenePlayer, uv) || !voxelScreenMaterialMatches(texel, hit.block)) return false;
     float planeError = dot(scenePlayer - hit.player, hit.normal);
     ivec3 cell = ivec3(floor(playerToVoxel(scenePlayer - hit.normal * (planeError + VOXEL_HIT_INSET))));
-    pixel = viewToScreen(playerToView(hit.player)).xy * viewSize();
+    pixel = uv * viewSize();
     return cell == hit.cell;
 }
 
 bool glassTraceFarScreen(vec3 origin, vec3 direction, out vec2 pixel, out bool sky) {
-    vec3 point = origin;
+    vec3 start = playerToView(origin);
+    vec3 ray = playerToViewDir(direction);
+    vec3 point = start;
     for (int i = 0; i < 3; ++i) {
-        vec3 pos = playerToView(point);
-        if (pos.z >= -near) break;
-        vec2 uv = viewToScreen(pos).xy;
+        if (point.z >= -near) break;
+        vec2 uv = viewToScreen(point).xy;
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) break;
         pixel = uv * viewSize();
         float depth = texelFetch(depthtex1, ivec2(pixel), 0).r;
         sky = depth >= 1.0;
         if (sky) return true;
         if (isHandDepth(depth)) break;
-        vec3 offset = screenToPlayer(vec3(uv, depth)) - origin;
-        float along = dot(offset, direction);
+        vec3 offset = screenToView(vec3(uv, depth)) - start;
+        float along = dot(offset, ray);
         float tolerance = GLASS_REFLECT_MATCH + max(along, 0.0) * GLASS_REFLECT_MATCH_REL;
-        if (along >= 0.0 && dot(offset - direction * along, offset - direction * along) < sqr(tolerance)) return true;
+        vec3 miss = offset - ray * along;
+        if (along >= 0.0 && dot(miss, miss) < sqr(tolerance)) return true;
         if (along <= 0.0) break;
-        point = origin + direction * along;
+        point = start + ray * along;
     }
     return false;
 }
