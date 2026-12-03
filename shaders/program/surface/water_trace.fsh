@@ -415,15 +415,15 @@ void main() {
         if (hit.w > 0.5) {
             vec3 hitRadiance = reflectionHitRadiance(hit.xy);
 #if REFLECTIONS >= 2
-            // 上から見た水面の近い光源の像 (合成がローブを像へ渡した面。reflection_trace.csh と同じ倍率)
-            if (!below && !side && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
+            // reflection_trace.csh と同じ倍率。水面の裏では合成が掛けるフレネルを保つ
+            if (!side && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
                 bool placed = lmT.x > 0.0;
                 bool entities = false;
             #ifdef ENTITY_LIGHTS
-                entities = frameData.entityReflectionCount != 0u;
+                entities = !below && frameData.entityReflectionCount != 0u;
             #endif
                 if (placed || entities) {
-                    float gain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), WATER_IOR));
+                    float gain = below ? EMISSIVE_REFLECTION_STRENGTH : emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), WATER_IOR));
                     hitRadiance *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), gain, hitLen, placed, entities);
                 }
             }

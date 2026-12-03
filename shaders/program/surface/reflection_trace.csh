@@ -221,7 +221,8 @@ void main() {
     // 空へ抜けた時に引く方向。水面は画素より細かい波の粗さの分だけ高い空を映す (composite2 と揃える。SSR は R のまま)
     vec3 skyDir = R;
     // 折り返すのは上向きの水面だけ (側面で折り返すと、少し上から見た滝が足元の地面ではなく空を映して白っぽく光った)
-    bool waterTop = s.translucent && s.materialId == MAT_WATER && !underside && abs(N.y) >= 0.5;
+    bool waterSurface = s.translucent && s.materialId == MAT_WATER && abs(N.y) >= 0.5;
+    bool waterTop = waterSurface && !underside;
     /*
      * 上から見た上向きの水面は、画素より細かい波の傾きの分だけ映り込みの向きを散らす (粗い面と同じ VNDF の 1 本と時間の蓄積)
      * 散らした水面は空へ抜けた分もここで空の画素を引いて蓄積する (合成で画素ごとに引き直すと散らした向きが平均されない)
@@ -305,9 +306,9 @@ void main() {
         float screenLen = found ? distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos) : maxDist;
 #if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
 #if RAY_BLOCK_REFLECTIONS != REFLECTIONS
-        if (reflectionMode >= 2 && dist < REFLECT_LIGHT_RECEIVER_RANGE && !underside) {
+        if (reflectionMode >= 2 && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
 #else
-        if (dist < REFLECT_LIGHT_RECEIVER_RANGE && !underside) {
+        if (dist < REFLECT_LIGHT_RECEIVER_RANGE) {
 #endif
             bool receiver = false;
             float blockLm = 0.0;
@@ -316,7 +317,7 @@ void main() {
 #endif
             if (s.translucent) {
                 blockLm = unpack2x8(texelFetch(colortex5, texel, 0).b).x;
-                receiver = waterTop || s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS || s.materialId == MAT_ICE;
+                receiver = waterSurface || s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS || s.materialId == MAT_ICE;
             } else if (s.perceptualRoughness < MIRROR_ROUGHNESS) {
                 float pomShadow, puddle;
                 readSurfaceExtra(texel, pomShadow, puddle);
@@ -328,13 +329,14 @@ void main() {
                 if (receiver) blockLm = unpack2x8(texelFetch(colortex2, texel, 0).a).x;
             }
             emissive = receiver && emissiveReflectionReceiver(dist, blockLm);
-            dynamicEmissive = receiver && dynamicReflectionAvailable();
+            dynamicEmissive = receiver && !underside && dynamicReflectionAvailable();
             // 合成が掛ける F と同じ材質の屈折率 (水たまりは水)
             float ior = s.materialId == MAT_ICE ? ICE_IOR : s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS ? GLASS_IOR : WATER_IOR;
+            // 裏では直接光のローブを像へ渡していない。1/F でスネルの窓の物理的な反射率まで打ち消さない
 #if RAY_BLOCK_REFLECTIONS == 4
-            if ((emissive || dynamicEmissive) && dielectricImage) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
+            if (!underside && (emissive || dynamicEmissive) && dielectricImage) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
 #else
-            if (emissive || dynamicEmissive) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
+            if (!underside && (emissive || dynamicEmissive)) imageGain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), ior));
 #endif
         }
 #if RAY_BLOCK_REFLECTIONS != REFLECTIONS
