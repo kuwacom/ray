@@ -228,7 +228,6 @@ const float ARMOR_GENERATED_NORMAL_SCALE = 0.5;
     layout(location = 0) out vec4 outColor;
     layout(location = 1) out vec4 outData;
     layout(location = 2) out vec4 outWaterBehind;
-    layout(depth_less) out float gl_FragDepth;
 #else
     /* RENDERTARGETS: 4,5 */
     layout(location = 0) out vec4 outColor;
@@ -594,6 +593,7 @@ void main() {
 #elif defined GBUF_WATER
     int materialId = blockIdToMaterial(blockId);
     // 水面のクリップだけを変えたので、深度比較と後段の復元には元の射影を使う (近面より手前は深度 0)
+    // Iris の reversed-Z では書き込みとラスタライズの深度がともに反転するので、depth_less は指定しない
     gl_FragDepth = materialId == MAT_WATER ? max(viewToScreen(viewPos).z, 0.0) : gl_FragCoord.z;
 #elif defined GBUF_HAND_WATER
     int materialId = MAT_HAND;
