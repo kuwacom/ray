@@ -338,6 +338,7 @@ const vec2 CAUSTICS_BLUR = vec2(0.05, 0.012);
 const float CAUSTICS_DISPERSION_GAIN = 16.0;
 const float CAUSTICS_FLAT_DISPERSION_GAIN = 5.8;
 const float CAUSTICS_FLAT_DISPERSION_CAP_GAIN = 7.0;
+const float CAUSTICS_COLOR_MIN_CONTRAST = 0.06;
 const float CAUSTICS_FLAT_DISPERSION_CAP_SIN = 0.5; // 旧版の昼 (天頂から 30 度) の角度
 const float CAUSTICS_FLAT_DISPERSION_CAP_SIN2 = CAUSTICS_FLAT_DISPERSION_CAP_SIN * CAUSTICS_FLAT_DISPERSION_CAP_SIN;
 const vec3 CAUSTICS_FLAT_DISPERSION_CAP_IOR = WATER_IOR
@@ -397,56 +398,58 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
     vec2 hitFlat = causticsHit(p0, vec3(0.0, 1.0, 0.0), L, WATER_IOR, vertical);
     vec2 s = p0 - (hit - hitFlat);
     float blur = CAUSTICS_BLUR.x + CAUSTICS_BLUR.y * path;
+    // 山の頭打ちだけでは線の谷や色の縁が残る。円盤で網目を平均し、散乱した光は濃淡のない透過光に回す
+    float diskContrast = exp(-CAUSTICS_DISK_DECAY * path * path);
+    // 水の散乱が網目をならす (濁った水ほど浅い所で消える)
+    float contrast = diskContrast * exp(-path * waterScattering().g);
 #if WATER_DISPERSION > 0
-    /*
-     * 色ごとに、その色の光が受け点へ届く水面の点 (緑の点 s から、同じ傾きで屈折した時の着地のずれだけ戻した所) で集光率を測る。
-     * 同じ点 s のまま屈折率だけ変えると、線の位置 (面積比が 0 になる所の着地) はほとんど動かず山の高さが少し変わるだけで、
-     * 色の縁が出なかった。ずれには平らな水面の分 (太陽が斜めだと網目全体が色ごとに横へずれる) と波の傾きの分の両方が入る
-     * (傾きは出どころを探した時の p0 の法線で代える。ずれは線の幅より小さいので、s で引き直すほどの差は出ない)
-     * 色と 3 点の二重のループにすると、波の層のループと合わせて三重になり NVIDIA のリンクが 3 割延びたので、9 点を 1 本で回す
-     * 色ごとの着地は、波の傾きと平らな水面の分を別々に広げる。平らな水面の分は昼の縁を残しつつ、低い太陽で網目が
-     * 色ごとに離れて虹色にならないよう、色ごとの水底でのずれを旧版の昼 (天頂から 30 度、倍率 7) の大きさで止める
-     * 波の分も太陽が低いほど水底で 1 / cos^2 (水の中の光の角) に伸びるので、倍率の上乗せに cos^2 を掛けて伸びは実際の大きさにする
-     */
-    float sinTheta2 = 1.0 - L.y * L.y;
-    float cosT2 = 1.0 - sinTheta2 / (WATER_IOR * WATER_IOR);
-    float waveGain = 1.0 + (CAUSTICS_DISPERSION_GAIN * max(WATER_DISPERSION / 100.0, 1.0) - 1.0) * cosT2;
-    vec3 ior = WATER_IOR + WATER_IOR_DISPERSION_REAL * waveGain;
-    const vec3 iorFlat = WATER_IOR + WATER_IOR_DISPERSION * CAUSTICS_FLAT_DISPERSION_GAIN;
-    float greenSlope = inversesqrt(WATER_IOR * WATER_IOR - sinTheta2);
-    vec3 flatSlopeDelta = inversesqrt(iorFlat * iorFlat - sinTheta2) - greenSlope;
-    // ずれは L.xz の長さにも比例するので、上限を掛ける前にその長さの分を割り戻す
-    vec3 flatCap = CAUSTICS_FLAT_DISPERSION_CAP * (CAUSTICS_FLAT_DISPERSION_CAP_SIN / max(length(L.xz), CAUSTICS_FLAT_DISPERSION_CAP_SIN));
-    vec3 flatSlope = greenSlope + clamp(flatSlopeDelta, min(flatCap, 0.0), max(flatCap, 0.0));
-    vec3 ratio;
-    vec2 h0, a;
-    for (int i = 0; i < 9; i++) {
-        int c = i / 3;
-        int k = i - 3 * c;
-        // 波の計算に含まれる平らな水面の分を、別に決めた着地に差し替える
-        vec2 flatFix = L.xz * vertical * (inversesqrt(ior[c] * ior[c] - sinTheta2) - flatSlope[c]);
-        vec2 p = s - (causticsHit(p0, np, L, ior[c], vertical) + flatFix - hit) + CAUSTICS_EPS * vec2(k == 1, k == 2);
-        vec2 h = causticsHit(p, causticsNormal(causticsSlope(p, sea, t)), L, ior[c], vertical);
-        if (k == 0) h0 = h;
-        else if (k == 1) a = h - h0;
-        else ratio[c] = causticsRatio(a, h - h0, blur);
+    // 色の縁を明暗の半分の周期で見るとガウスの指数は 4 倍になる。見分けられない縁は滑らかに消し、緑の 3 点だけで明暗を描く
+    float colorContrast = diskContrast * diskContrast * diskContrast;
+    float dispersion = (colorContrast - CAUSTICS_COLOR_MIN_CONTRAST) / (1.0 - CAUSTICS_COLOR_MIN_CONTRAST);
+    if (dispersion > 0.0) {
+        /*
+         * 色ごとに、その色の光が受け点へ届く水面の点 (緑の点 s から、同じ傾きで屈折した時の着地のずれだけ戻した所) で集光率を測る。
+         * 同じ点 s のまま屈折率だけ変えると、線の位置 (面積比が 0 になる所の着地) はほとんど動かず山の高さが少し変わるだけで、
+         * 色の縁が出なかった。ずれには平らな水面の分 (太陽が斜めだと網目全体が色ごとに横へずれる) と波の傾きの分の両方が入る
+         * (傾きは出どころを探した時の p0 の法線で代える。ずれは線の幅より小さいので、s で引き直すほどの差は出ない)
+         * 色と 3 点の二重のループにすると、波の層のループと合わせて三重になり NVIDIA のリンクが 3 割延びたので、9 点を 1 本で回す
+         * 色ごとの着地は、波の傾きと平らな水面の分を別々に広げる。平らな水面の分は昼の縁を残しつつ、低い太陽で網目が
+         * 色ごとに離れて虹色にならないよう、色ごとの水底でのずれを旧版の昼 (天頂から 30 度、倍率 7) の大きさで止める
+         * 波の分も太陽が低いほど水底で 1 / cos^2 (水の中の光の角) に伸びるので、倍率の上乗せに cos^2 を掛けて伸びは実際の大きさにする
+         */
+        float sinTheta2 = 1.0 - L.y * L.y;
+        float cosT2 = 1.0 - sinTheta2 / (WATER_IOR * WATER_IOR);
+        float waveGain = 1.0 + (CAUSTICS_DISPERSION_GAIN * max(WATER_DISPERSION / 100.0, 1.0) - 1.0) * cosT2;
+        vec3 ior = WATER_IOR + WATER_IOR_DISPERSION_REAL * waveGain;
+        const vec3 iorFlat = WATER_IOR + WATER_IOR_DISPERSION * CAUSTICS_FLAT_DISPERSION_GAIN;
+        float greenSlope = inversesqrt(WATER_IOR * WATER_IOR - sinTheta2);
+        vec3 flatSlopeDelta = inversesqrt(iorFlat * iorFlat - sinTheta2) - greenSlope;
+        // ずれは L.xz の長さにも比例するので、上限を掛ける前にその長さの分を割り戻す
+        vec3 flatCap = CAUSTICS_FLAT_DISPERSION_CAP * (CAUSTICS_FLAT_DISPERSION_CAP_SIN / max(length(L.xz), CAUSTICS_FLAT_DISPERSION_CAP_SIN));
+        vec3 flatSlope = greenSlope + clamp(flatSlopeDelta, min(flatCap, 0.0), max(flatCap, 0.0));
+        vec3 ratio;
+        vec2 h0, a;
+        for (int i = 0; i < 9; i++) {
+            int c = i / 3;
+            int k = i - 3 * c;
+            // 波の計算に含まれる平らな水面の分を、別に決めた着地に差し替える
+            vec2 flatFix = L.xz * vertical * (inversesqrt(ior[c] * ior[c] - sinTheta2) - flatSlope[c]);
+            vec2 p = s - (causticsHit(p0, np, L, ior[c], vertical) + flatFix - hit) + CAUSTICS_EPS * vec2(k == 1, k == 2);
+            vec2 h = causticsHit(p, causticsNormal(causticsSlope(p, sea, t)), L, ior[c], vertical);
+            if (k == 0) h0 = h;
+            else if (k == 1) a = h - h0;
+            else ratio[c] = causticsRatio(a, h - h0, blur);
+        }
+        // 水の吸収色は影の経路で掛ける
+        return mix(vec3(1.0), mix(vec3(ratio.g), ratio, dispersion), contrast);
     }
-#else
+#endif
     vec2 h0 = causticsHit(s, causticsNormal(causticsSlope(s, sea, t)), L, WATER_IOR, vertical);
     vec2 sx = s + vec2(CAUSTICS_EPS, 0.0);
     vec2 sz = s + vec2(0.0, CAUSTICS_EPS);
     vec2 a = causticsHit(sx, causticsNormal(causticsSlope(sx, sea, t)), L, WATER_IOR, vertical) - h0;
     vec2 b = causticsHit(sz, causticsNormal(causticsSlope(sz, sea, t)), L, WATER_IOR, vertical) - h0;
-    vec3 ratio = vec3(causticsRatio(a, b, blur));
-#endif
-    // 山の頭打ちだけでは線の谷や色の縁が残る。円盤で網目を平均し、散乱した光は濃淡のない透過光に回す
-    float diskContrast = exp(-CAUSTICS_DISK_DECAY * path * path);
-#if WATER_DISPERSION > 0
-    // 色の縁を明暗の半分の周期で見ると、ガウスの指数は 4 倍になる。水の吸収色は影の経路で掛ける
-    ratio = mix(vec3(ratio.g), ratio, diskContrast * diskContrast * diskContrast);
-#endif
-    // 水の散乱が網目をならす (濁った水ほど浅い所で消える)
-    return mix(vec3(1.0), ratio, diskContrast * exp(-path * waterScattering().g));
+    return vec3(mix(1.0, causticsRatio(a, b, blur), contrast));
 #else
     return vec3(1.0);
 #endif
