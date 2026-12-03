@@ -724,7 +724,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | WATER_PARALLAX | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | WATER_REFRACTION | 1 | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** | **2** |
 | WATER_REFRACTION_MODE | 2 | **0** | **0** | **0** | **0** | **0** | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| WATER_REFRACTION_ENTITIES | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** |
+| WATER_REFRACTION_ENTITIES | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
 | WATER_CAUSTICS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
 | WATER_CAUSTICS_STRENGTH | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 | WATER_DISPERSION | 100 | **0** | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
