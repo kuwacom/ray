@@ -319,6 +319,7 @@ const float CAUSTICS_DISK_DECAY = 0.5 * CAUSTICS_DISK_FREQUENCY * CAUSTICS_DISK_
  * footprint: 受け面の画素の大きさ (ブロック。網目の線が画素より細かくなる層を消す)
  */
 const float CAUSTICS_DETAILED_MAX = 12.0;
+const vec2 CAUSTICS_RESOLVED_CONTRAST = vec2(0.03, 0.06);
 /*
  * 層の網目が崩れる深さ (層の焦点の深さに対する倍率)。波長 λ・傾き s の波は水深 λ / (1.6 s) (水の屈折で曲がる割合 1 - 1/n = 0.25 の
  * レンズの焦点) 前後で線が最も鋭くなり、それより深いといくつもの線が重なって細かく乱れる。乱れた網目は実写では太陽の円盤と水の散乱で
@@ -370,7 +371,6 @@ float causticsRatio(vec2 a, vec2 b, float blur) {
 vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, float waterDepth, float footprint) {
 #if defined WATER_CAUSTICS && defined WATER_WAVES && WATER_CAUSTICS_STRENGTH != 0
     if (L.y <= 0.05) return vec3(1.0);
-    WaterSea sea = waterSeaState(1.0);
 #ifdef WATER_LIGHT_REFRACTION_SUN
     float vertical = waterDepth;
     if (vertical <= 0.02) return vec3(1.0);
@@ -382,6 +382,15 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
     vec2 p0 = receiverWorld.xz + L.xz / L.y * depth;
     float path = depth;
 #endif
+    // 山の頭打ちだけでは線の谷や色の縁が残る。円盤で網目を平均し、散乱した光は濃淡のない透過光に回す
+    float diskContrast = exp(-CAUSTICS_DISK_DECAY * path * path);
+    // 水の散乱が網目をならす (濁った水ほど浅い所で消える)
+    float contrast = diskContrast * exp(-path * waterScattering().g);
+    // 散乱で網目が見分けられない所では、波を読む前に濃淡のない透過光へ戻す
+    if (contrast <= CAUSTICS_RESOLVED_CONTRAST.x) return vec3(1.0);
+    contrast *= smoothstep(CAUSTICS_RESOLVED_CONTRAST.x, CAUSTICS_RESOLVED_CONTRAST.y, contrast);
+
+    WaterSea sea = waterSeaState(1.0);
     // 層 0 (波長 22) は浅い水底ではほとんど集光しないので使わない。最小の層 (0.32) は浅い所の細かい網目
     for (int i = 1; i < WATER_LAYERS; i++) {
         float lambda = waterLayerTile(i) / WATER_BAND_CENTER;
@@ -398,10 +407,6 @@ vec3 waterCausticsDetailed(vec3 receiverWorld, float depth, vec3 L, vec3 Lw, flo
     vec2 hitFlat = causticsHit(p0, vec3(0.0, 1.0, 0.0), L, WATER_IOR, vertical);
     vec2 s = p0 - (hit - hitFlat);
     float blur = CAUSTICS_BLUR.x + CAUSTICS_BLUR.y * path;
-    // 山の頭打ちだけでは線の谷や色の縁が残る。円盤で網目を平均し、散乱した光は濃淡のない透過光に回す
-    float diskContrast = exp(-CAUSTICS_DISK_DECAY * path * path);
-    // 水の散乱が網目をならす (濁った水ほど浅い所で消える)
-    float contrast = diskContrast * exp(-path * waterScattering().g);
 #if WATER_DISPERSION > 0
     // 色の縁を明暗の半分の周期で見るとガウスの指数は 4 倍になる。見分けられない縁は滑らかに消し、緑の 3 点だけで明暗を描く
     float colorContrast = diskContrast * diskContrast * diskContrast;
