@@ -175,17 +175,24 @@ bool waterRefractScreenHit(vec3 hitPlayer, vec3 hitNormal, ivec3 hitCell, int hi
  * (まっすぐ見た水底の像そのものを使うと、屈折先が画面に無い所が屈折していない像になる)
  * 窓内の無ヒットでも水の深さは分からないので、有限深度の画面ヒットと混ぜない
  */
-int waterRefractVoxel(vec3 surfPlayer, vec3 dir, out WaterRefractHit hit, out float pathLen, out float excess) {
+int waterRefractVoxel(vec3 surfPlayer, vec3 dir, out WaterRefractHit hit, out float pathLen, out float excess, out TranslucentSpan glassSpan) {
     pathLen = WATER_SKY_PATH;
     excess = 0.0;
+    glassSpan.id = BLOCK_AIR;
     // 水面のすぐ下 (水のセル) から辿る。始点セルでは部分形状と切り抜き面だけを判定する
-    vec3 o = playerToVoxel(surfPlayer + dir * (0.02 + length(surfPlayer) * 0.002));
+    float inset = 0.02 + length(surfPlayer) * 0.002;
+    vec3 o = playerToVoxel(surfPlayer + dir * inset);
     if (!isInVoxelVolume(o)) return WATER_VOXEL_OUTSIDE;
     vec3 hitVoxel, hitNormal;
     int hitBlock;
     ivec3 hitCell;
     uint plantFaceColorSky;
-    if (!traceWaterVoxelRay(o, dir, WATER_REFRACT_D_DISTANCE, true, hitVoxel, hitNormal, hitBlock, hitCell, plantFaceColorSky)) {
+    bool found = traceWaterVoxelRay(o, dir, WATER_REFRACT_D_DISTANCE, true, hitVoxel, hitNormal, hitBlock, hitCell, plantFaceColorSky, glassSpan);
+    if (glassSpan.id != BLOCK_AIR) {
+        glassSpan.enter += inset;
+        glassSpan.leave += inset;
+    }
+    if (!found) {
         return isInVoxelVolume(o + dir * WATER_REFRACT_D_DISTANCE) ? WATER_VOXEL_MISS : WATER_VOXEL_OUTSIDE;
     }
     vec3 hitPlayer = voxelToPlayer(hitVoxel);

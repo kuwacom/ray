@@ -230,14 +230,15 @@ void main() {
         const bool unitFaceStage = false;
         #endif
         #if RAY_WATER_SHAPE_FACES
-        if (opaqueStage) {
+        bool waterGlass = isGlassOrIceCube(blockId);
+        if (opaqueStage || waterGlass) {
             int faceBase = waterVoxelFaceCellBase(terrainCell);
             if (faceBase >= 0) {
                 if (hasWaterPlantFace(blockId)) {
                     if ((gl_VertexID & 3) == 0) storeWaterPlantFace(faceBase, blockId, normalPlayer, texcoord,
                         decodeTerrainMidUv(mc_midTexCoord), glcolor.rgb, skyLight, emission);
                 } else if ((!hasWaterShapeFace(blockId) || !storeWaterShapeFace(faceBase, blockId, midOffset, normalPlayer, texcoord,
-                            decodeTerrainMidUv(mc_midTexCoord), glcolor.rgb, skyLight)) && unitFaceStage) {
+                             decodeTerrainMidUv(mc_midTexCoord), glcolor.rgb, skyLight)) && (unitFaceStage || waterGlass)) {
                     storeWaterVoxelFace(faceBase, midOffset, normalPlayer, texcoord, glcolor.rgb, skyLight);
                 }
             }

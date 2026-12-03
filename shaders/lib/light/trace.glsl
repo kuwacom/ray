@@ -56,6 +56,20 @@ const float TRACE_ENTITY_SKIP_END = 0.75;
 const float TRACE_STEPS_PER_BLOCK = 1.8;
 const int TRACE_STEPS_CAP = 512;
 
+#if (RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE) || GLASS_REFRACTION == 2
+struct TranslucentSpan {
+    float enter;
+    float leave;
+    vec3 normal;
+    int id;
+};
+
+bool traceTranslucentSpan(float enter, vec3 planes, float limit, vec3 normal, int id, out TranslucentSpan span) {
+    span = TranslucentSpan(enter, min(minOf(planes), limit), normal, id);
+    return span.leave > span.enter;
+}
+#endif
+
 // 設定から既定のフラグを作る (設置光源用)
 uint blockLightTraceFlags() {
     uint f = 0u;
@@ -535,8 +549,9 @@ bool traceReflectionVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool emi
     hitPart = REFLECT_LIGHT_NONE;
 #elif RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
 bool traceWaterVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool cutout, out vec3 hitVoxel, out vec3 hitNormal,
-                         out int hitBlockId, out ivec3 hitCell, out uint plantFaceColorSky) {
+                         out int hitBlockId, out ivec3 hitCell, out uint plantFaceColorSky, out TranslucentSpan glassSpan) {
     plantFaceColorSky = 0u;
+    glassSpan.id = BLOCK_AIR;
 #else
 bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
 #endif
@@ -622,6 +637,9 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #elif RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
         // 水入りの形は個別の ID を保つので、水そのものは形の分岐に入れる必要がない
         if (id == BLOCK_AIR || id == BLOCK_WATER) continue;
+        if (cutout && !initial && glassSpan.id == BLOCK_AIR && isGlassOrIceCube(id)) {
+            if (!traceTranslucentSpan(tEnter, tMax, maxDist, -vec3(stepDir) * axis, id, glassSpan)) glassSpan.id = BLOCK_AIR;
+        }
 #else
         if (id == BLOCK_AIR) continue;
 #endif
@@ -709,7 +727,8 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     ivec3 cell;
     uint plantFaceColorSky;
-    return traceWaterVoxelRay(originVoxel, dir, maxDist, false, hitVoxel, hitNormal, hitBlockId, cell, plantFaceColorSky);
+    TranslucentSpan glassSpan;
+    return traceWaterVoxelRay(originVoxel, dir, maxDist, false, hitVoxel, hitNormal, hitBlockId, cell, plantFaceColorSky, glassSpan);
 }
 #endif
 

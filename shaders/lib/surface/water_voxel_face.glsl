@@ -241,6 +241,28 @@ bool readWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, int 
     sky = waterFaceSky(data.w);
     return true;
 }
+
+#ifdef WATER_REFRACTION_RESOLVE
+bool readWaterGlassFace(ivec3 cell, vec3 voxel, vec3 normal, out vec4 rgba, out float sky) {
+    int base = waterVoxelFaceCellBase(cell);
+    int axis = abs(normal.x) > 0.5 ? 0 : abs(normal.y) > 0.5 ? 1 : 2;
+    if (base < 0 || (WATER_FACE_SLOTS == 5 && axis == 1 && normal.y < 0.0)) return false;
+    uvec4 data = waterVoxelFace.faces[base + waterVoxelFaceOffset(axis, normal[axis] > 0.0)];
+    if (any(equal(data.xyz, uvec3(0u)))) return false;
+    vec2 uv0 = unpackWaterFaceUv(data.x);
+    vec2 du = unpackWaterFaceUv(data.y) - uv0;
+    vec2 dv = unpackWaterFaceUv(data.z) - uv0;
+    ivec2 axes = waterVoxelFaceAxes(axis);
+    vec3 p = voxel - vec3(cell);
+    vec2 atlas = vec2(textureSize(waterTerrainAtlas, 0));
+    vec2 inset = 0.5 / max(vec2(maxOf(abs(du) * atlas), maxOf(abs(dv) * atlas)), vec2(1.0));
+    vec2 f = clamp(vec2(p[axes.x], p[axes.y]), inset, 1.0 - inset);
+    rgba = textureLod(waterTerrainAtlas, uv0 + du * f.x + dv * f.y, 0.0);
+    rgba.rgb = srgbToLinear(rgba.rgb * unpackUnorm4x8(data.w).rgb);
+    sky = waterFaceSky(data.w);
+    return true;
+}
+#endif
 #endif
 
 #ifdef REFLECTION_VOXEL_FACE_READ
