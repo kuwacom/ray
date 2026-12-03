@@ -2,6 +2,7 @@
 #define SURFACE_GLASS_TRACE_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/buffers/images.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/glass_depth.glsl"
@@ -9,6 +10,7 @@
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/surface/glass_refraction.glsl"
 //@include "/lib/surface/lighting.glsl"
+//@include "/lib/surface/water_shading.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
 //@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/trace.glsl"
@@ -20,22 +22,29 @@ const int GLASS_TRACE_NONE = 0;
 const int GLASS_TRACE_SCREEN = 1;
 const int GLASS_TRACE_FAR = 2;
 const int GLASS_TRACE_UNSHADED = 3;
+const int GLASS_TRACE_BLEND_UNSHADED = 4;
+const int GLASS_TRACE_WORLD = 5;
+const int GLASS_TRACE_BLEND = 6;
 const int GLASS_TRACE_SKY = 7;
 const int GLASS_TRACE_UNSHARED = -1;
 const int GLASS_TRACE_DEPTH_MISS = -2;
 const int GLASS_TRACE_INTERNAL = 8;
 const int GLASS_TRACE_SKY_SAMPLE = 16;
+const int GLASS_TRACE_HIT_IN_WATER = 32;
+const int GLASS_TRACE_NEEDS_SHADE = 64;
+const int GLASS_TRACE_SHADE_LANE_SHIFT = 7;
 const int GLASS_TRACE_WATER_EXIT = 8;
 
 struct GlassTraceSample {
     vec3 transmission;
-    vec3 sky;
+    vec3 color;
     float reflection;
     float waterLength;
     float waterMu;
     vec2 uv;
     ivec2 texel;
     float depth;
+    float screenWeight;
     bool internal;
 };
 
@@ -45,7 +54,38 @@ bool glassTraceTile(ivec2 tile, ivec2 screen, out ivec2 atlas) {
     return all(lessThan(tile + atlas, screen));
 }
 
-#if !defined GLASS_TRACE_RESOLVE
+#if defined GLASS_TRACE_SHADE
+// 代表画素のスレッドだけが色を読む。タイル左上が水でも水の解決を取りこぼさず、同時に書き換える区画は他の画素から読まない
+bool glassTraceShadeInput(ivec2 texel, out ivec2 tag, out vec4 seed, out int hitFlags) {
+    ivec2 tile = texel / 2;
+    ivec2 atlas;
+    if (!glassTraceTile(tile, ivec2(viewSize()), atlas)) return false;
+    hitFlags = int(texelFetch(TEX_GLASS_TRACE, tile + atlas, 0).a);
+    int lane = (texel.x & 1) + 2 * (texel.y & 1);
+    if ((hitFlags & GLASS_TRACE_NEEDS_SHADE) == 0 || (hitFlags >> GLASS_TRACE_SHADE_LANE_SHIFT) != lane) return false;
+    tag = tile + ivec2(atlas.x, 0);
+    seed = imageLoad(STORE_GLASS_TRACE, tag);
+    return true;
+}
+#elif !defined GLASS_TRACE_RESOLVE
+bool readGlassTraceScreen(ivec2 texel, ivec2 anchor, ivec2 screen, float depth, vec2 offset, int flags, inout GlassTraceSample result) {
+    vec2 pixel = vec2(texel) + 0.5 + offset;
+    if (any(lessThan(pixel, vec2(0.0))) || any(greaterThanEqual(pixel, vec2(screen)))) return false;
+    ivec2 hitTexel = ivec2(pixel);
+    float hitDepth = texelFetch(depthtex1, hitTexel, 0).r;
+    bool sky = (flags & GLASS_TRACE_SKY_SAMPLE) != 0;
+    if ((hitDepth >= 1.0) != sky || isHandDepth(hitDepth) || (!result.internal && hitDepth <= depth)) return false;
+    if (!sky && anchor != texel) {
+        ivec2 anchorHit = clamp(ivec2(vec2(anchor) + 0.5 + offset), ivec2(0), screen - 1);
+        float reference = linearizeDepth(texelFetch(depthtex1, anchorHit, 0).r);
+        if (abs(linearizeDepth(hitDepth) - reference) > 0.05 * reference + 0.1) return false;
+    }
+    result.uv = pixel / viewSize();
+    result.texel = hitTexel;
+    result.depth = hitDepth;
+    return true;
+}
+
 int readGlassTrace(ivec2 texel, float depth, vec3 player, vec3 face, vec4 surface, float distance, out GlassTraceSample result) {
     ivec2 screen = ivec2(viewSize());
     ivec2 tile = texel / 2;
@@ -55,6 +95,7 @@ int readGlassTrace(ivec2 texel, float depth, vec3 player, vec3 face, vec4 surfac
     int code = int(payload.a);
     int kind = code & 7;
     if (kind == GLASS_TRACE_NONE || kind == GLASS_TRACE_UNSHADED) return kind;
+    if (kind == GLASS_TRACE_BLEND_UNSHADED) kind = GLASS_TRACE_SCREEN;
 
     int lane = (code >> 3) & 3;
     ivec2 anchor = tile * 2 + ivec2(lane & 1, lane >> 1);
@@ -73,23 +114,16 @@ int readGlassTrace(ivec2 texel, float depth, vec3 player, vec3 face, vec4 surfac
     result.uv = (vec2(texel) + 0.5) / viewSize();
     result.texel = texel;
     result.depth = 1.0;
-    if (kind == GLASS_TRACE_SKY) {
-        result.sky = hdrFromStore(payload.rgb);
-    } else {
-        vec2 pixel = vec2(texel) + 0.5 + hit.xy;
-        if (any(lessThan(pixel, vec2(0.0))) || any(greaterThanEqual(pixel, vec2(screen)))) return GLASS_TRACE_DEPTH_MISS;
-        ivec2 hitTexel = ivec2(pixel);
-        float hitDepth = texelFetch(depthtex1, hitTexel, 0).r;
-        bool sky = (hitFlags & GLASS_TRACE_SKY_SAMPLE) != 0;
-        if ((hitDepth >= 1.0) != sky || isHandDepth(hitDepth) || (!result.internal && hitDepth <= depth)) return GLASS_TRACE_DEPTH_MISS;
-        if (!sky && anchor != texel) {
-            ivec2 anchorHit = clamp(ivec2(vec2(anchor) + 0.5 + hit.xy), ivec2(0), screen - 1);
-            float reference = linearizeDepth(texelFetch(depthtex1, anchorHit, 0).r);
-            if (abs(linearizeDepth(hitDepth) - reference) > 0.05 * reference + 0.1) return GLASS_TRACE_DEPTH_MISS;
-        }
-        result.uv = pixel / viewSize();
-        result.texel = hitTexel;
-        result.depth = hitDepth;
+    result.screenWeight = 0.0;
+    if (kind != GLASS_TRACE_SKY && kind != GLASS_TRACE_WORLD) {
+        if (readGlassTraceScreen(texel, anchor, screen, depth, hit.xy, hitFlags, result)) {
+            result.screenWeight = kind == GLASS_TRACE_BLEND ? waterRefractScreenWeight(result.uv) : 1.0;
+        } else if (kind == GLASS_TRACE_BLEND) {
+            kind = GLASS_TRACE_WORLD;
+        } else return GLASS_TRACE_DEPTH_MISS;
+    }
+    if (kind == GLASS_TRACE_SKY || kind == GLASS_TRACE_WORLD || kind == GLASS_TRACE_BLEND) {
+        result.color = hdrFromStore(payload.rgb);
     }
     vec4 beam = texelFetch(TEX_GLASS_TRACE, tile + ivec2(0, atlas.y), 0);
     result.transmission = beam.rgb;
@@ -125,6 +159,7 @@ struct GlassTrace {
     bool waterExit;
     bool internal;
     bool inAir;
+    bool inWater;
 };
 
 bool glassTraceHiddenGlass(ivec3 cell, ivec3 nextCell, vec3 outward, int medium) {
@@ -174,7 +209,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
     origin += face * (round(dot(origin, face)) - dot(origin, face));
     ivec3 cell = ivec3(floor(origin - face * GLASS_FACE_INSET));
     GlassTrace hit = GlassTrace(player, direction, vec3(1.0 - f), face, cell, medium, GLASS_TRACE_UNSUPPORTED, 0, f,
-                                0.0, 0.0, false, false, false);
+                                0.0, 0.0, false, false, false, false);
     if (!isInVoxelVolume(cell)) return hit;
 
     int block = medium;
@@ -294,6 +329,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
     hit.transmission *= exp2(logTint);
     hit.internal = bounces > 0;
     hit.inAir = medium == BLOCK_AIR;
+    hit.inWater = medium == BLOCK_WATER;
     return hit;
 }
 
@@ -367,12 +403,24 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
         bool sky = false;
         int hitFlags = ray.internal ? GLASS_TRACE_INTERNAL : 0;
         if (ray.stop == GLASS_TRACE_HIT) {
-            if (glassTraceScreenHit(ray, pixel)) kind = GLASS_TRACE_SCREEN;
-            else {
+            bool visible = glassTraceScreenHit(ray, pixel);
+            if (visible) {
+                kind = waterRefractScreenWeight(pixel / viewSize()) < 1.0 ? GLASS_TRACE_BLEND_UNSHADED : GLASS_TRACE_SCREEN;
+            } else {
                 kind = GLASS_TRACE_UNSHADED;
-                payload = ray.player - player;
+                pixel = anchorPixel;
+            }
+            if (kind != GLASS_TRACE_SCREEN) {
+                // fp16 で面の端を丸めても、同じセル側からテクスチャを読ませる
+                vec3 hitVoxel = playerToVoxel(ray.player);
+                vec3 inner = vec3(ray.cell) + GLASS_FACE_INSET;
+                vec3 inset = clamp(hitVoxel, inner, inner + (1.0 - 2.0 * GLASS_FACE_INSET));
+                vec3 safeHit = mix(inset, hitVoxel, abs(ray.normal));
+                payload = voxelToPlayer(safeHit) - player;
                 int axis = abs(ray.normal.x) > 0.5 ? 0 : abs(ray.normal.y) > 0.5 ? 1 : 2;
                 hitFlags |= 2 * axis + int(ray.normal[axis] > 0.0);
+                hitFlags |= GLASS_TRACE_NEEDS_SHADE | (lane << GLASS_TRACE_SHADE_LANE_SHIFT);
+                if (ray.inWater) hitFlags |= GLASS_TRACE_HIT_IN_WATER;
             }
         } else if (ray.inAir && (ray.stop == GLASS_TRACE_OUTSIDE || ray.stop == GLASS_TRACE_MISS)) {
             if (glassTraceFarScreen(ray.player, ray.direction, pixel, sky)) {
@@ -392,7 +440,10 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
             imageStore(STORE_GLASS_TRACE, tile + atlas, vec4(pixel - anchorPixel, ray.reflection, float(hitFlags)));
         }
     }
-    if (kind == GLASS_TRACE_NONE) imageStore(STORE_GLASS_TRACE, tag, vec4(0.0));
+    if (kind == GLASS_TRACE_NONE) {
+        imageStore(STORE_GLASS_TRACE, tag, vec4(0.0));
+        imageStore(STORE_GLASS_TRACE, tile + atlas, vec4(0.0));
+    }
 #if (DEBUG_VIEW == 16 || DEBUG_VIEW == 17) && (!defined VOXEL_LOD || VOXEL_FAR_RANGE == 0)
     for (int i = 0; i < 4; ++i) {
         ivec2 texel = first + ivec2(i & 1, i >> 1);

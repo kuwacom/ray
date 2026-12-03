@@ -184,6 +184,18 @@
     #include "/lib/buffers/surface_scratch.glsl"
     #include "/lib/surface/water_voxel_face.glsl"
     #include "/lib/surface/lighting.glsl"
+    #include "/lib/common/front_depth.glsl"
+    #include "/lib/surface/screen_trace.glsl"
+    #include "/lib/surface/reflection.glsl"
+    #include "/lib/sky/fog_template.glsl"
+    #include "/lib/sky/climate.glsl"
+    #include "/lib/sky/fog_styles.glsl"
+    #include "/lib/sky/fog.glsl"
+    #include "/lib/surface/composite_specular.glsl"
+    #include "/lib/common/specular_sparkle.glsl"
+    #include "/lib/surface/material_emission.glsl"
+    #include "/lib/surface/offscreen_gi.glsl"
+    #include "/lib/surface/water_shading.glsl"
     #include "/lib/surface/glass_trace.glsl"
 #endif
 #include "/lib/sky/sh.glsl"
@@ -406,16 +418,17 @@ void main() {
     float glassWaterMu = 0.0;
 #if defined RAY_GLASS_REFRACTION_TRACE
     bool tracedGlass = false;
-    bool tracedSky = false;
-    vec3 glassSky;
+    bool tracedColor = false;
+    vec3 glassColor;
+    float glassScreenWeight = 1.0;
     #ifdef GLASS_PATH_DEBUG
     int debugTracePath = 0;
     #endif
     if (traceGlass) {
         GlassTraceSample path;
         int kind = readGlassTrace(texel, d0, surfPlayer, faceRef, data, dist, path);
-        tracedSky = kind == GLASS_TRACE_SKY;
-        tracedGlass = kind == GLASS_TRACE_SCREEN || kind == GLASS_TRACE_FAR || tracedSky;
+        tracedColor = kind == GLASS_TRACE_SKY || kind == GLASS_TRACE_WORLD || kind == GLASS_TRACE_BLEND;
+        tracedGlass = kind == GLASS_TRACE_SCREEN || kind == GLASS_TRACE_FAR || tracedColor;
         if (tracedGlass) {
             refrUv = path.uv;
             backgroundTexel = path.texel;
@@ -427,11 +440,13 @@ void main() {
             glassReflection = vec3(path.reflection);
             glassTransmission = path.internal ? vec3(0.0) : path.transmission;
             glassScreenReflection = path.internal ? path.transmission * (1.0 - translucent.a) : vec3(0.0);
-            if (tracedSky) glassSky = path.sky;
+            if (tracedColor) glassColor = path.color;
+            glassScreenWeight = path.screenWeight;
         }
         #ifdef GLASS_PATH_DEBUG
         if (tracedGlass) {
-            debugTracePath = path.depth >= 1.0 ? 44 : kind == GLASS_TRACE_SCREEN ? 40 : 41;
+            debugTracePath = kind == GLASS_TRACE_WORLD ? 43 : kind == GLASS_TRACE_BLEND ? 42
+                           : path.depth >= 1.0 ? 44 : kind == GLASS_TRACE_SCREEN ? 40 : 41;
             if (path.waterLength > 0.0) debugFlags |= 6;
             if (path.internal) debugFlags |= 8;
         } else {
@@ -559,6 +574,9 @@ void main() {
 #endif
     // 不透明面とガラスの奥は同じ関数で鏡面を引く。呼び出しごとに展開されるため分岐の前で 1 回だけ呼ぶ (水は使わない)
     vec3 env = backgroundDepth < 1.0 && !water ? opaqueEnvSpecular(backgroundTexel, refrUv, backgroundDepth) : vec3(0.0);
+#if defined RAY_GLASS_REFRACTION_TRACE
+    env *= glassScreenWeight;
+#endif
     // 装備とガラスは同じ反射バッファを読む。背景と分ける前にまとめ、空の反射やバッファの補間を重複して展開しない
     vec3 surfaceEnv = vec3(0.0);
     if (armor || (hasSurface && matT != MAT_WATER)) {
@@ -712,7 +730,7 @@ void main() {
 #endif
         vec4 behindRaw = refrUv == texcoord ? sceneIn : hdrFromStore(textureLod(colortex0, refrUv, 0.0));
 #if defined RAY_GLASS_REFRACTION_TRACE
-        if (tracedSky) behindRaw = vec4(glassSky, 1.0);
+        if (tracedColor) behindRaw = mix(vec4(glassColor, 1.0), behindRaw, glassScreenWeight);
 #endif
         behind = behindRaw.rgb;
         behindExcess = behindSparkle(behindRaw);

@@ -71,7 +71,7 @@ uniform sampler2D cloudWeatherSampler;
 layout(rgba16f) uniform image2D blockLightRawImg;  // light: トレース結果 (生)。composite1 -> 2 は水面の太陽の可視率
 #endif
 uniform sampler2D blockLightRawSampler;
-#ifdef IMG_BLOCKLIGHT_AUX
+#if defined IMG_BLOCKLIGHT_AUX || (defined GLASS_TRACE_SHADE && defined RAY_GLASS_REFRACTION_TRACE)
 layout(rgba16f) uniform image2D blockLightAuxImg;  // light: 鏡面 / モーメント等
 #endif
 uniform sampler2D blockLightAuxSampler;

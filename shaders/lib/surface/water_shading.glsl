@@ -229,8 +229,13 @@ vec3 waterRefractEmission(int block, vec3 normal, int light, uint flags, vec3 al
 }
 
 // 地形と水に入った自分は同じ照明を使い、重い影・網目の本文を別々に展開しない
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
+                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess, bool throughWater) {
+#else
 vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
                           bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess) {
+#endif
     if (!self && hit.screenWeight >= 1.0) return hit.screenColor;
     // 画面外でも屈折先の面で着色する。画面上の別セルから模様や照度を借りると、目印の色も置き換わる
     vec3 hitAlbedo;
@@ -262,7 +267,11 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     vec3 q;
     ivec2 qt;
     // 未登録のブロックはすべて BLOCK_SOLID なので、ID だけでは同じ模様か分からない
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+    bool found = !self && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, throughWater, q, qt);
+#else
     bool found = !self && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, true, q, qt);
+#endif
     bool wantFloor = !self && !textured && !indexedLight && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
     vec3 voxelColor = vec3(0.0);
     vec3 Efloor = vec3(0.0);
@@ -284,7 +293,11 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         }
         // 水底の基準 (3) は 5 タップの平均でコースティクスの模様がならされているので、基準の側もコースティクス抜きで照らす
         float floodScale = self || i < 2 ? 1.0 : GI_HIT_FLOOD_SCALE;
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+        vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2 && throughWater, floodScale);
+#else
         vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2, floodScale);
+#endif
         if (self) return E * selfAlbedo;
         if (i == 0) {
             Ehit = E;
