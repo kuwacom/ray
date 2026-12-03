@@ -183,7 +183,7 @@ const float FOG_DROPLET_SUN_MAX_PATH = 0.5 * FOG_GROUND_PATCH_SCALE;
  * 直達だけでは霧の上面より下が空の光だけの灰色になり、実物の白く光る霧にならない。係数は水平に無限の一様な板の
  * モンテカルロの参照解 (霧粒の位相、太陽だけ、底は黒) への当てはめ
  * f = (1 - exp(-k1 H)) (1 - 0.5 exp(-k2 depth)): 薄い板と上面の近くで多重散乱を過大にしない (H = 板の縦の光学的厚さ、depth = 上端までの縦の光学的深さ)
- * FOG_MS_OCTAVES: 直達を含む項の数 (設定の FOG_MULTISCATTER、1〜3)。2 項は誤差の二乗平均平方根 0.83 段、3 項は 0.73 段、
+ * FOG_MS_OCTAVES: 直達を含む項の数 (設定の FOG_MULTISCATTER、1〜4)。誤差の二乗平均平方根は 2 項で 0.83 段、3 項で 0.73 段、4 項で 0.70 段、
  * 1 項 (直達だけ) は 7.9 段で濃い霧が暗い
  */
 #define FOG_MS_OCTAVES FOG_MULTISCATTER
@@ -199,7 +199,13 @@ const float FOG_MS_G_EFF = 0.655;  // 霧粒の位相の平均 cos (参照解の
  * 低い太陽の橙をそのまま入れると、霧の中の色が実写 (R/B 1.0-1.4) より暖かい 1.7 まで寄った
  */
 const float FOG_MS_SUN_DESAT = 0.5;
-#if FOG_MS_OCTAVES >= 3
+#if FOG_MS_OCTAVES >= 4
+    const float FOG_MS_A = 0.361;
+    const float FOG_MS_B = 0.382;
+    const float FOG_MS_C = 0.739;
+    const float FOG_MS_K1 = 1.006;
+    const float FOG_MS_K2 = 0.854;
+#elif FOG_MS_OCTAVES >= 3
     const float FOG_MS_A = 0.239;
     const float FOG_MS_B = 0.283;
     const float FOG_MS_C = 0.832;
@@ -851,6 +857,9 @@ struct FogLighting {
     float phaseHaze;
     float phaseMist;
     vec2 phaseMs;  // 多重散乱のオクターブ 1, 2 の位相 (fogDropletSunLight)
+#if FOG_MS_OCTAVES >= 4
+    float phaseMs3;
+#endif
     vec3 ambient;
     vec3 air;      // 景色の成分の飽和した放射 (同じ方位の空の色。地平線より下は地平線の色)
     vec3 airSun;   // air のうち太陽の単散乱の分 (影の中で引く)
@@ -922,6 +931,9 @@ FogLighting fogLightingSetup(vec3 dir) {
     f.phaseHaze = fogPhaseHaze(cosTheta);
     f.phaseMist = fogPhaseDroplet(cosTheta);
     f.phaseMs = vec2(phaseHG(cosTheta, FOG_MS_G_EFF * FOG_MS_B), phaseHG(cosTheta, FOG_MS_G_EFF * FOG_MS_B * FOG_MS_B));
+#if FOG_MS_OCTAVES >= 4
+    f.phaseMs3 = phaseHG(cosTheta, FOG_MS_G_EFF * FOG_MS_B * FOG_MS_B * FOG_MS_B);
+#endif
 #if defined HAS_SKY
     // 上半球 (空) と下半球 (地面の照り返し) から等方に入る光: (E_up + E_down) / 2pi
     f.ambient = shEvalIrradianceUpDown() * (SH_LOOK_UNDO / TAU);
@@ -962,6 +974,9 @@ vec3 fogDropletSunLight(FogLighting fl, FogMedium m, float y, float slabDepth, o
     float ms = f * FOG_MS_C * exp(-FOG_MS_A * tauSun) * fl.phaseMs.x;
     #if FOG_MS_OCTAVES >= 3
     ms += f * (FOG_MS_C * FOG_MS_C) * exp(-(FOG_MS_A * FOG_MS_A) * tauSun) * fl.phaseMs.y;
+    #endif
+    #if FOG_MS_OCTAVES >= 4
+    ms += f * (FOG_MS_C * FOG_MS_C * FOG_MS_C) * exp(-(FOG_MS_A * FOG_MS_A * FOG_MS_A) * tauSun) * fl.phaseMs3;
     #endif
     return fl.light * direct + fl.lightMs * ms;
 #else

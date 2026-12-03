@@ -587,7 +587,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 - 素の既定値 = HIGH (iterationT 方式。`tools/validate_shaders.py` が不一致を検出する)
 - 個別スイッチ (プロファイルと独立に ON/OFF 可): LIGHT_SHADOWS (光源シャドウ) / LIGHT_ENTITY_OCCLUSION / LIGHT_PLAYER_OCCLUSION (エンティティ遮蔽) / HAND_LIGHT・HAND_LIGHT_RAYS・HAND_LIGHT_SS_SHADOWS (手持ちレイ) / ENTITY_LIGHTS と ITEM_LIGHTS・PROJECTILE_LIGHTS・BURNING_ENTITY_LIGHTS・GLOWING_ENTITY_LIGHTS (ドロップ等の光源)
 - shadowDistance は常にボクセル半径 (voxelDistance) 以上 (reversed culling の制約)
-- 雲の形と陰影は LITE 以上で同じ。CLOUD_QUALITY は視線方向の歩数だけを変え (光源方向・真上方向の歩数は品質 0 でも 1 と同じ)、中層は全品質で描く。CLOUD_MULTISCATTER が 8 より少ない時は残りのオクターブの寄与 (等比の和) を最後のオクターブにまとめる
+- 雲の形は LITE 以上で同じ。CLOUD_QUALITY は視線方向の歩数だけを変え (光源方向・真上方向の歩数は品質 0 でも 1 と同じ)、中層は全品質で描く。CLOUD_MULTISCATTER は 1 で光源からの直達だけ、2〜4 では残りのオクターブの寄与 (等比の和) を最後のオクターブにまとめる。8 はすべての項を個別に計算する
 
 太字は既定値 (= HIGH) と異なる値。
 
@@ -753,7 +753,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | CLOUD_RES | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | **2** | **2** | **2** | **2** | **1** |
 | CLOUD_TEMPORAL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | CLOUD_MOTION | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| CLOUD_MULTISCATTER | 4 | **2** | **2** | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | **8** | **8** | **8** | **8** |
+| CLOUD_MULTISCATTER | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **3** | **4** | **4** |
 | CLOUD_CIRRUS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | CLOUD_SHADOWS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | CLOUD_FIREWORK_LIGHT | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
@@ -762,7 +762,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | FOG_WEATHER | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | FOG_MIST | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | FOG_SEA | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| FOG_MULTISCATTER | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **3** | **3** | **3** | **3** |
+| FOG_MULTISCATTER | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **3** | **4** | **4** |
 | VL | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | VL_SAMPLES | 8 | **4** | **4** | **6** | **6** | **6** | **6** | **6** | **6** | 8 | 8 | **12** | **12** | **16** | **16** |
 | VL_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **1** |
