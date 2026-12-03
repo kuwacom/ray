@@ -18,6 +18,7 @@
 #define FOG_MEDIUM_ONCE
 // 透過先の照明は前のパスで屈折済み。最終合成の界面の鏡面・泡で点光源の光路まで解くと NVIDIA の最適化が打ち切られる
 #define WATER_LAMP_COMPOSITE_REUSE
+#define IMG_GLASS_PATH_DEBUG
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/joint_bilateral.glsl"
 //@include "/lib/common/water_normal.glsl"
@@ -226,6 +227,42 @@ const float GLASS_REFLECT_MATCH = 0.08;
 const float GLASS_REFLECT_MATCH_REL = 0.02;
 #endif
 
+#if (DEBUG_VIEW == 16 || DEBUG_VIEW == 17) && (!defined VOXEL_LOD || VOXEL_FAR_RANGE == 0)
+#define GLASS_PATH_DEBUG
+const int GLASS_PATH_WATER = 1;
+const int GLASS_PATH_WATER_AFTER_CLEAR = 2;
+const int GLASS_PATH_FLAT = 10;
+const int GLASS_PATH_OFFSET = 11;
+const int GLASS_PATH_NO_PROJECTION = 20;
+const int GLASS_PATH_NEAR_PLANE = 21;
+const int GLASS_PATH_OFFSCREEN = 22;
+const int GLASS_PATH_FOREGROUND = 23;
+const int GLASS_PATH_SKY_REJECT = 24;
+const int GLASS_PATH_HAND = 25;
+const int GLASS_PATH_INTERNAL_MISS = 26;
+const int GLASS_PATH_FINITE = 27;
+const int GLASS_PATH_SKY = 28;
+
+bool debugGlassWaterAhead(vec3 player, vec3 direction) {
+    vec3 origin = playerToVoxel(player) + direction * VOXEL_HIT_INSET;
+    ivec3 cell = ivec3(floor(origin));
+    vec3 stepDir = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(direction, vec3(0.0)));
+    vec3 delta = 1.0 / max(abs(direction), vec3(EPS));
+    vec3 edge = (vec3(cell) + max(stepDir, 0.0) - origin) * stepDir * delta;
+    for (int i = 0; i < 8; ++i) {
+        if (!isInVoxelVolume(cell)) break;
+        uint data = fetchVoxelBlockData(cell);
+        int block = unpackVoxelBlockId(data);
+        if (voxelIsWaterMedium(data, block)) return true;
+        if (isVoxelOpaque(block)) break;
+        vec3 crossed = vec3(lessThanEqual(edge, vec3(minOf(edge))));
+        cell += ivec3(crossed * stepDir);
+        edge += crossed * delta;
+    }
+    return false;
+}
+#endif
+
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     vec4 sceneIn = hdrFromStore(texelFetch(colortex0, texel, 0));
@@ -284,6 +321,31 @@ void main() {
     vec2 refrUv = texcoord;
     ivec2 backgroundTexel = texel;
     float backgroundDepth = d1;
+#ifdef GLASS_PATH_DEBUG
+    bool debugGlass = hasSurface && (isGlassMaterial(matT) || matT == MAT_ICE || matT == MAT_SLIME_HONEY);
+    int debugPath = debugGlass ? GLASS_PATH_FLAT : water ? GLASS_PATH_WATER : 0;
+    int debugFlags = d1 >= 1.0 ? 1 : 0;
+    vec3 debugWaterStart, debugWaterDir;
+    if (debugGlass) {
+        debugWaterStart = surfPlayer;
+        debugWaterDir = -V;
+        #if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
+        // 反射用の裏の ID はガラスしか保持しないので、水は診断で直接確かめる
+        vec3 face = backFace ? -faceRef : faceRef;
+        ivec3 back = ivec3(floor(playerToVoxel(surfPlayer) - face * GLASS_FACE_INSET)) - ivec3(face);
+        if (isInVoxelVolume(back) && fetchVoxelHasWaterSurface(back)) debugFlags |= 16;
+        #endif
+        if (matT == MAT_STAINED_GLASS) debugFlags |= 32;
+        if (matT == MAT_ICE) debugFlags |= 64;
+    }
+    #if GLASS_MATERIAL > 0
+    if (water) {
+        vec3 outward = dot(faceRef, V) < 0.0 ? -faceRef : faceRef;
+        ivec3 frontCell = ivec3(floor(playerToVoxel(surfPlayer) - outward * GLASS_FACE_INSET)) + ivec3(outward);
+        if (isInVoxelVolume(frontCell) && fetchVoxelBlockId(frontCell) == BLOCK_GLASS) debugPath = GLASS_PATH_WATER_AFTER_CLEAR;
+    }
+    #endif
+#endif
 #if GLASS_REFRACTION > 0
     bool traceGlass = hasSurface && glass;
     float glassEta, glassFresnel;
@@ -296,6 +358,12 @@ void main() {
         GlassRefraction glassRay = glassRefraction(surfPlayer, -V, N, face, surfaceId, behindDist);
         float projectedInternal = 0.0;
         bool tir = maxOf(glassRay.internalReflection) > 0.0;
+#ifdef GLASS_PATH_DEBUG
+        debugPath = GLASS_PATH_NO_PROJECTION;
+        debugWaterStart = surfPlayer + glassRay.offset;
+        if (dot(glassRay.direction, glassRay.direction) > 0.5) debugWaterDir = glassRay.direction;
+        if (tir) debugFlags |= 8;
+#endif
         if ((tir || maxOf(glassRay.transmission) > 0.0) && (d1 < 1.0 || tir || glassRay.direction != -V)) {
             vec3 direction = playerToViewDir(glassRay.direction);
             vec3 exitView = surfView + playerToViewDir(glassRay.offset);
@@ -311,8 +379,14 @@ void main() {
                 travel = direction * glassRay.waterLength + skyDirection * (remaining - glassRay.waterLength);
             }
             vec3 target = d1 >= 1.0 && !tir ? skyDirection : exitView + travel;
+#ifdef GLASS_PATH_DEBUG
+            debugPath = GLASS_PATH_NEAR_PLANE;
+#endif
             if (target.z < -near) {
                 vec2 uv = viewToScreen(target).xy;
+#ifdef GLASS_PATH_DEBUG
+                debugPath = GLASS_PATH_OFFSCREEN;
+#endif
                 if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
                     ivec2 refrTexel = ivec2(uv * viewSize());
                     float refrDepth = texelFetch(depthtex1, refrTexel, 0).r;
@@ -335,6 +409,10 @@ void main() {
                         backgroundDepth = refrDepth;
                         projectedInternal = match;
                     }
+#ifdef GLASS_PATH_DEBUG
+                    debugPath = valid ? (isHandDepth(refrDepth) ? GLASS_PATH_HAND : refrDepth < 1.0 ? GLASS_PATH_FINITE : GLASS_PATH_SKY)
+                                      : tir ? GLASS_PATH_INTERNAL_MISS : refrDepth <= d0 ? GLASS_PATH_FOREGROUND : GLASS_PATH_SKY_REJECT;
+#endif
                 }
             }
         }
@@ -347,12 +425,18 @@ void main() {
             }
             glassWaterMu = saturate(-glassRay.direction.y);
         }
+#ifdef GLASS_PATH_DEBUG
+        if (glassWaterPath > 0.0) debugFlags |= 2;
+#endif
         glassEta = glassRay.eta;
         glassFresnel = glassRay.fresnel;
         glassTransmission = glassRay.transmission;
         glassReflection = glassRay.reflection + glassRay.internalReflection * (1.0 - projectedInternal);
         glassScreenReflection = glassRay.internalReflection * (projectedInternal * (1.0 - translucent.a));
     }
+#endif
+#ifdef GLASS_PATH_DEBUG
+    if (debugGlass && debugGlassWaterAhead(debugWaterStart, debugWaterDir)) debugFlags |= 4;
 #endif
     // 不透明面とガラスの奥は同じ関数で鏡面を引く。呼び出しごとに展開されるため分岐の前で 1 回だけ呼ぶ (水は使わない)
     vec3 env = backgroundDepth < 1.0 && !water ? opaqueEnvSpecular(backgroundTexel, refrUv, backgroundDepth) : vec3(0.0);
@@ -363,6 +447,9 @@ void main() {
         surfaceEnv = reflectionAt(texel, dist, reflect(-V, normal), lmT.y, roughness, vec3(0.0));
     }
     if (!hasSurface) {
+#ifdef GLASS_PATH_DEBUG
+        imageStore(debugImg, texel, vec4(0.0));
+#endif
         vec3 color = scene;
         color += env;
         vec3 result = color * (1.0 - translucent.a) + translucent.rgb;
@@ -553,6 +640,10 @@ void main() {
 #endif
     }
 
+#ifdef GLASS_PATH_DEBUG
+    if (debugPath == GLASS_PATH_FLAT && refrUv != texcoord) debugPath = GLASS_PATH_OFFSET;
+    imageStore(debugImg, texel, vec4(float(debugPath), float(debugFlags), 0.0, 0.0));
+#endif
     // 水面から入る場合とガラスの裏から入る場合で水の散乱の式を重複させない
     if (pathLen > 0.0) {
         vec3 T, inscatter;

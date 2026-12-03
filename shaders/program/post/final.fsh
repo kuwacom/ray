@@ -244,6 +244,31 @@ vec3 debugView(ivec2 texel, vec3 color) {
     if (debugNumberDot(ivec2(q.x - 58, q.y - (top - 21)), waterOverflow)) return waterOverflow != 0u ? vec3(1.0, 0.0, 0.85) : vec3(1.0);
 #endif
     return color;
+#elif (DEBUG_VIEW == 16 || DEBUG_VIEW == 17) && (!defined VOXEL_LOD || VOXEL_FAR_RANGE == 0)
+    ivec4 path = ivec4(texelFetch(debugSampler, texel, 0));
+    #if DEBUG_VIEW == 16
+    return vec3(path.rgb) / 255.0;
+    #else
+    if (path.r == 0) return vec3(0.0);
+    // 経路の色を残しながら、水を検出しても区間を得られなかった範囲の輪郭を示す
+    if ((path.g & 6) == 4) {
+        ivec2 last = textureSize(debugSampler, 0) - 1;
+        for (int axis = 0; axis < 2; ++axis) {
+            ivec2 stepDir = axis == 0 ? ivec2(1, 0) : ivec2(0, 1);
+            int before = int(texelFetch(debugSampler, max(texel - stepDir, ivec2(0)), 0).g);
+            int after = int(texelFetch(debugSampler, min(texel + stepDir, last), 0).g);
+            if ((before & 6) != 4 || (after & 6) != 4) return vec3(1.0);
+        }
+    }
+    if (path.r == 1) return vec3(0.1, 0.25, 0.8);
+    if (path.r == 2) return vec3(0.2, 0.5, 1.0);
+    if (path.r <= 11) return vec3(path.r == 11 ? 0.6 : 0.35);
+    if (path.r <= 23) return vec3(1.0, 0.9 - 0.1 * float(path.r - 20), 0.1);
+    if (path.r == 24) return vec3(1.0, 0.05, 0.05);
+    if (path.r <= 26) return vec3(1.0, 0.4, 0.05);
+    if (path.r == 27) return vec3(0.15, 0.8, 0.2);
+    return vec3(0.2, 0.8, 0.95);
+    #endif
 #else
     return color;
 #endif
@@ -392,7 +417,9 @@ void main() {
     color = applyCameraInfo(color, gl_FragCoord.xy);
 #endif
     color = debugView(texel, color);
+#if DEBUG_VIEW != 16 || (defined VOXEL_LOD && VOXEL_FAR_RANGE > 0)
     color += outputDither(texel);
+#endif
     outColor = vec4(color, 1.0);
 }
 #else
@@ -702,7 +729,9 @@ void main() {
     color = applyCameraInfo(color, gl_FragCoord.xy);
 #endif
     color = debugView(texel, color);
+#if DEBUG_VIEW != 16 || (defined VOXEL_LOD && VOXEL_FAR_RANGE > 0)
     color += outputDither(texel);
+#endif
     outColor = vec4(color, 1.0);
 #endif
 }
