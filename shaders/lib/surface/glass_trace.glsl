@@ -397,9 +397,9 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
         int material;
         decodeTranslucentData(surface, normal, lm, material);
         int flags = decodeId8(unpack2x8(surface.a).y);
-        if (!isGlassMaterial(material) || (flags & TRANSLUCENT_FROSTED) != 0) continue;
+        if ((!isGlassMaterial(material) && material != MAT_ICE) || (flags & TRANSLUCENT_FROSTED) != 0) continue;
         int tintIndex = translucentTintIndex(flags);
-        int candidate = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
+        int candidate = material == MAT_ICE ? BLOCK_ICE : tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
         if (!isGlassOrIceCube(candidate)) continue;
         depth = texelFetch(depthtex0, anchor, 0).r;
         if (isHandDepth(depth) || depth >= texelFetch(depthtex1, anchor, 0).r) continue;
