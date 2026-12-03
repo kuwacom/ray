@@ -103,5 +103,6 @@ const float HAND_DEPTH_THRESHOLD = 0.56;
 
 // 上に水のない平らな水源の水面 (ブロック内の高さ)。波は形を動かさず法線で描く
 const float WATER_SELF_SURFACE = 8.0 / 9.0;
+#define WATER_SCREEN_BLEND_PIXELS 24.0
 
 #endif

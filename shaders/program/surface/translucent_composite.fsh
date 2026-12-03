@@ -184,18 +184,6 @@
     #include "/lib/buffers/surface_scratch.glsl"
     #include "/lib/surface/water_voxel_face.glsl"
     #include "/lib/surface/lighting.glsl"
-    #include "/lib/common/front_depth.glsl"
-    #include "/lib/surface/screen_trace.glsl"
-    #include "/lib/surface/reflection.glsl"
-    #include "/lib/sky/fog_template.glsl"
-    #include "/lib/sky/climate.glsl"
-    #include "/lib/sky/fog_styles.glsl"
-    #include "/lib/sky/fog.glsl"
-    #include "/lib/surface/composite_specular.glsl"
-    #include "/lib/common/specular_sparkle.glsl"
-    #include "/lib/surface/material_emission.glsl"
-    #include "/lib/surface/offscreen_gi.glsl"
-    #include "/lib/surface/water_shading.glsl"
     #include "/lib/surface/glass_trace.glsl"
 #endif
 #include "/lib/sky/sh.glsl"
@@ -441,7 +429,7 @@ void main() {
             glassTransmission = path.internal ? vec3(0.0) : path.transmission;
             glassScreenReflection = path.internal ? path.transmission * (1.0 - translucent.a) : vec3(0.0);
             if (tracedColor) glassColor = path.color;
-            glassScreenWeight = path.screenWeight;
+            glassScreenWeight = kind == GLASS_TRACE_BLEND ? waterRefractScreenWeight(path.uv) : path.screenWeight;
         }
         #ifdef GLASS_PATH_DEBUG
         if (tracedGlass) {

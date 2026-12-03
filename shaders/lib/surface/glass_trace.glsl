@@ -4,13 +4,13 @@
 //@include "/lib/settings.glsl"
 //@include "/lib/buffers/images.glsl"
 //@include "/lib/buffers/slots.glsl"
+//@include "/lib/common/constants.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/glass_depth.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/surface/glass_refraction.glsl"
 //@include "/lib/surface/lighting.glsl"
-//@include "/lib/surface/water_shading.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
 //@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/trace.glsl"
@@ -117,7 +117,7 @@ int readGlassTrace(ivec2 texel, float depth, vec3 player, vec3 face, vec4 surfac
     result.screenWeight = 0.0;
     if (kind != GLASS_TRACE_SKY && kind != GLASS_TRACE_WORLD) {
         if (readGlassTraceScreen(texel, anchor, screen, depth, hit.xy, hitFlags, result)) {
-            result.screenWeight = kind == GLASS_TRACE_BLEND ? waterRefractScreenWeight(result.uv) : 1.0;
+            result.screenWeight = 1.0;
         } else if (kind == GLASS_TRACE_BLEND) {
             kind = GLASS_TRACE_WORLD;
         } else return GLASS_TRACE_DEPTH_MISS;
@@ -189,6 +189,14 @@ bool glassTraceHiddenWater(ivec3 cell, vec3 point, vec3 outward) {
     }
     return false;
 #endif
+}
+
+// 屈折後の向きから透過側の余弦を取り、同じ界面の平方根を計算し直さない
+float glassTraceInterfaceFresnel(float cosI, float cosT, float ior, float nextIor) {
+    vec2 a = cosI * vec2(ior, nextIor);
+    vec2 b = cosT * vec2(nextIor, ior);
+    vec2 r = (a - b) / (a + b);
+    return 0.5 * dot(r, r);
 }
 
 GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
@@ -309,7 +317,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
                         hit.reflection = luminance(reflected);
                         logTint = vec3(0.0);
                     } else {
-                        hit.transmission *= 1.0 - fresnelDielectric(dot(direction, outward), nextIor / ior);
+                        hit.transmission *= 1.0 - glassTraceInterfaceFresnel(dot(direction, outward), dot(refracted, outward), ior, nextIor);
                     }
                     hit.waterExit = hit.waterExit || (medium == BLOCK_WATER && nextMedium != BLOCK_WATER);
                     ++interfaces;
@@ -413,7 +421,8 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
         if (ray.stop == GLASS_TRACE_HIT) {
             bool visible = glassTraceScreenHit(ray, pixel);
             if (visible) {
-                kind = waterRefractScreenWeight(pixel / viewSize()) < 1.0 ? GLASS_TRACE_BLEND_UNSHADED : GLASS_TRACE_SCREEN;
+                float edge = minOf(min(pixel, viewSize() - pixel));
+                kind = edge < WATER_SCREEN_BLEND_PIXELS ? GLASS_TRACE_BLEND_UNSHADED : GLASS_TRACE_SCREEN;
             } else {
                 kind = GLASS_TRACE_UNSHADED;
                 pixel = anchorPixel;

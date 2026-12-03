@@ -125,11 +125,6 @@
     #include "/lib/common/glass_depth.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/surface/glass_refraction.glsl"
-    #include "/lib/surface/composite_specular.glsl"
-    #include "/lib/common/specular_sparkle.glsl"
-    #include "/lib/surface/material_emission.glsl"
-    #include "/lib/surface/offscreen_gi.glsl"
-    #include "/lib/surface/water_shading.glsl"
     #include "/lib/surface/glass_trace.glsl"
 #endif
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW

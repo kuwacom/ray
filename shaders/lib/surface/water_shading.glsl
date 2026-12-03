@@ -82,7 +82,7 @@ const float WATER_REFRACT_EDGE = 0.002;
  * 画面の像は画面の端のこの幅 (画素) で同じ交点を着色したボクセルの色へ溶かす。端の数行で急に切り替えると、
  * テクスチャのある像とボクセルの近似の色の境が横の線になる
  */
-const float WATER_REFRACT_D_BLEND_PIXELS = 24.0;
+const float WATER_REFRACT_D_BLEND_PIXELS = WATER_SCREEN_BLEND_PIXELS;
 const float WATER_REFRACT_D_DISTANCE = 32.0;    // 屈折先を探す最大距離 (ブロック)。澄んだ水でも 32 で青の透過は 4 割台まで落ちる
 const float WATER_REFRACT_D_MATCH = 0.6;        // 画面の点が屈折した光線からこれ以内なら同じ屈折先 (ブロック, 距離 1 あたり 1% を足す)
 const float WATER_REFRACT_D_REF_RADIUS = 6.0;   // ボクセルの色の基準にする水底の平均を取る半径 (画素)
