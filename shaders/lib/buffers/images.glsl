@@ -88,7 +88,7 @@ layout(rgba16f) uniform image2D fogHistoryImg;     // sky: VL の時間蓄積
 #endif
 uniform sampler2D fogHistorySampler;
 // 全モジュール: デバッグ表示 (DEBUG_VIEW=12 で final が表示, 毎フレームクリア)。書くプログラムで IMG_DEBUG を定義する
-#ifdef IMG_DEBUG
+#if defined IMG_DEBUG || (defined IMG_GLASS_PATH_DEBUG && (DEBUG_VIEW == 16 || DEBUG_VIEW == 17) && (!defined VOXEL_LOD || VOXEL_FAR_RANGE == 0))
 layout(rgba16f) uniform image2D debugImg;
 #endif
 uniform sampler2D debugSampler;
