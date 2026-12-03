@@ -393,13 +393,30 @@ void main() {
                     bool valid = refrDepth > d0;
                     float match = 0.0;
                     if (tir || (d1 >= 1.0 && refrDepth < 1.0)) {
-                        vec3 relative = screenToPlayer(vec3(uv, refrDepth)) - surfPlayer;
                         vec3 rayDir = glassRay.direction;
                         vec3 rayStart = glassRay.offset;
-                        if (!tir && glassRay.waterOutward != vec3(0.0)) {
-                            rayStart += rayDir * glassRay.waterLength;
-                            rayDir = viewToPlayerDir(skyDirection);
+                        if (!tir) {
+                            vec3 startView = exitView;
+                            if (glassRay.waterOutward != vec3(0.0)) {
+                                rayStart += rayDir * glassRay.waterLength;
+                                startView += direction * glassRay.waterLength;
+                                rayDir = viewToPlayerDir(skyDirection);
+                            }
+                            // 無限遠の向きから得た深度に、有限な出射点を持つ光路を 1 回だけ投影し直す
+                            float t = (-linearizeDepth(refrDepth) - startView.z) / skyDirection.z;
+                            vec2 alignedUv = viewToScreen(startView + skyDirection * max(t, 0.0)).xy;
+                            if (t > 0.0 && all(greaterThanEqual(alignedUv, vec2(0.0))) && all(lessThan(alignedUv, vec2(1.0)))) {
+                                ivec2 alignedTexel = ivec2(alignedUv * viewSize());
+                                float alignedDepth = texelFetch(depthtex1, alignedTexel, 0).r;
+                                if (alignedDepth < 1.0) {
+                                    uv = alignedUv;
+                                    refrTexel = alignedTexel;
+                                    refrDepth = alignedDepth;
+                                    valid = refrDepth > d0;
+                                }
+                            }
                         }
+                        vec3 relative = screenToPlayer(vec3(uv, refrDepth)) - surfPlayer;
                         vec3 hit = relative - rayStart;
                         float alongRay = dot(hit, rayDir);
                         vec3 miss = hit - alongRay * rayDir;
