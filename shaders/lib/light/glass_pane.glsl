@@ -73,6 +73,9 @@ struct GlassPaneRaySpan {
     float nearT;
     float farT;
     int exitAxis;
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
+    int entryAxis;
+#endif
 };
 
 GlassPaneRaySpan glassPaneRaySpan(vec3 ro, vec3 rdInv, vec2 x, vec2 z) {
@@ -80,7 +83,13 @@ GlassPaneRaySpan glassPaneRaySpan(vec3 ro, vec3 rdInv, vec2 x, vec2 z) {
     vec3 b = (vec3(x.y, 1.0, z.y) - ro) * rdInv;
     vec3 farT = max(a, b);
     int axis = farT.x <= min(farT.y, farT.z) ? 0 : (farT.y <= farT.z ? 1 : 2);
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
+    vec3 nearT = min(a, b);
+    int entryAxis = nearT.x >= max(nearT.y, nearT.z) ? 0 : (nearT.y >= nearT.z ? 1 : 2);
+    return GlassPaneRaySpan(maxOf(nearT), farT[axis], axis, entryAxis);
+#else
     return GlassPaneRaySpan(maxOf(min(a, b)), farT[axis], axis);
+#endif
 }
 
 #if GLASS_MATERIAL > 0
