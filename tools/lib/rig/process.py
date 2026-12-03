@@ -6,7 +6,8 @@ from pathlib import Path
 
 import psutil
 
-COMPUTE = re.compile(r"^(python|glslang)", re.IGNORECASE)
+# iris_print が起動する Java も、計測の門が閉じている間は停止する
+COMPUTE = re.compile(r"^(python|glslang|java)", re.IGNORECASE)
 
 
 def detached(script: Path, job_id: str, cwd: Path, env: dict[str, str], out: Path) -> subprocess.Popen:
