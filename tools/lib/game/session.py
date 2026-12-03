@@ -41,6 +41,7 @@ class GameSession:
         self.ray_txt = game / "shaderpacks/Ray.txt"
         self.link = game / "shaderpacks/Ray"
         self.logs: list[str] = []
+        self.last_logs: list[str] = []
         self.override_warnings: list[str] = []
         self.restore = restore
         self.standalone = standalone
@@ -59,6 +60,7 @@ class GameSession:
     def run(self, steps: list[Step], *, timeout: float | None = None, log_lines: int = 20) -> tuple[dict, float]:
         started = time.monotonic()
         status, hits = self.send(self.game, {"steps": steps}, self.timeout if timeout is None else timeout, log_lines)
+        self.last_logs = hits
         self.logs.extend(h for h in hits if any(w in h.lower() for w in ("error", "exception", "fail")))
         return status, time.monotonic() - started
 

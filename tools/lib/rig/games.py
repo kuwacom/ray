@@ -1,9 +1,13 @@
 import hashlib
+import json
 import shutil
+import subprocess
 import time
+from dataclasses import asdict
 from functools import cache, partial
 from pathlib import Path
 
+import psutil
 from PIL import Image
 
 from lib.game.flows import Context, GameStepError, Variant, require_ok, rig_steps, run_flow
@@ -15,6 +19,8 @@ from mc import send_job
 from shader_options import parse_options
 
 from .controller import Rig
+from .reload_history import remember_reloads, shader_tree
+from .restart import Client, cache_files, find_client, restart_client, restore_autorun
 from .runner import Stopped, check_stop, log, measurement
 from .shots import capture_environment, reuse_shots
 from .snapshot import extract
@@ -108,6 +114,7 @@ def restore_game(rig: Rig, key: str) -> dict:
 def restore_session(rig: Rig, key: str, job: dict | None) -> dict:
     try:
         if job:
+            restore_autorun(rig.config.games[key].directory, rig.store.out(job))
             # 実行役の停止で残った未受領の撮影指示を、復元の後に実行させない
             (rig.config.games[key].directory / "minescript/ray/cmd.json").unlink(missing_ok=True)
         return get_session(rig, key, job, recovery=True).close()
@@ -152,6 +159,26 @@ def restore_for_idle(rig: Rig, job: dict, key: str, result: dict) -> None:
     timing["restore"] = timing.get("restore", 0.) + time.monotonic() - started
 
 
+def restart_after_reload(rig: Rig, job: dict, key: str, result: dict) -> None:
+    event, restore = result.get("restart"), result.get("restore")
+    if not event or not restore or restore["errors"] or not restore["junction_ok"] or not restore["ray_txt_ok"]:
+        return
+    game = rig.config.games[key]
+    client = Client(**event["client"])
+    started = time.monotonic()
+    try:
+        event.update(session_sec=round(time.time() - client.started, 1), cache_files=cache_files(client.pid))
+        log(f"{key}: 既読のシェーダーのリンクが遅いため再起動 {json.dumps(event, ensure_ascii=False)}")
+        event["new_pid"] = restart_client(game.directory, client, rig.store.out(job))
+        session = get_session(rig, key, job, recovery=True)
+        session.verify_baseline(game.home_pack, session.restore.baseline, restore)
+        restore["reloaded"] = True
+    except (OSError, ValueError, psutil.Error, subprocess.SubprocessError) as error:
+        restore["errors"].append(f"ゲームの再起動が失敗: {error}")
+    finally:
+        event["restart_sec"] = round(time.monotonic() - started, 3)
+
+
 def run_game(rig: Rig, job: dict, result: dict) -> str:
     spec = job["spec"]
     key = job["alloc"]["game"]
@@ -163,6 +190,9 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
     result.update(game=key, baseline_sha=hashlib.sha256(baseline_bytes).hexdigest(), variants={},
                   reloads=[], frame_ms=[], shots=[], report=None)
     variants = {}
+    client = None if spec.get("cold") else find_client(session.game)
+    inputs = {}
+    trees = {}
     started = time.monotonic()
     for name, variant_spec in spec["variants"].items():
         source = variant_spec["source"]
@@ -175,6 +205,10 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
             pack = copy
         header, base_values = parse_options(baseline_bytes.decode("utf-8")) if variant_spec["baseline"] else (variant_spec["header"], {})
         variants[name] = Variant(pack, header, base_values | variant_spec["values"], variant_spec["set"])
+        if client:
+            if source["tree"] not in trees:
+                trees[source["tree"]] = shader_tree(source)
+            inputs[name] = (trees[source["tree"]], variants[name].values)
         result["variants"][name] = {field: source[field] for field in ("commit", "tree", "dirty")}
     archive_sec = time.monotonic() - started
     cached_paths, used = [], {}
@@ -218,6 +252,13 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
                 _, expected = run_flow(session, context, action, spec, tag, variants, result, reuse_shots=cache_shots)
             finally:
                 flow_ended = time.monotonic()
+                if client and result["reloads"] and find_client(session.game) == client:
+                    history = rig.config.state / "reloads" / f"{key}.json"
+                    event = remember_reloads(history, client, inputs, result["reloads"])
+                    if event:
+                        result["restart"] = event | {"client": asdict(client)}
+                        # ファイルのみ元に戻し、パックの再ロードは新しい JVM に任せる
+                        session.restore.reload = lambda: False
         state = "done"
     except GameStepError as error:
         state = "retry" if error.not_picked_up else "timeout" if error.timed_out else "failed"

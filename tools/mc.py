@@ -45,7 +45,7 @@ def shader_log_tail(game_dir: Path, since_size: int, limit: int) -> list[str]:
     with open(log, "rb") as f:
         f.seek(since_size)
         lines = f.read().decode("utf-8", errors="replace").splitlines()
-    keys = ("iris", "shader", "error", "Ray", "C7", "C1", "C0")
+    keys = ("iris", "shader", "error", "Ray", "Creating pipeline for dimension", "C7", "C1", "C0")
     hits = [ln for ln in lines if any(k.lower() in ln.lower() for k in keys)]
     return hits[-limit:]
 
