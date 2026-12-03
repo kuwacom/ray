@@ -456,7 +456,7 @@ bool voxelHitOnScreen(vec3 hitPlayer, vec3 hitNormal, out ivec2 texel, out vec3 
     return abs(dot(scenePlayer - hitPlayer, hitNormal)) < VOXEL_SCREEN_PLANE_ABS + VOXEL_SCREEN_PLANE_REL * length(hitPlayer);
 }
 
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
 bool voxelScreenMaterialMatches(ivec2 texel, int block);
 #endif
 
@@ -467,7 +467,7 @@ bool voxelScreenThroughWater(ivec2 texel, float depth, int block) {
     int frontMat;
     decodeTranslucentData(texelFetch(colortex5, texel, 0), n, lm, frontMat);
     if (frontMat != MAT_WATER) return false;
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
     return voxelScreenMaterialMatches(texel, block);
 }
 
