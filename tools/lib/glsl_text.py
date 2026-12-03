@@ -1,6 +1,7 @@
 import re
 
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"([^"]+)"')
 
 
 def normalize(pre: str) -> list[str]:

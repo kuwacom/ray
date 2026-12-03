@@ -87,7 +87,13 @@ uv run tools/check_slots.py --intervals --all       # colortex の論理名の�
 
 ローダーは `capabilities.py` の `ENVS` の名前で選びます。`latest` は Iris 1.10.5 以降 (colortex 32 枚)、`mid` は Iris 1.8〜1.10.4、`1.7.6` は Iris 1.7.x と Oculus です。`validate_shaders.py` は `--env` を省くと 3 つとも検証し、`gl_compile_check.py` と `equiv_check.py` は省くと `latest` だけです
 
-どちらも前回成功したプログラムは前処理後の内容が変わっていなければ飛ばします。結果は `tools/.cache/` に保存され、`--no-cache` で全部やり直します
+- 編集の途中: `validate_shaders.py`、`gl_compile_check.py`、`check_slots.py --intervals` に `--changed <基準>` を足すと、変更が届くプログラムだけ検証します。必要なら変更した設定で回し、打ち切りだけなら `--iris-print --cliff-only` を使います
+- 合流の前: 絞り込みなしで既定の構文・実機 GL を検証し、変更した設定・ディメンション・旧ローダーも見ます
+- 長い検査: 設定や共有資源を変えたときや配布前は絞り込みなしの `validate_shaders.py --full`。大きなパスは極限++や実際の設定で `--iris-print --margin 32`、性能の採否は ABBA で確かめます
+
+`uv run tools/affected.py <基準>` で対象を表示します。旧版と検査する版の実際の include から影響を逆引きし、関連するステージをまとめてリンクします。fallback で同じ本文を使う ShaderKey は候補として表示します。ラッパーの追加・削除、生成元、properties、共有の入出力・資源・ID を変えた場合などは全体に広げます。`--changed` を付けても静的な全体の検証と、ローダー・ディメンション・設定の既定範囲は変わりません。`check_slots.py` は `--changed` を指定すると区間の検査も行います
+
+`validate_shaders.py` と `gl_compile_check.py` は、前回成功したプログラムを前処理後の内容が変わっていなければ飛ばします。結果は `tools/.cache/` に保存され、`--no-cache` で全部やり直します
 
 `validate_shaders.py` は、前処理の後の本文が同じ組を 1 回だけ glslang に掛けます。本文のキーは、コメントの外のどこからも参照されない `#define` (有効・無効・値の差) と、参照されない注入マクロの差を無視します。そのプログラムに効かない設定の差は、コンパイルの結果を変えないためです。glslang は起動に約 0.15〜0.2 秒かかるので、1 回の起動に最大 32 本のファイルを渡します (出力が読み切れないものは 1 本ずつやり直し、失敗の見え方は 1 本ずつと同じです)。ローダーの検査 (Python) は同じ本文なら 1 回にして、ラッパーごとに別のプロセスへ出し、問題が無かったものはキャッシュします。`--full` の `check_slots` の区間の検査も、本文が前回と同じなら `tools/.cache/slots.json` の結果を使います。検査のプロセスは numpy を読み込みますが、OpenBLAS が CPU 数に比例して領域をコミットする (24 スレッドで 1 プロセス約 750MB。並列にすると `MemoryError` の原因になった) ので、`validate_shaders.py` は読み込む前に `OPENBLAS_NUM_THREADS=1` にします
 
@@ -98,6 +104,7 @@ uv run tools/check_slots.py --intervals --all       # colortex の論理名の�
 | `--full` | 既定値を 3 ディメンションで、全プロファイルと検証用の組をオーバーワールドで検証します。検証用の組 (`validate_shaders.py` の `VALIDATION_SETS`) は、プロファイルに載せない機能 (アナログ) を ON にした設定で、利用者の画面には出ません |
 | `--profile NAME` | 1 つのプロファイルか検証用の組だけ検証します (`DEFAULT` で既定値) |
 | `--filter TEXT` | 名前に TEXT を含むものだけ検証します |
+| `--changed REF` | 現在の版を Git の REF と比較し、追加・削除・未コミット・未追跡 (無視指定を除く) の変更から該当プログラムを選びます |
 | `--no-cache` | キャッシュを使わずに全部検証します |
 | `--jobs N` | 並列数。`validate_shaders.py` と `check_slots.py` は glslang の同時の起動数とローダーの検査のプロセス数で、`validate_shaders.py` の既定は物理コア数まで (最大 8)。ゲームと並べるときは `--jobs 2`。`gl_compile_check.py` はドライバのコンパイルスレッドの既定が 4 で、重いプログラムのリンクを同時に多く走らせると 1 本ずつが極端に遅くなるため、ドライバ側は 4 (glslang は CPU 数) です |
 | `--shaders DIR` | このリポジトリの `shaders/` の代わりに DIR を検証します |
@@ -119,6 +126,7 @@ uv run tools/check_slots.py --intervals --all       # colortex の論理名の�
 | `--asm` | リンク後の NV のアセンブリの行・一時変数・ループの数を表示します (`--time` なしならアセンブリだけ)。時間は他の負荷で揺れますが、行数は揺れないので、変更の前後の比較に向きます。`--all-stages` で頂点・ジオメトリも数えます |
 | `--ray [PATH]` | 既定値の代わりに保存した設定 (`Ray.txt`) で検証・計測します。PATH を省くと `$RAY_MC_DIR/shaderpacks/Ray.txt` |
 | `--iris-print` | Iris と同じく glsl-transformer で印字し直した本文 (浮動小数に `f`、未使用の関数を消す) で `--asm` を取り、NVIDIA の最適化の打ち切り (回数が定数のループがあるのに `REP.S {n}` が 0 個) を警告します。`--margin N` で、手前のプログラムに無害な式を N 個まで足して越えるまでの余裕も出します。本文・ドライバ・検査条件が同じプログラムの判定を再利用し、`--no-cache` で再検査します。Iris の jar は `RAY_IRIS_JAR` か `$RAY_MC_DIR/mods/iris*.jar`、JDK (javac) は `RAY_JAVA_HOME` か `JAVA_HOME` か PATH から取ります |
+| `--cliff-only` | 開発用。`--iris-print` で元の本文の打ち切りだけを調べ、検出時に失敗にします。余裕は測りません。`--margin` で測る場合も、同じ最終ステージ・追加式の数・GPU/ドライバ・検査の版なら個々の測定を再利用します |
 | `--jobs N` | `--iris-print` ではキャッシュされていないプログラムを別々の GL コンテキストで検査します (直接実行の既定は 1、rig は `check_jobs`)。`--time` のコンパイルとリンクは逐次のままです |
 
 ## リファクタの前後を比べる
@@ -285,6 +293,7 @@ uv run --project . tools/rig.py cancel <ID>               # 次の tick を待�
 - frame_ms の判定に使うゲームだけ `[games.<名前>]` に `perf = true` を設定します (既定 `false`)。`abba` と `fps > 0` の `compare` はこの設定のあるゲームに限ります。撮影のみの `compare` と `reload_time` は制限しません
 - 検査の `kind` は `validate` / `gl` / `iris_print` / `check_slots` / `link_time` / `equiv` / `custom`。gl 系で Ray.txt を当てるには `ray` にパスか `baseline:<ゲーム名>` を指定します。`equiv` でコミットを比較するときは `args` に `--base <比較元>` を指定します。`custom` は信頼できるコマンドだけを `cmd` (引数の配列) に書き、`weight` (1 または 2)、`timeout_min`、必要なら `short` を指定します。`after` に先行ジョブの ID を並べると、その成功を待ちます
 - `validate` と `check_slots` は担当をまたいで検証済みの本文を再利用します。`[host]` に `shared_validation_cache = false` を指定すると担当ごとのキャッシュに戻ります。同じ本文でも検証し直すときは `args` に `--no-cache` を指定します
+- `validate` / `gl` / `iris_print` / `check_slots` では `"args": ["--changed", "<比較元>"]` で対象を絞れます。比較元は提出時にコミットへ固定します。`iris_print` は既定で余裕を 32 まで測り、開発用に `"args": ["--cliff-only"]` を指定すると打ち切りだけを調べます
 - `priority` は -2〜2 の整数 (既定 0、高い方が先、`verify` の子にも適用)。同じ優先度なら実行可能になった順です。`aging_minutes` (既定 30 分) 以上待ったジョブは優先度にかかわらず先に並び、必要な資源を空けて待ちます。この時、重さ 2 の検査は、短い検査に使用中か空きの 1 枠を残せるなら `reserve_short` の未使用分も借りられます。既に走っているジョブは追い越しのために止めません
 - `link_time` は `"args": ["--filter", "deferred10"]` のように、反復込みで 1〜4 本・1 プロファイル・1 ディメンションに分けます。GPU・版・ディメンション・設定が同じ少数のパスを一度の排他区間で測る場合は、`--filter` の代わりに検査へ `"filters": ["<名前の一部>", "<別の名前の一部>"]` を指定します。各版につき反復込みで合計 4 本までです。比較先は `against` に `tree` / `ref` を指定します。門の待ち時間はジョブの上限に含めません。停止を確認できなかった検査は `result.json` の `gate_warnings` に記録するので、計測結果を使う前に確認してください
 - `check_slots --intervals --all` は通常の検査枠を使います

@@ -129,6 +129,7 @@ class CheckCache:
         root.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(root / "iris_checks.sqlite3")
         self.db.execute("CREATE TABLE IF NOT EXISTS checks (key TEXT PRIMARY KEY, result TEXT NOT NULL)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS asm_probes (key TEXT PRIMARY KEY, stats TEXT NOT NULL)")
 
     def get(self, key: str) -> CheckResult | None:
         row = self.db.execute("SELECT result FROM checks WHERE key = ?", (key,)).fetchone()
@@ -141,6 +142,14 @@ class CheckCache:
         value = json.dumps(result, ensure_ascii=False)
         with self.db:
             self.db.executemany("INSERT OR REPLACE INTO checks VALUES (?, ?)", ((key, value) for key in keys))
+
+    def get_asm(self, key: str) -> str | None:
+        row = self.db.execute("SELECT stats FROM asm_probes WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def put_asm(self, key: str, stats: str) -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO asm_probes VALUES (?, ?)", (key, stats))
 
     def close(self) -> None:
         self.db.close()
