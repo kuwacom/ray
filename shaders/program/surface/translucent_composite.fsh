@@ -390,24 +390,30 @@ void main() {
                 if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
                     ivec2 refrTexel = ivec2(uv * viewSize());
                     float refrDepth = texelFetch(depthtex1, refrTexel, 0).r;
-                    bool valid = refrDepth > d0 && (d1 < 1.0 || refrDepth >= 1.0);
+                    bool valid = refrDepth > d0;
                     float match = 0.0;
-                    if (tir) {
+                    if (tir || (d1 >= 1.0 && refrDepth < 1.0)) {
                         vec3 relative = screenToPlayer(vec3(uv, refrDepth)) - surfPlayer;
-                        vec3 hit = relative - glassRay.offset;
-                        float alongRay = dot(hit, glassRay.direction);
-                        vec3 miss = hit - alongRay * glassRay.direction;
-                        // 投影先に物があっても、折り返した光線から外れた物は反射に持ち込まない
+                        vec3 rayDir = glassRay.direction;
+                        vec3 rayStart = glassRay.offset;
+                        if (!tir && glassRay.waterOutward != vec3(0.0)) {
+                            rayStart += rayDir * glassRay.waterLength;
+                            rayDir = viewToPlayerDir(skyDirection);
+                        }
+                        vec3 hit = relative - rayStart;
+                        float alongRay = dot(hit, rayDir);
+                        vec3 miss = hit - alongRay * rayDir;
+                        // 空から有限面へ移る時も、方向の投影だけでは出射点からの光路が面に届いたとは限らない
                         float tolerance = GLASS_REFLECT_MATCH + max(alongRay, 0.0) * GLASS_REFLECT_MATCH_REL;
                         match = 1.0 - smoothstep(0.0, sqr(tolerance), dot(miss, miss));
-                        valid = refrDepth < 1.0 && alongRay > 0.0 && match > 0.0;
-                        if (dot(glassRay.direction, face) > 0.0) valid = valid && dot(relative, face) >= 0.0;
+                        valid = (valid || tir) && refrDepth < 1.0 && alongRay > 0.0 && match > 0.0;
+                        if (tir && dot(rayDir, face) > 0.0) valid = valid && dot(relative, face) >= 0.0;
                     }
                     if (valid && !isHandDepth(refrDepth)) {
                         refrUv = uv;
                         backgroundTexel = refrTexel;
                         backgroundDepth = refrDepth;
-                        projectedInternal = match;
+                        projectedInternal = tir ? match : 0.0;
                     }
 #ifdef GLASS_PATH_DEBUG
                     debugPath = valid ? (isHandDepth(refrDepth) ? GLASS_PATH_HAND : refrDepth < 1.0 ? GLASS_PATH_FINITE : GLASS_PATH_SKY)
