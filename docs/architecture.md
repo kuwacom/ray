@@ -753,7 +753,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | CLOUD_RES | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | **2** | **2** | **2** | **2** | **1** |
 | CLOUD_TEMPORAL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | CLOUD_MOTION | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| CLOUD_MULTISCATTER | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **3** | **4** | **4** |
+| CLOUD_MULTISCATTER | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **3** | **4** | **4** |
 | CLOUD_CIRRUS | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | CLOUD_SHADOWS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | CLOUD_FIREWORK_LIGHT | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
@@ -762,7 +762,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | FOG_WEATHER | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | FOG_MIST | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | FOG_SEA | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
-| FOG_MULTISCATTER | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **3** | **4** | **4** |
+| FOG_MULTISCATTER | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **3** | **4** | **4** |
 | VL | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | VL_SAMPLES | 8 | **4** | **4** | **6** | **6** | **6** | **6** | **6** | **6** | 8 | 8 | **12** | **12** | **16** | **16** |
 | VL_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **1** |
