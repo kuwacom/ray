@@ -200,29 +200,29 @@ float glassTraceInterfaceFresnel(float cosI, float cosT, float ior, float nextIo
     return 0.5 * dot(r, r);
 }
 
+bool glassTracePaneSpanValid(float nearT, float farT, float start, bool inside) {
+    return nearT < farT && (inside
+        ? nearT <= start + GLASS_TRACE_PANE_EPS && farT >= start - GLASS_TRACE_PANE_EPS
+        : nearT >= start - GLASS_TRACE_PANE_EPS && farT > start + GLASS_TRACE_PANE_EPS);
+}
+
 // 柱と腕の区間が重なる間は同じ板の内部で、間に空気との界面を作らない
 bool glassTracePaneBoundary(ivec3 cell, vec3 origin, vec3 invDir, float start, bool inside, out float t, out int axis) {
     GlassPaneRaySpan x, z;
     glassPaneRaySpans(cell, origin, invDir, x, z);
-    bool validX = x.nearT < x.farT;
-    bool validZ = z.nearT < z.farT;
-    if (validX && validZ && max(x.nearT, z.nearT) <= min(x.farT, z.farT)) {
-        GlassPaneRaySpan first = x.nearT <= z.nearT ? x : z;
-        GlassPaneRaySpan last = x.farT >= z.farT ? x : z;
-        x = GlassPaneRaySpan(first.nearT, last.farT, last.exitAxis, first.entryAxis);
-        validZ = false;
-    }
-    if (inside) {
-        validX = validX && x.nearT <= start + GLASS_TRACE_PANE_EPS && x.farT >= start - GLASS_TRACE_PANE_EPS;
-        validZ = validZ && z.nearT <= start + GLASS_TRACE_PANE_EPS && z.farT >= start - GLASS_TRACE_PANE_EPS;
+    bool joined = x.nearT < x.farT && z.nearT < z.farT && max(x.nearT, z.nearT) <= min(x.farT, z.farT);
+    bool useX;
+    if (joined) {
+        if (!glassTracePaneSpanValid(min(x.nearT, z.nearT), max(x.farT, z.farT), start, inside)) return false;
+        useX = inside ? x.farT >= z.farT : x.nearT <= z.nearT;
     } else {
-        validX = validX && x.nearT >= start - GLASS_TRACE_PANE_EPS && x.farT > start + GLASS_TRACE_PANE_EPS;
-        validZ = validZ && z.nearT >= start - GLASS_TRACE_PANE_EPS && z.farT > start + GLASS_TRACE_PANE_EPS;
+        bool validX = glassTracePaneSpanValid(x.nearT, x.farT, start, inside);
+        bool validZ = glassTracePaneSpanValid(z.nearT, z.farT, start, inside);
+        if (!validX && !validZ) return false;
+        useX = validX && (!validZ || x.nearT <= z.nearT);
     }
-    if (!validX && !validZ) return false;
-    GlassPaneRaySpan hit = validX && (!validZ || x.nearT <= z.nearT) ? x : z;
-    t = max(start, inside ? hit.farT : hit.nearT);
-    axis = inside ? hit.exitAxis : hit.entryAxis;
+    t = max(start, inside ? (useX ? x.farT : z.farT) : (useX ? x.nearT : z.nearT));
+    axis = inside ? (useX ? x.exitAxis : z.exitAxis) : (useX ? x.entryAxis : z.entryAxis);
     return true;
 }
 
@@ -251,9 +251,8 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
     if (!isInVoxelVolume(cell)) return hit;
 
     int block = medium;
-    bool paneWet = isGlassPaneBlock(block) && fetchVoxelHasWaterSurface(cell);
-    bool pendingWater = false;
-    ivec3 waterEntryFrom;
+    bool cellWet = isGlassPaneBlock(block) && fetchVoxelHasWaterSurface(cell);
+    int waterEntryAxes;
     int interfaces = 1;
     int bounces = 0;
     vec3 stepDir = glassRayStep(direction);
@@ -290,14 +289,15 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
         }
         vec3 hitNormal = entryNormal;
         bool solid = isVoxelOpaque(block) || block == BLOCK_LEAVES;
+        bool shape = isShapeBlock(block);
         if (solid) leave = enter;
-        else if (isShapeBlock(block)) {
+        else if (shape) {
             float nearest;
             solid = shapeIntersect(block, origin - vec3(cell), stepDir * delta, enter, leave, false, nearest, hitNormal);
             if (solid) leave = nearest;
         }
         // 水没した形の入口で固体に当たる光を曲げない。隙間へ入る時だけ水の界面を解く
-        bool waterBoundary = pendingWater && (!solid || leave > enter + GLASS_TRACE_PANE_EPS);
+        bool waterBoundary = cellWet && shape && medium != BLOCK_WATER && (!solid || leave > enter + GLASS_TRACE_PANE_EPS);
         if (waterBoundary) {
             solid = false;
             leave = enter;
@@ -333,31 +333,29 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
         }
 
         int nextBlock = block;
-        bool nextPaneWet = paneWet;
+        bool nextWet = cellWet;
         int nextMedium = medium;
-        pendingWater = false;
         if (waterBoundary) {
             nextMedium = BLOCK_WATER;
         } else if (paneBoundary) {
-            nextMedium = isGlassPaneBlock(medium) ? (paneWet ? BLOCK_WATER : BLOCK_AIR) : block;
+            nextMedium = isGlassPaneBlock(medium) ? (cellWet ? BLOCK_WATER : BLOCK_AIR) : block;
         } else {
             uint data = fetchVoxelBlockData(nextCell);
             nextBlock = unpackVoxelBlockId(data);
-            nextPaneWet = voxelIsWaterMedium(data, nextBlock);
+            nextWet = voxelIsWaterMedium(data, nextBlock);
             if (isGlassPaneBlock(nextBlock)) {
                 int axis = abs(outward.x) > 0.5 ? 0 : abs(outward.y) > 0.5 ? 1 : 2;
                 // 横から接するのは、隣の板・ガラスに腕がつながる場合だけ
                 bool joined = axis == 1 || isGlassPaneBlock(block) || isGlassOrIceCube(block);
-                nextMedium = joined && glassContactAt(nextBlock, nextCell, axis, point) ? nextBlock : nextPaneWet ? BLOCK_WATER : BLOCK_AIR;
-            } else if (nextPaneWet) {
+                nextMedium = joined && glassContactAt(nextBlock, nextCell, axis, point) ? nextBlock : nextWet ? BLOCK_WATER : BLOCK_AIR;
+            } else if (nextWet) {
                 // 流水もボクセルでは BLOCK_WATER なので、水源と同じセルの高さを使う
-                pendingWater = medium != BLOCK_WATER && isShapeBlock(nextBlock);
-                if (pendingWater) waterEntryFrom = cell;
+                if (medium != BLOCK_WATER && isShapeBlock(nextBlock)) waterEntryAxes = int(dot(abs(crossed), vec3(1.0, 2.0, 4.0)));
                 else nextMedium = BLOCK_WATER;
             }
             else if (glassPathCube(nextBlock)) nextMedium = nextBlock;
             else if (nextBlock == BLOCK_AIR) {
-                bool fromWater = medium == BLOCK_WATER || (isGlassPaneBlock(medium) && paneWet);
+                bool fromWater = medium == BLOCK_WATER || (isGlassPaneBlock(medium) && cellWet);
                 if (fromWater) nextMedium = glassTraceHiddenWater(nextCell, point, outward) ? BLOCK_WATER : BLOCK_AIR;
                 else if (!glassPathCube(medium) || !glassTraceHiddenGlass(cell, nextCell, outward, medium)) nextMedium = BLOCK_AIR;
             }
@@ -379,13 +377,14 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
                     nextIor = ior;
                     nextCell = cell;
                     nextBlock = block;
-                    nextPaneWet = paneWet;
+                    nextWet = cellWet;
                     if (waterBoundary) {
                         // 水の入口で全反射したら、判定のために先へ進めたセルから戻す
-                        nextCell = waterEntryFrom;
+                        ivec3 axes = ivec3(waterEntryAxes, waterEntryAxes >> 1, waterEntryAxes >> 2) & 1;
+                        nextCell = cell - ivec3(stepDir) * axes;
                         uint data = fetchVoxelBlockData(nextCell);
                         nextBlock = unpackVoxelBlockId(data);
-                        nextPaneWet = voxelIsWaterMedium(data, nextBlock);
+                        nextWet = voxelIsWaterMedium(data, nextBlock);
                     }
                     refracted = reflect(direction, outward);
                 } else {
@@ -418,7 +417,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
         }
         cell = nextCell;
         block = nextBlock;
-        paneWet = nextPaneWet;
+        cellWet = nextWet;
         entryNormal = -outward;
     }
     hit.player = voxelToPlayer(point);
