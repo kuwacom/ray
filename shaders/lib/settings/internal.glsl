@@ -167,6 +167,10 @@ const int noiseTextureResolution = 256;
     #define GI_RAY_SKY 1
 #endif
 
+#if defined GLASS_REFRACTION_TRACE && GLASS_REFRACTION >= 1 && GLASS_MATERIAL == 2 && RAY_WATER_SHAPE_FACES && VOXEL_VOLUME > 0
+    #define RAY_GLASS_REFRACTION_TRACE 1
+#endif
+
 #if defined WATER_OFFSCREEN_GI && GI_MODE == 3 && WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
     #define RAY_WATER_OFFSCREEN_GI 1
     #if WATER_OFFSCREEN_GI_QUALITY == 1

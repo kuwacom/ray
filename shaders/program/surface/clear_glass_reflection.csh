@@ -1,6 +1,7 @@
 #define SSBO_CLEAR_GLASS
 #define SSBO_SPARK_SCREEN
 #define IMG_BLOCKLIGHT_AUX
+#define GLASS_TRACE_RESOLVE
 #define TRACE_EMISSIVE_REFLECTION
 // SSR のある方式では画面外の非発光面を描かないので、水中を含む二次ヒットの照明をコンパイルにも入れない
 #define TRACE_EMISSIVE_REFLECTION_ONLY
@@ -13,6 +14,9 @@
 //@include "/lib/surface/reflection.glsl"
 //@include "/lib/sky/fog.glsl"
 //@include "/lib/sky/beacon_beam.glsl"
+#if defined RAY_GLASS_REFRACTION_TRACE
+    //@include "/lib/surface/glass_trace.glsl"
+#endif
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     //@include "/lib/surface/firework_reflection.glsl"
 #endif
@@ -117,6 +121,12 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"
 #include "/lib/sky/beacon_beam.glsl"
+#if defined RAY_GLASS_REFRACTION_TRACE
+    #include "/lib/common/glass_depth.glsl"
+    #include "/lib/surface/glass_optics.glsl"
+    #include "/lib/surface/glass_refraction.glsl"
+    #include "/lib/surface/glass_trace.glsl"
+#endif
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
@@ -126,7 +136,7 @@
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
-#if RAY_BLOCK_REFLECTIONS >= 2
+#if RAY_BLOCK_REFLECTIONS >= 2 || defined RAY_GLASS_REFRACTION_TRACE
 const vec2 workGroupsRender = vec2(0.5, 0.5);
 #else
 // composite2_c を読ませるために残す空パスは 1 グループで足りる
@@ -134,11 +144,17 @@ const ivec3 workGroups = ivec3(1, 1, 1);
 #endif
 
 void main() {
-#if RAY_BLOCK_REFLECTIONS >= 2
+#if RAY_BLOCK_REFLECTIONS >= 2 || defined RAY_GLASS_REFRACTION_TRACE
     ivec2 low = ivec2(gl_GlobalInvocationID.xy);
     ivec2 screen = ivec2(viewSize());
     ivec2 base = low * 2;
     if (any(greaterThanEqual(base, screen))) return;
+#endif
+#if defined RAY_GLASS_REFRACTION_TRACE
+    ivec2 atlas;
+    if (glassTraceTile(low, screen, atlas)) storeGlassTrace(low, atlas, screen);
+#endif
+#if RAY_BLOCK_REFLECTIONS >= 2
     ivec2 texel = base;
     uint data = 0u;
     // 枠に落ちた代表点を避ける。水や別の半透明面の後ろ側は合成しない

@@ -441,11 +441,18 @@ bool voxelFaceTowardsCamera(vec3 hitPlayer, vec3 hitNormal) {
     return dot(hitNormal, hitPlayer) < 0.0;
 }
 
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
+bool voxelHitOnScreen(vec3 hitPlayer, vec3 hitNormal, out ivec2 texel, out vec3 scenePlayer, out vec2 uv) {
+#else
 bool voxelHitOnScreen(vec3 hitPlayer, vec3 hitNormal, out ivec2 texel, out vec3 scenePlayer) {
+#endif
     texel = ivec2(-1);
     scenePlayer = vec3(0.0);
     if (!voxelFaceTowardsCamera(hitPlayer, hitNormal)) return false;
     vec3 s = viewToScreen(playerToView(hitPlayer));
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
+    uv = s.xy;
+#endif
     if (any(lessThanEqual(s.xy, vec2(0.0))) || any(greaterThanEqual(s.xy, vec2(1.0))) || s.z <= 0.0 || s.z >= 1.0) return false;
     texel = ivec2(s.xy * viewSize());
     float d = texelFetch(depthtex1, texel, 0).r;
@@ -456,6 +463,15 @@ bool voxelHitOnScreen(vec3 hitPlayer, vec3 hitNormal, out ivec2 texel, out vec3 
     return abs(dot(scenePlayer - hitPlayer, hitNormal)) < VOXEL_SCREEN_PLANE_ABS + VOXEL_SCREEN_PLANE_REL * length(hitPlayer);
 }
 
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
+bool voxelHitOnScreen(vec3 hitPlayer, vec3 hitNormal, out ivec2 texel, out vec3 scenePlayer) {
+    vec2 uv;
+    return voxelHitOnScreen(hitPlayer, hitNormal, texel, scenePlayer, uv);
+}
+
+bool voxelScreenMaterialMatches(ivec2 texel, int block);
+#endif
+
 bool voxelScreenThroughWater(ivec2 texel, float depth, int block) {
     if (texelFetch(depthtex0, texel, 0).r >= depth) return false;
     vec3 n;
@@ -463,6 +479,12 @@ bool voxelScreenThroughWater(ivec2 texel, float depth, int block) {
     int frontMat;
     decodeTranslucentData(texelFetch(colortex5, texel, 0), n, lm, frontMat);
     if (frontMat != MAT_WATER) return false;
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
+    return voxelScreenMaterialMatches(texel, block);
+}
+
+bool voxelScreenMaterialMatches(ivec2 texel, int block) {
+#endif
     // ブロック ID は画面にはないので、不透明な地形か、葉の当たりと葉の材質が一致するかまで確かめる
     int mat = readMaterialId(texel);
 #if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE

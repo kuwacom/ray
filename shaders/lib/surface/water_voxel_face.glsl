@@ -66,6 +66,16 @@ int waterVoxelFaceOffset(int axis, bool positive) {
     return axis == 1 ? (positive ? 0 : 5) : 1 + (axis == 2 ? 2 : 0) + int(positive);
 }
 
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
+// 窓に面の記録がない場合と、面を記録できない範囲を分ける
+int glassVoxelBoundary(ivec3 cell, vec3 normal) {
+    int base = waterVoxelFaceCellBase(cell);
+    int axis = abs(normal.x) > 0.5 ? 0 : abs(normal.y) > 0.5 ? 1 : 2;
+    if (base < 0 || (WATER_FACE_SLOTS == 5 && axis == 1 && normal.y < 0.0)) return -1;
+    return int(waterVoxelFace.faces[base + waterVoxelFaceOffset(axis, normal[axis] > 0.0)].x != 0u);
+}
+#endif
+
 ivec2 waterVoxelFaceAxes(int axis) {
     return axis == 0 ? ivec2(2, 1) : axis == 1 ? ivec2(0, 2) : ivec2(0, 1);
 }

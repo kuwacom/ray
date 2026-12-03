@@ -82,7 +82,7 @@ const float WATER_REFRACT_EDGE = 0.002;
  * 画面の像は画面の端のこの幅 (画素) で同じ交点を着色したボクセルの色へ溶かす。端の数行で急に切り替えると、
  * テクスチャのある像とボクセルの近似の色の境が横の線になる
  */
-const float WATER_REFRACT_D_BLEND_PIXELS = 24.0;
+const float WATER_REFRACT_D_BLEND_PIXELS = WATER_SCREEN_BLEND_PIXELS;
 const float WATER_REFRACT_D_DISTANCE = 32.0;    // 屈折先を探す最大距離 (ブロック)。澄んだ水でも 32 で青の透過は 4 割台まで落ちる
 const float WATER_REFRACT_D_MATCH = 0.6;        // 画面の点が屈折した光線からこれ以内なら同じ屈折先 (ブロック, 距離 1 あたり 1% を足す)
 const float WATER_REFRACT_D_REF_RADIUS = 6.0;   // ボクセルの色の基準にする水底の平均を取る半径 (画素)
@@ -229,8 +229,13 @@ vec3 waterRefractEmission(int block, vec3 normal, int light, uint flags, vec3 al
 }
 
 // 地形と水に入った自分は同じ照明を使い、重い影・網目の本文を別々に展開しない
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
+                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess, bool throughWater) {
+#else
 vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
                           bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess) {
+#endif
     if (!self && hit.screenWeight >= 1.0) return hit.screenColor;
     // 画面外でも屈折先の面で着色する。画面上の別セルから模様や照度を借りると、目印の色も置き換わる
     vec3 hitAlbedo;
@@ -262,7 +267,11 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     vec3 q;
     ivec2 qt;
     // 未登録のブロックはすべて BLOCK_SOLID なので、ID だけでは同じ模様か分からない
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+    bool found = !self && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, throughWater, q, qt);
+#else
     bool found = !self && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, true, q, qt);
+#endif
     bool wantFloor = !self && !textured && !indexedLight && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
     vec3 voxelColor = vec3(0.0);
     vec3 Efloor = vec3(0.0);
@@ -284,7 +293,11 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         }
         // 水底の基準 (3) は 5 タップの平均でコースティクスの模様がならされているので、基準の側もコースティクス抜きで照らす
         float floodScale = self || i < 2 ? 1.0 : GI_HIT_FLOOD_SCALE;
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+        vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2 && throughWater, floodScale);
+#else
         vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2, floodScale);
+#endif
         if (self) return E * selfAlbedo;
         if (i == 0) {
             Ehit = E;

@@ -32,6 +32,9 @@
     //@include "/lib/surface/glass_refraction.glsl"
     //@include "/lib/sky/underwater_fog.glsl"
 #endif
+#if defined RAY_GLASS_REFRACTION_TRACE
+    //@include "/lib/surface/glass_trace.glsl"
+#endif
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
@@ -134,6 +137,55 @@
     #include "/lib/sky/sky_color.glsl"
     #include "/lib/sky/underwater_fog.glsl"
 #endif
+#if defined RAY_GLASS_REFRACTION_TRACE
+    #include "/lib/common/pre_exposure.glsl"
+    #include "/lib/ids/entity_ids.glsl"
+    #include "/lib/ids/reflector_ids.glsl"
+    #include "/lib/ids/id_decode.glsl"
+    #include "/lib/light/voxel_read.glsl"
+    #include "/lib/buffers/block_data.glsl"
+    #include "/lib/light/block_data.glsl"
+    #include "/lib/light/voxel_color.glsl"
+    #include "/lib/light/voxel.glsl"
+    #include "/lib/surface/glass_optics.glsl"
+    #include "/lib/surface/glass_refraction.glsl"
+    #include "/lib/common/exposure.glsl"
+    #include "/lib/buffers/global_lights.glsl"
+    #include "/lib/light/emissive_reflection_shape.glsl"
+    #include "/lib/light/floodfill.glsl"
+    #include "/lib/settings/capabilities.glsl"
+    #include "/lib/light/hand_pose.glsl"
+    #include "/lib/light/light_bins.glsl"
+    #include "/lib/light/far_lights.glsl"
+    #include "/lib/buffers/entity_tris.glsl"
+    #include "/lib/light/entity_tri.glsl"
+    #include "/lib/light/glass_pane.glsl"
+    #include "/lib/light/voxel_lod.glsl"
+    #include "/lib/light/voxel_far.glsl"
+    #include "/lib/light/trace.glsl"
+    #include "/lib/light/light_select.glsl"
+    #include "/lib/light/water_lamp.glsl"
+    #include "/lib/surface/visible_emission.glsl"
+    #include "/lib/light/hand_light.glsl"
+    #include "/lib/light/light_def.glsl"
+    #include "/lib/light/light_table_data.glsl"
+    #include "/lib/light/light_table.glsl"
+    #include "/lib/light/blocklight.glsl"
+    #include "/lib/common/phase.glsl"
+    #include "/lib/sky/cloud_styles.glsl"
+    #include "/lib/sky/clouds.glsl"
+    #include "/lib/common/celestial_shape.glsl"
+    #include "/lib/common/polarizer.glsl"
+    #include "/lib/sky/atmosphere.glsl"
+    #include "/lib/sky/celestial.glsl"
+    #include "/lib/sky/sh.glsl"
+    #include "/lib/sky/sky_color.glsl"
+    #include "/lib/surface/surface_lights.glsl"
+    #include "/lib/buffers/surface_scratch.glsl"
+    #include "/lib/surface/water_voxel_face.glsl"
+    #include "/lib/surface/lighting.glsl"
+    #include "/lib/surface/glass_trace.glsl"
+#endif
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
@@ -222,7 +274,7 @@ vec4 readWaterRefraction(ivec2 texel) {
 
 const float GLASS_F0 = 0.04;
 const float THICK_TRANSLUCENT_REFRACTION = 0.02; // 氷・スライムの屈折の UV オフセット
-#if GLASS_REFRACTION > 0
+#if GLASS_REFRACTION > 0 && !defined RAY_GLASS_REFRACTION_TRACE
 const float GLASS_REFLECT_MATCH = 0.08;
 const float GLASS_REFLECT_MATCH_REL = 0.02;
 #endif
@@ -352,7 +404,50 @@ void main() {
     vec3 glassTransmission, glassReflection, glassScreenReflection;
     float glassWaterPath = 0.0;
     float glassWaterMu = 0.0;
+#if defined RAY_GLASS_REFRACTION_TRACE
+    bool tracedGlass = false;
+    bool tracedColor = false;
+    vec3 glassColor;
+    float glassScreenWeight = 1.0;
+    #ifdef GLASS_PATH_DEBUG
+    int debugTracePath = 0;
+    #endif
     if (traceGlass) {
+        GlassTraceSample path;
+        int kind = readGlassTrace(texel, d0, surfPlayer, faceRef, data, dist, path);
+        tracedColor = kind == GLASS_TRACE_SKY || kind == GLASS_TRACE_WORLD || kind == GLASS_TRACE_BLEND;
+        tracedGlass = kind == GLASS_TRACE_SCREEN || kind == GLASS_TRACE_FAR || tracedColor;
+        if (tracedGlass) {
+            refrUv = path.uv;
+            backgroundTexel = path.texel;
+            backgroundDepth = path.depth;
+            glassWaterPath = path.waterLength;
+            glassWaterMu = path.waterMu;
+            glassEta = glassOpticalIor(surfaceId) / (isEyeInWater == 1 ? WATER_IOR : 1.0);
+            glassFresnel = fresnelDielectric(dot(N, V), glassEta);
+            glassReflection = vec3(path.reflection);
+            glassTransmission = path.internal ? vec3(0.0) : path.transmission;
+            glassScreenReflection = path.internal ? path.transmission * (1.0 - translucent.a) : vec3(0.0);
+            if (tracedColor) glassColor = path.color;
+            glassScreenWeight = kind == GLASS_TRACE_BLEND ? waterRefractScreenWeight(path.uv) : path.screenWeight;
+        }
+        #ifdef GLASS_PATH_DEBUG
+        if (tracedGlass) {
+            debugTracePath = kind == GLASS_TRACE_WORLD ? 43 : kind == GLASS_TRACE_BLEND ? 42
+                           : path.depth >= 1.0 ? 44 : kind == GLASS_TRACE_SCREEN ? 40 : 41;
+            if (path.waterLength > 0.0) debugFlags |= 6;
+            if (path.internal) debugFlags |= 8;
+        } else {
+            debugTracePath = kind == GLASS_TRACE_UNSHADED ? 45 : kind == GLASS_TRACE_UNSHARED ? 46 : kind == GLASS_TRACE_DEPTH_MISS ? 47 : 48;
+        }
+        #endif
+    }
+#endif
+#if defined RAY_GLASS_REFRACTION_TRACE
+    if (traceGlass && !tracedGlass) {
+#else
+    if (traceGlass) {
+#endif
         vec3 face = backFace ? -faceRef : faceRef;
         float behindDist = d1 < 1.0 ? length(screenToPlayer(vec3(texcoord, d1))) - dist : WATER_SKY_PATH;
         GlassRefraction glassRay = glassRefraction(surfPlayer, -V, N, face, surfaceId, behindDist);
@@ -372,11 +467,14 @@ void main() {
             if (tir && direction.z > 0.0) remaining = min(remaining, max((-near - exitView.z) / direction.z, 0.0) * 0.5);
             vec3 travel = direction * remaining;
             vec3 skyDirection = direction;
+            vec3 skyStart = exitView;
             if (glassRay.waterOutward != vec3(0.0)) {
                 // 水槽の対岸と隣の壁では出る向きが違う。水面の側面と同じく、実際の境の軸で水から出す
                 vec3 dryDirection = refract(glassRay.direction, -glassRay.waterOutward, WATER_IOR);
                 if (dot(dryDirection, dryDirection) > 0.5) skyDirection = playerToViewDir(dryDirection);
-                travel = direction * glassRay.waterLength + skyDirection * (remaining - glassRay.waterLength);
+                vec3 wetTravel = direction * glassRay.waterLength;
+                skyStart += wetTravel;
+                travel = wetTravel + skyDirection * (remaining - glassRay.waterLength);
             }
             vec3 target = d1 >= 1.0 && !tir ? skyDirection : exitView + travel;
 #ifdef GLASS_PATH_DEBUG
@@ -390,24 +488,40 @@ void main() {
                 if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
                     ivec2 refrTexel = ivec2(uv * viewSize());
                     float refrDepth = texelFetch(depthtex1, refrTexel, 0).r;
-                    bool valid = refrDepth > d0 && (d1 < 1.0 || refrDepth >= 1.0);
+                    bool valid = refrDepth > d0;
                     float match = 0.0;
-                    if (tir) {
-                        vec3 relative = screenToPlayer(vec3(uv, refrDepth)) - surfPlayer;
-                        vec3 hit = relative - glassRay.offset;
-                        float alongRay = dot(hit, glassRay.direction);
-                        vec3 miss = hit - alongRay * glassRay.direction;
-                        // 投影先に物があっても、折り返した光線から外れた物は反射に持ち込まない
+                    if (tir || (d1 >= 1.0 && refrDepth < 1.0)) {
+                        vec3 rayDir = tir ? direction : skyDirection;
+                        vec3 rayStart = tir ? exitView : skyStart;
+                        if (!tir) {
+                            // 無限遠の向きから得た深度に、有限な出射点を持つ光路を 1 回だけ投影し直す
+                            float t = (-linearizeDepth(refrDepth) - rayStart.z) / rayDir.z;
+                            vec2 alignedUv = viewToScreen(rayStart + rayDir * max(t, 0.0)).xy;
+                            if (t > 0.0 && all(greaterThanEqual(alignedUv, vec2(0.0))) && all(lessThan(alignedUv, vec2(1.0)))) {
+                                ivec2 alignedTexel = ivec2(alignedUv * viewSize());
+                                float alignedDepth = texelFetch(depthtex1, alignedTexel, 0).r;
+                                if (alignedDepth < 1.0) {
+                                    uv = alignedUv;
+                                    refrTexel = alignedTexel;
+                                    refrDepth = alignedDepth;
+                                }
+                            }
+                        }
+                        vec3 relative = screenToView(vec3(uv, refrDepth));
+                        vec3 hit = relative - rayStart;
+                        float alongRay = dot(hit, rayDir);
+                        vec3 miss = hit - alongRay * rayDir;
+                        // 空から有限面へ移る時も、方向の投影だけでは出射点からの光路が面に届いたとは限らない
                         float tolerance = GLASS_REFLECT_MATCH + max(alongRay, 0.0) * GLASS_REFLECT_MATCH_REL;
                         match = 1.0 - smoothstep(0.0, sqr(tolerance), dot(miss, miss));
-                        valid = refrDepth < 1.0 && alongRay > 0.0 && match > 0.0;
-                        if (dot(glassRay.direction, face) > 0.0) valid = valid && dot(relative, face) >= 0.0;
+                        valid = (refrDepth > d0 || tir) && refrDepth < 1.0 && alongRay > 0.0 && match > 0.0;
+                        if (tir && dot(glassRay.direction, face) > 0.0) valid = valid && dot(viewToPlayerDir(relative - surfView), face) >= 0.0;
                     }
                     if (valid && !isHandDepth(refrDepth)) {
                         refrUv = uv;
                         backgroundTexel = refrTexel;
                         backgroundDepth = refrDepth;
-                        projectedInternal = match;
+                        projectedInternal = tir ? match : 0.0;
                     }
 #ifdef GLASS_PATH_DEBUG
                     debugPath = valid ? (isHandDepth(refrDepth) ? GLASS_PATH_HAND : refrDepth < 1.0 ? GLASS_PATH_FINITE : GLASS_PATH_SKY)
@@ -436,10 +550,17 @@ void main() {
     }
 #endif
 #ifdef GLASS_PATH_DEBUG
+    #if defined RAY_GLASS_REFRACTION_TRACE
+    if (debugGlass && !tracedGlass && debugGlassWaterAhead(debugWaterStart, debugWaterDir)) debugFlags |= 4;
+    #else
     if (debugGlass && debugGlassWaterAhead(debugWaterStart, debugWaterDir)) debugFlags |= 4;
+    #endif
 #endif
     // 不透明面とガラスの奥は同じ関数で鏡面を引く。呼び出しごとに展開されるため分岐の前で 1 回だけ呼ぶ (水は使わない)
     vec3 env = backgroundDepth < 1.0 && !water ? opaqueEnvSpecular(backgroundTexel, refrUv, backgroundDepth) : vec3(0.0);
+#if defined RAY_GLASS_REFRACTION_TRACE
+    env *= glassScreenWeight;
+#endif
     // 装備とガラスは同じ反射バッファを読む。背景と分ける前にまとめ、空の反射やバッファの補間を重複して展開しない
     vec3 surfaceEnv = vec3(0.0);
     if (armor || (hasSurface && matT != MAT_WATER)) {
@@ -592,6 +713,9 @@ void main() {
         }
 #endif
         vec4 behindRaw = refrUv == texcoord ? sceneIn : hdrFromStore(textureLod(colortex0, refrUv, 0.0));
+#if defined RAY_GLASS_REFRACTION_TRACE
+        if (tracedColor) behindRaw = mix(vec4(glassColor, 1.0), behindRaw, glassScreenWeight);
+#endif
         behind = behindRaw.rgb;
         behindExcess = behindSparkle(behindRaw);
         if (backgroundDepth < 1.0) {
@@ -642,7 +766,14 @@ void main() {
 
 #ifdef GLASS_PATH_DEBUG
     if (debugPath == GLASS_PATH_FLAT && refrUv != texcoord) debugPath = GLASS_PATH_OFFSET;
-    imageStore(debugImg, texel, vec4(float(debugPath), float(debugFlags), 0.0, 0.0));
+    #if defined RAY_GLASS_REFRACTION_TRACE
+    vec2 traceDiag = imageLoad(debugImg, texel).ba;
+    if (debugTracePath != 0) debugPath = debugTracePath;
+    if ((int(traceDiag.y) & GLASS_TRACE_WATER_EXIT) != 0) debugFlags |= 128;
+    #else
+    const vec2 traceDiag = vec2(0.0);
+    #endif
+    imageStore(debugImg, texel, vec4(float(debugPath), float(debugFlags), traceDiag));
 #endif
     // 水面から入る場合とガラスの裏から入る場合で水の散乱の式を重複させない
     if (pathLen > 0.0) {
