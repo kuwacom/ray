@@ -855,7 +855,7 @@ vec3 reflectorCoreDirection = vec3(0.0);
  * - その後 ブロックライト。ビンの明るい REFLECTOR_BLOCKLIGHT_COUNT 個の光源 j と面の向き ±x ±z ±y の組 (j x 6 + k)。面の位置で光源を鏡映した点が鏡像。
  *   上面・下面も鏡になる (設置光源の上下の面を外していたので、反射体の上や下に置いた光源の反射が出なかった)。
  *   光源が受信点と同じ側にある面だけが鏡になるので、面は受信点と光源の両方より先 (反射体の側) に置く。
- *   片面の光源 (点灯したかまど) は、光が当たる鏡の面の点 (反射点) が口の前にある時だけ光る (lightOneSidedGate)。
+ *   片面の光源 (点灯したかまど) は、光が当たる鏡の面の点 (反射点) が口の前にある時だけ光る (lightEmissionGate)。
  *   鏡 2 枚の経路は持たない (鏡像の点が 2 枚の面の位置で決まり、面の組ごとに探すと光源 x 面 x 面の探しになる)
  * - REFLECTOR_CAUSTIC (リアルな模様) の金属・鉱物の太陽の光と、鏡のセルの近くの点光源 (reflectorCausticLamp) は、
  *   光の側から積むコースティクス (lib/surface/reflector_caustic.glsl) が受け持つので、
@@ -1102,7 +1102,7 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
                     focus = d1 * (dist - d1) / dist;
                     path = d1;
                     lightSpread = 0.0;
-                    e *= L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightOneSidedGate(L, h.q) * REFLECTOR_BLOCKLIGHT_STRENGTH);
+                     e *= L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightEmissionGate(L, h.q) * REFLECTOR_BLOCKLIGHT_STRENGTH);
                 }
 #if defined REFLECTOR_CAUSTIC && !defined REFLECTOR_LIGHT_LITE
                 bool forwardOwned = false;

@@ -137,9 +137,10 @@ const float FORWARD_ENTITY_BOUNCE = 0.5;
  * 半影の揺らぎは入れない (この経路はデノイズも TAA の速度も無いので、ノイズがそのまま残る)
  */
 vec3 forwardEntityLightUnshadowed(LightInstance L, vec3 fromVoxel, vec3 normal, vec3 geoNormal, out vec3 box, out vec3 bounceE) {
-    float dist = distance(L.posRadius.xyz, fromVoxel);
+    vec3 d = fromVoxel - L.posRadius.xyz;
     box = lightBoxIrradiance(L, fromVoxel, geoNormal);
-    bounceE = L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightOneSidedGate(L, fromVoxel));
+    float dist = length(d);
+    bounceE = L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightEmissionGate(L, d, dist));
     return evalLightIrradiance(L, fromVoxel, normal, geoNormal);
 }
 
@@ -209,7 +210,7 @@ LightSample blockSpecularSample(LightInstance L, vec3 voxelPos, float scale) {
     vec3 toL = L.posRadius.xyz - voxelPos;
     float dist = length(toL);
     s.direction = toL / max(dist, EPS);
-    s.irradiance = L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightOneSidedGate(L, voxelPos) * scale);
+    s.irradiance = L.colorSize.rgb * (lightFalloff(dist, L.posRadius.w) * lightEmissionGate(L, -toL, dist) * scale);
     s.angularSize = atan(lightSourceSize(L), max(dist, EPS));
     return s;
 }

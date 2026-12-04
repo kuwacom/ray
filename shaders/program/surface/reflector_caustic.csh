@@ -72,6 +72,7 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
@@ -543,7 +544,7 @@ bool prepareCausticPhoton(ivec3 cell, int id, int kind, int shape, ReflectorRect
         incident = sunIrr * (reflectorSunVisibility(qPlayer, N, true) * getCloudShadow(qPlayer));
 #endif
     } else {
-        incident = lamp.colorSize.rgb * (lightFalloff(lampDist, lamp.posRadius.w) * lightOneSidedGate(lamp, q) * REFLECTOR_BLOCKLIGHT_STRENGTH);
+        incident = lamp.colorSize.rgb * (lightFalloff(lampDist, lamp.posRadius.w) * lightEmissionGate(lamp, q) * REFLECTOR_BLOCKLIGHT_STRENGTH);
         if (maxOf(incident) <= 0.0) return false;
 #ifdef REFLECTOR_CAUSTIC_LAMPS
         if (traceLamp) {

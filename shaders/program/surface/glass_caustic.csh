@@ -61,6 +61,7 @@
 #include "/lib/common/transforms.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
+#include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/buffers/global_lights.glsl"
@@ -355,7 +356,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         lampNear = max(lampDist, GLASS_CAUSTIC_LAMP_NEAR);
         maxPath = min(maxPath, lamp.posRadius.w - lampDist);
         discRadius = lightSourceSize(lamp) / lampNear;
-        incident = lamp.colorSize.rgb * (lightOneSidedGate(lamp, p) * getExposure());
+        incident = lamp.colorSize.rgb * (lightEmissionGate(lamp, p) * getExposure());
         if (maxOf(incident) <= 0.0) return;
 #if GLASS_MATERIAL == 0
         if (tint) segmentTint = floodCellTransmittance(id);

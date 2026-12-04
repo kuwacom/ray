@@ -415,11 +415,12 @@ def render_albedo_glsl(colors: dict[str, list[int]], tops: dict[str, list[int]],
             names = names + [n for _, _, ns in GLAZED_PROPS for n in ns]
         known = [n.split(":")[0] for n in names if n.split(":")[0] in colors]
         # モデルの状態を分けても、従来の光源と同じブロックの平均色を使う
-        for _, _, index, state in LIGHT_MODEL_STATES:
+        for _, _, index, states in LIGHT_MODEL_STATES:
             if bid == LIGHT_ID_BASE + index:
-                name = state.split(":")[0]
-                if name in colors and name not in known:
-                    known.append(name)
+                for state in states:
+                    name = state.split(":")[0]
+                    if name in colors and name not in known:
+                        known.append(name)
         if known:
             by_id[bid] = mean_srgb([colors[n] for n in known])
             top = mean_srgb([tops.get(n, colors[n]) for n in known])
@@ -512,7 +513,7 @@ def light_block_entries() -> list[Entry]:
             out.append((LIGHT_ID_BASE + light.index, light.title, list(light.blocks)))
         for k, (title, names) in enumerate(light.variants):
             out.append((LIGHT_ID_BASE + light.index + k, title, list(names)))
-    out.extend((bid, state.replace(":", " "), [state]) for bid, _, _, state in LIGHT_MODEL_STATES)
+    out.extend((bid, states[0].replace(":", " "), list(states)) for bid, _, _, states in LIGHT_MODEL_STATES)
     return out
 
 
@@ -694,7 +695,8 @@ def render_color_kinds(colored: list[tuple[int, str, list[str]]]) -> list[str]:
     return lines
 
 
-def render_block_ids(colored: list[tuple[int, str, list[str]]]) -> str:
+def render_block_ids(colored: list[tuple[int, str, list[str]]], masks: dict[str, dict]) -> str:
+    extra_models = [(bid, name, index) for bid, name, index, _ in LIGHT_MODEL_STATES if bid > LIGHT_FACING_LAST]
     lines = [
         "/*",
         " * ブロック ID (block.properties と同じ表から生成する)",
@@ -711,8 +713,8 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]]) -> str:
         " *   400-432  : 染めたブロックエンティティ (ベッド・シュルカーボックス。blockEntityId でだけ来る)",
         " *   440-499  : 反射する部分形状 (材質と形状の対応は reflector_ids.glsl)",
         f" *   {LIGHT_ID_BASE + 1}-{LIGHT_ID_BASE + LIGHT_ENTITY_LAST}: 光源 (光源インデックス = id - {LIGHT_ID_BASE}, lib/ids/light_ids.glsl)",
-        f" *   {LIGHT_ID_BASE + LIGHT_FACING_STRIDE + 1}-{LIGHT_FACING_LAST}: 向きのある光源の東・南・西 (id - {LIGHT_ID_BASE} = 256 x 向き + 光源インデックス)",
-        f" *   {LIGHT_MODEL_STATES[0][0]}-{LIGHT_MODEL_STATES[-1][0]}: 反射用の光源の形と向き (照明は元の光源番号)",
+        f" *   {LIGHT_ID_BASE + LIGHT_FACING_STRIDE + 1}-{LIGHT_FACING_LAST}: 光源の東・南・西と吊りランタン (id - {LIGHT_ID_BASE} の下位 8 bit が光源インデックス)",
+        f" *   {extra_models[0][0]}-{extra_models[-1][0]}: 光源の形と向き (色と強さは元の光源番号)",
         f" *   {COLOR_BAND_FIRST}-{COLOR_BAND_LAST}: 色の付いた固体 (完全遮蔽。上の帯に無いブロックを平均の色ごとにまとめたもの。色は lib/ids/block_albedo.glsl)",
         f" * ボクセルには下位 12bit しか入らないので {COLOR_BAND_LAST} を超える ID は作らない",
         " */",
@@ -726,10 +728,15 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]]) -> str:
         else:
             _, width, name, value, comment, _in_table = row
             lines.append(trailing(f"const int {name} = {value};", width, comment))
+    light = next(light for light in LIGHTS if light.name == "LIGHT_LANTERN")
+    u0, v0, u1, v1 = (round(255 * v) for v in masks[str(light.index)]["side"]["rect"])
     lines += ["", *(f"const int BLOCK_LIGHT_MODEL_{name} = {bid};" for bid, name, _, _ in LIGHT_MODEL_STATES),
+              f"const int BLOCK_LIGHT_MODEL_LAST = {extra_models[-1][0]};",
+              "// バニラの側面マスクの窓の大きさ。光源の評価ごとに SSBO を引かずに済むように固定する",
+              f"const vec2 LANTERN_WINDOW_UV_SIZE = vec2({u1 - u0}.0, {v1 - v0}.0) / 255.0;",
               "", "int blockLightModelBaseId(int id) {"]
-    for index in dict.fromkeys(index for _, _, index, _ in LIGHT_MODEL_STATES):
-        names = [name for _, name, i, _ in LIGHT_MODEL_STATES if i == index]
+    for index in dict.fromkeys(index for _, _, index in extra_models):
+        names = [name for _, name, i in extra_models if i == index]
         test = f"id == BLOCK_LIGHT_MODEL_{names[0]}" if len(names) == 1 else (
             f"id >= BLOCK_LIGHT_MODEL_{names[0]} && id <= BLOCK_LIGHT_MODEL_{names[-1]}")
         lines.append(f"    if ({test}) return {LIGHT_ID_BASE + index};")
@@ -1122,6 +1129,7 @@ def generated(shaders: Path = SHADERS) -> dict[Path, str]:
     data = json.loads(BLOCK_COLORS.read_text(encoding="utf-8"))
     colors: dict[str, list[int]] = data["colors"]
     tops: dict[str, list[int]] = data.get("top", {})
+    masks = json.loads(LIGHT_MASKS.read_text(encoding="utf-8"))["lights"]
     colored, palette, palette_top = color_blocks(colors, tops)
     ids = shaders / "lib" / "ids"
     item_gates, item_metal = item_metal_tables()
@@ -1130,13 +1138,12 @@ def generated(shaders: Path = SHADERS) -> dict[Path, str]:
         shaders / "item.properties": render("item", light_item_entries(), item_gates, item_metal),
         shaders / "entity.properties": render_entity_properties(),
         ids / "block_albedo.glsl": render_albedo_glsl(colors, tops, palette, palette_top),
-        ids / "block_ids.glsl": render_block_ids(colored),
+        ids / "block_ids.glsl": render_block_ids(colored, masks),
         ids / "light_ids.glsl": render_light_ids(),
         ids / "reflector_ids.glsl": render_reflector_ids(),
         ids / "entity_ids.glsl": render_entity_ids(),
         shaders / "lib" / "light" / "light_table_data.glsl": render_light_table_data(),
-        shaders / "lib" / "light" / "light_mask_data.glsl": render_light_mask_data(
-            json.loads(LIGHT_MASKS.read_text(encoding="utf-8"))["lights"]),
+        shaders / "lib" / "light" / "light_mask_data.glsl": render_light_mask_data(masks),
         shaders / "lib" / "light" / "reflector_map_data.glsl": render_reflector_map_data(
             json.loads(REFLECTOR_MAPS.read_text(encoding="utf-8"))["maps"]),
     }

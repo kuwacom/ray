@@ -347,8 +347,8 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
             float nearest;
             solid = shapeIntersect(block, origin - vec3(cell), stepDir * delta, enter, leave, false, nearest, hitNormal);
             if (solid) leave = nearest;
-        } else if (block > BLOCK_LIGHT_BASE && block <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) {
-            int light = blockLightModelBaseId(block) - BLOCK_LIGHT_BASE;
+        } else if (block > BLOCK_LIGHT_BASE && block <= BLOCK_LIGHT_MODEL_LAST) {
+            int light = getBlockLightIndex(block);
             float t;
             vec3 normal;
             vec3 local = origin - vec3(cell);
