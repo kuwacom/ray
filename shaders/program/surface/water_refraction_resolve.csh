@@ -303,11 +303,13 @@ void main() {
 #if defined RAY_GLASS_REFRACTION_TRACE && DEBUG_VIEW == 16
     bool averageFace = false;
 #endif
+#if defined RAY_GLASS_REFRACTION_TRACE
+    uint lightPart = shadeGlass ? uint(glassHitFlags >> GLASS_TRACE_LIGHT_PART_SHIFT) : REFLECT_LIGHT_NONE;
+#endif
     if (status == WATER_VOXEL_HIT || selfT >= 0.0) {
 #if defined RAY_GLASS_REFRACTION_TRACE
         bool throughWater = !shadeGlass || (glassHitFlags & GLASS_TRACE_HIT_IN_WATER) != 0;
-        uint lightPart = shadeGlass ? uint(glassHitFlags >> GLASS_TRACE_LIGHT_PART_SHIFT) : REFLECT_LIGHT_NONE;
-        behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess, throughWater, lightPart
+        behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess, throughWater, lightPart != REFLECT_LIGHT_NONE
     #if DEBUG_VIEW == 16
             , averageFace
     #endif
@@ -318,6 +320,13 @@ void main() {
     }
 #if defined RAY_GLASS_REFRACTION_TRACE
     if (shadeGlass) {
+        if (lightPart != REFLECT_LIGHT_NONE) {
+            // 発光の枝を、屈折先を共通に照らすループと水の発光処理から分ける
+            int light = getBlockLightIndex(voxelHit.block);
+            vec3 local = playerToVoxel(voxelHit.player) - vec3(voxelHit.cell) - 0.5;
+            vec3 albedo = readVoxelAlbedo(readVoxelBlock(voxelHit.cell), voxelHit.block, voxelHit.normal);
+            behind += emissiveShapeRadiance(voxelHit.block, light, getLightDef(light), lightPart, local, voxelHit.normal, albedo);
+        }
         int code = int(glassSeed.a);
     #if DEBUG_VIEW == 16
         if (averageFace) code |= GLASS_TRACE_AVERAGE_FACE;

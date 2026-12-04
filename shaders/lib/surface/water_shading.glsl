@@ -25,7 +25,6 @@
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/block_data.glsl"
-//@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
@@ -232,7 +231,7 @@ vec3 waterRefractEmission(int block, vec3 normal, int light, uint flags, vec3 al
 // 地形と水に入った自分は同じ照明を使い、重い影・網目の本文を別々に展開しない
 #if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
 vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
-                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess, bool throughWater, uint lightPart
+                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess, bool throughWater, bool lightModel
     #if DEBUG_VIEW == 16
                           , out bool averageFace
     #endif
@@ -259,12 +258,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         textured = readWaterVoxelFace(hit.cell, playerToVoxel(hit.player), hit.normal, footprint, hit.block, hitAlbedo, hitSky);
     }
     vec3 shadeNormal = !self && isSeagrassOrKelp(hit.block) ? vec3(0.0, 1.0, 0.0) : hit.normal;
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
-    bool lightModel = lightPart != REFLECT_LIGHT_NONE;
-    int light = !self && (lightModel || (hit.block > BLOCK_LIGHT_BASE && hit.block <= BLOCK_LIGHT_LAST)) ? getBlockLightIndex(hit.block) : LIGHT_NONE;
-#else
     int light = !self && hit.block > BLOCK_LIGHT_BASE && hit.block <= BLOCK_LIGHT_LAST ? getBlockLightIndex(hit.block) : LIGHT_NONE;
-#endif
     bool indexedLight = light != LIGHT_NONE;
 
     /*
@@ -281,7 +275,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     ivec2 qt;
     // 未登録のブロックはすべて BLOCK_SOLID なので、ID だけでは同じ模様か分からない
 #if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
-    bool found = !self && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, throughWater, q, qt);
+    bool found = !self && !lightModel && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, throughWater, q, qt);
 #else
     bool found = !self && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, true, q, qt);
 #endif
@@ -359,20 +353,18 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             voxelColor *= tone;
         }
     }
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+    if (!lightModel && (indexedLight || hit.block == BLOCK_SOLID)) {
+#else
     if (indexedLight || hit.block == BLOCK_SOLID) {
+#endif
         // 光源の表とフラグを重い二次照明のループに持ち込まない
         uint voxel = fetchVoxelBlockData(hit.cell);
         LightDef def = getLightDef(light);
         bool emits = indexedLight ? resolveLightLevel(def, float(unpackVoxelEmission(voxel))) > 0.0 : isGenericLightVoxel(voxel);
         if (emits) {
             uint flags = indexedLight ? def.info.x : LIGHT_FLAG_OCCLUDES;
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
-            vec3 glow = lightModel ? emissiveShapeRadiance(hit.block, light, def, lightPart,
-                playerToVoxel(hit.player) - vec3(hit.cell) - 0.5, hit.normal, hitAlbedo)
-                : waterRefractEmission(hit.block, hit.normal, light, flags, hitAlbedo, textured);
-#else
             vec3 glow = waterRefractEmission(hit.block, hit.normal, light, flags, hitAlbedo, textured);
-#endif
             voxelColor += glow;
             excess += visibleEmissionExcess(glow) * (1.0 - hit.screenWeight);
         }

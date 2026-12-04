@@ -66,6 +66,11 @@ bool glassTraceWaterSurface(ivec2 texel, float depth, float terrainDepth) {
         && decodeId8(unpack2x8(texelFetch(colortex5, texel, 0).a).x) == MAT_WATER;
 }
 
+float glassTraceWaterCos(float incidentCos) {
+    // 空気から水へ入るので全反射はなく、スネルの法則から透過側の余弦だけを求められる
+    return sqrt(1.0 - (1.0 - sqr(incidentCos)) / sqr(WATER_IOR));
+}
+
 // 奇数サイズでは、最後の行・列に 3 区画すべての枠を持てないタイルがある
 bool glassTraceTile(ivec2 tile, ivec2 screen, out ivec2 atlas) {
     atlas = (screen + 1) / 2;
@@ -158,7 +163,7 @@ int readGlassTrace(ivec2 texel, float depth, vec3 player, vec3 face, vec4 surfac
         // 遠い水だけ入射側の余弦を持ち、水面の反射を水中の吸収とは別に合成する
         result.waterReflection = hdrFromStore(payload.rgb);
         result.waterFresnel = fresnelDielectric(result.waterMu, WATER_IOR);
-        result.waterMu = sqrt(1.0 - (1.0 - sqr(result.waterMu)) / sqr(WATER_IOR));
+        result.waterMu = glassTraceWaterCos(result.waterMu);
     }
     if (farWater) {
         // 水の方式 D が解決した水底色・水の距離を、画面に確認できた水面に限って使う
@@ -341,8 +346,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
             float nearest;
             solid = shapeIntersect(block, origin - vec3(cell), stepDir * delta, enter, leave, false, nearest, hitNormal);
             if (solid) leave = nearest;
-        }
-        if (!solid && block > BLOCK_LIGHT_BASE && block <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) {
+        } else if (block > BLOCK_LIGHT_BASE && block <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) {
             int light = blockLightModelBaseId(block) - BLOCK_LIGHT_BASE;
             float t;
             vec3 normal;
@@ -615,8 +619,7 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
             bool water;
             bool visible = glassTraceFarScreen(ray.player, ray.direction, pixel, sky, water);
             water = visible && water;
-            float waterMu = ray.direction.y < 0.0 ? -refract(ray.direction, vec3(0.0, 1.0, 0.0), 1.0 / WATER_IOR).y : 0.0;
-            float ocean = water ? 0.0 : glassTraceOcean(ray.player, ray.direction, visible && !sky, pixel, waterMu);
+            float ocean = water ? 0.0 : glassTraceOcean(ray.player, ray.direction, visible && !sky, pixel, glassTraceWaterCos(-ray.direction.y));
             if (water || ocean > 0.0) {
                 hitFlags |= water ? GLASS_TRACE_FAR_WATER : GLASS_TRACE_OCEAN;
                 ray.waterMu = -ray.direction.y;
