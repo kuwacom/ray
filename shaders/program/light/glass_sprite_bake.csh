@@ -41,6 +41,25 @@ const ivec3 workGroups = ivec3(21, 1, 1);
 uniform sampler2D waterTerrainAtlas;
 shared float spriteHeights[GLASS_SPRITE_AREA];
 shared vec2 spriteStats[GLASS_SPRITE_AREA];
+
+#ifndef GLASS_REAL_HIGHLIGHTS
+float glassHeightWithoutHighlights(int sprite, ivec2 t, vec4 rgba, vec2 center, vec2 halfUv, float lod) {
+    // 透明と色付きのバニラの内側は同じ 5 マスだけアルファが高い。別の凹凸や霜まで均さない
+    bool highlight = (t.x + t.y == 6 && t.x >= 2 && t.x <= 4)
+        || (t.x + t.y == 25 && (t.x == 12 || t.x == 13));
+    if (sprite < GLASS_CAUSTIC_SPRITE_TYPES && highlight) {
+        const float alphaTolerance = 1.0 / 255.0;
+        bool clearGlass = sprite == 0;
+        float highlightAlpha = clearGlass ? 1.0 : 155.0 / 255.0;
+        float baseAlpha = clearGlass ? 0.0 : 102.0 / 255.0;
+        if (abs(rgba.a - highlightAlpha) < alphaTolerance) {
+            vec4 base = sampleGlassSprite(waterTerrainAtlas, t + ivec2(1, 0), center, halfUv, lod);
+            if (abs(base.a - baseAlpha) < alphaTolerance) return glassSpriteHeight(base);
+        }
+    }
+    return glassSpriteHeight(rgba);
+}
+#endif
 #endif
 
 void main() {
@@ -53,7 +72,11 @@ void main() {
     float lod = log2(max(maxOf(2.0 * halfUv * vec2(textureSize(waterTerrainAtlas, 0))) / float(GLASS_SPRITE_SIDE), 1.0));
     int lane = int(gl_LocalInvocationIndex);
     ivec2 t = ivec2(gl_LocalInvocationID.xy);
+#ifdef GLASS_REAL_HIGHLIGHTS
     float height = glassSpriteHeight(sampleGlassSprite(waterTerrainAtlas, t, center, halfUv, lod));
+#else
+    float height = glassHeightWithoutHighlights(sprite, t, sampleGlassSprite(waterTerrainAtlas, t, center, halfUv, lod), center, halfUv, lod);
+#endif
     spriteHeights[lane] = height;
     barrier();
 

@@ -27,6 +27,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define SHADOW_COLORED_SATURATION 1.5 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0] 色付きガラスなど水以外の半透明を通る太陽・月の光 (色付きの影と光芒) の色の濃さ (輝度を保つ) 0=色なし
 #define GLASS_MATERIAL 2 // [0 1 2] ガラスの質感 0=テクスチャのまま 1=つるつる 2=リアル
 #define GLASS_DETAIL_QUALITY 0 // [0 1] リアルのガラスの描画品質 0=軽量 1=詳細
+//#define GLASS_REAL_HIGHLIGHTS // リアルのガラスにバニラの内側の白い筋を残す
 #define GLASS_REFRACTION 0 // [0 1 2] ガラスの屈折 0=簡易 1=厚みを考慮 2=厚みと側面を詳細に
 //#define GLASS_REFRACTION_TRACE // ガラスの光路をボクセルで辿る
 #define GLASS_SMOOTH_FRAME false // [false true 2 3] 透明ガラスの枠。false=標準 true=つるつるでも標準の枠 2=手前の輪郭 3=奥まで
