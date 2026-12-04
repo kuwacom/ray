@@ -60,11 +60,10 @@ vec2 glassSurfaceTilt(ivec3 worldCell, int face, vec2 uv, int sprite, const int 
     return vec2(0.0);
 }
 
-vec2 glassPaneSpriteUv(vec2 uv, bool flip) {
-    // バニラの腕はスプライトの左右を中央の柱の両側に割り振る
-    float u = flip ? 1.0 - uv.x : uv.x;
-    uv.x = u < 0.5 ? u + 9.0 / 16.0 : u - 9.0 / 16.0;
-    return uv;
+bool glassPaneSpriteFlipped(vec3 U) {
+    // バニラの腕と柱は同じ絵を共有し、横の UV は +X または -Z に増える
+    // 柱を腕として座標をずらすと、範囲外からスプライトの白い外枠を読んでしまう
+    return U.x - U.z < 0.0;
 }
 
 #if GLASS_MATERIAL == 2
@@ -165,8 +164,8 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
 #endif
 #if GLASS_MATERIAL == 2
     int sprite = glassSpriteIndex(id);
-    bool flip = pane && U.x + U.z < 0.0;
-    vec2 spriteUv = pane ? glassPaneSpriteUv(uv, flip) : uv;
+    bool flip = pane && glassPaneSpriteFlipped(U);
+    vec2 spriteUv = vec2(pane ? 0.5 + (N.x == 0.0 ? rel.x : -rel.z) : uv.x, uv.y);
     float edge = minOf(min(uv, 1.0 - uv));
     // 枠帯の内側は同じ素材が続いても霜の判定にボクセルの読みが要らない。透明の外周枠は既存の面判定で付ける
     uint word = edge >= GLASS_SEAM_BAND ? glassSpriteWord(sprite, glassSpriteTexel(spriteUv)) : 0u;
@@ -185,8 +184,8 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
 
 vec2 glassPhotonTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, float seam, const int mode) {
 #if GLASS_MATERIAL == 2
-    bool flip = pane && U.x + U.z < 0.0;
-    vec2 spriteUv = pane ? glassPaneSpriteUv(uv, flip) : uv;
+    bool flip = pane && glassPaneSpriteFlipped(U);
+    vec2 spriteUv = vec2(flip ? 1.0 - uv.x : uv.x, uv.y);
     float trim = glassTextureFade(minOf(min(uv, 1.0 - uv)));
     vec2 slope = trim > 0.0 ? glassSurfaceTilt(worldCell, face, spriteUv, sprite, 1) * trim : vec2(0.0);
     if (flip) slope.x = -slope.x;
@@ -197,8 +196,9 @@ vec2 glassPhotonTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, 
 #if GLASS_MATERIAL == 1
         return vec2(0.0);
 #else
-        bool flip = U.x + U.z < 0.0;
-        vec2 tilt = glassSurfaceTilt(worldCell, face, glassPaneSpriteUv(uv, flip), sprite, mode);
+        bool flip = glassPaneSpriteFlipped(U);
+        vec2 spriteUv = vec2(flip ? 1.0 - uv.x : uv.x, uv.y);
+        vec2 tilt = glassSurfaceTilt(worldCell, face, spriteUv, sprite, mode);
         if (flip) tilt.x = -tilt.x;
         return tilt;
 #endif
