@@ -73,7 +73,7 @@ struct GlassPaneRaySpan {
     float nearT;
     float farT;
     int exitAxis;
-#if (defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE) || (RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE)
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
     int entryAxis;
 #endif
 };
@@ -83,7 +83,7 @@ GlassPaneRaySpan glassPaneRaySpan(vec3 ro, vec3 rdInv, vec2 x, vec2 z) {
     vec3 b = (vec3(x.y, 1.0, z.y) - ro) * rdInv;
     vec3 farT = max(a, b);
     int axis = farT.x <= min(farT.y, farT.z) ? 0 : (farT.y <= farT.z ? 1 : 2);
-#if (defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE) || (RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE)
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
     vec3 nearT = min(a, b);
     int entryAxis = nearT.x >= max(nearT.y, nearT.z) ? 0 : (nearT.y >= nearT.z ? 1 : 2);
     return GlassPaneRaySpan(maxOf(nearT), farT[axis], axis, entryAxis);
@@ -92,16 +92,14 @@ GlassPaneRaySpan glassPaneRaySpan(vec3 ro, vec3 rdInv, vec2 x, vec2 z) {
 #endif
 }
 
-#if GLASS_MATERIAL > 0 || (RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE)
+#if GLASS_MATERIAL > 0
 void glassPaneRaySpans(ivec3 cell, vec3 ro, vec3 rdInv, out GlassPaneRaySpan alongX, out GlassPaneRaySpan alongZ) {
     uint links = glassPaneLinks(cell);
     vec3 local = ro - vec3(cell);
     alongX = glassPaneRaySpan(local, rdInv, glassPaneBounds(links, 0), GLASS_PANE_CENTER);
     alongZ = glassPaneRaySpan(local, rdInv, GLASS_PANE_CENTER, glassPaneBounds(links, 2));
 }
-#endif
 
-#if GLASS_MATERIAL > 0
 float glassPaneRayLength(ivec3 cell, vec3 ro, vec3 rdInv, float t0, float t1) {
     GlassPaneRaySpan a, b;
     glassPaneRaySpans(cell, ro, rdInv, a, b);

@@ -71,24 +71,36 @@ bool traceTranslucentSpan(float enter, vec3 planes, float limit, vec3 normal, in
 #endif
 
 #if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
-bool traceWaterPaneSpan(ivec3 cell, vec3 ro, vec3 rdInv, float enter, float leave, int id, out TranslucentSpan span) {
-    GlassPaneRaySpan x, z;
-    glassPaneRaySpans(cell, ro, rdInv, x, z);
-    float beginX = max(enter, x.nearT);
-    float beginZ = max(enter, z.nearT);
-    float endX = min(leave, x.farT);
-    float endZ = min(leave, z.farT);
-    bool hitX = beginX < endX;
-    bool hitZ = beginZ < endZ;
+vec2 waterPaneArmSpan(ivec3 cell, ivec3 forward, vec2 strip, vec2 pillar) {
+    // レイが腕の幅に入り、柱の外に出る側でだけ隣のセルを読めばよい
+    if (strip.x >= strip.y) return strip;
+    if (strip.x < pillar.x && !glassPaneConnects(cell - forward)) strip.x = pillar.x;
+    if (strip.y > pillar.y && !glassPaneConnects(cell + forward)) strip.y = pillar.y;
+    return strip;
+}
+
+bool traceWaterPaneSpan(ivec3 cell, vec3 ro, vec3 rdInv, float enter, float leave, vec3 entryNormal, int id, out TranslucentSpan span) {
+    // セルの外枠は DDA で切ってあるので、柱の幅を XZ の二つの帯として調べる
+    vec2 local = ro.xz - vec2(cell.xz);
+    vec2 a = (GLASS_PANE_CENTER.x - local) * rdInv.xz;
+    vec2 b = (GLASS_PANE_CENTER.y - local) * rdInv.xz;
+    vec2 entry = min(a, b);
+    vec2 exit = max(a, b);
+    vec2 begin = max(entry, vec2(enter));
+    vec2 end = min(exit, vec2(leave));
+    vec2 x = waterPaneArmSpan(cell, ivec3(int(sign(rdInv.x)), 0, 0), vec2(begin.y, end.y), vec2(entry.x, exit.x));
+    vec2 z = waterPaneArmSpan(cell, ivec3(0, 0, int(sign(rdInv.z))), vec2(begin.x, end.x), vec2(entry.y, exit.y));
+    bool hitX = x.x < x.y;
+    bool hitZ = z.x < z.y;
     if (!hitX && !hitZ) return false;
-    bool firstX = hitX && (!hitZ || x.nearT <= z.nearT);
-    float start = firstX ? beginX : beginZ;
-    float end = firstX ? endX : endZ;
+    bool firstX = hitX && (!hitZ || x.x <= z.x);
+    vec2 segment = firstX ? x : z;
     // 柱で腕が重なる間は連続したガラス。離れた腕は別の層なので最初の層だけを記録する
-    if (hitX && hitZ && max(beginX, beginZ) <= min(endX, endZ)) end = max(endX, endZ);
-    int axis = firstX ? x.entryAxis : z.entryAxis;
-    vec3 normal = vec3(equal(ivec3(0, 1, 2), ivec3(axis))) * -sign(rdInv);
-    span = TranslucentSpan(start, end, normal, id);
+    if (hitX && hitZ && max(x.x, z.x) <= min(x.y, z.y)) segment.y = max(x.y, z.y);
+    bool normalX = firstX ? x.x > begin.y : z.x == begin.x;
+    vec3 normal = normalX ? vec3(-sign(rdInv.x), 0.0, 0.0) : vec3(0.0, 0.0, -sign(rdInv.z));
+    if (segment.x == enter && any(notEqual(entryNormal, vec3(0.0)))) normal = entryNormal;
+    span = TranslucentSpan(segment.x, segment.y, normal, id);
     return true;
 }
 #endif
@@ -664,7 +676,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
             if (!initial && isGlassOrIceCube(id)) {
                 if (!traceTranslucentSpan(tEnter, tMax, maxDist, -vec3(stepDir) * axis, id, glassSpan)) glassSpan.id = BLOCK_AIR;
             } else if (isGlassPaneBlock(id)) {
-                if (!traceWaterPaneSpan(cell, originVoxel, rdInv, tEnter, min(minOf(tMax), maxDist), id, glassSpan)) glassSpan.id = BLOCK_AIR;
+                if (!traceWaterPaneSpan(cell, originVoxel, rdInv, tEnter, min(minOf(tMax), maxDist), -vec3(stepDir) * axis, id, glassSpan)) glassSpan.id = BLOCK_AIR;
             }
         }
 #else
