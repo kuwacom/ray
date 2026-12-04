@@ -46,13 +46,23 @@ float causticIncidentVisibility(vec3 entryPoint) {
 // 隣のセルで補間するときにだけビンをまたぐので、面に沿った端のセルでは隣のビンにも印を付ける
 void markTransmissionCausticTile(ivec3 cell, int axis) {
     ivec3 pad = ivec3(notEqual(ivec3(0, 1, 2), ivec3(axis)));
+#ifdef GLASS_CAUSTIC_LOCAL_NEAR
+    ivec3 first = max(glassCausticNearBin(cell - pad), ivec3(0));
+    ivec3 last = min(glassCausticNearBin(cell + pad), ivec3(GLASS_CAUSTIC_NEAR_SIDE - 1));
+#else
     ivec3 first = max(cell - pad, ivec3(0)) / REFLECTOR_NEAR_BIN;
     ivec3 last = min((cell + pad) / REFLECTOR_NEAR_BIN, REFLECTOR_NEAR_GRID - 1);
+#endif
     for (int z = first.z; z <= last.z; z++) {
         for (int y = first.y; y <= last.y; y++) {
             for (int x = first.x; x <= last.x; x++) {
+#ifdef GLASS_CAUSTIC_LOCAL_NEAR
+                uvec2 address = glassCausticNearAddress(ivec3(x, y, z));
+                atomicOr(lightBins.reflectorNearBits[address.x], address.y);
+#else
                 int word = GLASS_CAUSTIC_NEAR_SET * REFLECTOR_NEAR_SET + reflectorNearWord(ivec3(x, y, z));
                 atomicOr(lightBins.reflectorNearBits[word], 1u << uint(x & 31));
+#endif
             }
         }
     }

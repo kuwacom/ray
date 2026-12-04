@@ -17,6 +17,19 @@ const uint GLASS_CAUSTIC_FINE_BIT = 1u << 30u;
 const uint GLASS_CAUSTIC_COARSE_BIT = 1u << 31u;
 const uint GLASS_CAUSTIC_KEY_MASK = GLASS_CAUSTIC_FINE_BIT - 1u;
 
+#if defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE == 0 && !defined CAUSTIC_TRANSMISSION_LAMPS
+#define GLASS_CAUSTIC_LOCAL_NEAR
+// 天体の既定経路は光源セルまでとそこからの光路が各16ブロック以内なので、2³セルの印を既存の枠に収められる
+const int GLASS_CAUSTIC_NEAR_SIDE = 40;
+
+ivec3 glassCausticNearBin(ivec3 cell) { return (cell - VOXEL_HALF + GLASS_CAUSTIC_NEAR_SIDE) >> 1; }
+
+uvec2 glassCausticNearAddress(ivec3 bin) {
+    uint index = uint(bin.x + GLASS_CAUSTIC_NEAR_SIDE * (bin.y + GLASS_CAUSTIC_NEAR_SIDE * bin.z));
+    return uvec2(uint(GLASS_CAUSTIC_NEAR_SET * REFLECTOR_NEAR_SET) + (index >> 5u), 1u << (index & 31u));
+}
+#endif
+
 #ifdef GLASS_CAUSTIC
 const int GLASS_CAUSTIC_PLANES = 8;
 
@@ -91,10 +104,17 @@ vec3 glassCausticLevel(uint tiles[4], ivec2 o0, int offset, vec2 uv, int size, u
 
 vec3 glassCausticAt(vec3 xs, vec3 n, out vec3 lampDelta) {
     lampDelta = vec3(0.0);
+    ivec3 cell = reflectorCausticCell(xs, n);
+#ifdef GLASS_CAUSTIC_LOCAL_NEAR
+    ivec3 bin = glassCausticNearBin(cell);
+    if (any(greaterThanEqual(uvec3(bin), uvec3(GLASS_CAUSTIC_NEAR_SIDE)))) return vec3(0.0);
+    uvec2 address = glassCausticNearAddress(bin);
+    if ((lightBins.reflectorNearBits[address.x] & address.y) == 0u) return vec3(0.0);
+#else
+    if (!reflectorNearBit(cell, GLASS_CAUSTIC_NEAR_SET)) return vec3(0.0);
+#endif
     // 枠が溢れたら差全体を読まない。曲げた光だけ失って黒い穴が開くのを避ける
     if (lightBins.causticList[GLASS_CAUSTIC_OVERFLOW] != 0u) return vec3(0.0);
-    ivec3 cell = reflectorCausticCell(xs, n);
-    if (!reflectorNearBit(cell, GLASS_CAUSTIC_NEAR_SET)) return vec3(0.0);
     int axis = reflectorCausticAxis(n);
     if (axis < 0 || !isInVoxelVolume(cell)) return vec3(0.0);
     int plane = 0;
