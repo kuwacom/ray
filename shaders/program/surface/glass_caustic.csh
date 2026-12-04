@@ -146,6 +146,10 @@ const float GLASS_CAUSTIC_RAY_INSET = 0.001;
 const float GLASS_CAUSTIC_CELESTIAL_DIAMETER = radians(0.53);
 #endif
 const uint GLASS_PHOTON_GROUP_SIDE = gl_WorkGroupSize.x;
+#if GLASS_CAUSTIC_MODE == 0
+// 広く連続する氷の水底では、同じ面模様の細かい積み込みを全セルで繰り返さない
+const uint ICE_CAUSTIC_PHOTON_SIDE_BITS = 2u;
+#endif
 shared uint glassSourceCode;
 shared int glassSourceCutoff;
 #ifdef GLASS_CAUSTIC_LAMPS
@@ -310,12 +314,19 @@ vec3 glassBentDirection(vec3 d, bool pane, GlassPhotonFace entry, vec2 uv, Glass
 
 void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weight, LightSample sun, int s) {
     bool directional = s == 0;
+#if GLASS_CAUSTIC_MODE == 0
+    uint sideBits = id == BLOCK_ICE ? ICE_CAUSTIC_PHOTON_SIDE_BITS : uint(findMSB(GLASS_PHOTON_GROUP_SIDE));
+    uint side = 1u << sideBits;
+    uint lane = gl_LocalInvocationIndex;
+    if (lane >= side * side) return;
+#else
     uint side = GLASS_PHOTON_GROUP_SIDE * sunGroups;
 #ifdef GLASS_CAUSTIC_LAMPS
     if (!directional) side /= CAUSTIC_POINT_GRID_DIVISOR;
 #endif
     uint groups = max(side / GLASS_PHOTON_GROUP_SIDE, 1u);
     if (gl_WorkGroupID.x >= groups * groups || any(greaterThanEqual(gl_LocalInvocationID.xy, uvec2(side)))) return;
+#endif
     vec3 center = vec3(cell) + 0.5;
     vec3 L = sun.direction;
     // 入射の影は影マップが持つが、出射もエンティティで遮らないと影の中に模様を積んでしまう
@@ -378,7 +389,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     if (N.y < 0.0) V = -V;
     float du = 1.0 / float(side);
 #if GLASS_CAUSTIC_MODE == 0
-    vec2 uv = (vec2(gl_LocalInvocationID.xy) + 0.5) * du;
+    vec2 uv = (vec2(lane & (side - 1u), lane >> sideBits) + 0.5) * du;
 #else
     vec2 uv = causticPhotonUv(groups, du);
 #endif
@@ -573,12 +584,8 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
 void main() {
     uint index = gl_WorkGroupID.z;
     if (index >= lightBins.causticList[GLASS_CAUSTIC_COUNT]) return;
-#if defined GLASS_CAUSTIC_LOCAL_SUN || defined GLASS_CAUSTIC_LAMPS
+#ifdef GLASS_CAUSTIC_LAMPS
     const uint lanes = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
-#endif
-#ifdef GLASS_CAUSTIC_LOCAL_SUN
-    glassCausticClearSplats(lanes);
-#elif defined GLASS_CAUSTIC_LAMPS
     if (gl_WorkGroupID.x < GLASS_LAMP_MAX_GROUPS) glassCausticClearSplats(lanes);
 #endif
     if (gl_LocalInvocationIndex == 0u) selectGlassSource(index);
@@ -613,9 +620,6 @@ void main() {
     if (glassLampCount > 0) glassCausticFlushSplats(lanes);
 #else
     emitGlassPhoton(cell, id, sprite, groups, weight, sun, 0);
-#ifdef GLASS_CAUSTIC_LOCAL_SUN
-    glassCausticFlushSplats(lanes);
-#endif
 #endif
 }
 #else

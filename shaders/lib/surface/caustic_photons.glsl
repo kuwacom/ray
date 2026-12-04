@@ -85,40 +85,37 @@ void glassCausticAddRgb(int index, uvec3 delta) {
     if (delta.b != 0u) atomicAdd(lightBinsTiles.causticTiles[index + 2], delta.b);
 }
 
-#if defined GLASS_CAUSTIC_LAMP_WRITER && defined GLASS_CAUSTIC_SUN && GLASS_CAUSTIC_MODE == 0
-#define GLASS_CAUSTIC_LOCAL_SUN
-#endif
-#if defined CAUSTIC_TRANSMISSION_LAMPS || defined GLASS_CAUSTIC_LOCAL_SUN
-const uint GLASS_CAUSTIC_SPLAT_SLOTS = 512u;
-const uint GLASS_CAUSTIC_SPLAT_PROBES = 4u;
-shared uvec4 glassCausticSplats[GLASS_CAUSTIC_SPLAT_SLOTS];
+#ifdef CAUSTIC_TRANSMISSION_LAMPS
+const uint GLASS_LAMP_SPLAT_SLOTS = 512u;
+const uint GLASS_LAMP_SPLAT_PROBES = 4u;
+shared uvec4 glassLampSplat[GLASS_LAMP_SPLAT_SLOTS];
 
 void glassCausticClearSplats(uint lanes) {
-    for (uint i = gl_LocalInvocationIndex; i < GLASS_CAUSTIC_SPLAT_SLOTS; i += lanes) {
-        glassCausticSplats[i] = uvec4(0u);
+    for (uint i = gl_LocalInvocationIndex; i < GLASS_LAMP_SPLAT_SLOTS; i += lanes) {
+        glassLampSplat[i] = uvec4(0u);
     }
 }
 
 void glassCausticFlushSplats(uint lanes) {
     barrier();
-    for (uint i = gl_LocalInvocationIndex; i < GLASS_CAUSTIC_SPLAT_SLOTS; i += lanes) {
-        uvec4 splat = glassCausticSplats[i];
+    for (uint i = gl_LocalInvocationIndex; i < GLASS_LAMP_SPLAT_SLOTS; i += lanes) {
+        uvec4 splat = glassLampSplat[i];
         if (splat.x != 0u) glassCausticAddRgb(int(splat.x - 1u), splat.yzw);
     }
 }
 
-void glassCausticAddSplat(int index, uvec3 delta) {
+void glassCausticAddLamp(int index, uvec3 delta) {
     // 同じ画素に重なった符号付きの光束をまとめ、相殺分を SSBO の atomic に送らない
     if (delta == uvec3(0u)) return;
     uint key = uint(index) + 1u;
     uint hash = (key * 2654435761u) >> 23u;
-    for (uint j = 0u; j < GLASS_CAUSTIC_SPLAT_PROBES; j++) {
-        uint i = (hash + j) & (GLASS_CAUSTIC_SPLAT_SLOTS - 1u);
-        uint prev = atomicCompSwap(glassCausticSplats[i].x, 0u, key);
+    for (uint j = 0u; j < GLASS_LAMP_SPLAT_PROBES; j++) {
+        uint i = (hash + j) & (GLASS_LAMP_SPLAT_SLOTS - 1u);
+        uint prev = atomicCompSwap(glassLampSplat[i].x, 0u, key);
         if (prev != 0u && prev != key) continue;
-        if (delta.r != 0u) atomicAdd(glassCausticSplats[i].y, delta.r);
-        if (delta.g != 0u) atomicAdd(glassCausticSplats[i].z, delta.g);
-        if (delta.b != 0u) atomicAdd(glassCausticSplats[i].w, delta.b);
+        if (delta.r != 0u) atomicAdd(glassLampSplat[i].y, delta.r);
+        if (delta.g != 0u) atomicAdd(glassLampSplat[i].z, delta.g);
+        if (delta.b != 0u) atomicAdd(glassLampSplat[i].w, delta.b);
         return;
     }
     // 局所表でまとめられない光束も、同じ固定小数点値を直接足す
@@ -195,15 +192,11 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
                     ivec2 t = ivec2(i, j) - start;
                     int idx = base + offset + (t.y * size + t.x) * 3;
                     uvec3 delta = subtract ? uvec3(0u) - v : v;
-#if defined GLASS_CAUSTIC_LOCAL_SUN
-                    glassCausticAddSplat(idx, delta);
-#else
 #ifdef CAUSTIC_TRANSMISSION_LAMPS
-                    if (!directional) glassCausticAddSplat(idx, delta);
+                    if (!directional) glassCausticAddLamp(idx, delta);
                     else
 #endif
                     glassCausticAddRgb(idx, delta);
-#endif
                 }
             }
         }
