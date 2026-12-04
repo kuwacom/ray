@@ -105,7 +105,8 @@ vec3 shadeSecondaryHit(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm) { 
  * 太陽・月・空の光 (giSkyBounceAlbedo) と、ブロックライト (floodfill と直接光、giBlockBounceAlbedo) で当たった面の色を分ける。
  * 履歴は両方が混ざった後の光なので、彩度だけを当たりの照度の比で混ぜて掛ける (giHistoryBounceAlbedo)
  */
-vec3 shadeSecondaryHitGi(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, vec3 prevIndirect, vec3 blockDirect) {
+vec3 shadeSecondaryHitGi(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, vec3 prevIndirect, vec3 blockDirect,
+                         vec3 emission, vec3 transmittance) {
     vec3 sky = secondaryHitSky(normal, skyLm);
     vec3 skyE, blockE;
     secondaryHitDirect(playerPos, normal, skyLm, skyE, blockE);
@@ -122,8 +123,13 @@ vec3 shadeSecondaryHitGi(vec3 playerPos, vec3 normal, vec3 albedo, float skyLm, 
     } else {
         skyE += sky;
     }
-    return RCP_PI * (giSkyBounceAlbedo(albedo) * skyE + giBlockBounceAlbedo(albedo) * blockE
+    vec3 reflected = RCP_PI * (giSkyBounceAlbedo(albedo) * skyE + giBlockBounceAlbedo(albedo) * blockE
         + giHistoryBounceAlbedo(albedo, skyE, blockE) * prevE + albedo * minAmbientIrradiance());
+    // ブロックライトは光源自体に色がある。白い面を経由するたびにルックの彩度を重ねず、面の色はアルベドで反映する
+    float blockLum = luminance(blockE);
+    float blockShare = blockLum / max(luminance(skyE) + blockLum, EPS * PHYSICAL_DARKEST);
+    float saturation = mix(bounceSat, min(bounceSat, 1.0), blockShare);
+    return giBounceGrade((reflected + emission) * transmittance, saturation);
 }
 
 // GI の履歴 (照度, GI_STRENGTH を外した値)。前フレームの画面の外なら x = -1
@@ -985,8 +991,13 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     vec3 E = secondaryHitBlockLight(hitPlayer, hitNormal, screenTexel, handLightIndirectScale(), false) * SECONDARY_BLOCKLIGHT_GAIN;
     vec3 prev = GI_MULTI_BOUNCE > 0.0 && screenTexel.x >= 0 ? giHistoryAtPlayer(hitPlayer) : vec3(-1.0);
 #endif
-    return vec4(shadeSecondaryHitGi(hitPlayer, hitNormal, albedo, skyLm, prev, E)
-        + albedo * secondaryHitEmission(emission, hitBlock, hitMaterial), 1.0);
+#ifdef TRACE_GI_GLASS
+    vec3 transmittance = giRayTint;
+#else
+    const vec3 transmittance = vec3(1.0);
+#endif
+    vec3 emitted = albedo * secondaryHitEmission(emission, hitBlock, hitMaterial);
+    return vec4(shadeSecondaryHitGi(hitPlayer, hitNormal, albedo, skyLm, prev, E, emitted, transmittance), 1.0);
 #endif
 }
 

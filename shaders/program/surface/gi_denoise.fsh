@@ -115,6 +115,10 @@ const float GI_CHANGE_K = 2.0 / GI_RESPONSE_STRENGTH;
 const float GI_CHANGE_REL = 0.02;
 const float GI_HISTORY_MIN = 1.0;      // 変化を検出した時に残す長さの下限
 const float GI_HISTORY_STRETCH_CV = 0.25; // 上限を伸ばし始める入力の相対の揺れ (GI_HISTORY_STRETCH)
+#if GI_MODE >= 2
+const float GI_CHROMA_CHANGE_REL = 0.12;
+const float GI_CHROMA_HISTORY_MIN = 12.0;
+#endif
 
 // エッジ停止は幾何法線で見る (GI / AO は幾何法線で計算している。テクスチャ法線だとテクセルごとに重みが切れてノイズが残る)
 vec3 readGeoNormal(ivec2 texel) { return octDecode(unpack2x8(texelFetch(colortex2, texel, 0).b)); }
@@ -317,11 +321,21 @@ void main() {
          * 押し上げて検出を打ち消し、GI が 2〜3 撮影 (約 0.4 秒) 動かなかった。稀な当たりの跳ねは同じフレームの空間の標準偏差が
          * 大きくなるので検出しない (一様な段の変化は空間の標準偏差を上げない)
          */
-        float sigmaIn = max(sqrt(info.a), luminance(sigma.rgb) * sqrt(w2sum) / max(wsum, 1e-5));
+        float sigmaSpatial = luminance(sigma.rgb) * sqrt(w2sum) / max(wsum, 1e-5);
+        float sigmaIn = max(sqrt(info.a), sigmaSpatial);
         float tau = GI_CHANGE_K * sigmaIn * sqrt(af / (2.0 - af)) + GI_CHANGE_REL * max(fastMean, lumHist) + 1e-5 * PHYSICAL_DARKEST;
         float d = abs(fastMean - lumHist);
         float shrink = min(tau * tau / max(d * d, 1e-12), 1.0);
         n = max(n * shrink, min(n, GI_HISTORY_MIN));
+#if GI_MODE >= 2
+        // 明るさが似た別の色の光に替えると、輝度だけでは照り返しの古い色が残る。輝度をそろえて色の差だけを測る
+        // まれに当たる色付きのレイで履歴が頻繁に切れないよう、近傍の揺れを見て短縮し、数フレーム分は残す
+        vec3 chromaDelta = mean.rgb * lumHist - history.rgb * lumNow;
+        float chromaNoise = (GI_CHANGE_K * sigmaSpatial + GI_CHROMA_CHANGE_REL * lumNow + 1e-5 * PHYSICAL_DARKEST)
+            * max(lumHist, 1e-5 * PHYSICAL_DARKEST);
+        float chromaTrust = chromaNoise / max(luminance(abs(chromaDelta)), chromaNoise);
+        n = min(n, max(n * chromaTrust * chromaTrust, GI_CHROMA_HISTORY_MIN));
+#endif
 #if GI_HISTORY_STRETCH > 1
         /*
          * 1 フレームの入力の相対の揺れが大きい所 (当たりが稀な暗所・空の小さな開口) は、上限の長さでも蓄積の後の揺れが

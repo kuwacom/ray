@@ -403,8 +403,8 @@ vec3 ssgiIndirect(vec3 viewPos, vec3 normal, float gate, vec4 noise) {
 #else
         float hitSkyLm = h.lightmap.y;
 #endif
-        sum += giBounceGrade(shadeSecondaryHitGi(hitPlayer, h.normal, h.albedo, hitSkyLm, prev, blockE)
-            + h.albedo * screenHitEmission(h, hitPlayer));
+        vec3 emitted = h.albedo * screenHitEmission(h, hitPlayer);
+        sum += shadeSecondaryHitGi(hitPlayer, h.normal, h.albedo, hitSkyLm, prev, blockE, emitted, vec3(1.0));
     }
     // 余弦重みサンプルの照度の推定量 E = pi / N * sum(L)
     return sum * PI / float(GI_SAMPLES);

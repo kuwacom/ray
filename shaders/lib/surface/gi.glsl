@@ -55,10 +55,11 @@ const float GI_EFFECTIVE_STRENGTH = GI_STRENGTH * GI_MODE_GAIN;
 #else
     float bounceSat = LK_GI_BOUNCE_SAT;
 #endif
-vec3 giBounceGrade(vec3 c) {
+vec3 giBounceGrade(vec3 c, float saturation) {
     if (LK_GI_BOUNCE == 1.0 && bounceSat == 1.0) return c;
-    return max(mix(vec3(luminance(c)), c, bounceSat), 0.0) * LK_GI_BOUNCE;
+    return max(mix(vec3(luminance(c)), c, saturation), 0.0) * LK_GI_BOUNCE;
 }
+vec3 giBounceGrade(vec3 c) { return giBounceGrade(c, bounceSat); }
 
 /*
  * 照り返しの光の出どころごとの、当たった面のアルベド (GI_SKY_BOUNCE_* / GI_BLOCK_BOUNCE_*)
