@@ -104,7 +104,7 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
         // a = 2: 照り返しが届く距離の外の当たり。空は遮るが照り返しは返さない
         if (hit.a > 1.5) continue;
         if (hit.a > 0.5) {
-            sum += giBounceGrade(hit.rgb * giRayTint);
+            sum += hit.rgb;
         } else {
     #ifdef GI_SKY_HEIGHT
             // 空のレイの長さより先の遠い山・谷の壁は列の高さ場で受ける (遮っても照り返しは返さない、a = 2 と同じ)
@@ -114,7 +114,7 @@ vec3 voxelIndirect(vec3 playerPos, vec3 normal, vec3 geoNormal, float skyLm, vec
             skySum += giSkyMissRadiance(dir) * giRayTint;
         }
 #else
-        sum += hit.a > 0.5 ? giBounceGrade(hit.rgb * giRayTint) : giMissRadiance(dir, ground, gate) * giRayTint;
+        sum += hit.a > 0.5 ? hit.rgb : giMissRadiance(dir, ground, gate) * giRayTint;
 #endif
     }
 #ifdef OFFSCREEN_GI_UPDATE
