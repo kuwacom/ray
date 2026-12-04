@@ -63,6 +63,10 @@ CAPS: list[Cap] = [
     Cap("CAP_CURRENT_PLAYER_ID", "defined IRIS_VERSION && IRIS_VERSION >= 10800",
         "entity.properties の minecraft:current_player で自分が見分けられる",
         "Iris 1.8 未満と Oculus。自分も他のプレイヤーと同じ minecraft:player で描かれる"),
+    # 26.2 の Iris 1.11.4 より前はシェーダーパックの描画中だけ forward-Z に戻す
+    Cap("CAP_REVERSED_Z", "defined MC_VERSION && MC_VERSION >= 260200 && defined IRIS_VERSION && IRIS_VERSION >= 11104",
+        "パックの射影と深度を書き換えて reversed-Z で描く",
+        "MC 26.1 以前、または MC 26.2 の Iris 1.11.4 未満。パックを forward-Z で描く"),
 ]
 
 ENTITY_VOXEL_SETTINGS = "defined ENTITY_SHADOWS || defined LIGHT_ENTITY_OCCLUSION || defined LIGHT_PLAYER_OCCLUSION || defined ENTITY_LIGHTS"
@@ -83,6 +87,8 @@ FXS: list[Fx] = [
        "花火の火花の発光と花火の光を gbuffers_particles でも扱う (火花が不透明のパーティクルで来る環境)"),
     Fx("FX_SELF_BY_DISTANCE", "!defined CAP_CURRENT_PLAYER_ID",
        "自分を current_player の ID ではなく、プレイヤーの ID と目の位置からの距離で見分ける"),
+    Fx("FX_WATER_CONSERVATIVE_DEPTH", "!defined CAP_REVERSED_Z",
+       "水面の深度がラスタライズの深度以下であることをドライバに伝える"),
 ]
 
 

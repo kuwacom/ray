@@ -29,6 +29,11 @@
 #define CAP_CURRENT_PLAYER_ID 1
 #endif
 
+// パックの射影と深度を書き換えて reversed-Z で描く。無い環境: MC 26.1 以前、または MC 26.2 の Iris 1.11.4 未満。パックを forward-Z で描く
+#if defined MC_VERSION && MC_VERSION >= 260200 && defined IRIS_VERSION && IRIS_VERSION >= 11104
+#define CAP_REVERSED_Z 1
+#endif
+
 // エンティティを影とボクセルに描く (遮蔽とエンティティの光源)
 #if defined ENTITY_SHADOWS || defined LIGHT_ENTITY_OCCLUSION || defined LIGHT_PLAYER_OCCLUSION || defined ENTITY_LIGHTS
 #define FX_ENTITY_VOXEL 1
@@ -57,6 +62,11 @@
 // 自分を current_player の ID ではなく、プレイヤーの ID と目の位置からの距離で見分ける
 #if !defined CAP_CURRENT_PLAYER_ID
 #define FX_SELF_BY_DISTANCE 1
+#endif
+
+// 水面の深度がラスタライズの深度以下であることをドライバに伝える
+#if !defined CAP_REVERSED_Z
+#define FX_WATER_CONSERVATIVE_DEPTH 1
 #endif
 
 #endif // SETTINGS_CAPABILITIES_GLSL
