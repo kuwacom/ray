@@ -1,6 +1,10 @@
 #define SSBO_CLEAR_GLASS
+#define SSBO_WATER_BEHIND_GLASS
 #define SSBO_SURFACE_LAYERS_WRITE
 //@include "/lib/buffers/clear_glass.glsl"
+#if GLASS_REFRACTION == 0
+    //@include "/lib/buffers/water_behind_glass.glsl"
+#endif
 //@include "/lib/common/transforms.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -29,6 +33,10 @@
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/buffers/clear_glass.glsl"
+#if GLASS_REFRACTION == 0
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/buffers/water_behind_glass.glsl"
+#endif
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -38,5 +46,8 @@ void main() {
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
 #if RAY_BLOCK_REFLECTIONS >= 2
     if (all(lessThan(texel, ivec2(viewSize())))) surfaceLayers.pixels[clearGlassIndex(texel)] = 0u;
+#endif
+#if GLASS_REFRACTION == 0
+    if (all(lessThan(texel, ivec2(viewSize())))) surfaceLayers.pixels[waterBehindGlassIndex(texel)] = 0u;
 #endif
 }

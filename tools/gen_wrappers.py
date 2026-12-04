@@ -279,7 +279,7 @@ WATER_REFRACTION_D_OFF = "WATER_REFRACTION < 1 || WATER_REFRACTION_MODE != 2"
 GLASS_REFLECTION_OFF = "BLOCK_REFLECTIONS < 2 && (BLOCK_REFLECTIONS >= 0 || REFLECTIONS < 2)"
 CELESTIAL_WORLDS = ("world0", "world1")
 DISABLED: list[Disable] = [
-    Disable(("prepare3",), f"#if {GLASS_REFLECTION_OFF}"),
+    Disable(("prepare3",), f"#if ({GLASS_REFLECTION_OFF}) && GLASS_REFRACTION > 0"),
     Disable(("prepare4",), "#if GLASS_MATERIAL != 2"),
     # Iris は欠けた接尾辞で読み込みを止めるので、方式 D が有効なら _b は空のパスを残す
     Disable(("composite2_b",), f"#if ({GLASS_REFLECTION_OFF}) && ({WATER_REFRACTION_D_OFF})"),
