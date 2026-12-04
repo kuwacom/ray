@@ -9,6 +9,7 @@
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/common/water_refract.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/glass_sprite.glsl"
 //@include "/lib/light/hand_light.glsl"
@@ -43,15 +44,20 @@
 #include "/lib/common/exposure.glsl"
 #include "/lib/common/uniforms.glsl"
 #include "/lib/common/voxel_space.glsl"
+#include "/lib/common/shadow_space.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/common/samplers.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/common/water_refract.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
-#include "/lib/common/samplers.glsl"
 #include "/lib/buffers/images.glsl"
-#include "/lib/common/noise.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
@@ -59,7 +65,6 @@
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/common/shading_types.glsl"
-#include "/lib/common/transforms.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/light_def.glsl"
@@ -76,8 +81,6 @@
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
 #include "/lib/light/light_select.glsl"
-#include "/lib/common/water_columns.glsl"
-#include "/lib/common/water_waves.glsl"
 #include "/lib/light/water_lamp.glsl"
 #include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
@@ -93,8 +96,6 @@
 #include "/lib/sky/sh.glsl"
 #include "/lib/sky/sky_color.glsl"
 #include "/lib/surface/caustic_footprint.glsl"
-#include "/lib/common/shadow_space.glsl"
-#include "/lib/common/water_refract.glsl"
 #include "/lib/common/glass_transfer.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water_lod.glsl"
@@ -139,6 +140,10 @@ const ivec3 workGroups = ivec3(4, 3, 64);
 const float GLASS_CAUSTIC_PATH = 16.0;
 const float GLASS_CAUSTIC_FADE = 4.0;
 const float GLASS_CAUSTIC_RAY_INSET = 0.001;
+#if GLASS_REFRACTION > 0
+// 水の集光と同じ実寸の視直径。空に描く円盤の倍率で集光の強さを変えない
+const float GLASS_CAUSTIC_CELESTIAL_DIAMETER = radians(0.53);
+#endif
 const uint GLASS_PHOTON_GROUP_SIDE = gl_WorkGroupSize.x;
 shared uint glassSourceCode;
 shared int glassSourceCutoff;
@@ -373,6 +378,9 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     vec3 pu = p + U * (du * span);
     vec3 pv = p + V * du;
     vec3 d = -sun.direction;
+#if GLASS_REFRACTION > 0
+    if (directional && front == BLOCK_WATER && d.y < 0.0) d = -waterRefractLightDir(sun.direction);
+#endif
     vec3 dU = d;
     vec3 dV = d;
     float lampDist = 0.0;
@@ -402,6 +410,9 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         float vis = causticIncidentVisibility(p);
         if (vis <= 0.0) return;
         incident *= vis;
+#if GLASS_REFRACTION > 0
+        if (front == BLOCK_WATER && sun.direction.y > 0.0) incident *= sun.direction.y / -d.y;
+#endif
 #ifdef SHADOW_COLORED
         // 影マップは入射面 1 層の透過率を持つので、同じ色を差し引いて曲げた先へ移す
     #if GLASS_MATERIAL > 0
@@ -442,6 +453,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         bool straight = k == 0;
         vec3 ray = d, rayU = dU, rayV = dV;
 #if GLASS_REFRACTION > 0
+        float outsideIor = 1.0;
         if (!straight) {
             ray = glassPhotonRefract(d, N, etaIn, entry, uv, pane, false);
             if (dot(ray, N) >= 0.0) continue;
@@ -487,7 +499,8 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
 #endif
 #if GLASS_REFRACTION > 0
             int outside = pane ? BLOCK_AIR : causticBlockId(exitCell + ivec3(exitN));
-            float etaOut = ior / (outside == BLOCK_WATER ? WATER_IOR : 1.0);
+            outsideIor = outside == BLOCK_WATER ? WATER_IOR : 1.0;
+            float etaOut = ior / outsideIor;
             // 出口では法線の向きだけ逆にし、凹凸は同じ面から求める
             ray = glassPhotonRefract(ray, exitN, etaOut, exit, exitUv, pane, true);
             rayU = glassPhotonRefract(rayU, exitN, etaOut, exit, exitUvU, pane, true);
@@ -537,8 +550,12 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
             fade *= lightFalloff(lampDist + path, lamp.posRadius.w) * sqr((lampNear + path) / lampNear);
         }
 #endif
-        // 水の集光と同じく、距離が伸びても光源の円盤より細い模様は残さない
-        causticDeposit(hv, hn, a, xu, xv, energy * transmit * fade, -ray, 2.0 * discRadius * path, straight, directional);
+        float discWidth = 2.0 * discRadius * path;
+#if GLASS_REFRACTION > 0
+        // 媒体内の円盤の角度は屈折率で狭まる。ガラスの内側と出た先の広がりを足す
+        if (directional) discWidth = GLASS_CAUSTIC_CELESTIAL_DIAMETER * (throughGlass / ior + (path - throughGlass) / outsideIor);
+#endif
+        causticDeposit(hv, hn, a, xu, xv, energy * transmit * fade, -ray, discWidth, straight, directional);
     }
 }
 
