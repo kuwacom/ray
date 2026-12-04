@@ -2154,4 +2154,5 @@ option.GLASS_LENS_FOCUS.comment=凸・凹レンズの曲がり方を透過と反
 option.GLASS_CAUSTIC_PANES=板ガラス
 option.GLASS_CAUSTIC_PANES.comment=まっすぐにつながった板を対象にします。交差や単独の柱では元の影を保ちます。
 option.GLASS_CAUSTIC_CLEAR=透明なガラス
+option.GLASS_CAUSTIC_CLEAR.comment=透明なガラスを通る光に模様を付ける。厚みの屈折が2以上のときは氷も対象にする
 option.GLASS_CAUSTIC_STAINED=色付きガラス

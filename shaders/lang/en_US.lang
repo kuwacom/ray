@@ -2154,4 +2154,5 @@ option.GLASS_LENS_FOCUS.comment=Sets lens curvature for both transmission and re
 option.GLASS_CAUSTIC_PANES=Glass Panes
 option.GLASS_CAUSTIC_PANES.comment=Include straight pane sections. Intersections and isolated posts keep their original shadows.
 option.GLASS_CAUSTIC_CLEAR=Clear Glass
+option.GLASS_CAUSTIC_CLEAR.comment=Adds patterns to light passing through clear glass. Also applies to ice when glass refraction is set to 2 or higher.
 option.GLASS_CAUSTIC_STAINED=Stained Glass

@@ -208,7 +208,8 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     // 近くに反射体があるビンの印 (REFLECTOR_LIGHT)。begin で 0 -> deferred (floodfill) が付ける -> 反射光を受ける点が読む
     uint reflectorNearBits[REFLECTOR_NEAR_ALLOC];
     // 反射体のコースティクスの一覧とタイル (REFLECTOR_LIGHT)。begin で見出しとタイルをクリア -> deferred が一覧 -> deferred_c / deferred9_a が積む -> deferred30 などが読む
-#ifdef CAUSTIC_TRANSMISSION
+#if defined CAUSTIC_TRANSMISSION && (defined SSBO_LIGHT_BINS_TILES || DEBUG_VIEW == 15)
+    // 透過の一覧を使わないパスでは長い固定長配列をリンクせず、後続のメンバーの番地だけをそろえる
     uint causticList[GLASS_CAUSTIC_LIST_ALLOC];
 #else
     uint causticList[REFLECTOR_CAUSTIC_LIST_ALLOC];
