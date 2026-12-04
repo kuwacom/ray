@@ -57,6 +57,7 @@
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/light/light_def.glsl"
+#include "/lib/light/lantern_shape.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
 #include "/lib/common/noise.glsl"
@@ -167,7 +168,7 @@ vec3 traceBlockLight(int li, vec3 fromVoxel, vec3 playerPos, vec3 geoNormal, uin
 #endif
     vec3 target = lp + tbn[0] * disk.x + tbn[1] * disk.y;
     // 片面の光源 (かまど) は口の面のすぐ内側にあり、揺らした終点が口の前のセルへ出る。トレースは終点のセルを判定しないので、
-    // 口の前を塞いだ石の向こうの床まで照らしていた。終点を光源のセルの中に留める
+    // 口の前を塞いだ石の向こうの床まで照らしていた。ランタンも台座の下に出ないよう、終点を光源のセルの中に留める
     if (L.colorSize.a < 0.0) target = clamp(target, floor(lp) + LIGHT_ONE_SIDED_CELL_MARGIN, floor(lp) + (1.0 - LIGHT_ONE_SIDED_CELL_MARGIN));
 #if VOXEL_RAY_LOD_MODE > 0
     /*

@@ -73,6 +73,7 @@
 #include "/lib/surface/gi.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/buffers/global_lights.glsl"
+#include "/lib/light/lantern_shape.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"

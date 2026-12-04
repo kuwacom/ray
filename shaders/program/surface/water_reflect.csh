@@ -60,6 +60,7 @@
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/lantern_shape.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
@@ -321,7 +322,7 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
     if (!directional) {
         maxPath = min(maxPath, lamp.posRadius.w - lampDist);
         if (maxPath <= 0.0) return;
-        incident = lamp.colorSize.rgb * (lightOneSidedGate(lamp, o) * REFLECTOR_BLOCKLIGHT_STRENGTH);
+        incident = lamp.colorSize.rgb * (lightEmissionGate(lamp, o) * REFLECTOR_BLOCKLIGHT_STRENGTH);
         if (maxOf(incident) <= 0.0) return;
         float skipEnd;
         bool hand = ((waterReflectHands >> uint(s)) & 1u) != 0u;
@@ -427,7 +428,7 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
     bool hand = ((waterTransmitHands >> uint(s)) & 1u) != 0u;
     uint flags = reflectorLampTraceFlags(lamp, hand, skipEnd);
     // 水の吸収は実距離で評価するので、ボクセルの水のセルでは重ねない
-    vec3 incident = lamp.colorSize.rgb * lightOneSidedGate(lamp, o) * traceVisibilityNear(o, lamp.posRadius.xyz, flags, 0.5, 0.0, skipEnd, true);
+    vec3 incident = lamp.colorSize.rgb * lightEmissionGate(lamp, o) * traceVisibilityNear(o, lamp.posRadius.xyz, flags, 0.5, 0.0, skipEnd, true);
     if (maxOf(incident) <= 0.0) return;
     int su = pi.x == side - 1u ? -1 : 1;
     int sv = pi.y == side - 1u ? -1 : 1;

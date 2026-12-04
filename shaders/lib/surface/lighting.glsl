@@ -30,6 +30,7 @@
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
+//@include "/lib/light/lantern_shape.glsl"
 //@include "/lib/light/voxel_color.glsl"
 //@include "/lib/light/floodfill.glsl"
 //@include "/lib/light/hand_light.glsl"
@@ -617,7 +618,7 @@ vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 loca
 #endif
         if (light == LIGHT_END_ROD) glow = vec3(0.974, 0.898, 0.781);
         else if (light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN) {
-            float height = local.y + 0.5 - (id == BLOCK_LIGHT_MODEL_LANTERN_HANGING ? REFLECT_MODEL_UNIT : 0.0);
+            float height = local.y + 0.5 - (isHangingLantern(id) ? LANTERN_HANGING_OFFSET : 0.0);
             float u = abs(normal.x) > 0.5 ? local.z : local.x;
             if (abs(normal.y) < 0.5 && abs(u) <= 2.0 * REFLECT_MODEL_UNIT
                     && height >= REFLECT_MODEL_UNIT && height <= 6.0 * REFLECT_MODEL_UNIT) {

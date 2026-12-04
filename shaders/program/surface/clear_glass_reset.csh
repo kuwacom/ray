@@ -31,6 +31,7 @@
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
+#include "/lib/light/lantern_shape.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/buffers/clear_glass.glsl"
 #if GLASS_REFRACTION == 0

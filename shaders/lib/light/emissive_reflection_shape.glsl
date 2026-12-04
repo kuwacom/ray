@@ -5,6 +5,7 @@
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/ids/light_ids.glsl"
+//@include "/lib/light/lantern_shape.glsl"
 //@include "/lib/settings.glsl"
 
 const uint REFLECT_LIGHT_NONE = 0u;
@@ -45,16 +46,12 @@ bool hasEntityReflectionShape(int light, uint flags) {
 }
 
 #if defined TRACE_EMISSIVE_REFLECTION || (defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE)
-// 全身を照らす球の半径とは異なる。寸法はバニラの end_rod / template_lantern / template_torch のモデル座標
+// 全身を照らす球の半径とは異なる。寸法はバニラの end_rod / template_torch のモデル座標
 const float REFLECT_MODEL_UNIT = 1.0 / 16.0;
 const vec3 ROD_CORE_MIN = vec3(7, 1, 7);
 const vec3 ROD_CORE_MAX = vec3(9, 16, 9);
 const vec3 ROD_BASE_MIN = vec3(6, 0, 6);
 const vec3 ROD_BASE_MAX = vec3(10, 1, 10);
-const vec3 LANTERN_BODY_MIN = vec3(5, 0, 5);
-const vec3 LANTERN_BODY_MAX = vec3(11, 7, 11);
-const vec3 LANTERN_CAP_MIN = vec3(6, 7, 6);
-const vec3 LANTERN_CAP_MAX = vec3(10, 9, 10);
 const vec3 TORCH_MIN = vec3(7, 0, 7);
 const vec3 TORCH_MAX = vec3(9, 10, 9);
 const float WALL_TORCH_COS = 0.92387953;
@@ -111,8 +108,8 @@ uint emissiveShapeHit(int id, int light, vec3 ro, vec3 dir, float tEnter, float 
     } else if (id >= BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH && id <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) {
         basis = emissiveWallTorchBasis(id);
         shift = emissiveWallTorchPivot(id) - basis * vec3(0.5, 0.0, 0.5);
-    } else if (id == BLOCK_LIGHT_MODEL_LANTERN_HANGING) {
-        shift.y = REFLECT_MODEL_UNIT;
+    } else if (isHangingLantern(id)) {
+        shift.y = LANTERN_HANGING_OFFSET;
     }
     ro = (ro - shift) * basis;
     dir *= basis;

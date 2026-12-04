@@ -27,6 +27,7 @@
 //@include "/lib/surface/water_reflect_source.glsl"
 //@include "/lib/light/glass_sprite.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
+//@include "/lib/light/lantern_shape.glsl"
 //@include "/lib/surface/visible_emission.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -54,6 +55,7 @@
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/light/light_def.glsl"
+#include "/lib/light/lantern_shape.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
 #include "/lib/common/noise.glsl"
@@ -269,8 +271,13 @@ bool isEntityLightRepresentative(ivec3 cell, uint key) {
  * 自分のセルが前面から受け取った光を横へ渡して漏れる。確かめ方: 1 つだけ置いた光源の横・上の面を FLOODFILL_STRENGTH=0 の時と比べる (ほぼ同じなら漏れていない)
  * 前面のセルが不透明 (壁に向けて置いた) なら floodfill はまったく出ない。口以外から光を出さないので、それが正しい
  */
-uint facingLightCoveredFaces(int voxelId) {
-    if (!isFacingLight(getBlockLightIndex(voxelId))) return 0u;
+const uint LIGHT_COVERED_VERTICAL_FACES = (1u << 2u) | (1u << 3u);
+
+uint lightCoveredFaces(int voxelId) {
+    int light = getBlockLightIndex(voxelId);
+    // ランタンの蓋・台座の方向の隣へは発光を直接渡さない。側面に出た光は通常の伝搬で上下に回り込む
+    if (light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN) return LIGHT_COVERED_VERTICAL_FACES;
+    if (!isFacingLight(light)) return 0u;
     vec3 front = facingDirection(blockLightFacing(voxelId));
     uint face = (front.x != 0.0 ? 0u : 4u) + (front.x + front.z > 0.0 ? 0u : 1u);
     return 63u & ~(1u << face);
@@ -447,9 +454,12 @@ vec3 registerVoxelLight(ivec3 cell, ivec3 worldCell, uint voxelData, bool inWind
         } else if (level > 0.5 && (d.info.x & LIGHT_FLAG_FLOOD_ONLY) == 0u) {
             vec3 pos = vec3(cell) + d.shape.xyz;
             float size = d.shape.w;
-            // 点灯したかまどは片面の光源 (lib/buffers/global_lights.glsl lightOneSidedGate)。ジャック・オ・ランタンは皮から淡く出るので中心のまま
+            // 点灯したかまどは片面の光源 (lib/light/light_select.glsl lightEmissionGate)。ジャック・オ・ランタンは皮から淡く出るので中心のまま
             if (lightIndex == LIGHT_FURNACE) {
                 pos += facingDirection(blockLightFacing(voxelId)) * LIGHT_ONE_SIDED_INSET;
+                size = -size;
+            } else if ((d.info.x & LIGHT_FLAG_KIND_LANTERN) != 0u) {
+                if (isHangingLantern(voxelId)) pos.y += LANTERN_HANGING_OFFSET;
                 size = -size;
             }
             float power = luminance(emission);
@@ -593,7 +603,7 @@ void main() {
                 ivec3 n = cell;
                 n[i >> 1] += (i & 1) == 0 ? 1 : -1;
                 int nId = isInVoxelVolume(n) ? unpackVoxelBlockId(imageLoad(voxelBlockImg, n).r) : BLOCK_AIR;
-                uint nFaces = getShapeCoveredFaces(nId) | facingLightCoveredFaces(nId);
+                uint nFaces = getShapeCoveredFaces(nId) | lightCoveredFaces(nId);
                 if ((((selfFaces >> uint(i)) | (nFaces >> uint(i ^ 1))) & 1u) != 0u) light -= nb[i];
             }
         }

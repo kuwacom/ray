@@ -20,9 +20,11 @@
 //@include "/lib/buffers/block_data.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/buffers/light_bins.glsl"
+//@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/light/block_data.glsl"
+//@include "/lib/light/lantern_shape.glsl"
 //@include "/lib/light/light_bins.glsl"
 //@include "/lib/light/far_lights.glsl"
 //@include "/lib/light/trace.glsl"
@@ -287,22 +289,33 @@ float lightMaskEnergy(LightFaceMask f) {
     return f.ratio * (f.rect.z - f.rect.x) * (f.rect.w - f.rect.y);
 }
 
-#if LIGHT_EMISSION_MASK_MODE != 0
-/*
- * 点に近い光源 (ランタン) の近距離の放射に掛ける向きの重み。d は光源から着色点への単位ベクトル
- * 面の種類の光の量を、その向きから見た面の見かけの面積 (d の成分の絶対値) で混ぜ、最も光る面の種類を 1 とする
- * (近距離の放射の明るさは最も光る向きで調整してあるので、そこは変えない)。ふたが光らないランタンは真下で 0 になる
- */
-float lightMaskDirection(int light, vec3 d) {
-    float side = lightMaskEnergy(readLightMask(light, LIGHT_FACE_SIDE));
-    float up = lightMaskEnergy(readLightMask(light, LIGHT_FACE_UP));
-    float down = lightMaskEnergy(readLightMask(light, LIGHT_FACE_DOWN));
-    float peak = max(side, max(up, down));
+// ガラスを照らす炎の見かけの半幅 (テクセル)。隅の枠より小さく、枠の真後ろには本影が残る
+const float LANTERN_FLAME_HALF_WIDTH = 0.6;
+
+float lanternWindowGate(vec3 d) {
+    // 3 種とも同じ枠の中に窓がある。銅自体も明るいので、窓の寸法は通常のランタンの側面マスクから取る
+    const vec2 body = LANTERN_BODY_MAX.xy - LANTERN_BODY_MIN.xy;
+    const vec2 windowHalf = LANTERN_WINDOW_UV_SIZE * (0.5 * body);
     vec3 a = abs(d);
-    float vert = d.y > 0.0 ? up : down;
-    return (side * (a.x + a.z) + vert * a.y) / max(peak * (a.x + a.y + a.z), EPS);
+    float face = max(max(a.x, a.z), EPS);
+    // まず当たる側面に投影し、炎が窓からはみ出す分を引く。天井・床の向きと四隅の対角は窓を外れる
+    vec2 offset = vec2(min(a.x, a.z), a.y) * (0.5 * body.x / face);
+    vec2 vis = clamp(0.5 + (windowHalf - offset) * (0.5 / LANTERN_FLAME_HALF_WIDTH), 0.0, 1.0);
+    return vis.x * vis.y;
 }
-#endif
+
+float lightEmissionGate(LightInstance L, vec3 d, float dist) {
+    if (L.colorSize.a >= 0.0) return 1.0;
+    vec3 f = fract(L.posRadius.xyz) - 0.5;
+    if (max(abs(f.x), abs(f.z)) < 0.5 * LIGHT_ONE_SIDED_INSET) return lanternWindowGate(d);
+    vec3 front = abs(f.x) > abs(f.z) ? vec3(sign(f.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(f.z));
+    return clamp(dot(front, d) / max(dist, 1e-4), 0.0, 1.0);
+}
+
+float lightEmissionGate(LightInstance L, vec3 voxelPos) {
+    vec3 d = voxelPos - L.posRadius.xyz;
+    return lightEmissionGate(L, d, length(d));
+}
 
 #if LIGHT_EMISSION_MASK_MODE == 2
 const int LIGHT_MASK_GRID = 4;
@@ -457,10 +470,10 @@ vec3 evalLightIrradiance(LightInstance L, vec3 voxelPos, vec3 n, vec3 gateNormal
     float radius = lightSourceSize(L);
     float gate = sphereLightNdotL(gateNormal, dir, dist, radius);
     if (gate <= 0.0) return vec3(0.0);
-    // 片面の光源 (かまど) は口の前の半空間だけ。L は値渡しなので、放射に掛けると下の全ての項 (箱の広がりを含む) に掛かる
-    float oneSided = lightOneSidedGate(L, voxelPos);
-    if (oneSided <= 0.0) return vec3(0.0);
-    L.colorSize.rgb *= oneSided;
+    // かまどの口とランタンの窓から出る光だけを数える。放射に掛けることで近距離の放射・通常の距離減衰の両方に効く
+    float emissionGate = lightEmissionGate(L, -toL, dist);
+    if (emissionGate <= 0.0) return vec3(0.0);
+    L.colorSize.rgb *= emissionGate;
     // かすめ角ではテクスチャ法線の NdotL が幾何法線の何倍にも振れ、テクセルごとの明暗が強くなりすぎる
     // TAA のジッターでピクセルがテクセルの境界をまたぐたびに値が飛び、床が細かくちらついた。幾何法線の NdotL に寄せる
     float ndl = mix(gate, sphereLightNdotL(n, dir, dist, radius), smoothstep(0.0, LIGHT_NORMAL_GRAZING, gate));
@@ -471,24 +484,10 @@ vec3 evalLightIrradiance(LightInstance L, vec3 voxelPos, vec3 n, vec3 gateNormal
     LightDef d;
     int voxelId;
     int light;
-#if LIGHT_EMISSION_MASK_MODE == 0
     if (dist < LIGHT_BOX_REACH + 1.0 && isBlockBoxLight(L, d, voxelId, light)) {
         return L.colorSize.rgb * falloff * ndl + (boxSpread ? lightBoxSpreadApprox(L, d, voxelPos) : vec3(0.0));
     }
     return L.colorSize.rgb * (falloff + lightNearField(dist, radius)) * ndl;
-#else
-    // ふたが光らないランタンなどは、近距離の放射を着色点の向きで弱める (光源のセルのブロックから面の光り方を引く)
-    float near = 0.0;
-    if (dist < LIGHT_NEAR_REACH) {
-        bool box = isBlockBoxLight(L, d, voxelId, light);
-        if (dist < LIGHT_BOX_REACH + 1.0 && box) {
-            return L.colorSize.rgb * falloff * ndl + (boxSpread ? lightBoxSpreadApprox(L, d, voxelPos) : vec3(0.0));
-        }
-        near = lightNearField(dist, radius);
-        if ((d.info.x & LIGHT_FLAG_EMISSION_MASK) != 0u) near *= lightMaskDirection(light, -dir);
-    }
-    return L.colorSize.rgb * (falloff + near) * ndl;
-#endif
 }
 
 vec3 evalLightIrradiance(LightInstance L, vec3 voxelPos, vec3 n, vec3 gateNormal, bool nearField) {
