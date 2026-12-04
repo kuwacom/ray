@@ -416,9 +416,9 @@ def test_game_spec(game_config: Config) -> None:
             normalize(game_config, game_job() | bad, dry=True)
 
 
-@pytest.mark.parametrize("flow", ["compare", "abba", "retry"])
+@pytest.mark.parametrize("flow", ["compare", "abba", "retry", "focus_lost"])
 def test_game_flow(game_config: Config, monkeypatch: pytest.MonkeyPatch, flow: str) -> None:
-    from contextlib import contextmanager
+    from contextlib import contextmanager, nullcontext
 
     from lib.game import session as game_session
     from lib.rig import games, runner
@@ -436,7 +436,7 @@ def test_game_flow(game_config: Config, monkeypatch: pytest.MonkeyPatch, flow: s
     original = b"# baseline\r\nTEST_MODE=1\r\nDEFAULT_MODE=0\r\nREMOVED=1\r\n"
     write_bytes(ray, original)
     write_bytes(rig.store.baseline("g1"), original)
-    source = game_job() | {"flow": "compare" if flow == "retry" else flow, "fps": 1,
+    source = game_job() | {"flow": "compare" if flow in ("compare", "retry") else "abba", "fps": 1,
                            "extra": {"before": [{"cmd": "build"}], "after": [{"cmd": "tear"}]}}
     normalized, _ = normalize(game_config, source, dry=False)
     current = record(source, "1128-000000-f0000000", *normalized[0], 0)
@@ -475,6 +475,12 @@ def test_game_flow(game_config: Config, monkeypatch: pytest.MonkeyPatch, flow: s
 
     monkeypatch.setattr(game_session, "restore_junction", restore)
     monkeypatch.setattr(games, "measurement", gate)
+    def guard(*_: object):
+        if flow == "focus_lost":
+            raise ValueError("前面にできない")
+        return nullcontext()
+
+    monkeypatch.setattr(games, "guard_frame_window", guard)
     monkeypatch.setattr(games, "check_stop", lambda *_: 60)
     original_session = game_session.GameSession
     monkeypatch.setattr(games, "GameSession", lambda game, conf, timeout, _send, **kwargs:
@@ -489,6 +495,13 @@ def test_game_flow(game_config: Config, monkeypatch: pytest.MonkeyPatch, flow: s
         assert ray.read_bytes() == original and target == home
         return
     result = {}
+    if flow == "focus_lost":
+        assert games.run_game(rig, current, result) == "failed"
+        assert result["reason"] == "前面にできない"
+        assert result["frame_ms"] == []
+        assert not any("fps" in step for request in events for step in request)
+        assert ray.read_bytes() == original and target == home
+        return
     assert games.run_game(rig, current, result) == "done"
     assert [row["variant"] for row in result["frame_ms"]] == list("ABBA")
     assert len(result["shots"]) == (4 if flow == "compare" else 0)

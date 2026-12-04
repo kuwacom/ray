@@ -18,6 +18,8 @@ class Game:
     home_pack: Path
     scenes: Path
     perf: bool = False
+    perf_size: tuple[int, int] | None = None
+    perf_reference: Path | None = None
 
 
 class Config:
@@ -48,7 +50,12 @@ class Config:
             perf = game.get("perf", False)
             if not isinstance(perf, bool):
                 raise ValueError(f"games.{key}.perf は真偽値")
-            self.games[key] = Game(self.path(game["dir"]), self.path(game.get("home_pack", ".")), self.path(game["scenes"]), perf)
+            size = game.get("perf_size")
+            if size is not None and (not isinstance(size, list) or len(size) != 2 or any(type(n) is not int or n <= 0 for n in size)):
+                raise ValueError(f"games.{key}.perf_size は幅・高さの正整数 2 個")
+            reference = self.path(game["perf_reference"]) if "perf_reference" in game else None
+            self.games[key] = Game(self.path(game["dir"]), self.path(game.get("home_pack", ".")), self.path(game["scenes"]),
+                                   perf, (size[0], size[1]) if size is not None else None, reference)
         directories = {os.path.normcase(str(game.directory)) for game in self.games.values()}
         if (any(not NAME.fullmatch(key) or key in ("host", "any") for key in self.games)
                 or len(directories) != len(self.games)):

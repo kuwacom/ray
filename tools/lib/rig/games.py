@@ -25,6 +25,7 @@ from .runner import Stopped, check_stop, log, measurement
 from .shots import capture_environment, reuse_shots
 from .snapshot import extract
 from .store import file_lock, read_json, write_bytes, write_json
+from .window import guard_frame_window
 
 RESTORE_TIMEOUT = 600
 PRELUDE_KEYS = {"cmd", "close_screen", "clear_hostiles", "fov", "hud", "pause_on_lost_focus", "perspective", "wait"}
@@ -245,7 +246,8 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
     def pending(steps: list[dict]) -> None:
         write_json(out / "recovery.json", {"after": steps})
 
-    context = Context(lambda: measurement(rig, job, key, result), lambda: check_stop(rig, job), log, pending)
+    context = Context(lambda: measurement(rig, job, key, result), lambda: check_stop(rig, job), log, pending,
+                      lambda: guard_frame_window(rig.config.games[key], client.pid if client else None, result))
     try:
         with session:
             try:

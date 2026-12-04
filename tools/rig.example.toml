@@ -36,3 +36,5 @@ equiv_heavy = 180
 # home_pack = "."
 # scenes = "tools/scenes.json"
 # perf = false  # frame_ms の判定に使うゲームだけ true
+# perf_size = [1280, 960]  # Windows の計測時に要求するクライアント領域の幅・高さ
+# perf_reference = "perf-reference"  # options.txt と config/iris.properties・sodium-options.json の控え
