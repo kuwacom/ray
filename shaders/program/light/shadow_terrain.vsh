@@ -82,7 +82,6 @@
 #include "/lib/common/water_refract.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/buffers/surface_scratch.glsl"
-#include "/lib/light/glass_pane.glsl"
 #include "/lib/surface/water_voxel_face.glsl"
 #if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
     #include "/lib/common/glass_transfer.glsl"
@@ -231,15 +230,11 @@ void main() {
         const bool unitFaceStage = false;
         #endif
         #if RAY_WATER_SHAPE_FACES
-        bool waterPane = isGlassPaneBlock(blockId);
-        bool waterGlass = waterPane || isGlassOrIceCube(blockId);
+        bool waterGlass = isGlassOrIceCube(blockId);
         if (opaqueStage || waterGlass) {
             int faceBase = waterVoxelFaceCellBase(terrainCell);
             if (faceBase >= 0) {
-                if (waterPane) {
-                    if ((gl_VertexID & 3) == 0) storeWaterPaneFace(faceBase, midOffset, normalPlayer, texcoord,
-                        decodeTerrainMidUv(mc_midTexCoord), glcolor.rgb, skyLight);
-                } else if (hasWaterPlantFace(blockId)) {
+                if (hasWaterPlantFace(blockId)) {
                     if ((gl_VertexID & 3) == 0) storeWaterPlantFace(faceBase, blockId, normalPlayer, texcoord,
                         decodeTerrainMidUv(mc_midTexCoord), glcolor.rgb, skyLight, emission);
                 } else if ((!hasWaterShapeFace(blockId) || !storeWaterShapeFace(faceBase, blockId, midOffset, normalPlayer, texcoord,

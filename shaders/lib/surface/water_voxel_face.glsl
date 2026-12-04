@@ -10,7 +10,6 @@
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/light/block_data.glsl"
-//@include "/lib/light/glass_pane.glsl"
 
 /*
  * 近くの単位面のアトラスの UV (影パスの地形の頂点が記録し、compute とフラグメントが customTexture のアトラスで読む)
@@ -168,22 +167,6 @@ void storeWaterPlantFace(int i, int blockId, vec3 normal, vec2 uv, vec2 midUv, v
     uint colorSky = packUnorm4x8(vec4(tint, 0.0)) | (uint(round(saturate(sky) * 63.0)) << 24u);
     atomicMax(waterVoxelFace.faces[i].w, colorSky | (countMinusOne << 30u));
 }
-
-void storeWaterPaneFace(int base, vec3 midOffset, vec3 normal, vec2 uv, vec2 midUv, vec3 tint, float sky) {
-    int axis = abs(normal.x) > 0.99 ? 0 : 2;
-    // 細い縁は別の絵。広い縦面からだけ本体スプライトの位置を復元する
-    if (abs(normal[axis]) <= 0.99 || abs(abs(midOffset[axis]) - GLASS_PANE_HALF_THICKNESS) > WATER_FACE_CORNER_EPS) return;
-    vec2 atlas = vec2(atlasSize);
-    float side = round(2.0 * abs(uv.y - midUv.y) * atlas.y);
-    if (side < 1.0) return;
-    vec2 lo = vec2(floor(midUv.x * atlas.x / side) * side, round(midUv.y * atlas.y - 0.5 * side)) / atlas;
-    uvec2 q = uvec2(round(saturate(lo) * WATER_FACE_UV_LEVELS));
-    // 板には単位面がないので、先頭に 1 枠だけ使える。x を 0 に保ち単位面とは区別する
-    atomicMax(waterVoxelFace.faces[base].y, q.x | (q.y << 16u));
-    atomicMax(waterVoxelFace.faces[base].z, uint(side));
-    uint colorSky = packUnorm4x8(vec4(tint, 0.0)) | (uint(round(saturate(sky) * WATER_FACE_SKY_LEVELS)) << 24u);
-    atomicMax(waterVoxelFace.faces[base].w, colorSky);
-}
 #endif
 #endif
 
@@ -275,27 +258,7 @@ bool readWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, int 
 }
 
 #ifdef WATER_REFRACTION_RESOLVE
-bool readWaterPaneFace(ivec3 cell, vec3 voxel, vec3 normal, out vec4 rgba, out float sky) {
-    vec3 p = voxel - vec3(cell) - 0.5;
-    if (normal.y != 0.0 || abs(abs(dot(p, normal)) - GLASS_PANE_HALF_THICKNESS) > 1.0 / 1024.0) return false;
-    int base = waterVoxelFaceCellBase(cell);
-    if (base < 0) return false;
-    uvec4 data = waterVoxelFace.faces[base];
-    if (data.z == 0u) return false;
-    // 腕はスプライトの左右を中央の柱の両側に割り振る
-    float u = normal.x != 0.0 ? p.z : p.x;
-    u += u < 0.0 ? GLASS_PANE_CENTER.y : -GLASS_PANE_CENTER.x;
-    vec2 atlas = vec2(textureSize(waterTerrainAtlas, 0));
-    vec2 lo = round(unpackWaterFaceUv(data.y) * atlas);
-    vec2 uv = (lo + clamp(vec2(u, 0.5 - p.y) * float(data.z), 0.5, float(data.z) - 0.5)) / atlas;
-    rgba = textureLod(waterTerrainAtlas, uv, 0.0);
-    rgba.rgb = srgbToLinear(rgba.rgb * unpackUnorm4x8(data.w).rgb);
-    sky = waterFaceSky(data.w);
-    return true;
-}
-
-bool readWaterGlassFace(ivec3 cell, vec3 voxel, vec3 normal, int id, out vec4 rgba, out float sky) {
-    if (isGlassPaneBlock(id)) return readWaterPaneFace(cell, voxel, normal, rgba, sky);
+bool readWaterGlassFace(ivec3 cell, vec3 voxel, vec3 normal, out vec4 rgba, out float sky) {
     int base = waterVoxelFaceCellBase(cell);
     int axis = abs(normal.x) > 0.5 ? 0 : abs(normal.y) > 0.5 ? 1 : 2;
     if (base < 0 || (WATER_FACE_SLOTS == 5 && axis == 1 && normal.y < 0.0)) return false;
