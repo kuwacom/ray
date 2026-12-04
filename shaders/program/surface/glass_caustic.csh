@@ -6,6 +6,7 @@
 #define GLASS_CAUSTIC_LAMP_WRITER
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/common/color.glsl"
+//@include "/lib/common/constants.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
@@ -277,6 +278,18 @@ vec3 glassFaceSlope(GlassPhotonFace f, vec2 uv, bool pane) {
     const float seam = 0.0;
 #endif
     vec2 tilt = glassPhotonTilt(f.worldCell, f.face, uv, f.sprite, pane, f.U, f.V, seam, GLASS_CAUSTIC_MODE);
+#if GLASS_REFRACTION > 0 && GLASS_CAUSTIC_MODE == 2
+    // 凸レンズの公称焦点は厚さ 1 のガラスの出口から測る。厚い塊では同じ曲率のまま焦点が動く
+    const float halfOpticalThickness = 0.5 / GLASS_IOR;
+    const float focus = GLASS_LENS_FOCUS;
+    const float lensScale = 2.0 * focus / (focus + halfOpticalThickness
+        + sqrt(focus * focus + halfOpticalThickness * halfOpticalThickness));
+    vec2 lens = glassSurfaceTilt(f.worldCell, f.face, uv, f.sprite, GLASS_CAUSTIC_MODE);
+#if GLASS_MATERIAL == 2
+    lens *= smoothstep(GLASS_SURFACE_EDGE, GLASS_SEAM_BAND, seam);
+#endif
+    tilt += (lensScale - 1.0) * lens;
+#endif
     return tilt.x * f.U + tilt.y * f.V;
 }
 
