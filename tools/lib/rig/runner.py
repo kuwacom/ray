@@ -211,9 +211,8 @@ def finish(rig: Rig, key: str, state: str, result: dict) -> None:
 
 
 def finish_game(rig: Rig, job: dict, game: str, state: str, result: dict) -> str:
-    from .games import handoff_successor, restart_after_reload, restore_for_idle
+    from .games import handoff_successor, restore_for_idle
 
-    restart_after_reload(rig, job, game, result)
     restore = result.get("restore")
     if restore and not restore["reloaded"] and not restore["errors"]:
         with rig.store.lock():
@@ -249,11 +248,23 @@ def run(rig: Rig, key: str) -> None:
     log(f"started {key} ({job['flow']})")
     result: dict = {}
     if game := job["alloc"].get("game"):
+        from .cursor import guard_background_cursor
+        from .games import restart_after_reload
+
         with file_lock(rig.store.locks / f"game-{game}.lock"):
             current = rig.store.job(key)
             if current["state"] != "running" or current["runner_pid"] != os.getpid():
                 return
-            state = finish_game(rig, job, game, perform(rig, job, result), result)
+            try:
+                with guard_background_cursor(rig.config.games[game].directory) as cursor:
+                    if os.name == "nt":
+                        result["cursor_clip"] = cursor
+                    state = perform(rig, job, result)
+                    restart_after_reload(rig, job, game, result)
+            except (OSError, ValueError) as error:
+                state = "failed"
+                result["reason"] = str(error)
+            state = finish_game(rig, job, game, state, result)
     else:
         state = perform(rig, job, result)
         finish(rig, key, state, result)

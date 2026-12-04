@@ -3,6 +3,7 @@ import json
 import shutil
 import subprocess
 import time
+from contextlib import nullcontext
 from dataclasses import asdict
 from functools import cache, partial
 from pathlib import Path
@@ -19,6 +20,7 @@ from mc import send_job
 from shader_options import parse_options
 
 from .controller import Rig
+from .cursor import guard_background_cursor
 from .perf_process import BACKUP_NAME, recover_perf_process
 from .reload_history import remember_reloads, shader_tree
 from .restart import Client, cache_files, find_client, restart_client, restore_autorun
@@ -113,14 +115,16 @@ def restore_game(rig: Rig, key: str) -> dict:
         return result
 
 
-def restore_session(rig: Rig, key: str, job: dict | None) -> dict:
+def restore_session(rig: Rig, key: str, job: dict | None, *, guard_cursor: bool = False) -> dict:
     try:
+        directory = rig.config.games[key].directory
         if job:
             recover_perf_process(rig.store.out(job))
-            restore_autorun(rig.config.games[key].directory, rig.store.out(job))
+            restore_autorun(directory, rig.store.out(job))
             # 実行役の停止で残った未受領の撮影指示を、復元の後に実行させない
-            (rig.config.games[key].directory / "minescript/ray/cmd.json").unlink(missing_ok=True)
-        return get_session(rig, key, job, recovery=True).close()
+            (directory / "minescript/ray/cmd.json").unlink(missing_ok=True)
+        with guard_background_cursor(directory) if guard_cursor else nullcontext():
+            return get_session(rig, key, job, recovery=True).close()
     except (OSError, ValueError) as error:
         return {"errors": [str(error)], "junction_ok": False, "ray_txt_ok": False, "reloaded": False}
 
@@ -135,7 +139,7 @@ def recover_game(rig: Rig, job: dict, state: str, reason: str) -> None:
             with rig.store.lock():
                 rig.finish(job, state, {"reason": reason})
             return
-        result = restore_session(rig, key, job)
+        result = restore_session(rig, key, job, guard_cursor=True)
         shots_dir = rig.store.out(job) / "shots"
         details = {"reason": reason, "restore": result}
         try:
@@ -152,10 +156,11 @@ def restore_for_idle(rig: Rig, job: dict, key: str, result: dict) -> None:
     started = time.monotonic()
     restore = result.get("restore")
     if restore is None:
-        result["restore"] = restore_session(rig, key, job)
+        result["restore"] = restore_session(rig, key, job, guard_cursor=True)
     else:
         try:
-            get_session(rig, key, job, recovery=True).reload_home(restore)
+            with guard_background_cursor(rig.config.games[key].directory, stats=result.get("cursor_clip")):
+                get_session(rig, key, job, recovery=True).reload_home(restore)
         except (OSError, ValueError) as error:
             restore["errors"].append(str(error))
     timing = result.setdefault("timing", {})
