@@ -24,11 +24,13 @@
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
+//@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/surface/glass_optics.glsl"
 //@include "/lib/surface/lighting.glsl"
+//@include "/lib/surface/material_emission.glsl"
 //@include "/lib/surface/surface_lights.glsl"
 //@include "/lib/surface/water_plant_face.glsl"
 //@include "/lib/surface/water_refraction_trace.glsl"
@@ -69,11 +71,12 @@
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
-#include "/lib/buffers/block_data.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/voxel_read.glsl"
@@ -81,7 +84,6 @@
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
-#include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
@@ -135,10 +137,10 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/surface/composite_specular.glsl"
 #include "/lib/surface/glass_optics.glsl"
-#include "/lib/surface/water_plant_face.glsl"
-#include "/lib/surface/water_self.glsl"
 #include "/lib/common/specular_sparkle.glsl"
 #include "/lib/surface/material_emission.glsl"
+#include "/lib/surface/water_plant_face.glsl"
+#include "/lib/surface/water_self.glsl"
 #include "/lib/surface/offscreen_gi.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_refraction_trace.glsl"
@@ -245,6 +247,7 @@ void main() {
     bool sValid = seed.b > 0.0;
     WaterRefractHit voxelHit;
     TranslucentSpan glassSpan;
+    uint lightPart;
     float pathLen, behindExcess;
 #if defined RAY_GLASS_REFRACTION_TRACE
     int status;
@@ -256,10 +259,11 @@ void main() {
         ivec3 cell = ivec3(floor(playerToVoxel(player - normal * VOXEL_HIT_INSET)));
         voxelHit = WaterRefractHit(player, normal, cell, fetchVoxelBlockId(cell), vec3(0.0), 0.0, 0u);
         behindExcess = 0.0;
+        lightPart = uint(glassHitFlags >> GLASS_TRACE_LIGHT_PART_SHIFT);
         status = WATER_VOXEL_HIT;
-    } else status = waterRefractVoxel(surfPlayer, refrDir, voxelHit, pathLen, behindExcess, glassSpan);
+    } else status = waterRefractVoxel(surfPlayer, refrDir, voxelHit, pathLen, behindExcess, glassSpan, lightPart);
 #else
-    int status = waterRefractVoxel(surfPlayer, refrDir, voxelHit, pathLen, behindExcess, glassSpan);
+    int status = waterRefractVoxel(surfPlayer, refrDir, voxelHit, pathLen, behindExcess, glassSpan, lightPart);
 #endif
 
     vec3 behind = vec3(0.0);
@@ -295,7 +299,10 @@ void main() {
     #endif
     WaterRefractHit selfHit;
     selfT = traceWaterSelf(surfPlayer, refrDir, pathLen, false, false, selfHit, selfAlbedo);
-    if (selfT >= 0.0) voxelHit = selfHit;
+    if (selfT >= 0.0) {
+        voxelHit = selfHit;
+        lightPart = REFLECT_LIGHT_NONE;
+    }
     #if defined RAY_GLASS_REFRACTION_TRACE
     }
     #endif
@@ -303,9 +310,6 @@ void main() {
     // ボクセルの枝で同じ交点の画面色まで決めるので、異なる深さの色と距離は混ぜない
 #if defined RAY_GLASS_REFRACTION_TRACE && DEBUG_VIEW == 16
     bool averageFace = false;
-#endif
-#if defined RAY_GLASS_REFRACTION_TRACE
-    uint lightPart = shadeGlass ? uint(glassHitFlags >> GLASS_TRACE_LIGHT_PART_SHIFT) : REFLECT_LIGHT_NONE;
 #endif
     if (status == WATER_VOXEL_HIT || selfT >= 0.0) {
 #if defined RAY_GLASS_REFRACTION_TRACE
@@ -316,18 +320,21 @@ void main() {
     #endif
         );
 #else
-        behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess);
+        behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess, lightPart != REFLECT_LIGHT_NONE);
 #endif
-    }
-#if defined RAY_GLASS_REFRACTION_TRACE
-    if (shadeGlass) {
         if (lightPart != REFLECT_LIGHT_NONE) {
             // 発光の枝を、屈折先を共通に照らすループと水の発光処理から分ける
             int light = getBlockLightIndex(voxelHit.block);
             vec3 local = playerToVoxel(voxelHit.player) - vec3(voxelHit.cell) - 0.5;
             vec3 albedo = readVoxelAlbedo(readVoxelBlock(voxelHit.cell), voxelHit.block, voxelHit.normal);
-            behind += emissiveShapeRadiance(voxelHit.block, light, getLightDef(light), lightPart, local, voxelHit.normal, albedo);
+            vec3 glow = emissiveShapeRadiance(voxelHit.block, light, getLightDef(light), lightPart, local, voxelHit.normal, albedo);
+            float weight = 1.0 - voxelHit.screenWeight;
+            behind += glow * weight;
+            behindExcess += visibleEmissionExcess(glow) * weight;
         }
+    }
+#if defined RAY_GLASS_REFRACTION_TRACE
+    if (shadeGlass) {
         int code = int(glassSeed.a);
     #if DEBUG_VIEW == 16
         if (averageFace) code |= GLASS_TRACE_AVERAGE_FACE;

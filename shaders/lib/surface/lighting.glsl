@@ -576,12 +576,12 @@ bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, fl
     return false;
 }
 
-#if (defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)) || (defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE)
+#if (defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)) || (RAY_WATER_SHAPE_FACES && defined WATER_REFRACTION_RESOLVE)
 // 色はバニラの各モデル面のアルベド x 発光推定の平均。照明用の色や減衰は像の放射輝度に使わない
 vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 local, vec3 normal, vec3 albedo) {
     uint flags = def.info.x;
     vec3 glow = vec3(0.0);
-#if !(defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE)
+#ifndef WATER_REFRACTION_RESOLVE
     if (part == REFLECT_LIGHT_BOX) {
         bool facing = (flags & LIGHT_FLAG_FACING) != 0u;
         if (!facing || dot(normal, facingDirection(blockLightFacing(id))) > 0.5) {

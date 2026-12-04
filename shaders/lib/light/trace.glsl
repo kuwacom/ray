@@ -554,6 +554,7 @@ vec3 voxelRayCellVisibility(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, i
 bool hasWaterPlantFace(int id);
 bool traceWaterPlantFace(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, float t0, float t1,
                          out float hitT, out vec3 hitNormal, inout uint faceColorSky);
+bool waterPanelFaceOpaque(ivec3 cell, int id, vec3 voxel, vec3 normal);
 #endif
 
 /*
@@ -572,9 +573,10 @@ bool traceReflectionVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool emi
     hitPart = REFLECT_LIGHT_NONE;
 #elif RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
 bool traceWaterVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool cutout, out vec3 hitVoxel, out vec3 hitNormal,
-                         out int hitBlockId, out ivec3 hitCell, out uint plantFaceColorSky, out TranslucentSpan glassSpan) {
+                         out int hitBlockId, out ivec3 hitCell, out uint plantFaceColorSky, out TranslucentSpan glassSpan, out uint hitPart) {
     plantFaceColorSky = 0u;
     glassSpan.id = BLOCK_AIR;
+    hitPart = REFLECT_LIGHT_NONE;
 #else
 bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
 #endif
@@ -683,7 +685,11 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
             vec3 sn;
             float tLeave = minOf(tMax);
             if (shapeIntersect(id, originVoxel - vec3(cell), rdInv, tEnter, tLeave, initial, tHit, sn)) {
+#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+                solid = !cutout || waterPanelFaceOpaque(cell, id, originVoxel + dir * tHit, sn);
+#else
                 solid = true;
+#endif
                 n = sn;
             }
 #if defined TRACE_VOXEL_RAY_VISIBILITY && !defined TRACE_GI_GLASS
@@ -693,6 +699,24 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #endif
             solid = !initial && (isVoxelOpaque(id) || id == BLOCK_LEAVES);
         }
+#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+        if (cutout && !solid && id > BLOCK_LIGHT_BASE && id <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) {
+            int light = getBlockLightIndex(id);
+            if (light == LIGHT_LAVA) {
+                // 発光だけを遮蔽として扱わず、像を作るレイにだけ溶岩の表面を入れる
+                solid = !initial && tEnter < minOf(tMax);
+            } else {
+                vec3 sn;
+                float t;
+                hitPart = emissiveShapeHit(id, light, originVoxel - vec3(cell), dir, tEnter, min(minOf(tMax), maxDist), t, sn);
+                if (hitPart != REFLECT_LIGHT_NONE) {
+                    solid = true;
+                    tHit = t;
+                    n = sn;
+                }
+            }
+        }
+#endif
 #if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
         if (emissive && (initial || tEnter < REFLECT_LIGHT_RANGE)) {
             int light = getBlockLightIndex(id);
@@ -755,7 +779,8 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
     ivec3 cell;
     uint plantFaceColorSky;
     TranslucentSpan glassSpan;
-    return traceWaterVoxelRay(originVoxel, dir, maxDist, false, hitVoxel, hitNormal, hitBlockId, cell, plantFaceColorSky, glassSpan);
+    uint hitPart;
+    return traceWaterVoxelRay(originVoxel, dir, maxDist, false, hitVoxel, hitNormal, hitBlockId, cell, plantFaceColorSky, glassSpan, hitPart);
 }
 #endif
 

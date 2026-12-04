@@ -10,6 +10,7 @@
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/water.glsl"
+//@include "/lib/ids/light_ids.glsl"
 //@include "/lib/surface/glass_refraction.glsl"
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
@@ -339,7 +340,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
             }
         }
         vec3 hitNormal = entryNormal;
-        bool solid = isVoxelOpaque(block) || block == BLOCK_LEAVES;
+        bool solid = isVoxelOpaque(block) || block == BLOCK_LEAVES || block == BLOCK_LIGHT_BASE + LIGHT_LAVA;
         bool shape = isShapeBlock(block);
         uint lightPart = REFLECT_LIGHT_NONE;
         if (solid) leave = enter;

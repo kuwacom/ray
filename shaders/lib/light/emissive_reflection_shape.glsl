@@ -44,7 +44,7 @@ bool hasEntityReflectionShape(int light, uint flags) {
         && light != LIGHT_ENTITY_LIGHTNING);
 }
 
-#if defined TRACE_EMISSIVE_REFLECTION || (defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE)
+#if defined TRACE_EMISSIVE_REFLECTION || (RAY_WATER_SHAPE_FACES && defined WATER_REFRACTION_RESOLVE)
 // 全身を照らす球の半径とは異なる。寸法はバニラの end_rod / template_lantern / template_torch のモデル座標
 const float REFLECT_MODEL_UNIT = 1.0 / 16.0;
 const vec3 ROD_CORE_MIN = vec3(7, 1, 7);
@@ -83,7 +83,7 @@ vec3 emissiveWallTorchPivot(int id) {
     return vec3(0.5, 3.5 * REFLECT_MODEL_UNIT, 0.5) - facingDirection(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH) * 0.5;
 }
 
-#ifdef TRACE_EMISSIVE_REFLECTION
+#if defined TRACE_EMISSIVE_REFLECTION || (RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE)
 bool emissiveBoxHit(vec3 ro, vec3 invDir, vec3 lo, vec3 hi, float tEnter, inout float tHit, out vec3 n) {
     vec3 a = (lo * REFLECT_MODEL_UNIT - ro) * invDir;
     vec3 b = (hi * REFLECT_MODEL_UNIT - ro) * invDir;
