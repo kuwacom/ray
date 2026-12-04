@@ -165,7 +165,7 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
 #if GLASS_MATERIAL == 2
     int sprite = glassSpriteIndex(id);
     bool flip = pane && glassPaneSpriteFlipped(U);
-    vec2 spriteUv = vec2(flip ? 1.0 - uv.x : uv.x, uv.y);
+    vec2 spriteUv = vec2(pane ? 0.5 + (N.x == 0.0 ? rel.x : -rel.z) : uv.x, uv.y);
     float edge = minOf(min(uv, 1.0 - uv));
     // 枠帯の内側は同じ素材が続いても霜の判定にボクセルの読みが要らない。透明の外周枠は既存の面判定で付ける
     uint word = edge >= GLASS_SEAM_BAND ? glassSpriteWord(sprite, glassSpriteTexel(spriteUv)) : 0u;
