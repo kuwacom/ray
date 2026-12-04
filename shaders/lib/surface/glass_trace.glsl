@@ -9,6 +9,7 @@
 //@include "/lib/common/glass_depth.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/common/transforms.glsl"
+//@include "/lib/common/water.glsl"
 //@include "/lib/surface/glass_refraction.glsl"
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
@@ -33,7 +34,12 @@ const int GLASS_TRACE_SKY_SAMPLE = 16;
 const int GLASS_TRACE_HIT_IN_WATER = 32;
 const int GLASS_TRACE_NEEDS_SHADE = 64;
 const int GLASS_TRACE_SHADE_LANE_SHIFT = 7;
+const int GLASS_TRACE_LIGHT_PART_SHIFT = 9;
+// 光源の部品番号は世界着色専用なので、画面の遠い水の印と重ねられる
+const int GLASS_TRACE_FAR_WATER = 512;
+const int GLASS_TRACE_OCEAN = 1024;
 const int GLASS_TRACE_WATER_EXIT = 8;
+const int GLASS_TRACE_AVERAGE_FACE = 1024;
 
 struct GlassTraceSample {
     vec3 transmission;
@@ -41,12 +47,29 @@ struct GlassTraceSample {
     float reflection;
     float waterLength;
     float waterMu;
+    float waterFresnel;
+    vec3 waterReflection;
     vec2 uv;
     ivec2 texel;
     float depth;
     float screenWeight;
     bool internal;
+#if DEBUG_VIEW == 16
+    bool averageFace;
+    bool farWater;
+    bool lightModel;
+#endif
 };
+
+bool glassTraceWaterSurface(ivec2 texel, float depth, float terrainDepth) {
+    return depth < terrainDepth && !isHandDepth(depth)
+        && decodeId8(unpack2x8(texelFetch(colortex5, texel, 0).a).x) == MAT_WATER;
+}
+
+float glassTraceWaterCos(float incidentCos) {
+    // 空気から水へ入るので全反射はなく、スネルの法則から透過側の余弦だけを求められる
+    return sqrt(1.0 - (1.0 - sqr(incidentCos)) / sqr(WATER_IOR));
+}
 
 // 奇数サイズでは、最後の行・列に 3 区画すべての枠を持てないタイルがある
 bool glassTraceTile(ivec2 tile, ivec2 screen, out ivec2 atlas) {
@@ -62,22 +85,24 @@ bool glassTraceShadeInput(ivec2 texel, out ivec2 tag, out vec4 seed, out int hit
     if (!glassTraceTile(tile, ivec2(viewSize()), atlas)) return false;
     hitFlags = int(texelFetch(TEX_GLASS_TRACE, tile + atlas, 0).a);
     int lane = (texel.x & 1) + 2 * (texel.y & 1);
-    if ((hitFlags & GLASS_TRACE_NEEDS_SHADE) == 0 || (hitFlags >> GLASS_TRACE_SHADE_LANE_SHIFT) != lane) return false;
+    if ((hitFlags & GLASS_TRACE_NEEDS_SHADE) == 0 || ((hitFlags >> GLASS_TRACE_SHADE_LANE_SHIFT) & 3) != lane) return false;
     tag = tile + ivec2(atlas.x, 0);
     seed = imageLoad(STORE_GLASS_TRACE, tag);
     return true;
 }
 #elif !defined GLASS_TRACE_RESOLVE
-bool readGlassTraceScreen(ivec2 texel, ivec2 anchor, ivec2 screen, float depth, vec2 offset, int flags, inout GlassTraceSample result) {
+bool readGlassTraceScreen(ivec2 texel, ivec2 anchor, ivec2 screen, float depth, vec2 offset, int flags, bool farWater, inout GlassTraceSample result) {
     vec2 pixel = vec2(texel) + 0.5 + offset;
     if (any(lessThan(pixel, vec2(0.0))) || any(greaterThanEqual(pixel, vec2(screen)))) return false;
     ivec2 hitTexel = ivec2(pixel);
-    float hitDepth = texelFetch(depthtex1, hitTexel, 0).r;
+    float terrainDepth = texelFetch(depthtex1, hitTexel, 0).r;
+    float hitDepth = farWater ? texelFetch(depthtex0, hitTexel, 0).r : terrainDepth;
+    if (farWater && !glassTraceWaterSurface(hitTexel, hitDepth, terrainDepth)) return false;
     bool sky = (flags & GLASS_TRACE_SKY_SAMPLE) != 0;
     if ((hitDepth >= 1.0) != sky || isHandDepth(hitDepth) || (!result.internal && hitDepth <= depth)) return false;
     if (!sky && anchor != texel) {
         ivec2 anchorHit = clamp(ivec2(vec2(anchor) + 0.5 + offset), ivec2(0), screen - 1);
-        float reference = linearizeDepth(texelFetch(depthtex1, anchorHit, 0).r);
+        float reference = linearizeDepth(farWater ? texelFetch(depthtex0, anchorHit, 0).r : texelFetch(depthtex1, anchorHit, 0).r);
         if (abs(linearizeDepth(hitDepth) - reference) > 0.05 * reference + 0.1) return false;
     }
     result.uv = pixel / viewSize();
@@ -110,26 +135,51 @@ int readGlassTrace(ivec2 texel, float depth, vec3 player, vec3 face, vec4 surfac
 
     vec4 hit = texelFetch(TEX_GLASS_TRACE, tile + atlas, 0);
     int hitFlags = int(hit.a);
+    bool farWater = kind == GLASS_TRACE_FAR && (hitFlags & GLASS_TRACE_FAR_WATER) != 0;
+    bool ocean = (kind == GLASS_TRACE_FAR || kind == GLASS_TRACE_SKY) && (hitFlags & GLASS_TRACE_OCEAN) != 0;
     result.internal = (hitFlags & GLASS_TRACE_INTERNAL) != 0;
     result.uv = (vec2(texel) + 0.5) / viewSize();
     result.texel = texel;
     result.depth = 1.0;
     result.screenWeight = 0.0;
     if (kind != GLASS_TRACE_SKY && kind != GLASS_TRACE_WORLD) {
-        if (readGlassTraceScreen(texel, anchor, screen, depth, hit.xy, hitFlags, result)) {
+        if (readGlassTraceScreen(texel, anchor, screen, depth, hit.xy, hitFlags, farWater, result)) {
             result.screenWeight = 1.0;
         } else if (kind == GLASS_TRACE_BLEND) {
             kind = GLASS_TRACE_WORLD;
         } else return GLASS_TRACE_DEPTH_MISS;
     }
     if (kind == GLASS_TRACE_SKY || kind == GLASS_TRACE_WORLD || kind == GLASS_TRACE_BLEND) {
-        result.color = hdrFromStore(payload.rgb);
+        result.color = ocean ? vec3(0.0) : hdrFromStore(payload.rgb);
     }
     vec4 beam = texelFetch(TEX_GLASS_TRACE, tile + ivec2(0, atlas.y), 0);
     result.transmission = beam.rgb;
     result.waterLength = beam.a;
-    result.waterMu = float(code >> 5) / 31.0;
+    result.waterMu = float((code >> 5) & 31) / 31.0;
     result.reflection = hit.b;
+    result.waterFresnel = 0.0;
+    result.waterReflection = vec3(0.0);
+    if (farWater || ocean) {
+        // 遠い水だけ入射側の余弦を持ち、水面の反射を水中の吸収とは別に合成する
+        result.waterMu = sqr(result.waterMu);
+        result.waterReflection = hdrFromStore(payload.rgb);
+        result.waterFresnel = fresnelDielectric(result.waterMu, WATER_IOR);
+        result.waterMu = glassTraceWaterCos(result.waterMu);
+    }
+    if (farWater) {
+        // 水の方式 D が解決した水底色・水の距離を、画面に確認できた水面に限って使う
+        vec4 resolved = hdrFromStore(texelFetch(TEX_WATER_REFR_SPLIT, result.texel, 0));
+        result.color = resolved.rgb;
+        result.waterLength += abs(resolved.a);
+        result.screenWeight = 0.0;
+        result.depth = 1.0;
+        kind = GLASS_TRACE_WORLD;
+    }
+#if DEBUG_VIEW == 16
+    result.averageFace = (code & GLASS_TRACE_AVERAGE_FACE) != 0;
+    result.farWater = farWater || ocean;
+    result.lightModel = !result.farWater && (hitFlags >> GLASS_TRACE_LIGHT_PART_SHIFT) != 0;
+#endif
     return kind;
 }
 #else
@@ -162,6 +212,7 @@ struct GlassTrace {
     bool internal;
     bool inAir;
     bool inWater;
+    uint lightPart;
 };
 
 bool glassTraceHiddenGlass(ivec3 cell, ivec3 nextCell, vec3 outward, int medium) {
@@ -247,7 +298,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
     origin += face * (snapped - coordinate);
     ivec3 cell = ivec3(floor(origin - face * GLASS_FACE_INSET));
     GlassTrace hit = GlassTrace(player, direction, vec3(1.0 - f), face, cell, medium, GLASS_TRACE_UNSUPPORTED, 0, f,
-                                0.0, 0.0, false, false, false, false);
+                                0.0, 0.0, false, false, false, false, REFLECT_LIGHT_NONE);
     if (!isInVoxelVolume(cell)) return hit;
 
     int block = medium;
@@ -290,11 +341,27 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
         vec3 hitNormal = entryNormal;
         bool solid = isVoxelOpaque(block) || block == BLOCK_LEAVES;
         bool shape = isShapeBlock(block);
+        uint lightPart = REFLECT_LIGHT_NONE;
         if (solid) leave = enter;
         else if (shape) {
             float nearest;
             solid = shapeIntersect(block, origin - vec3(cell), stepDir * delta, enter, leave, false, nearest, hitNormal);
             if (solid) leave = nearest;
+        } else if (block > BLOCK_LIGHT_BASE && block <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) {
+            int light = blockLightModelBaseId(block) - BLOCK_LIGHT_BASE;
+            float t;
+            vec3 normal;
+            vec3 local = origin - vec3(cell);
+            if (isCandleLight(light)) {
+                // 発光レベル属性がない環境でも、点灯済みの ID から最低 1 本だと分かる
+                int count = clamp(unpackVoxelEmission(fetchVoxelBlockData(cell)) / 3, 1, 4);
+                lightPart = emissiveCandleHit(count, local, stepDir * delta, enter, leave, t, normal);
+            } else lightPart = emissiveShapeHit(block, light, local, direction, enter, leave, t, normal);
+            if (lightPart != REFLECT_LIGHT_NONE) {
+                solid = true;
+                leave = t;
+                hitNormal = normal;
+            }
         }
         // 水没した形の入口で固体に当たる光を曲げない。隙間へ入る時だけ水の界面を解く
         bool waterBoundary = cellWet && shape && medium != BLOCK_WATER && (!solid || leave > enter + GLASS_TRACE_PANE_EPS);
@@ -316,6 +383,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
             hit.cell = cell;
             hit.normal = glassFaceAxis(hitNormal);
             hit.block = block;
+            hit.lightPart = lightPart;
             break;
         }
         if (!innerBoundary && edge >= enter + remaining) {
@@ -440,7 +508,7 @@ bool glassTraceScreenHit(GlassTrace hit, out vec2 pixel) {
     return cell == hit.cell;
 }
 
-bool glassTraceFarScreen(vec3 origin, vec3 direction, out vec2 pixel, out bool sky) {
+bool glassTraceFarScreen(vec3 origin, vec3 direction, out vec2 pixel, out bool sky, out bool water) {
     vec3 start = playerToView(origin);
     vec3 ray = playerToViewDir(direction);
     vec3 point = start;
@@ -449,7 +517,11 @@ bool glassTraceFarScreen(vec3 origin, vec3 direction, out vec2 pixel, out bool s
         vec2 uv = viewToScreen(point).xy;
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) break;
         pixel = uv * viewSize();
-        float depth = texelFetch(depthtex1, ivec2(pixel), 0).r;
+        ivec2 texel = ivec2(pixel);
+        float terrainDepth = texelFetch(depthtex1, texel, 0).r;
+        float surfaceDepth = texelFetch(depthtex0, texel, 0).r;
+        water = direction.y < 0.0 && glassTraceWaterSurface(texel, surfaceDepth, terrainDepth);
+        float depth = water ? surfaceDepth : terrainDepth;
         sky = depth >= 1.0;
         if (sky) return true;
         if (isHandDepth(depth)) break;
@@ -462,6 +534,27 @@ bool glassTraceFarScreen(vec3 origin, vec3 direction, out vec2 pixel, out bool s
         point = start + ray * along;
     }
     return false;
+}
+
+// ガラスに隠れた海面は深度に現れない。海面高度は候補にだけ使い、交点に静水の記録があることを確かめる
+float glassTraceOcean(vec3 origin, vec3 dir, bool seenFloor, vec2 pixel, float mu) {
+#ifdef WORLD_OVERWORLD
+    if (dir.y >= 0.0) return 0.0;
+    const float seaSurface = SKY_SEA_LEVEL - 1.0 / 9.0;
+    float t = (seaSurface - cameraPosition.y - origin.y) / dir.y;
+    if (t < 0.0) return 0.0;
+    vec3 surface = origin + t * dir;
+    ivec3 cell = playerToVoxelCell(surface);
+    if (!isInVoxelVolume(cell)) return 0.0;
+    uint data = fetchVoxelBlockData(cell);
+    if (unpackVoxelBlockId(data) != BLOCK_WATER || unpackVoxelEmission(data) != 0) return 0.0;
+    if (!seenFloor) return WATER_SKY_PATH_BLOCKS;
+    float depth = texelFetch(depthtex1, ivec2(pixel), 0).r;
+    float floorY = screenToPlayer(vec3(pixel / viewSize(), depth)).y;
+    return max(surface.y - floorY, 0.0) / mu;
+#else
+    return 0.0;
+#endif
 }
 
 void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
@@ -502,6 +595,7 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
         bool sky = false;
         int hitFlags = ray.internal ? GLASS_TRACE_INTERNAL : 0;
         if (ray.stop == GLASS_TRACE_HIT) {
+            hitFlags |= int(ray.lightPart) << GLASS_TRACE_LIGHT_PART_SHIFT;
             bool visible = glassTraceScreenHit(ray, pixel);
             if (visible) {
                 float edge = minOf(min(pixel, viewSize() - pixel));
@@ -523,12 +617,26 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
                 if (ray.inWater) hitFlags |= GLASS_TRACE_HIT_IN_WATER;
             }
         } else if (ray.inAir && (ray.stop == GLASS_TRACE_OUTSIDE || ray.stop == GLASS_TRACE_MISS)) {
-            if (glassTraceFarScreen(ray.player, ray.direction, pixel, sky)) {
+            bool water;
+            bool visible = glassTraceFarScreen(ray.player, ray.direction, pixel, sky, water);
+            water = visible && water;
+            float ocean = water ? 0.0 : glassTraceOcean(ray.player, ray.direction, visible && !sky, pixel, glassTraceWaterCos(-ray.direction.y));
+            if (water || ocean > 0.0) {
+                hitFlags |= water ? GLASS_TRACE_FAR_WATER : GLASS_TRACE_OCEAN;
+                // 斜めに見た水面ほど反射率が急に変わるので、低い角度に符号の刻みを多く割く
+                ray.waterMu = sqrt(-ray.direction.y);
+                ray.waterLength += ocean;
+            }
+            if (visible && (ocean == 0.0 || !sky)) {
                 kind = GLASS_TRACE_FAR;
                 if (sky) hitFlags |= GLASS_TRACE_SKY_SAMPLE;
-            } else if (ray.stop == GLASS_TRACE_OUTSIDE && ray.direction.y > 0.0) {
+            } else if (ocean > 0.0 || (ray.stop == GLASS_TRACE_OUTSIDE && ray.direction.y > 0.0)) {
                 kind = GLASS_TRACE_SKY;
-                payload = hdrToStore(skyReflectionFallback(ray.direction, lm.y, 0.0));
+                pixel = anchorPixel;
+            }
+            if (kind == GLASS_TRACE_SKY || water || ocean > 0.0) {
+                vec3 skyDirection = vec3(ray.direction.x, abs(ray.direction.y), ray.direction.z);
+                payload = hdrToStore(skyReflectionFallback(skyDirection, lm.y, 0.0));
             }
         }
         stop = ray.stop | (ray.waterExit ? GLASS_TRACE_WATER_EXIT : 0);

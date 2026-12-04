@@ -174,8 +174,8 @@ void main() {
         }
     }
 #endif
-#if RAY_REFLECTION_VOXEL_TEXTURE > 0
-    // 反射の窓 (最大 78 万面) はスレッドの数より多いので飛ばしながら消す
+#if RAY_REFLECTION_VOXEL_TEXTURE > 0 || defined RAY_GLASS_REFRACTION_TRACE
+    // 反射とガラスの窓はスレッドの数より多いので飛ばしながら消す
     for (uint k = i; k < uint(WATER_FACE_COUNT); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) waterVoxelFace.faces[k] = uvec4(0u);
 #elif RAY_VOXEL_FACE_TABLE
     if (i < uint(WATER_FACE_COUNT)) waterVoxelFace.faces[i] = uvec4(0u);

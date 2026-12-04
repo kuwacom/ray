@@ -221,8 +221,8 @@ void main() {
                                                       glcolor.rgb, normalPlayer.y > VOXEL_COLOR_UP_NORMAL_Y, renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT);
     #if RAY_VOXEL_FACE_TABLE
         bool opaqueStage = renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT;
-        #if RAY_REFLECTION_VOXEL_TEXTURE > 0
-        // 反射には草ブロック・葉 (cutout の段) も映る
+        #if RAY_REFLECTION_VOXEL_TEXTURE > 0 || defined RAY_GLASS_REFRACTION_TRACE
+        // 反射とガラスには草ブロック・葉 (cutout の段) も映る
         bool unitFaceStage = opaqueStage;
         #elif defined PROGRAM_SHADOW_SOLID || defined PROGRAM_SHADOW_FALLBACK
         bool unitFaceStage = renderStage == MC_RENDER_STAGE_TERRAIN_SOLID;

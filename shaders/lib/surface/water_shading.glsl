@@ -44,7 +44,7 @@
 
 const float WATER_REFRACT_MAX_DISTANCE = 8.0;  // 屈折先を探す最大距離 (ブロック)
 const int WATER_REFRACT_STEPS = 16;
-const float WATER_SKY_PATH = 64.0;             // 屈折先が空 (描画距離の外) の時に仮定する水の経路長
+const float WATER_SKY_PATH = WATER_SKY_PATH_BLOCKS; // 屈折先が空 (描画距離の外) の時に仮定する水の経路長
 const float WATER_F0 = 0.02;                   // 水の垂直入射の反射率
 const float WATER_ROUGHNESS = 0.02;            // 側面の水の太陽の鏡面の alpha
 const float WATER_SUN_ROUGHNESS = MIN_ROUGHNESS; // 上面の水は表面張力波より細かい所では光学的に滑らか
@@ -231,10 +231,17 @@ vec3 waterRefractEmission(int block, vec3 normal, int light, uint flags, vec3 al
 // 地形と水に入った自分は同じ照明を使い、重い影・網目の本文を別々に展開しない
 #if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
 vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
-                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess, bool throughWater) {
+                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess, bool throughWater, bool lightModel
+    #if DEBUG_VIEW == 16
+                          , out bool averageFace
+    #endif
+                          ) {
 #else
 vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
                           bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess) {
+#endif
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE && DEBUG_VIEW == 16
+    averageFace = false;
 #endif
     if (!self && hit.screenWeight >= 1.0) return hit.screenColor;
     // 画面外でも屈折先の面で着色する。画面上の別セルから模様や照度を借りると、目印の色も置き換わる
@@ -268,7 +275,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     ivec2 qt;
     // 未登録のブロックはすべて BLOCK_SOLID なので、ID だけでは同じ模様か分からない
 #if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
-    bool found = !self && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, throughWater, q, qt);
+    bool found = !self && !lightModel && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, throughWater, q, qt);
 #else
     bool found = !self && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, true, q, qt);
 #endif
@@ -346,7 +353,11 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             voxelColor *= tone;
         }
     }
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+    if (!lightModel && (indexedLight || hit.block == BLOCK_SOLID)) {
+#else
     if (indexedLight || hit.block == BLOCK_SOLID) {
+#endif
         // 光源の表とフラグを重い二次照明のループに持ち込まない
         uint voxel = fetchVoxelBlockData(hit.cell);
         LightDef def = getLightDef(light);
@@ -358,6 +369,9 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             excess += visibleEmissionExcess(glow) * (1.0 - hit.screenWeight);
         }
     }
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE && DEBUG_VIEW == 16
+    averageFace = !textured && !hasRef;
+#endif
     return mix(voxelColor, hit.screenColor, hit.screenWeight);
 }
 #endif

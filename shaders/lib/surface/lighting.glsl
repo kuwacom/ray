@@ -576,11 +576,12 @@ bool shadeSecondaryHitBorrowing(vec3 hitPlayer, vec3 hitNormal, int hitBlock, fl
     return false;
 }
 
-#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
+#if (defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)) || (defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE)
 // 色はバニラの各モデル面のアルベド x 発光推定の平均。照明用の色や減衰は像の放射輝度に使わない
 vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 local, vec3 normal, vec3 albedo) {
     uint flags = def.info.x;
     vec3 glow = vec3(0.0);
+#if !(defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE)
     if (part == REFLECT_LIGHT_BOX) {
         bool facing = (flags & LIGHT_FLAG_FACING) != 0u;
         if (!facing || dot(normal, facingDirection(blockLightFacing(id))) > 0.5) {
@@ -605,6 +606,9 @@ vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 loca
             }
         }
     } else if (part == REFLECT_LIGHT_BODY) {
+#else
+    if (part == REFLECT_LIGHT_BODY) {
+#endif
         if (light == LIGHT_END_ROD) glow = vec3(0.974, 0.898, 0.781);
         else if (light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN) {
             float height = local.y + 0.5 - (id == BLOCK_LIGHT_MODEL_LANTERN_HANGING ? REFLECT_MODEL_UNIT : 0.0);
@@ -621,11 +625,16 @@ vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 loca
                 p = (p - emissiveWallTorchPivot(id)) * emissiveWallTorchBasis(id);
             }
             if (p.y >= 6.0 * REFLECT_MODEL_UNIT) glow = light == LIGHT_TORCH ? vec3(0.506, 0.374, 0.165) : def.color.rgb * 0.5;
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+            if (isCandleLight(light)) glow = def.color.rgb * 0.5;
+#endif
         }
     }
     return (albedo * 0.01 + glow * emissionKindGain(flags) * EMISSION_STRENGTH) * getVisibleEmissionLuminance();
 }
+#endif
 
+#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
 // アイテムの表示はブロックを置いた時より小さく、光源の中心もモデルの原点とは異なる
 const float REFLECT_ITEM_SCALE = 0.5;
 

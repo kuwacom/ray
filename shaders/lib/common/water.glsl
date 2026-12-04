@@ -19,4 +19,6 @@
 //@include "/lib/common/water_lod.glsl"
 //@include "/lib/common/water_normal.glsl"
 
+#define WATER_SKY_PATH_BLOCKS 64.0
+
 #endif

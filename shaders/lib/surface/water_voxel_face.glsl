@@ -21,6 +21,11 @@
 const ivec3 WATER_FACE_SIZE = ivec3(2, 1, 2) * RAY_REFLECTION_VOXEL_TEXTURE;
 const ivec3 WATER_FACE_ORIGIN = -WATER_FACE_SIZE / 2;
 const int WATER_FACE_SLOTS = 6;
+#elif defined RAY_GLASS_REFRACTION_TRACE
+// ガラスは水底だけでなく、目の高さから上にある壁や天井にも当たる
+const ivec3 WATER_FACE_SIZE = GLASS_FACE_TABLE_SIZE;
+const ivec3 WATER_FACE_ORIGIN = -WATER_FACE_SIZE / 2;
+const int WATER_FACE_SLOTS = 6;
 #else
 // 近景の水底と段差だけ
 const ivec3 WATER_FACE_SIZE = ivec3(32, 8, 32);

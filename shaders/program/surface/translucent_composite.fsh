@@ -409,8 +409,13 @@ void main() {
     bool tracedColor = false;
     vec3 glassColor;
     float glassScreenWeight = 1.0;
+    float farWaterFresnel = 0.0;
+    vec3 farWaterReflection;
     #ifdef GLASS_PATH_DEBUG
     int debugTracePath = 0;
+        #if DEBUG_VIEW == 16
+        bool debugAverageFace = false;
+        #endif
     #endif
     if (traceGlass) {
         GlassTraceSample path;
@@ -423,6 +428,8 @@ void main() {
             backgroundDepth = path.depth;
             glassWaterPath = path.waterLength;
             glassWaterMu = path.waterMu;
+            farWaterFresnel = path.waterFresnel;
+            farWaterReflection = path.waterReflection;
             glassEta = glassOpticalIor(surfaceId) / (isEyeInWater == 1 ? WATER_IOR : 1.0);
             glassFresnel = fresnelDielectric(dot(N, V), glassEta);
             glassReflection = vec3(path.reflection);
@@ -437,6 +444,11 @@ void main() {
                            : path.depth >= 1.0 ? 44 : kind == GLASS_TRACE_SCREEN ? 40 : 41;
             if (path.waterLength > 0.0) debugFlags |= 6;
             if (path.internal) debugFlags |= 8;
+            #if DEBUG_VIEW == 16
+            debugAverageFace = path.averageFace;
+            if (path.lightModel) debugTracePath = 49;
+            if (path.farWater) debugTracePath = 50;
+            #endif
         } else {
             debugTracePath = kind == GLASS_TRACE_UNSHADED ? 45 : kind == GLASS_TRACE_UNSHARED ? 46 : kind == GLASS_TRACE_DEPTH_MISS ? 47 : 48;
         }
@@ -637,12 +649,22 @@ void main() {
     SurfaceLights lights = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_NONE, 0u);
     if (matT != MAT_WATER || isEyeInWater != 1) lights = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_NONE, SL_HAND | SL_BLOCK_SPECULAR_TRACED | SL_EXTRA_TRACE);
     // 水の内散乱に使う floodfill は、ガラス越しに水があるときも同じ箇所で求める
+#ifdef RAY_GLASS_REFRACTION_TRACE
+    // 遠い海には窓の位置のブロック光を使えないので、窓の周囲の照度は調べない
+    bool localWaterLighting = waterLighting && farWaterFresnel == 0.0;
+    if (localWaterLighting) lights.block = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_FORWARD, 0u).block;
+#else
     if (waterLighting) lights.block = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_FORWARD, 0u).block;
+#endif
 #ifdef FIREWORK_LIGHT
     if (fireworkLit) {
         if (fireworkShadow == FIREWORK_SHADOW_BACK) firework = noLight();
         else firework.irradiance *= lights.extraVis;
+    #ifdef RAY_GLASS_REFRACTION_TRACE
+        if (localWaterLighting) lights.block += firework.irradiance * saturate(dot(lightN, firework.direction));
+    #else
         if (waterLighting) lights.block += firework.irradiance * saturate(dot(lightN, firework.direction));
+    #endif
     }
 #endif
 
@@ -768,6 +790,9 @@ void main() {
     if (debugPath == GLASS_PATH_FLAT && refrUv != texcoord) debugPath = GLASS_PATH_OFFSET;
     #if defined RAY_GLASS_REFRACTION_TRACE
     vec2 traceDiag = imageLoad(debugImg, texel).ba;
+    #if DEBUG_VIEW == 16
+    if (debugAverageFace) traceDiag.x += 128.0;
+    #endif
     if (debugTracePath != 0) debugPath = debugTracePath;
     if ((int(traceDiag.y) & GLASS_TRACE_WATER_EXIT) != 0) debugFlags |= 128;
     #else
@@ -789,6 +814,12 @@ void main() {
         behind = behind * T + inscatter;
         behindExcess *= luminance(T);
     }
+#ifdef RAY_GLASS_REFRACTION_TRACE
+    if (farWaterFresnel > 0.0) {
+        behind = mix(behind, farWaterReflection, farWaterFresnel);
+        behindExcess *= 1.0 - farWaterFresnel;
+    }
+#endif
 
     vec3 spec;
     vec3 sunSpecVis;
