@@ -9,6 +9,8 @@ from pathlib import Path
 from threading import Event, Thread
 
 from .config import Game
+from .perf_process import perf_process
+from .restart import Client
 
 def game_window(pid: int) -> int:
     user = ctypes.WinDLL("user32", use_last_error=True)
@@ -79,7 +81,7 @@ def verify_options(game: Path, expected: dict[str, str]) -> None:
 
 
 @contextmanager
-def guard_frame_window(game: Game, pid: int | None, result: dict) -> Iterator[None]:
+def guard_frame_window(game: Game, client: Client | None, result: dict, output: Path) -> Iterator[None]:
     expected = result.get("frame_options")
     if expected is None:
         expected = options_state(game.perf_reference or game.directory)
@@ -88,11 +90,11 @@ def guard_frame_window(game: Game, pid: int | None, result: dict) -> Iterator[No
     if os.name != "nt":
         yield
         return
-    if pid is None:
+    if client is None:
         raise ValueError("計測する Minecraft のプロセスを特定できない")
     windows = result.setdefault("frame_window", [])
     size = game.perf_size or (windows[0]["size"] if windows else None)
-    window = PerfWindow(pid, size)
+    window = PerfWindow(client.pid, size)
     focused, size = window.verify()
     entry = {"size": size, "focused": focused, "changed": False}
     windows.append(entry)
@@ -111,7 +113,9 @@ def guard_frame_window(game: Game, pid: int | None, result: dict) -> Iterator[No
     watcher = Thread(target=monitor)
     watcher.start()
     try:
-        yield
+        with perf_process(client.pid, client.started, output) as applied:
+            entry["process"] = applied
+            yield
     finally:
         stopped.set()
         watcher.join()

@@ -416,7 +416,7 @@ def test_game_spec(game_config: Config) -> None:
             normalize(game_config, game_job() | bad, dry=True)
 
 
-@pytest.mark.parametrize("flow", ["compare", "abba", "retry", "focus_lost"])
+@pytest.mark.parametrize("flow", ["compare", "abba", "retry", "minimized"])
 def test_game_flow(game_config: Config, monkeypatch: pytest.MonkeyPatch, flow: str) -> None:
     from contextlib import contextmanager, nullcontext
 
@@ -476,8 +476,8 @@ def test_game_flow(game_config: Config, monkeypatch: pytest.MonkeyPatch, flow: s
     monkeypatch.setattr(game_session, "restore_junction", restore)
     monkeypatch.setattr(games, "measurement", gate)
     def guard(*_: object):
-        if flow == "focus_lost":
-            raise ValueError("前面にできない")
+        if flow == "minimized":
+            raise ValueError("ゲームの窓が最小化されている")
         return nullcontext()
 
     monkeypatch.setattr(games, "guard_frame_window", guard)
@@ -495,9 +495,9 @@ def test_game_flow(game_config: Config, monkeypatch: pytest.MonkeyPatch, flow: s
         assert ray.read_bytes() == original and target == home
         return
     result = {}
-    if flow == "focus_lost":
+    if flow == "minimized":
         assert games.run_game(rig, current, result) == "failed"
-        assert result["reason"] == "前面にできない"
+        assert result["reason"] == "ゲームの窓が最小化されている"
         assert result["frame_ms"] == []
         assert not any("fps" in step for request in events for step in request)
         assert ray.read_bytes() == original and target == home

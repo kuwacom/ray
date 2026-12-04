@@ -19,6 +19,7 @@ from mc import send_job
 from shader_options import parse_options
 
 from .controller import Rig
+from .perf_process import BACKUP_NAME, recover_perf_process
 from .reload_history import remember_reloads, shader_tree
 from .restart import Client, cache_files, find_client, restart_client, restore_autorun
 from .runner import Stopped, check_stop, log, measurement
@@ -115,6 +116,7 @@ def restore_game(rig: Rig, key: str) -> dict:
 def restore_session(rig: Rig, key: str, job: dict | None) -> dict:
     try:
         if job:
+            recover_perf_process(rig.store.out(job))
             restore_autorun(rig.config.games[key].directory, rig.store.out(job))
             # 実行役の停止で残った未受領の撮影指示を、復元の後に実行させない
             (rig.config.games[key].directory / "minescript/ray/cmd.json").unlink(missing_ok=True)
@@ -247,7 +249,7 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
         write_json(out / "recovery.json", {"after": steps})
 
     context = Context(lambda: measurement(rig, job, key, result), lambda: check_stop(rig, job), log, pending,
-                      lambda: guard_frame_window(rig.config.games[key], client.pid if client else None, result))
+                      lambda: guard_frame_window(rig.config.games[key], client, result, out))
     try:
         with session:
             try:
@@ -275,6 +277,8 @@ def run_game(rig: Rig, job: dict, result: dict) -> str:
     if spec.get("reuse_shots"):
         timing["reuse_shots"] = reuse_sec
     result["restore"] = session.restored
+    if (out / BACKUP_NAME).is_file():
+        session.restored["errors"].append("フレーム計測のプロセス設定を復元できない")
     if session.restored.get("errors") and state == "done":
         state = "failed"
     if action == "compare":
