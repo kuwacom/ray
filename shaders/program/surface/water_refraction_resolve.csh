@@ -300,10 +300,18 @@ void main() {
     #endif
 #endif
     // ボクセルの枝で同じ交点の画面色まで決めるので、異なる深さの色と距離は混ぜない
+#if defined RAY_GLASS_REFRACTION_TRACE && DEBUG_VIEW == 16
+    bool averageFace = false;
+#endif
     if (status == WATER_VOXEL_HIT || selfT >= 0.0) {
 #if defined RAY_GLASS_REFRACTION_TRACE
         bool throughWater = !shadeGlass || (glassHitFlags & GLASS_TRACE_HIT_IN_WATER) != 0;
-        behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess, throughWater);
+        uint lightPart = shadeGlass ? uint(glassHitFlags >> GLASS_TRACE_LIGHT_PART_SHIFT) : REFLECT_LIGHT_NONE;
+        behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess, throughWater, lightPart
+    #if DEBUG_VIEW == 16
+            , averageFace
+    #endif
+        );
 #else
         behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess);
 #endif
@@ -311,6 +319,9 @@ void main() {
 #if defined RAY_GLASS_REFRACTION_TRACE
     if (shadeGlass) {
         int code = int(glassSeed.a);
+    #if DEBUG_VIEW == 16
+        if (averageFace) code |= GLASS_TRACE_AVERAGE_FACE;
+    #endif
         int kind = (code & 7) == GLASS_TRACE_BLEND_UNSHADED ? GLASS_TRACE_BLEND : GLASS_TRACE_WORLD;
         imageStore(STORE_GLASS_TRACE, glassTag, vec4(hdrToStore(behind), float((code & ~7) | kind)));
         return;

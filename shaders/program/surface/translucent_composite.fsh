@@ -139,6 +139,8 @@
 #endif
 #if defined RAY_GLASS_REFRACTION_TRACE
     #include "/lib/common/pre_exposure.glsl"
+    #include "/lib/common/phase.glsl"
+    #include "/lib/sky/atmosphere.glsl"
     #include "/lib/ids/entity_ids.glsl"
     #include "/lib/ids/reflector_ids.glsl"
     #include "/lib/ids/id_decode.glsl"
@@ -171,12 +173,10 @@
     #include "/lib/light/light_table_data.glsl"
     #include "/lib/light/light_table.glsl"
     #include "/lib/light/blocklight.glsl"
-    #include "/lib/common/phase.glsl"
     #include "/lib/sky/cloud_styles.glsl"
     #include "/lib/sky/clouds.glsl"
     #include "/lib/common/celestial_shape.glsl"
     #include "/lib/common/polarizer.glsl"
-    #include "/lib/sky/atmosphere.glsl"
     #include "/lib/sky/celestial.glsl"
     #include "/lib/sky/sh.glsl"
     #include "/lib/sky/sky_color.glsl"
@@ -409,8 +409,13 @@ void main() {
     bool tracedColor = false;
     vec3 glassColor;
     float glassScreenWeight = 1.0;
+    float farWaterFresnel = 0.0;
+    vec3 farWaterReflection;
     #ifdef GLASS_PATH_DEBUG
     int debugTracePath = 0;
+        #if DEBUG_VIEW == 16
+        bool debugAverageFace = false;
+        #endif
     #endif
     if (traceGlass) {
         GlassTraceSample path;
@@ -423,6 +428,8 @@ void main() {
             backgroundDepth = path.depth;
             glassWaterPath = path.waterLength;
             glassWaterMu = path.waterMu;
+            farWaterFresnel = path.waterFresnel;
+            farWaterReflection = path.waterReflection;
             glassEta = glassOpticalIor(surfaceId) / (isEyeInWater == 1 ? WATER_IOR : 1.0);
             glassFresnel = fresnelDielectric(dot(N, V), glassEta);
             glassReflection = vec3(path.reflection);
@@ -437,6 +444,11 @@ void main() {
                            : path.depth >= 1.0 ? 44 : kind == GLASS_TRACE_SCREEN ? 40 : 41;
             if (path.waterLength > 0.0) debugFlags |= 6;
             if (path.internal) debugFlags |= 8;
+            #if DEBUG_VIEW == 16
+            debugAverageFace = path.averageFace;
+            if (path.lightModel) debugTracePath = 49;
+            if (path.farWater) debugTracePath = 50;
+            #endif
         } else {
             debugTracePath = kind == GLASS_TRACE_UNSHADED ? 45 : kind == GLASS_TRACE_UNSHARED ? 46 : kind == GLASS_TRACE_DEPTH_MISS ? 47 : 48;
         }
@@ -768,6 +780,9 @@ void main() {
     if (debugPath == GLASS_PATH_FLAT && refrUv != texcoord) debugPath = GLASS_PATH_OFFSET;
     #if defined RAY_GLASS_REFRACTION_TRACE
     vec2 traceDiag = imageLoad(debugImg, texel).ba;
+    #if DEBUG_VIEW == 16
+    if (debugAverageFace) traceDiag.x += 128.0;
+    #endif
     if (debugTracePath != 0) debugPath = debugTracePath;
     if ((int(traceDiag.y) & GLASS_TRACE_WATER_EXIT) != 0) debugFlags |= 128;
     #else
@@ -789,6 +804,12 @@ void main() {
         behind = behind * T + inscatter;
         behindExcess *= luminance(T);
     }
+#ifdef RAY_GLASS_REFRACTION_TRACE
+    if (farWaterFresnel > 0.0) {
+        behind = mix(behind, farWaterReflection, farWaterFresnel);
+        behindExcess *= 1.0 - farWaterFresnel;
+    }
+#endif
 
     vec3 spec;
     vec3 sunSpecVis;

@@ -44,7 +44,7 @@ bool hasEntityReflectionShape(int light, uint flags) {
         && light != LIGHT_ENTITY_LIGHTNING);
 }
 
-#ifdef TRACE_EMISSIVE_REFLECTION
+#if defined TRACE_EMISSIVE_REFLECTION || (defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE)
 // 全身を照らす球の半径とは異なる。寸法はバニラの end_rod / template_lantern / template_torch のモデル座標
 const float REFLECT_MODEL_UNIT = 1.0 / 16.0;
 const vec3 ROD_CORE_MIN = vec3(7, 1, 7);
@@ -83,6 +83,7 @@ vec3 emissiveWallTorchPivot(int id) {
     return vec3(0.5, 3.5 * REFLECT_MODEL_UNIT, 0.5) - facingDirection(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH) * 0.5;
 }
 
+#ifdef TRACE_EMISSIVE_REFLECTION
 bool emissiveBoxHit(vec3 ro, vec3 invDir, vec3 lo, vec3 hi, float tEnter, inout float tHit, out vec3 n) {
     vec3 a = (lo * REFLECT_MODEL_UNIT - ro) * invDir;
     vec3 b = (hi * REFLECT_MODEL_UNIT - ro) * invDir;
@@ -132,6 +133,34 @@ uint emissiveShapeHit(int id, int light, vec3 ro, vec3 dir, float tEnter, float 
     n = basis * n;
     return part;
 }
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
+// バニラの各 candle モデルの蝋の箱を、本数ごとに x・高さ・z で並べる
+const ivec3 GLASS_CANDLE_BOXES[10] = ivec3[10](ivec3(7, 6, 7), ivec3(5, 5, 7), ivec3(9, 6, 6),
+    ivec3(7, 3, 9), ivec3(5, 5, 7), ivec3(8, 6, 6), ivec3(6, 3, 8), ivec3(9, 5, 8), ivec3(5, 5, 5), ivec3(8, 6, 5));
+
+uint emissiveCandleHit(int count, vec3 ro, vec3 invDir, float tEnter, float tLeave, out float tHit, out vec3 n) {
+    tHit = tLeave;
+    uint part = REFLECT_LIGHT_NONE;
+    int first = count * (count - 1) / 2;
+    for (int i = 0; i < count * 2; ++i) {
+        vec3 box = vec3(GLASS_CANDLE_BOXES[first + i / 2]);
+        bool wick = (i & 1) != 0;
+        vec3 lo = wick ? box + vec3(0.75, 0.0, 0.75) : vec3(box.x, 0.0, box.z);
+        vec3 hi = wick ? box + vec3(1.25, 1.0, 1.25) : box + vec3(2.0, 0.0, 2.0);
+        vec3 face;
+        if (emissiveBoxHit(ro, invDir, lo, hi, tEnter, tHit, face)) {
+            part = wick ? REFLECT_LIGHT_BODY : REFLECT_LIGHT_FRAME;
+            n = face;
+        }
+    }
+    return part;
+}
+#endif
+#endif
+#endif
+
+#if defined RAY_GLASS_REFRACTION_TRACE && (defined GLASS_TRACE_SHADE || defined GLASS_TRACE_RESOLVE)
+bool isCandleLight(int light) { return uint(light - LIGHT_CANDLE) <= uint(LIGHT_CANDLE_COLORED + 15 - LIGHT_CANDLE); }
 #endif
 
 #endif
