@@ -649,12 +649,22 @@ void main() {
     SurfaceLights lights = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_NONE, 0u);
     if (matT != MAT_WATER || isEyeInWater != 1) lights = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_NONE, SL_HAND | SL_BLOCK_SPECULAR_TRACED | SL_EXTRA_TRACE);
     // 水の内散乱に使う floodfill は、ガラス越しに水があるときも同じ箇所で求める
+#ifdef RAY_GLASS_REFRACTION_TRACE
+    // 遠い海には窓の位置のブロック光を使えないので、窓の周囲の照度は調べない
+    bool localWaterLighting = waterLighting && farWaterFresnel == 0.0;
+    if (localWaterLighting) lights.block = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_FORWARD, 0u).block;
+#else
     if (waterLighting) lights.block = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_FORWARD, 0u).block;
+#endif
 #ifdef FIREWORK_LIGHT
     if (fireworkLit) {
         if (fireworkShadow == FIREWORK_SHADOW_BACK) firework = noLight();
         else firework.irradiance *= lights.extraVis;
+    #ifdef RAY_GLASS_REFRACTION_TRACE
+        if (localWaterLighting) lights.block += firework.irradiance * saturate(dot(lightN, firework.direction));
+    #else
         if (waterLighting) lights.block += firework.irradiance * saturate(dot(lightN, firework.direction));
+    #endif
     }
 #endif
 
