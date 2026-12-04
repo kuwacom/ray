@@ -8,7 +8,7 @@
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/light/voxel.glsl"
 
-#if GLASS_MATERIAL == 2 || defined GLASS_CAUSTIC || defined REFLECTOR_GLASS_CAUSTIC
+#if TRANSLUCENT_BLOCK_MATERIAL == 2 || defined GLASS_CAUSTIC || defined REFLECTOR_GLASS_CAUSTIC
 bool glassCausticPane(int id) {
     return id == BLOCK_GLASS_PANE || (id >= BLOCK_STAINED_GLASS_PANE && id < BLOCK_STAINED_GLASS_PANE + 16);
 }
@@ -26,9 +26,9 @@ bool glassCausticTarget(int id) {
     if (glassCausticPane(id)) return false;
 #endif
     int sprite = glassCausticSpriteIndex(id);
-#ifdef GLASS_CAUSTIC_CLEAR
+#ifdef TRANSLUCENT_BLOCK_CAUSTIC_CLEAR
     if (sprite == 0) return true;
-#if GLASS_REFRACTION >= 2
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE >= 2
     if (id == BLOCK_ICE) return true;
 #endif
 #endif
@@ -39,12 +39,12 @@ bool glassCausticTarget(int id) {
 }
 #endif
 
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
 const int GLASS_ICE_SPRITE = GLASS_CAUSTIC_SPRITE_TYPES;
 #endif
 
 int glassSpriteIndex(int id) {
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     if (id == BLOCK_ICE) return GLASS_ICE_SPRITE;
     if (id == BLOCK_SLIME) return GLASS_CAUSTIC_SPRITE_TYPES + 1;
     if (id == BLOCK_HONEY) return GLASS_CAUSTIC_SPRITE_TYPES + 2;
@@ -55,7 +55,7 @@ int glassSpriteIndex(int id) {
 #endif
 
 #ifdef GLASS_CAUSTIC_SPRITE
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
 const uint GLASS_SPRITE_FROST = 0x10u;
 const uint GLASS_SPRITE_SLOPE_MASK = 0xfff0ffe0u;
 const float GLASS_SPRITE_VOLUME_CONTRAST = 0.10;
@@ -80,7 +80,7 @@ ivec2 glassSpriteTexel(vec2 uv) {
 
 vec2 glassSpriteTiltTexel(int i, ivec2 t) {
     uint word = glassSpriteWord(i, t);
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     return glassSurfaceTilt(word);
 #else
     return unpackSnorm2x16(word);
@@ -88,7 +88,7 @@ vec2 glassSpriteTiltTexel(int i, ivec2 t) {
 }
 
 vec2 glassSpriteTilt(int i, vec2 uv) {
-#if GLASS_MATERIAL != 2
+#if TRANSLUCENT_BLOCK_MATERIAL != 2
     uint scale = lightBinsGlass.glassSpriteScale[i];
     if (scale == 0u) return vec2(0.0);
 #endif
@@ -97,14 +97,14 @@ vec2 glassSpriteTilt(int i, vec2 uv) {
     vec2 f = p - vec2(a);
     vec2 tilt = mix(mix(glassSpriteTiltTexel(i, a), glassSpriteTiltTexel(i, a + ivec2(1, 0)), f.x),
                     mix(glassSpriteTiltTexel(i, a + ivec2(0, 1)), glassSpriteTiltTexel(i, a + 1), f.x), f.y);
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     return tilt;
 #else
     return tilt * uintBitsToFloat(scale);
 #endif
 }
 
-#if (defined GLASS_SPRITE_WRITE && GLASS_MATERIAL != 2) || defined GLASS_SPRITE_BAKE
+#if (defined GLASS_SPRITE_WRITE && TRANSLUCENT_BLOCK_MATERIAL != 2) || defined GLASS_SPRITE_BAKE
 vec4 sampleGlassSprite(sampler2D atlas, ivec2 t, vec2 center, vec2 halfUv, float lod) {
     vec2 uv = (vec2(t) + 0.5) / float(GLASS_SPRITE_SIDE);
     return textureLod(atlas, center + (2.0 * uv - 1.0) * halfUv, lod);
@@ -120,7 +120,7 @@ float glassSpriteHeight(vec4 rgba) {
 }
 #endif
 
-#if defined GLASS_SPRITE_WRITE && GLASS_MATERIAL != 2
+#if defined GLASS_SPRITE_WRITE && TRANSLUCENT_BLOCK_MATERIAL != 2
 vec2 glassTextureGradient(ivec2 t, vec2 center, vec2 halfUv) {
     vec2 grad = vec2(0.0);
     // ぼかしと勾配を一度の畳み込みにする。色のない透明な部分は高さ 0
@@ -157,7 +157,7 @@ void storeGlassSprite(int id, vec2 vertexUv, vec2 midUv, vec3 normal, vec3 midBl
         halfUv = 0.5 * side / atlas;
     }
     if (atomicCompSwap(lightBinsGlass.glassSpriteScale[i], 0u, 1u) != 0u) return;
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     // prepare が読むまでは未公開なので、使っていない表の先頭にアトラスの UV を預けられる
     int base = i * GLASS_SPRITE_AREA;
     lightBinsGlass.glassSprite[base] = floatBitsToUint(midUv.x);

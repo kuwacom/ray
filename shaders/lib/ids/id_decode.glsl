@@ -219,7 +219,7 @@ bool isBlockEntityDraw(int beId) { return beId != BLOCK_ENTITY_ID_NONE && beId !
 
 bool isTintBlock(int blockId) { return blockId >= 200 && blockId < 300; }
 
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
 int stainedGlassColorIndex(int id) {
     if (uint(id - BLOCK_STAINED_GLASS) < 16u) return id - BLOCK_STAINED_GLASS;
     if (uint(id - BLOCK_STAINED_GLASS_PANE) < 16u) return id - BLOCK_STAINED_GLASS_PANE;
@@ -235,7 +235,7 @@ bool isGlassPaneBlock(int id) {
     return id == BLOCK_GLASS_PANE || uint(id - BLOCK_STAINED_GLASS_PANE) < 16u;
 }
 
-#if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
 bool isOpticalGlassBlock(int id) {
     return isGlassBlock(id) || isGlassPaneBlock(id) || id == BLOCK_ICE || id == BLOCK_SLIME || id == BLOCK_HONEY;
 }

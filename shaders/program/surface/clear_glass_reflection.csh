@@ -14,7 +14,7 @@
 //@include "/lib/surface/reflection.glsl"
 //@include "/lib/sky/fog.glsl"
 //@include "/lib/sky/beacon_beam.glsl"
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     //@include "/lib/sky/atmosphere.glsl"
     //@include "/lib/light/emissive_reflection_shape.glsl"
     //@include "/lib/surface/glass_trace.glsl"
@@ -123,7 +123,7 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"
 #include "/lib/sky/beacon_beam.glsl"
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     #include "/lib/common/glass_depth.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/surface/glass_refraction.glsl"
@@ -138,7 +138,7 @@
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
-#if RAY_BLOCK_REFLECTIONS >= 2 || defined RAY_GLASS_REFRACTION_TRACE
+#if RAY_BLOCK_REFLECTIONS >= 2 || defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
 const vec2 workGroupsRender = vec2(0.5, 0.5);
 #else
 // composite2_c を読ませるために残す空パスは 1 グループで足りる
@@ -146,13 +146,13 @@ const ivec3 workGroups = ivec3(1, 1, 1);
 #endif
 
 void main() {
-#if RAY_BLOCK_REFLECTIONS >= 2 || defined RAY_GLASS_REFRACTION_TRACE
+#if RAY_BLOCK_REFLECTIONS >= 2 || defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     ivec2 low = ivec2(gl_GlobalInvocationID.xy);
     ivec2 screen = ivec2(viewSize());
     ivec2 base = low * 2;
     if (any(greaterThanEqual(base, screen))) return;
 #endif
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     ivec2 atlas;
     if (glassTraceTile(low, screen, atlas)) storeGlassTrace(low, atlas, screen);
 #endif

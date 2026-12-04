@@ -148,7 +148,7 @@ SurfaceParams surfaceParamsDefault() {
     return p;
 }
 
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
 // 反射体 ID (tools/id_tables.py)。半透明の BLOCK_ICE とは分け、不透明のままにする
 const int PACKED_ICE_REFLECTOR_ID = 37;
 const int BLUE_ICE_REFLECTOR_ID = 38;

@@ -21,7 +21,7 @@
 const ivec3 WATER_FACE_SIZE = ivec3(2, 1, 2) * RAY_REFLECTION_VOXEL_TEXTURE;
 const ivec3 WATER_FACE_ORIGIN = -WATER_FACE_SIZE / 2;
 const int WATER_FACE_SLOTS = 6;
-#elif defined RAY_GLASS_REFRACTION_TRACE
+#elif defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
 // ガラスは水底だけでなく、目の高さから上にある壁や天井にも当たる
 const ivec3 WATER_FACE_SIZE = GLASS_FACE_TABLE_SIZE;
 const ivec3 WATER_FACE_ORIGIN = -WATER_FACE_SIZE / 2;
@@ -71,7 +71,7 @@ int waterVoxelFaceOffset(int axis, bool positive) {
     return axis == 1 ? (positive ? 0 : 5) : 1 + (axis == 2 ? 2 : 0) + int(positive);
 }
 
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
 // 窓に面の記録がない場合と、面を記録できない範囲を分ける
 int glassVoxelBoundary(ivec3 cell, vec3 normal) {
     int base = waterVoxelFaceCellBase(cell);

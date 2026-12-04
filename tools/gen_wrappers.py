@@ -279,8 +279,8 @@ WATER_REFRACTION_D_OFF = "WATER_REFRACTION < 1 || WATER_REFRACTION_MODE != 2"
 GLASS_REFLECTION_OFF = "BLOCK_REFLECTIONS < 2 && (BLOCK_REFLECTIONS >= 0 || REFLECTIONS < 2)"
 CELESTIAL_WORLDS = ("world0", "world1")
 DISABLED: list[Disable] = [
-    Disable(("prepare3",), f"#if ({GLASS_REFLECTION_OFF}) && GLASS_REFRACTION > 0"),
-    Disable(("prepare4",), "#if GLASS_MATERIAL != 2"),
+    Disable(("prepare3",), f"#if ({GLASS_REFLECTION_OFF}) && TRANSLUCENT_BLOCK_REFRACTION_MODE > 0"),
+    Disable(("prepare4",), "#if TRANSLUCENT_BLOCK_MATERIAL != 2"),
     # Iris は欠けた接尾辞で読み込みを止めるので、方式 D が有効なら _b は空のパスを残す
     Disable(("composite2_b",), f"#if ({GLASS_REFLECTION_OFF}) && ({WATER_REFRACTION_D_OFF})"),
     Disable(("composite2_c",), f"#if {WATER_REFRACTION_D_OFF}"),
@@ -302,8 +302,8 @@ DISABLED: list[Disable] = [
     Disable(("deferred_c",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
             " || (REFLECTOR_GLASS_CAUSTIC_MODE == 0 && (REFLECTOR_PATTERN_MODE != 1 || (!defined REFLECTOR_GEM_PATTERN && !defined REFLECTOR_METAL_PATTERN)))"
             " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0", ("world-1",)),
-    Disable(("deferred8",), "#if (GLASS_REFRACTION == 0 && GLASS_CAUSTIC_MODE == 0) || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)", CELESTIAL_WORLDS),
-    Disable(("deferred8",), "#if GLASS_CAUSTIC_MODE == 0 || REFLECTOR_CAUSTIC_LIGHTS == 0 || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)",
+    Disable(("deferred8",), "#if (TRANSLUCENT_BLOCK_REFRACTION_MODE == 0 && TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0) || (!defined TRANSLUCENT_BLOCK_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)", CELESTIAL_WORLDS),
+    Disable(("deferred8",), "#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0 || REFLECTOR_CAUSTIC_LIGHTS == 0 || (!defined TRANSLUCENT_BLOCK_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)",
             ("world-1",), "Only local lights contribute in the Nether"),
     # 透過は候補と _a (空でも可) を残し、Iris の連番を切らない
     Disable(("deferred9", "deferred9_a"), f"#if {WATER_CAUSTIC_OFF} || (({WATER_TRANSMIT_OFF} || {WATER_POINT_OFF})"

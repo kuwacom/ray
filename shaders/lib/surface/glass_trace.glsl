@@ -16,7 +16,7 @@
 //@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/trace.glsl"
 
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
 const float GLASS_REFLECT_MATCH = 0.08;
 const float GLASS_REFLECT_MATCH_REL = 0.02;
 const int GLASS_TRACE_NONE = 0;

@@ -14,7 +14,7 @@
 #define REFLECTOR_LIGHT_LITE
 #define TRACE_REFLECTOR_GLASS_EDGE
 //@include "/lib/common/common.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     //@include "/lib/common/glass_depth.glsl"
 #endif
 //@include "/lib/common/noise.glsl"
@@ -39,7 +39,7 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/common/encoding.glsl"
     #include "/lib/common/color.glsl"
     #include "/lib/common/gbuffer.glsl"
@@ -144,7 +144,7 @@ void main() {
     if (isEyeInWater <= 1) {
         ivec2 texel = vlSampleTexel(lowTexel);
         float depth = texelFetch(depthtex0, texel, 0).r;
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
         if (isEyeInWater == 0) depth = glassBackgroundDepth(texel, depth);
 #endif
         vec2 uv = (vec2(texel) + 0.5) / viewSize();

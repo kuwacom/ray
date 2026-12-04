@@ -37,7 +37,7 @@
 layout(local_size_x = 16, local_size_y = 16) in;
 const ivec3 workGroups = ivec3(21, 1, 1);
 
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
 uniform sampler2D waterTerrainAtlas;
 shared float spriteHeights[GLASS_SPRITE_AREA];
 shared vec2 spriteStats[GLASS_SPRITE_AREA];
@@ -63,7 +63,7 @@ float glassHeightWithoutHighlights(int sprite, ivec2 t, vec4 rgba, vec2 center, 
 #endif
 
 void main() {
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     int sprite = int(gl_WorkGroupID.x);
     if (lightBinsGlass.glassSpriteScale[sprite] != GLASS_SPRITE_PENDING) return;
     int base = sprite * GLASS_SPRITE_AREA;

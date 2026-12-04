@@ -28,7 +28,7 @@
 //@include "/lib/common/water_refract.glsl"
 //@include "/lib/surface/waving.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
-#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     //@include "/lib/common/glass_transfer.glsl"
     //@include "/lib/surface/brdf.glsl"
     //@include "/lib/surface/glass_optics.glsl"
@@ -83,7 +83,7 @@
 #include "/lib/surface/waving.glsl"
 #include "/lib/buffers/surface_scratch.glsl"
 #include "/lib/surface/water_voxel_face.glsl"
-#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     #include "/lib/common/glass_transfer.glsl"
     #include "/lib/common/encoding.glsl"
     #include "/lib/common/gbuffer.glsl"
@@ -178,7 +178,7 @@ void main() {
 #ifdef GLASS_CAUSTIC_SPRITE
         if ((gl_VertexID & 3) == 0) storeGlassSprite(blockId, texcoord, mc_midTexCoord, normalPlayer, at_midBlock.xyz);
 #endif
-#if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1
         int glassColor = stainedGlassColorIndex(blockId);
         if (glassColor >= 0 && (gl_VertexID & 3) == 0) {
             bool pane = isGlassPaneBlock(blockId);
@@ -221,7 +221,7 @@ void main() {
                                                       glcolor.rgb, normalPlayer.y > VOXEL_COLOR_UP_NORMAL_Y, renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT);
     #if RAY_VOXEL_FACE_TABLE
         bool opaqueStage = renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT;
-        #if RAY_REFLECTION_VOXEL_TEXTURE > 0 || defined RAY_GLASS_REFRACTION_TRACE
+        #if RAY_REFLECTION_VOXEL_TEXTURE > 0 || defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
         // 反射とガラスには草ブロック・葉 (cutout の段) も映る
         bool unitFaceStage = opaqueStage;
         #elif defined PROGRAM_SHADOW_SOLID || defined PROGRAM_SHADOW_FALLBACK
@@ -325,7 +325,7 @@ void main() {
 #endif
 #ifdef SHADOW_COLORED
     // shadowtex0 の深度も透過色も、ガラスを出る面ではなく光が入る面に置く
-    #if GLASS_MATERIAL > 0
+    #if TRANSLUCENT_BLOCK_MATERIAL > 0
     bool glass = isOpticalGlassBlock(blockId);
     bool dropGlassExit = glassNoL < 0.0 && glass;
     if (!dropGlassExit && glass) {

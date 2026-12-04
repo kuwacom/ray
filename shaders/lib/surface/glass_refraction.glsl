@@ -13,7 +13,7 @@
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/glass_optics.glsl"
 
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
 struct GlassRefraction {
     vec3 offset;
     vec3 direction;
@@ -94,7 +94,7 @@ float glassSideDistance(ivec3 cell, ivec3 stepDir, float first, float stride, fl
     if (first >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + stepDir)))) return first;
     float second = first + stride;
     if (second >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + 2 * stepDir)))) return second;
-#if GLASS_REFRACTION == 2
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 2
     float third = second + stride;
     // 見えている面の列が続くなら、奥行きの範囲で切る。セルごとの仮の側面で像がずれるのを防ぐ
     return third >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + 3 * stepDir))) ? third : limit;
@@ -141,14 +141,14 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
     float farAxialDepth = axialDepth;
     int second = id;
     int third = id;
-#if GLASS_REFRACTION == 1
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 1
     uint backData;
     bool straightThroughCell = false;
 #endif
     if (!pane) {
         ivec3 axis = ivec3(face);
         ivec3 back = cell - axis;
-#if GLASS_REFRACTION == 1
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 1
         backData = glassVoxel(back);
         second = unpackVoxelBlockId(backData);
         third = second == BLOCK_AIR || glassPathCube(second)
@@ -170,7 +170,7 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
         if (glassPathCube(second)) axialDepth = glassPathCube(third) ? 3.0 : 2.0;
         farAxialDepth = axialDepth;
 
-#if GLASS_REFRACTION == 1
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 1
         // 同じ列の隣のセルに出る 1 ブロックの板は、横の面との交差がない。裏の媒質もそのまま使える
         float backDistance = axialDepth / axialCos;
         straightThroughCell = axialDepth == 1.0 && ivec3(floor(pos + inside * backDistance - face * GLASS_FACE_INSET)) == back;
@@ -180,7 +180,7 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
         vec3 invAbs = 1.0 / max(abs(inside), vec3(EPS));
         vec3 planes = glassBoxPlanes(pos, cell, stepDir, stepDir * invAbs);
         // 並んだガラスではセルの境界を飛ばし、塊の外側の側面か裏の平面のうち手前を選ぶ
-#if GLASS_REFRACTION == 2
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 2
         float backDistance = axialDepth / axialCos;
 #endif
         vec3 faceA = stepDir * tangentA;
@@ -191,13 +191,13 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
             axialDepth = min(sideA, sideB) * axialCos;
             outFace = sideA <= sideB ? faceA : faceB;
         }
-#if GLASS_REFRACTION == 1
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 1
         }
 #endif
     }
     ray.thickness = axialDepth / axialCos;
     ray.offset = inside * ray.thickness;
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     vec3 absorption = glassAbsorptionLog(id);
     vec3 logTint = absorption * axialDepth;
     if (axialDepth > 1.0 && second != id) logTint += (glassAbsorptionLog(second) - absorption) * saturate(axialDepth - 1.0);
@@ -208,7 +208,7 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
 #endif
     vec3 exitPos = pos + ray.offset;
     cell = ivec3(floor(exitPos + outFace * GLASS_FACE_INSET));
-#if GLASS_REFRACTION == 1
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 1
     uint next = straightThroughCell ? backData : glassVoxel(cell);
 #else
     uint next = glassVoxel(cell);

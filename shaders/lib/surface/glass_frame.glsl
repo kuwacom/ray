@@ -8,7 +8,7 @@
 //@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/voxel_read.glsl"
 
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
 const float GLASS_FRAME_WIDTH = 1.0 / 16.0;
 const float GLASS_FRAME_PROBE = 1.0 / 128.0;
 

@@ -14,10 +14,10 @@
 #define VOXEL_RAY_LOD_BAND 8 // [0 4 8 16 32] 段の境目を画素ごとにずらす幅 (ブロック)。0 で境目が線になる
 #define VOXEL_RAY_LOD_GI_DISTANCE 32 // [32 48 64 96 128] VOXEL_RAY_LOD_MODE が 1 以上の時のボクセル GI のレイの長さ (ブロック、GI_MODE 3)。LOD は 32 より先を粗いセルで辿る
 #define FLOODFILL // 色付き floodfill (間接光のベース)
-#define GLASS_CAUSTIC_MODE 0 // [0 1 2 3 4 5 6] ガラスを通る天体光のコースティクス
-#define GLASS_CAUSTIC_STRENGTH 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0] ガラス面の傾きの倍率
-#define GLASS_LENS_FOCUS 3.0 // [1.5 2.0 2.5 3.0 4.0 5.0 6.0 8.0] レンズの焦点距離 (ブロック)
-#define GLASS_CAUSTIC_CLEAR // 透明なガラスを対象にする
+#define TRANSLUCENT_BLOCK_CAUSTIC_MODE 0 // [0 1 2 3 4 5 6] ガラスと氷の透過光の模様
+#define TRANSLUCENT_BLOCK_CAUSTIC_STRENGTH 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0] 反射・透過で光の模様を作る面の傾きの倍率
+#define TRANSLUCENT_BLOCK_CAUSTIC_LENS_FOCUS 3.0 // [1.5 2.0 2.5 3.0 4.0 5.0 6.0 8.0] レンズの焦点距離 (ブロック)
+#define TRANSLUCENT_BLOCK_CAUSTIC_CLEAR // 透明なガラスと、詳細な屈折のときの氷を対象にする
 #define GLASS_CAUSTIC_STAINED // 色付きガラスを対象にする
 #define GLASS_CAUSTIC_PANES // 板ガラスも対象にする
 #define LIGHT_VANILLA_BLOCKLIGHT // バニラのブロックライト (ライトマップの明るさ) を、ボクセル体積の外のフォールバックに使う。OFF は体積の外にブロックライトを置かない

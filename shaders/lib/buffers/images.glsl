@@ -71,7 +71,7 @@ uniform sampler2D cloudWeatherSampler;
 layout(rgba16f) uniform image2D blockLightRawImg;  // light: トレース結果 (生)。composite1 -> 2 は水面の太陽の可視率
 #endif
 uniform sampler2D blockLightRawSampler;
-#if defined IMG_BLOCKLIGHT_AUX || (defined GLASS_TRACE_SHADE && defined RAY_GLASS_REFRACTION_TRACE)
+#if defined IMG_BLOCKLIGHT_AUX || (defined GLASS_TRACE_SHADE && defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE)
 layout(rgba16f) uniform image2D blockLightAuxImg;  // light: 鏡面 / モーメント等
 #endif
 uniform sampler2D blockLightAuxSampler;
@@ -88,7 +88,7 @@ layout(rgba16f) uniform image2D fogHistoryImg;     // sky: VL の時間蓄積
 #endif
 uniform sampler2D fogHistorySampler;
 // 全モジュール: デバッグ表示 (DEBUG_VIEW=12 で final が表示, 毎フレームクリア)。書くプログラムで IMG_DEBUG を定義する
-#if defined IMG_DEBUG || ((defined IMG_GLASS_PATH_DEBUG || (defined GLASS_TRACE_RESOLVE && defined RAY_GLASS_REFRACTION_TRACE)) && (DEBUG_VIEW == 16 || DEBUG_VIEW == 17) && (!defined VOXEL_LOD || VOXEL_FAR_RANGE == 0))
+#if defined IMG_DEBUG || ((defined IMG_GLASS_PATH_DEBUG || (defined GLASS_TRACE_RESOLVE && defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE)) && (DEBUG_VIEW == 16 || DEBUG_VIEW == 17) && (!defined VOXEL_LOD || VOXEL_FAR_RANGE == 0))
 layout(rgba16f) uniform image2D debugImg;
 #endif
 uniform sampler2D debugSampler;

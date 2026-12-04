@@ -11,7 +11,7 @@
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/material.glsl"
 
-#if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
 // ガラスは GLASS_IOR (1.5)、水は WATER_IOR (1.333) と同じ値を使う
 const float GLASS_OPTICAL_ICE_IOR = 1.309;
 const float GLASS_OPTICAL_HONEY_IOR = 1.50;
@@ -43,7 +43,7 @@ vec3 glassFaceAxis(vec3 n) {
 
 vec3 glassCellTransmittance(int id) { return getTint(getTintIndex(id)).rgb; }
 
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
 // 経路追跡を入れるまでは、立方体の面の直裏に接する 1 セルまでを数える
 int glassBackCell(vec3 playerPos, vec3 face, int surfaceId) {
     if (!isGlassBlock(surfaceId)) return BLOCK_AIR;
@@ -78,7 +78,7 @@ vec3 glassDirectTransmission(int id, vec3 cellTint, float cosine, float thicknes
 }
 #endif
 
-#if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0 || RAY_WATER_SHAPE_FACES
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0 || RAY_WATER_SHAPE_FACES
 // 1 ブロックを 1 m とみなす。氷の緑とスライムの値は近似、ハチミツは 1 ブロックの透過色から換算
 const float ICE_ABSORPTION_SCALE = 1.0;
 vec3 glassVolumeAbsorption(int id) {

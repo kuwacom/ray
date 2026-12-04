@@ -7,7 +7,7 @@
 #define SSBO_SPARK_SCREEN
 #define SSBO_WATER_BEHIND_GLASS
 //@include "/lib/buffers/slots.glsl"
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     //@include "/lib/buffers/water_behind_glass.glsl"
 #endif
 //@include "/lib/common/noise.glsl"
@@ -35,7 +35,7 @@
 #include "/lib/settings.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/slots.glsl"
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     #include "/lib/common/uniforms.glsl"
     #include "/lib/buffers/surface_layers.glsl"
     #include "/lib/common/constants.glsl"
@@ -245,7 +245,7 @@ void main() {
     vec4 data = texelFetch(colortex5, texel, 0);
     decodeTranslucentData(data, normal, lm, mat);
     bool front = d0 < d1 && !isFrontHandDepth(d0, mat) && isReflectiveTranslucent(mat);
-#if GLASS_REFRACTION == 0 && RAY_BLOCK_REFLECTIONS > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0 && RAY_BLOCK_REFLECTIONS > 0
     // 奥の水は composite1 のフラグメントで鏡面を求め、手前のガラスは半解像度の反射を使う
     if (front && readWaterBehindGlass(texel, d1, d0, normal, lm, mat)) return;
 #endif
@@ -256,7 +256,7 @@ void main() {
 #endif
     if (water && !hasBeaconBeams()) return;
 #if RAY_BLOCK_REFLECTIONS > 0
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     int surfaceFlags = decodeId8(unpack2x8(data.a).y);
 #else
     const int surfaceFlags = 0;

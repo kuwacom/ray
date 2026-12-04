@@ -9,7 +9,7 @@
 
 bool isGlassMaterial(int mat) { return mat == MAT_GLASS || mat == MAT_STAINED_GLASS; }
 
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
 bool glassUsesBackgroundDepth(float encoded) {
     uint data = uint(round(encoded * UNORM16_MAX));
     return translucentHasBackgroundDepth(data) && isGlassMaterial(int(data & 255u));

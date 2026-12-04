@@ -26,19 +26,19 @@
     #define SSBO_SURFACE_LAYERS_WRITE
 #endif
 //@include "/lib/buffers/clear_glass.glsl"
-#if defined GBUF_WATER && GLASS_REFRACTION == 0
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     //@include "/lib/buffers/water_behind_glass.glsl"
 #endif
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/surface/surface.glsl"
-#if defined GBUF_WATER && GLASS_MATERIAL > 0
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     //@include "/lib/common/glass_transfer.glsl"
     //@include "/lib/surface/glass_frame.glsl"
     //@include "/lib/surface/glass_optics.glsl"
     //@include "/lib/surface/glass_tilt.glsl"
 #endif
-#if defined GBUF_WATER && GLASS_MATERIAL == 2 && GLASS_DETAIL_QUALITY == 1
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL == 2 && TRANSLUCENT_BLOCK_DETAIL_QUALITY == 1
     //@include "/lib/sky/sh.glsl"
 #endif
 //@include "/lib/sky/sky.glsl"
@@ -51,7 +51,7 @@
 //@include "/lib/surface/generated_normal.glsl"
 //@include "/lib/light/hand_pose.glsl"
 //@include "/lib/light/glass_pane.glsl"
-#if defined GBUF_WATER && GLASS_MATERIAL > 0
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     //@include "/lib/surface/translucent_volume.glsl"
 #endif
 #if defined GBUF_PARTICLES_TRANSLUCENT && defined FIREWORK_GLOW
@@ -87,7 +87,7 @@
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/buffers/clear_glass.glsl"
-#if defined GBUF_WATER && GLASS_REFRACTION == 0
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     #include "/lib/common/encoding.glsl"
     #include "/lib/buffers/water_behind_glass.glsl"
 #endif
@@ -118,7 +118,7 @@
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
-#if defined GBUF_WATER && GLASS_MATERIAL > 0
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/light/voxel_read.glsl"
     #include "/lib/light/glass_pane.glsl"
     #include "/lib/surface/glass_frame.glsl"
@@ -129,7 +129,7 @@
     #include "/lib/light/glass_sprite.glsl"
     #include "/lib/surface/glass_tilt.glsl"
 #endif
-#if defined GBUF_WATER && GLASS_MATERIAL == 2 && GLASS_DETAIL_QUALITY == 1
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL == 2 && TRANSLUCENT_BLOCK_DETAIL_QUALITY == 1
     #include "/lib/sky/sh.glsl"
 #endif
 #include "/lib/sky/sh.glsl"
@@ -179,7 +179,7 @@
 #include "/lib/surface/entity_sss.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/generated_normal.glsl"
-#if defined GBUF_WATER && GLASS_MATERIAL > 0
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/light/glass_sprite.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/surface/translucent_volume.glsl"
@@ -266,9 +266,9 @@ bool isBuriedGlassFace(int id, vec3 playerPos, vec3 normal) {
     return isVoxelOpaque(frontId) || glassContactAt(frontId, front, axis, q);
 }
 
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
 const float GLASS_BACKGROUND_ALPHA = 0.3;
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
 const float FROSTED_GLASS_SCATTER = 0.12;
 #endif
 #if GLASS_SMOOTH_FRAME >= 2
@@ -433,7 +433,7 @@ void main() {
     vec3 playerPos = viewToPlayer(viewPos);
     // バニラが異なる材質の接面を描いても、反射用の深度と法線には残さない
     if (isBuriedGlassFace(blockId, playerPos, normalPlayer)) discard;
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     bool glass = isOpticalGlassBlock(blockId);
     if (glass) albedo.a = tex.a; // バニラの頂点 AO でブロックごとの吸収に差を付けない
 #endif
@@ -456,10 +456,10 @@ void main() {
         return;
     }
 #endif
-#if defined GBUF_WATER && GLASS_MATERIAL > 0
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     bool keepGlassFace = glass;
     bool scatterColoredGlass = false;
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     float footprint2 = max(dot(faceDx, faceDx), dot(faceDy, faceDy));
 #else
     const float footprint2 = 0.0;
@@ -468,17 +468,17 @@ void main() {
     vec3 glassNormal = normalPlayer;
     bool frosted = false;
 #endif
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     bool clearCore = false;
 #endif
     if (glass) {
         bool clearGlass = blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE;
         bool frame = false;
 #ifdef GLASS_SURFACE_DETAIL
-    #if GLASS_MATERIAL == 2
+    #if TRANSLUCENT_BLOCK_MATERIAL == 2
         // 1 画素が 1 テクセルに近いと鏡面も霜もちらつく。遠い面やかすめる面では表を読まず平らな面へ寄せる
         float detail = 1.0 - smoothstep(sqr(0.35 * GLASS_SURFACE_EDGE), sqr(0.75 * GLASS_SURFACE_EDGE), footprint2);
-        #if GLASS_DETAIL_QUALITY == 0
+        #if TRANSLUCENT_BLOCK_DETAIL_QUALITY == 0
         // 広い窓や氷面では、遠くの凹凸のために画面全体の反射の向きを変えない
         const vec2 closeDetail = vec2(4.0, 7.0);
         detail *= 1.0 - smoothstep(sqr(closeDetail.x), sqr(closeDetail.y), dot(viewPos, viewPos));
@@ -492,7 +492,7 @@ void main() {
 #if GLASS_SMOOTH_FRAME >= 2
         if (clearGlass) {
 #else
-        if (clearGlass && (GLASS_MATERIAL == 2 || bool(GLASS_SMOOTH_FRAME)) && albedo.a >= 0.01) {
+        if (clearGlass && (TRANSLUCENT_BLOCK_MATERIAL == 2 || bool(GLASS_SMOOTH_FRAME)) && albedo.a >= 0.01) {
 #endif
             vec3 surface = playerToVoxel(playerPos);
             frame = hasOuterGlassFrame(surface, glassFaceAxis(normalPlayer), blockId);
@@ -512,14 +512,14 @@ void main() {
             albedo.a = clearGlass ? 0.0 : glassCoreScatter(false);
             scatterColoredGlass = albedo.a > 0.0;
         }
-    #if GLASS_MATERIAL == 2
+    #if TRANSLUCENT_BLOCK_MATERIAL == 2
         if (clearGlass) {
             frosted = frosted || frame;
             if (!frame && frosted) albedo = vec4(vec3(1.0), FROSTED_GLASS_SCATTER);
         }
     #endif
         if (clearGlass && albedo.a < 0.01) {
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
             // 像を曲げない透明な芯は水に深度を譲り、窓の反射だけを別に記録する
             keepGlassFace = false;
 #else
@@ -531,7 +531,7 @@ void main() {
                 uint waterData = fetchVoxelBlockData(back);
                 keepGlassFace = !voxelIsWaterMedium(waterData, unpackVoxelBlockId(waterData));
             }
-    #if GLASS_MATERIAL == 2
+    #if TRANSLUCENT_BLOCK_MATERIAL == 2
             clearCore = keepGlassFace;
     #endif
 #endif
@@ -548,12 +548,12 @@ void main() {
         discard;
     }
 
-#if defined GBUF_WATER && GLASS_MATERIAL == 2
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL == 2
     // 白い地の薄い散乱は、前方照明用の材質を組み立てずに書ける
     if (clearCore) {
         int flags = (getTintIndex(blockId) + 1) | STAINED_GLASS_DOF_BEHIND;
         gl_FragDepth = gl_FragCoord.z;
-    #if GLASS_DETAIL_QUALITY == 1
+    #if TRANSLUCENT_BLOCK_DETAIL_QUALITY == 1
         vec3 ambient = frameData.skySH[0].rgb * (SH_Y0 * SH_COS_A0 * skylightCurve(lmcoord.y)) + minAmbientIrradiance();
         outColor = vec4(ambient * RCP_PI, CLEAR_GLASS_SCATTER);
     #else
@@ -565,7 +565,7 @@ void main() {
     }
 #endif
 
-#if defined GBUF_WATER && GLASS_MATERIAL > 0
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     if (isGlassVolume(blockId)) {
         vec3 face = glassFaceAxis(normalPlayer);
         vec3 voxel = playerToVoxel(playerPos);
@@ -583,7 +583,7 @@ void main() {
             }
             outColor = shadeGlassVolume(blockId, playerPos, voxel, face, normal, eye, lmcoord, footprint2, fromWater);
             int flags = (getTintIndex(blockId) + 1) | STAINED_GLASS_DOF_BEHIND;
-    #if GLASS_MATERIAL == 2
+    #if TRANSLUCENT_BLOCK_MATERIAL == 2
             if (frosted) flags |= TRANSLUCENT_FROSTED;
     #endif
             gl_FragDepth = gl_FragCoord.z;
@@ -632,7 +632,7 @@ void main() {
 
     GBufferData g = gbufferDefault();
     g.albedo = srgbToLinear(albedo.rgb);
-#if defined GBUF_WATER && GLASS_MATERIAL > 0
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     if (scatterColoredGlass) g.albedo = glassCellTransmittance(blockId);
 #endif
     bool shiny = false;
@@ -674,7 +674,7 @@ void main() {
 // MAT_WATER になるのは水のブロックだけ。materialId は実行時の値なので、他のプログラムに残すとドライバが消せず水の分岐の分だけ重くなる
 #ifdef GBUF_WATER
     if (materialId == MAT_WATER) {
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
         ivec2 texel = ivec2(gl_FragCoord.xy);
         bool recordLayer = isEyeInWater == 0;
         if (recordLayer) {
@@ -695,7 +695,7 @@ void main() {
         if (geoNormal.y > 0.5 && dot(flow, flow) < 1e-4) worldPos = waterParallax(sea, lod, worldPos, -V);
         vec3 normal = getWaterNormal(lod, worldPos, geoNormal, flow);
         outData = encodeTranslucentDataTint(normal, lmcoord, MAT_WATER, 0);
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
         if (recordLayer) recordWaterBehindGlass(texel, -viewPos.z, outData.rg, lmcoord.y);
 #endif
     #ifdef WATER_TEXTURE
@@ -729,7 +729,7 @@ void main() {
     }
 #endif
 
-#if defined GBUF_WATER && GLASS_MATERIAL > 0
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     vec3 color = vec3(0.0);
     if (!glass || albedo.a > 0.0) color = forwardDiffuse(m, playerPos, shadeNormal, geoNormal, V, dither, shiny, directScale);
 #else
@@ -765,9 +765,9 @@ void main() {
 #ifdef GBUF_WATER
     // 光を散乱する割合は a (既定のブレンドで a が掛かる)。残り (1 - a) の透過分に composite2 が透過色を掛ける
     if (isTintBlock(blockId)) tintIndex = getTintIndex(blockId) + 1;
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     if (glass && albedo.a < GLASS_BACKGROUND_ALPHA) tintIndex |= STAINED_GLASS_DOF_BEHIND;
-    #if GLASS_MATERIAL == 2
+    #if TRANSLUCENT_BLOCK_MATERIAL == 2
     if (frosted) tintIndex |= TRANSLUCENT_FROSTED;
     #endif
 #else

@@ -10,7 +10,7 @@
 #define IMG_FOG_HISTORY
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/front_depth.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     //@include "/lib/common/glass_depth.glsl"
 #endif
 //@include "/lib/common/temporal.glsl"
@@ -40,7 +40,7 @@
 #include "/lib/common/transforms.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/common/front_depth.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/common/color.glsl"
     #include "/lib/common/gbuffer.glsl"
     #include "/lib/common/glass_depth.glsl"
@@ -153,7 +153,7 @@ void main() {
 
     ivec2 texel = vlSampleTexel(lowTexel);
     float depth = texelFetch(depthtex0, texel, 0).r;
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     if (isEyeInWater == 0 && inRange) depth = glassBackgroundDepth(texel, depth);
 #endif
     vec2 uv = (vec2(texel) + 0.5) / viewSize();
