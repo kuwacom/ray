@@ -90,7 +90,6 @@
     #include "/lib/light/light_bins.glsl"
     #include "/lib/buffers/block_data.glsl"
     #include "/lib/light/light_def.glsl"
-    #include "/lib/light/lantern_shape.glsl"
     #include "/lib/light/light_table_data.glsl"
     #include "/lib/light/light_table.glsl"
     #include "/lib/light/block_data.glsl"

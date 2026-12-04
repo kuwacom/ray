@@ -61,7 +61,7 @@
 #include "/lib/common/transforms.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
-#include "/lib/light/lantern_shape.glsl"
+#include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/buffers/global_lights.glsl"

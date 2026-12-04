@@ -72,7 +72,7 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/floodfill.glsl"
 #include "/lib/light/entity_tri.glsl"
-#include "/lib/light/lantern_shape.glsl"
+#include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"

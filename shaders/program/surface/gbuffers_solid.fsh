@@ -57,7 +57,8 @@
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
-#include "/lib/light/lantern_shape.glsl"
+#include "/lib/buffers/block_data.glsl"
+#include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/buffers/clear_glass.glsl"
 #include "/lib/common/encoding.glsl"
@@ -95,7 +96,6 @@
 #include "/lib/post/tonemap.glsl"
 #include "/lib/post/post.glsl"
 #ifdef GBUF_TERRAIN
-    #include "/lib/buffers/block_data.glsl"
     #include "/lib/light/block_data.glsl"
 #endif
 #ifdef GBUF_ENTITIES

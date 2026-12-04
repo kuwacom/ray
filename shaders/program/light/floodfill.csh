@@ -27,7 +27,7 @@
 //@include "/lib/surface/water_reflect_source.glsl"
 //@include "/lib/light/glass_sprite.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
-//@include "/lib/light/lantern_shape.glsl"
+//@include "/lib/light/light_def.glsl"
 //@include "/lib/surface/visible_emission.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -55,7 +55,6 @@
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/light/light_def.glsl"
-#include "/lib/light/lantern_shape.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
 #include "/lib/common/noise.glsl"
@@ -273,10 +272,10 @@ bool isEntityLightRepresentative(ivec3 cell, uint key) {
  */
 const uint LIGHT_COVERED_VERTICAL_FACES = (1u << 2u) | (1u << 3u);
 
-uint lightCoveredFaces(int voxelId) {
+uint lightCoveredFaces(int voxelId, bool vertical) {
     int light = getBlockLightIndex(voxelId);
     // ランタンの蓋・台座の方向の隣へは発光を直接渡さない。側面に出た光は通常の伝搬で上下に回り込む
-    if (light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN) return LIGHT_COVERED_VERTICAL_FACES;
+    if (vertical && uint(light - LIGHT_LANTERN) <= uint(LIGHT_COPPER_LANTERN - LIGHT_LANTERN)) return LIGHT_COVERED_VERTICAL_FACES;
     if (!isFacingLight(light)) return 0u;
     vec3 front = facingDirection(blockLightFacing(voxelId));
     uint face = (front.x != 0.0 ? 0u : 4u) + (front.x + front.z > 0.0 ? 0u : 1u);
@@ -603,7 +602,7 @@ void main() {
                 ivec3 n = cell;
                 n[i >> 1] += (i & 1) == 0 ? 1 : -1;
                 int nId = isInVoxelVolume(n) ? unpackVoxelBlockId(imageLoad(voxelBlockImg, n).r) : BLOCK_AIR;
-                uint nFaces = getShapeCoveredFaces(nId) | lightCoveredFaces(nId);
+                uint nFaces = getShapeCoveredFaces(nId) | lightCoveredFaces(nId, (i >> 1) == 1);
                 if ((((selfFaces >> uint(i)) | (nFaces >> uint(i ^ 1))) & 1u) != 0u) light -= nb[i];
             }
         }

@@ -13,6 +13,7 @@
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/buffers/block_data.glsl"
+//@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/light_ids.glsl"
 
 // 炎の色。BLOCKLIGHT_WARMTH で中性からバニラ寄りの暖色まで動かす
@@ -73,6 +74,21 @@ LightDef makeLight(vec3 srgb, float brightness, float level, float sourceSize, v
 }
 
 const vec3 LT_CENTER = vec3(0.5);
+
+// バニラの template_lantern と template_hanging_lantern のモデル座標 (1/16 ブロック)
+const vec3 LANTERN_BODY_MIN = vec3(5, 0, 5);
+const vec3 LANTERN_BODY_MAX = vec3(11, 7, 11);
+const vec3 LANTERN_CAP_MIN = vec3(6, 7, 6);
+const vec3 LANTERN_CAP_MAX = vec3(10, 9, 10);
+const vec3 LANTERN_LIGHT_CENTER = (LANTERN_BODY_MIN + LANTERN_BODY_MAX) * (0.5 / 16.0);
+const float LANTERN_HANGING_OFFSET = 1.0 / 16.0;
+const float LANTERN_SOURCE_RADIUS = 0.15;
+
+bool isHangingLantern(int id) {
+    return uint(id - BLOCK_LIGHT_MODEL_LANTERN_HANGING)
+        <= uint(BLOCK_LIGHT_MODEL_COPPER_LANTERN_HANGING - BLOCK_LIGHT_MODEL_LANTERN_HANGING);
+}
+
 const uint LT_OCC = LIGHT_FLAG_OCCLUDES;
 const uint LT_CAT_ITEM = LIGHT_FLAG_CAT_ITEM;
 const uint LT_CAT_PROJ = LIGHT_FLAG_CAT_PROJECTILE;
@@ -110,4 +126,3 @@ LightDef genericLightDef(float level) {
 #endif
 
 #endif
-

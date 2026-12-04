@@ -6,7 +6,6 @@
 #define LIGHT_LIGHT_TABLE_DATA_GLSL
 
 //@include "/lib/light/light_def.glsl"
-//@include "/lib/light/lantern_shape.glsl"
 //@include "/lib/ids/light_ids.glsl"
 
 LightDef lightDefStatic(int i) {
@@ -21,9 +20,9 @@ LightDef lightDefStatic(int i) {
         case LIGHT_SOUL_TORCH:       return makeLight(SOUL_SRGB, 0.8, 10.0, 0.08, vec3(0.5, 0.65, 0.5), 0.4, LT_TORCH);
         case LIGHT_REDSTONE_TORCH:   return makeLight(vec3(1.0, 0.25, 0.15), 0.6, 7.0, 0.06, vec3(0.5, 0.65, 0.5), 0.0, LT_TORCH);
         case LIGHT_COPPER_TORCH:     return makeLight(COPPER_FLAME_SRGB, 0.9, 14.0, 0.08, vec3(0.5, 0.65, 0.5), 0.5, LT_TORCH);
-        case LIGHT_LANTERN:          return makeLight(fire, 1.0, 15.0, 0.15, LANTERN_LIGHT_CENTER, 0.3, LT_LANTERN);
-        case LIGHT_SOUL_LANTERN:     return makeLight(SOUL_SRGB, 0.8, 10.0, 0.15, LANTERN_LIGHT_CENTER, 0.2, LT_LANTERN);
-        case LIGHT_COPPER_LANTERN:   return makeLight(COPPER_FLAME_SRGB, 0.9, 15.0, 0.15, LANTERN_LIGHT_CENTER, 0.3, LT_LANTERN);
+        case LIGHT_LANTERN:          return makeLight(fire, 1.0, 15.0, LANTERN_SOURCE_RADIUS, LANTERN_LIGHT_CENTER, 0.3, LT_LANTERN);
+        case LIGHT_SOUL_LANTERN:     return makeLight(SOUL_SRGB, 0.8, 10.0, LANTERN_SOURCE_RADIUS, LANTERN_LIGHT_CENTER, 0.2, LT_LANTERN);
+        case LIGHT_COPPER_LANTERN:   return makeLight(COPPER_FLAME_SRGB, 0.9, 15.0, LANTERN_SOURCE_RADIUS, LANTERN_LIGHT_CENTER, 0.3, LT_LANTERN);
         case LIGHT_GLOWSTONE:        return makeLight(vec3(1.0, 0.80, 0.52), 1.0, 15.0, 0.5, LT_CENTER, 0.0, LT_OCC);
         // シーランタンは青緑 (0.75, 0.95, 1.0) だと橙の板が黄緑に転んだので白寄りの水色
         // 明るさ 1.0 では近くの炎の灯りを打ち消して室内がオリーブ色に濁ったので控えめに

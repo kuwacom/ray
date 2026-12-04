@@ -830,7 +830,6 @@ def render_light_table_data() -> str:
         "#define LIGHT_LIGHT_TABLE_DATA_GLSL",
         "",
         '//@include "/lib/light/light_def.glsl"',
-        '//@include "/lib/light/lantern_shape.glsl"',
         '//@include "/lib/ids/light_ids.glsl"',
         "",
         "LightDef lightDefStatic(int i) {",

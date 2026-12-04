@@ -24,7 +24,7 @@
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/light/block_data.glsl"
-//@include "/lib/light/lantern_shape.glsl"
+//@include "/lib/light/light_def.glsl"
 //@include "/lib/light/light_bins.glsl"
 //@include "/lib/light/far_lights.glsl"
 //@include "/lib/light/trace.glsl"
@@ -306,8 +306,8 @@ float lanternWindowGate(vec3 d) {
 
 float lightEmissionGate(LightInstance L, vec3 d, float dist) {
     if (L.colorSize.a >= 0.0) return 1.0;
+    if (L.colorSize.a == -LANTERN_SOURCE_RADIUS) return lanternWindowGate(d);
     vec3 f = fract(L.posRadius.xyz) - 0.5;
-    if (max(abs(f.x), abs(f.z)) < 0.5 * LIGHT_ONE_SIDED_INSET) return lanternWindowGate(d);
     vec3 front = abs(f.x) > abs(f.z) ? vec3(sign(f.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(f.z));
     return clamp(dot(front, d) / max(dist, 1e-4), 0.0, 1.0);
 }
@@ -462,7 +462,7 @@ vec3 lightBoxSpreadApprox(LightInstance L, LightDef d, vec3 voxelPos) {
  *   少ない本数のレイがそこに当たるかどうかで GI がノイズになる)
  * boxSpread: ブロック全体が光る光源の広がりの分 (簡易版) を足すか。deferred2 は面の分と一緒に正確に求めるので false
  */
-vec3 evalLightIrradiance(LightInstance L, vec3 voxelPos, vec3 n, vec3 gateNormal, bool nearField, bool boxSpread) {
+vec3 evalLightIrradiance(LightInstance L, vec3 voxelPos, vec3 n, vec3 gateNormal, bool nearField, bool boxSpread, bool applyGate) {
     vec3 toL = L.posRadius.xyz - voxelPos;
     float dist = length(toL);
     if (dist >= L.posRadius.w) return vec3(0.0);
@@ -471,9 +471,11 @@ vec3 evalLightIrradiance(LightInstance L, vec3 voxelPos, vec3 n, vec3 gateNormal
     float gate = sphereLightNdotL(gateNormal, dir, dist, radius);
     if (gate <= 0.0) return vec3(0.0);
     // かまどの口とランタンの窓から出る光だけを数える。放射に掛けることで近距離の放射・通常の距離減衰の両方に効く
-    float emissionGate = lightEmissionGate(L, -toL, dist);
-    if (emissionGate <= 0.0) return vec3(0.0);
-    L.colorSize.rgb *= emissionGate;
+    if (applyGate && L.colorSize.a < 0.0) {
+        float emissionGate = lightEmissionGate(L, -toL, dist);
+        if (emissionGate <= 0.0) return vec3(0.0);
+        L.colorSize.rgb *= emissionGate;
+    }
     // かすめ角ではテクスチャ法線の NdotL が幾何法線の何倍にも振れ、テクセルごとの明暗が強くなりすぎる
     // TAA のジッターでピクセルがテクセルの境界をまたぐたびに値が飛び、床が細かくちらついた。幾何法線の NdotL に寄せる
     float ndl = mix(gate, sphereLightNdotL(n, dir, dist, radius), smoothstep(0.0, LIGHT_NORMAL_GRAZING, gate));
@@ -488,6 +490,10 @@ vec3 evalLightIrradiance(LightInstance L, vec3 voxelPos, vec3 n, vec3 gateNormal
         return L.colorSize.rgb * falloff * ndl + (boxSpread ? lightBoxSpreadApprox(L, d, voxelPos) : vec3(0.0));
     }
     return L.colorSize.rgb * (falloff + lightNearField(dist, radius)) * ndl;
+}
+
+vec3 evalLightIrradiance(LightInstance L, vec3 voxelPos, vec3 n, vec3 gateNormal, bool nearField, bool boxSpread) {
+    return evalLightIrradiance(L, voxelPos, n, gateNormal, nearField, boxSpread, true);
 }
 
 vec3 evalLightIrradiance(LightInstance L, vec3 voxelPos, vec3 n, vec3 gateNormal, bool nearField) {
@@ -598,11 +604,17 @@ vec3 sumBinLightsDeferred(vec3 voxelPos, vec3 normal, vec3 geoNormal, bool plant
         vec3 s;
         box += lightBoxTerms(L, voxelPos, geoNormal, true, s);
         if (maxOf(s) > 0.0 && lightBoxSpreadReaches(L, voxelPos, geoNormal)) spread += s;
+        // 窓の遮りは面の法線によらないので、画面用と GI 用の照度で一度だけ求める
+        if (L.colorSize.a < 0.0) {
+            float emissionGate = lightEmissionGate(L, voxelPos);
+            if (emissionGate <= 0.0) continue;
+            L.colorSize.rgb *= emissionGate;
+        }
         vec3 ln = normal;
         vec3 lg = geoNormal;
         float scale = plant ? plantLightNormal(L, voxelPos, ln, lg) : 1.0;
-        sum += evalLightIrradiance(L, voxelPos, ln, lg, true, false) * scale;
-        vec3 far = evalLightIrradiance(L, voxelPos, geoNormal, geoNormal, false);
+        sum += evalLightIrradiance(L, voxelPos, ln, lg, true, false, false) * scale;
+        vec3 far = evalLightIrradiance(L, voxelPos, geoNormal, geoNormal, false, true, false);
         if (lightSourceSize(L) > LAVA_LIGHT_SIZE_MIN && maxOf(far) > 0.0 && isLavaLight(L)) far *= LAVA_GI_DIRECT_GAIN;
         giFar += far;
     }

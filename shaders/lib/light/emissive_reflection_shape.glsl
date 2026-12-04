@@ -5,7 +5,7 @@
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/ids/light_ids.glsl"
-//@include "/lib/light/lantern_shape.glsl"
+//@include "/lib/light/light_def.glsl"
 //@include "/lib/settings.glsl"
 
 const uint REFLECT_LIGHT_NONE = 0u;
