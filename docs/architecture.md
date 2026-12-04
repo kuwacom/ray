@@ -666,8 +666,8 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | TRANSLUCENT_BLOCK_MATERIAL | 2 | **0** | **0** | **0** | **0** | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | TRANSLUCENT_BLOCK_DETAIL_QUALITY | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **1** | **1** | **1** |
 | GLASS_REAL_HIGHLIGHTS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
-| TRANSLUCENT_BLOCK_REFRACTION_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **2** | **2** | **2** |
-| TRANSLUCENT_BLOCK_REFRACTION_TRACE | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** | **ON** |
+| TRANSLUCENT_BLOCK_REFRACTION_MODE | 1 | **0** | **0** | **0** | **0** | **0** | **0** | **0** | **0** | 1 | 1 | 1 | **2** | **2** | **2** |
+| TRANSLUCENT_BLOCK_REFRACTION_TRACE | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
 | GLASS_SMOOTH_FRAME | false | false | false | false | false | false | false | false | false | false | false | false | false | false | false |
 | GLASS_STAINED_DENSITY | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 |
 | GLASS_STAINED_COLOR_SOURCE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |

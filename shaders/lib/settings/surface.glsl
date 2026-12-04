@@ -28,8 +28,8 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define TRANSLUCENT_BLOCK_MATERIAL 2 // [0 1 2] 透過ブロックの質感 0=テクスチャのまま 1=つるつる 2=リアル
 #define TRANSLUCENT_BLOCK_DETAIL_QUALITY 0 // [0 1] リアルの透過ブロックの描画品質 0=軽量 1=詳細
 //#define GLASS_REAL_HIGHLIGHTS // リアルのガラスにバニラの内側の白い筋を残す
-#define TRANSLUCENT_BLOCK_REFRACTION_MODE 0 // [0 1 2] 透過ブロックの屈折 0=簡易 1=厚みを考慮 2=厚みと側面を詳細に
-//#define TRANSLUCENT_BLOCK_REFRACTION_TRACE // 透過ブロックを通る光路をボクセルで辿る
+#define TRANSLUCENT_BLOCK_REFRACTION_MODE 1 // [0 1 2] 透過ブロックの屈折 0=簡易 1=厚みを考慮 2=厚みと側面を詳細に
+#define TRANSLUCENT_BLOCK_REFRACTION_TRACE // 透過ブロックを通る光路をボクセルで辿る
 #define GLASS_SMOOTH_FRAME false // [false true 2 3] 透明ガラスの枠。false=標準 true=つるつるでも標準の枠 2=手前の輪郭 3=奥まで
 #define GLASS_STAINED_DENSITY 0.67 // [0.00 0.25 0.50 0.67 0.80 1.00 1.25 1.50 2.00] 色付きガラスの吸収係数の倍率
 #define GLASS_STAINED_COLOR_SOURCE 0 // [0 1] 色付きガラスの色 0=設定 1=テクスチャ
