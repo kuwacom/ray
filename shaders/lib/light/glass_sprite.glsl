@@ -28,6 +28,9 @@ bool glassCausticTarget(int id) {
     int sprite = glassCausticSpriteIndex(id);
 #ifdef GLASS_CAUSTIC_CLEAR
     if (sprite == 0) return true;
+#if GLASS_REFRACTION > 0
+    if (id == BLOCK_ICE) return true;
+#endif
 #endif
 #ifdef GLASS_CAUSTIC_STAINED
     if (sprite > 0) return true;
