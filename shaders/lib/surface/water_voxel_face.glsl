@@ -10,7 +10,6 @@
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/ids/light_ids.glsl"
-//@include "/lib/ids/reflector_ids.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/glass_pane.glsl"
 
@@ -54,23 +53,16 @@ bool hasWaterPlantFace(int id) {
         || id == BLOCK_LIGHT_BASE + LIGHT_SEA_PICKLE;
 }
 
-bool hasWaterPanelFace(int id) {
-    int shape = reflectorPanelBaseId(id);
-    return uint(shape - BLOCK_PANEL_OPEN_FIRST) < 4u
-        || uint(shape - BLOCK_PANEL_CLOSED_FIRST) <= uint(BLOCK_PANEL_CLOSED_LAST - BLOCK_PANEL_CLOSED_FIRST);
-}
-
 bool hasWaterShapeFace(int id) {
     return id == BLOCK_SLAB_BOTTOM || id == BLOCK_SLAB_TOP
         || uint(id - BLOCK_STAIRS_FIRST) <= uint(BLOCK_STAIRS_LAST - BLOCK_STAIRS_FIRST)
         || uint(id - BLOCK_STAIRS_INNER_FIRST) <= uint(BLOCK_STAIRS_INNER_LAST - BLOCK_STAIRS_INNER_FIRST)
-        || id == BLOCK_SNOW_LAYER || uint(id - BLOCK_SNOW_LAYER_2) <= uint(BLOCK_SNOW_LAYER_8 - BLOCK_SNOW_LAYER_2)
-        || hasWaterPanelFace(id);
+        || id == BLOCK_SNOW_LAYER || uint(id - BLOCK_SNOW_LAYER_2) <= uint(BLOCK_SNOW_LAYER_8 - BLOCK_SNOW_LAYER_2);
 }
 
 vec3 waterShapeMiddle(int id) {
-    if (hasWaterPanelFace(id) || id == BLOCK_SNOW_LAYER || uint(id - BLOCK_SNOW_LAYER_2) <= uint(BLOCK_SNOW_LAYER_8 - BLOCK_SNOW_LAYER_2)) {
-        // 雪と板は箱が一つなので軸ごとに内側の座標は一つだけ。ハーフ・階段と同じ 3 値で持てる
+    if (id == BLOCK_SNOW_LAYER || uint(id - BLOCK_SNOW_LAYER_2) <= uint(BLOCK_SNOW_LAYER_8 - BLOCK_SNOW_LAYER_2)) {
+        // 雪は高さに内側の座標が一つだけあるので、ハーフ・階段と同じ 3 値で持てる
         vec3 lo, hi;
         unpackShapeBox(getShape(getShapeIndex(id)).x, lo, hi);
         return mix(mix(hi, vec3(0.5), equal(hi, vec3(1.0))), lo, greaterThan(lo, vec3(0.0)));
@@ -137,12 +129,6 @@ bool storeWaterShapeFace(int i, int blockId, vec3 midOffset, vec3 normal, vec2 u
     if (abs(normal[axis]) <= 0.99 || (WATER_FACE_SLOTS == 5 && axis == 1 && !positive)) return true;
     // 完全に塞ぐ面は今までの形式を使い、反射の面の読み方を変えない
     uint covered = getShapeCoveredFaces(blockId) >> uint(2 * axis);
-    if (hasWaterPanelFace(blockId) && (covered & 3u) != 0u) {
-        // 板の広い両面は面内を一杯に覆う。内側でも単位面の形式にするとレイ中のアルファ判定で UV の基底を解かずに済む
-        midOffset[axis] = positive ? -0.5 : 0.5;
-        storeWaterVoxelFace(i, midOffset, normal, uv, tint, sky);
-        return true;
-    }
     if ((covered & (1u << uint(!positive))) != 0u) return false;
     vec3 pos = 0.5 - midOffset;
     vec3 middle = waterShapeMiddle(blockId);
@@ -306,24 +292,6 @@ bool readWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, int 
     sky = waterFaceSky(data.w);
     return true;
 }
-
-#if RAY_WATER_SHAPE_FACES
-bool waterPanelFaceOpaque(ivec3 cell, int id, vec3 voxel, vec3 normal) {
-    if (!hasWaterPanelFace(id)) return true;
-    int axis = abs(normal.x) > 0.5 ? 0 : abs(normal.y) > 0.5 ? 1 : 2;
-    int base = waterVoxelFaceCellBase(cell);
-    if (base < 0 || (WATER_FACE_SLOTS == 5 && axis == 1 && normal.y < 0.0)) return true;
-    uvec4 data = waterVoxelFace.faces[base + waterVoxelFaceOffset(axis, normal[axis] > 0.0)];
-    // 広い両面の穴だけを通す。厚みのある縁の狭い面は部分形状の形式なのでここには入らない
-    if (any(equal(data.xyz, uvec3(0u))) || any(notEqual(data.xyz & WATER_FACE_PLAIN, uvec3(data.w & WATER_FACE_PLAIN)))) return true;
-    vec2 uv0 = unpackWaterFaceUv(data.x);
-    ivec2 axes = waterVoxelFaceAxes(axis);
-    vec3 local = voxel - vec3(cell);
-    vec2 uv = uv0 + (unpackWaterFaceUv(data.y) - uv0) * saturate(local[axes.x])
-                  + (unpackWaterFaceUv(data.z) - uv0) * saturate(local[axes.y]);
-    return textureLod(waterTerrainAtlas, uv, 0.0).a >= 0.1;
-}
-#endif
 
 #ifdef WATER_REFRACTION_RESOLVE
 bool readWaterPaneFace(ivec3 cell, vec3 voxel, vec3 normal, out vec4 rgba, out float sky) {

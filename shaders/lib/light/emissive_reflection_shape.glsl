@@ -95,6 +95,21 @@ bool emissiveBoxHit(vec3 ro, vec3 invDir, vec3 lo, vec3 hi, float tEnter, inout 
     return true;
 }
 
+#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+// 水底を辿るループには複数の部位を持つ光源の交差を展開しない
+bool emissiveTorchHit(int id, vec3 ro, vec3 dir, vec3 invDir, float tEnter, inout float tHit, out vec3 n) {
+    if (id < BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH) return emissiveBoxHit(ro, invDir, TORCH_MIN, TORCH_MAX, tEnter, tHit, n);
+    mat3 basis = emissiveWallTorchBasis(id);
+    ro = (ro - emissiveWallTorchPivot(id)) * basis + vec3(0.5, 0.0, 0.5);
+    dir *= basis;
+    invDir = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(dir, vec3(0.0))) / max(abs(dir), vec3(1e-7));
+    bool hit = emissiveBoxHit(ro, invDir, TORCH_MIN, TORCH_MAX, tEnter, tHit, n);
+    n = basis * n;
+    return hit;
+}
+#endif
+
+#ifdef TRACE_EMISSIVE_REFLECTION
 uint emissiveShapeHit(int id, int light, vec3 ro, vec3 dir, float tEnter, float tLeave, out float tHit, out vec3 n) {
     bool rod = light == LIGHT_END_ROD;
     bool torch = light >= LIGHT_TORCH && light <= LIGHT_COPPER_TORCH;
@@ -155,6 +170,7 @@ uint emissiveCandleHit(int count, vec3 ro, vec3 invDir, float tEnter, float tLea
     }
     return part;
 }
+#endif
 #endif
 #endif
 #endif

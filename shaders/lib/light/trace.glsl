@@ -554,7 +554,6 @@ vec3 voxelRayCellVisibility(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, i
 bool hasWaterPlantFace(int id);
 bool traceWaterPlantFace(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, float t0, float t1,
                          out float hitT, out vec3 hitNormal, inout uint faceColorSky);
-bool waterPanelFaceOpaque(ivec3 cell, int id, vec3 voxel, vec3 normal);
 #endif
 
 /*
@@ -689,11 +688,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
             vec3 sn;
             float tLeave = minOf(tMax);
             if (shapeIntersect(id, originVoxel - vec3(cell), rdInv, tEnter, tLeave, initial, tHit, sn)) {
-#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
-                solid = !cutout || waterPanelFaceOpaque(cell, id, originVoxel + dir * tHit, sn);
-#else
                 solid = true;
-#endif
                 n = sn;
             }
 #if defined TRACE_VOXEL_RAY_VISIBILITY && !defined TRACE_GI_GLASS
@@ -704,19 +699,19 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
             solid = !initial && (isVoxelOpaque(id) || id == BLOCK_LEAVES);
         }
 #if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
-        if (cutout && !solid && id > BLOCK_LIGHT_BASE && id <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) {
-            int light = getBlockLightIndex(id);
-            if (light == LIGHT_LAVA) {
+        if (cutout && !solid) {
+            if (id == BLOCK_LIGHT_BASE + LIGHT_LAVA) {
                 // 発光だけを遮蔽として扱わず、像を作るレイにだけ溶岩の表面を入れる
                 solid = !initial && tEnter < minOf(tMax);
-            } else {
+            } else if (uint(id - (BLOCK_LIGHT_BASE + LIGHT_TORCH)) <= uint(LIGHT_COPPER_TORCH - LIGHT_TORCH)
+                    || uint(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH) <= uint(BLOCK_LIGHT_MODEL_TORCH_WALL_WEST - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH)) {
+                float t = min(minOf(tMax), maxDist);
                 vec3 sn;
-                float t;
-                hitPart = emissiveShapeHit(id, light, originVoxel - vec3(cell), dir, tEnter, min(minOf(tMax), maxDist), t, sn);
-                if (hitPart != REFLECT_LIGHT_NONE) {
+                if (emissiveTorchHit(id, originVoxel - vec3(cell), dir, rdInv, tEnter, t, sn)) {
                     solid = true;
                     tHit = t;
                     n = sn;
+                    hitPart = REFLECT_LIGHT_BODY;
                 }
             }
         }

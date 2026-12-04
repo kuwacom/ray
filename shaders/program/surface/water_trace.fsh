@@ -319,10 +319,7 @@ void main() {
         }
     }
 #endif
-    if (skyDirect) {
-        // 太陽の円盤は足さない (画面の空の写しの太陽と重なって大きすぎた)
-        behind = skyReflectionFallback(refrDir, lmT.y, 0.0);
-    } else if (!refrDone && !pending) {
+    if (!skyDirect && !refrDone && !pending) {
         vec4 sColor = hdrFromStore(texture(colortex0, refrUv));
         behind = sColor.rgb;
         behindExcess = behindSparkle(sColor);
@@ -351,6 +348,21 @@ void main() {
         }
     }
 #endif
+#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+    // 岸を探す画素の空も compute だけで評価し、同じ方向を二度読まない
+    bool snellPending = skyDirect && !side && refrDir.y < WATER_SNELL_TERRAIN_MAX_Y;
+    #ifdef WATER_SELF_REFRACTION
+    snellPending = snellPending && selfT < 0.0;
+    #endif
+#endif
+    if (skyDirect
+    #if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+            && !snellPending
+    #endif
+    ) {
+        // 太陽の円盤は足さない (画面の空の写しの太陽と重なって大きすぎた)
+        behind = skyReflectionFallback(refrDir, lmT.y, 0.0);
+    }
 #if defined WATER_CHROMATIC_ABERRATION && WATER_REFRACTION >= 1
     if (refracts) {
         vec3 flatN = side ? faceN : vec3(0.0, sign(N.y), 0.0);
@@ -388,12 +400,7 @@ void main() {
     }
 #endif
 #if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
-    // スネルの窓で方向の空を使う場合だけ、先に近くの空気側の地形を探す
-    if (skyDirect && !side && refrDir.y < WATER_SNELL_TERRAIN_MAX_Y
-    #ifdef WATER_SELF_REFRACTION
-            && selfT < 0.0
-    #endif
-    ) outRefraction = WATER_SNELL_PENDING;
+    if (snellPending) outRefraction = WATER_SNELL_PENDING;
     else
 #endif
     if (!pending) outRefraction = vec4(hdrToStore(behind), pathLen);

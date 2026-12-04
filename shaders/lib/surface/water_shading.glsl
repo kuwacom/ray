@@ -94,7 +94,7 @@ const vec2 WATER_REFRACT_D_TONE_CLAMP = vec2(0.5, 2.0); // 表の色に掛ける
 const float WATER_SKY_DIRECT_UV = 0.002;
 // 窓から地形がはみ出す岸の方向に絞り、空の中央を全画素で辿らない
 const float WATER_SNELL_TERRAIN_MAX_Y = 0.5;
-const float WATER_SNELL_TERRAIN_DISTANCE = 16.0;
+const float WATER_SNELL_TERRAIN_DISTANCE = 12.0;
 
 // 屈折先 tuv を画面の内側へ収める (元の画素 uv からのずれを縮める)
 vec2 clampRefractUv(vec2 uv, vec2 tuv) {
@@ -282,7 +282,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     ivec2 qt;
     // 未登録のブロックはすべて BLOCK_SOLID なので、ID だけでは同じ模様か分からない
     bool found = !self && !lightModel && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, throughWater, q, qt);
-    bool wantFloor = !self && !lightModel && !textured && !indexedLight && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
+    bool wantFloor = throughWater && !self && !lightModel && !textured && !indexedLight && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
     vec3 voxelColor = vec3(0.0);
     vec3 Efloor = vec3(0.0);
     vec3 Ehit = vec3(0.0);
