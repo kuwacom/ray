@@ -295,7 +295,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | 7 | ShutterAccumBuffer (`shutterAccum`) | `shutter.glsl` | 画面比 16 バイト/画素 (`16 true 1.0 1.0`、1080p で 33.2 MB。SHUTTER の時だけ確保) | `vec4 accum[]` (画素ごと、添字 y x int(viewWidth) + x。rgb = 溜めた平均の色 (露出前の線形、fp32)、a = colortex0.a の平均)。宣言は opt-in (`SSBO_SHUTTER_USE`) | `SHUTTER`: composite21 |
 | 8 | ShutterShownBuffer (`shutterShown`) / SurfaceLayersBuffer (`surfaceLayers`) | `shutter.glsl` / `surface_layers.glsl` | 画面比 8 バイト/画素 (SHUTTER かつ SHUTTER_MODE=1) + 4 バイト/画素 (RAY_BLOCK_REFLECTIONS>=2) + 4 バイト/画素 (FIREWORK_GLOW) | 露光完了画像、透明な窓の深度・軸法線・ライトマップ、火花の深度・発光 RGB の順。設定で無効な領域は詰める。Iris 1.7 と Oculus の `bufferObject` の添字は 8 まで (最新の Iris は 12 まで) | composite21 (露光)、prepare3 / gbuffers_terrain / gbuffers_water (窓)、gbuffers_particles_translucent / composite20_a (火花) |
 
-方式 D の影パスは同じ面の枠を使い、海草・コンブ・サンゴ・シーピクルスではセルあたり 1 枠に UV 矩形と色・スカイライト、ハーフ・階段では向きごとに 1 枠に面内の頂点位置と UV を記録する。部分形状でも完全に塞ぐ面は単位面の形式のまま保持する。追加した形式は単位面の読者が無視するので、既存の枠数・確保量・クリア範囲は同じ。
+方式 D の影パスは同じ面の枠を使い、海草・コンブ・サンゴ・シーピクルス・ガラス板ではセルあたり 1 枠にスプライトの範囲と色・スカイライト、ハーフ・階段では向きごとに 1 枠に面内の頂点位置と UV を記録する。部分形状でも完全に塞ぐ面は単位面の形式のまま保持する。追加した形式は単位面の読者が無視するので、既存の枠数・確保量・クリア範囲は同じ。
 
 
 SSBO 0 の `handReflection[2]` は `deferred_a` が手のアイテムの像の中心と光源 ID を置く。向きは `handReflectionBasis[2]` に先に組み立てる。`entityReflection` は `deferred` が登録できた近くの発光エンティティの重心と光源 ID を最大 24 個持ち、光源一覧と対応する印 (`entityReflectionBits`) を立てる。像に渡すのは印のある光源の鏡面だけ。`begin` が件数と印を消す。像の線形色と発光倍率は、それぞれ `handReflectionColor` と `entityReflectionColor` へ登録時に書き、反射レイの中で光源表を展開しない

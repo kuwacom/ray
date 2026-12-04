@@ -70,6 +70,29 @@ bool traceTranslucentSpan(float enter, vec3 planes, float limit, vec3 normal, in
 }
 #endif
 
+#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
+bool traceWaterPaneSpan(ivec3 cell, vec3 ro, vec3 rdInv, float enter, float leave, int id, out TranslucentSpan span) {
+    GlassPaneRaySpan x, z;
+    glassPaneRaySpans(cell, ro, rdInv, x, z);
+    float beginX = max(enter, x.nearT);
+    float beginZ = max(enter, z.nearT);
+    float endX = min(leave, x.farT);
+    float endZ = min(leave, z.farT);
+    bool hitX = beginX < endX;
+    bool hitZ = beginZ < endZ;
+    if (!hitX && !hitZ) return false;
+    bool firstX = hitX && (!hitZ || x.nearT <= z.nearT);
+    float start = firstX ? beginX : beginZ;
+    float end = firstX ? endX : endZ;
+    // 柱で腕が重なる間は連続したガラス。離れた腕は別の層なので最初の層だけを記録する
+    if (hitX && hitZ && max(beginX, beginZ) <= min(endX, endZ)) end = max(endX, endZ);
+    int axis = firstX ? x.entryAxis : z.entryAxis;
+    vec3 normal = vec3(equal(ivec3(0, 1, 2), ivec3(axis))) * -sign(rdInv);
+    span = TranslucentSpan(start, end, normal, id);
+    return true;
+}
+#endif
+
 // 設定から既定のフラグを作る (設置光源用)
 uint blockLightTraceFlags() {
     uint f = 0u;
@@ -637,8 +660,12 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #elif RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
         // 水入りの形は個別の ID を保つので、水そのものは形の分岐に入れる必要がない
         if (id == BLOCK_AIR || id == BLOCK_WATER) continue;
-        if (cutout && !initial && glassSpan.id == BLOCK_AIR && isGlassOrIceCube(id)) {
-            if (!traceTranslucentSpan(tEnter, tMax, maxDist, -vec3(stepDir) * axis, id, glassSpan)) glassSpan.id = BLOCK_AIR;
+        if (cutout && glassSpan.id == BLOCK_AIR) {
+            if (!initial && isGlassOrIceCube(id)) {
+                if (!traceTranslucentSpan(tEnter, tMax, maxDist, -vec3(stepDir) * axis, id, glassSpan)) glassSpan.id = BLOCK_AIR;
+            } else if (isGlassPaneBlock(id)) {
+                if (!traceWaterPaneSpan(cell, originVoxel, rdInv, tEnter, min(minOf(tMax), maxDist), id, glassSpan)) glassSpan.id = BLOCK_AIR;
+            }
         }
 #else
         if (id == BLOCK_AIR) continue;
