@@ -1,6 +1,6 @@
 import json
 from collections.abc import Callable
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
@@ -23,6 +23,7 @@ class Context:
     remaining: Callable[[], float]
     log: Callable[[str], None]
     cleanup: Callable[[list[Step]], None]
+    perf_guard: Callable[[], AbstractContextManager] = nullcontext
 
 
 @dataclass(frozen=True)
@@ -137,6 +138,8 @@ def run_flow(session: GameSession, context: Context, flow: str, spec: dict, tag:
         if ms is None:
             raise ValueError("ray_agent が frame_ms を返さなかった")
         frame_ms.append(dict(scene=scene, variant=name, round=rnd, ms=ms))
+        if not standalone:
+            result.setdefault("frame_samples", []).append(dict(scene=scene, variant=name, round=rnd, **item["value"]))
 
     def reload(name: str, rnd: int, scene: str | None = None) -> None:
         variant = variants[name]
@@ -185,7 +188,7 @@ def run_flow(session: GameSession, context: Context, flow: str, spec: dict, tag:
         if spec["fps"]:
             if spec["fps_wait"]:
                 run_steps([{"wait": spec["fps_wait"]}], "fps_wait")
-            with context.gate():
+            with context.gate(), context.perf_guard():
                 status, sec = session.fps(spec["fps"], context.remaining())
             require_ok("fps", status)
             save_fps(scene, name, rnd, status["results"][0], sec)
