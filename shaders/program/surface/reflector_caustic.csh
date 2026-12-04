@@ -334,7 +334,7 @@ ReflectorFacet causticFacet(int kind, int id, ivec3 cell, int face, vec2 uv, vec
     if (kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_PANE) {
         // 傾きは高さの勾配。反射の法線の接線成分は逆向き
         ivec3 worldCell = getCameraBlock() - VOXEL_HALF + cell;
-        vec2 tilt = glassPhotonTilt(worldCell, face, uv, glassSpriteIndex(id), kind == REFLECTOR_KIND_PANE, u, v, seam, REFLECTOR_GLASS_CAUSTIC_MODE, 1.0);
+        vec2 tilt = glassPhotonTilt(worldCell, face, uv, glassSpriteIndex(id), kind == REFLECTOR_KIND_PANE, u, v, seam, REFLECTOR_GLASS_CAUSTIC_MODE);
         return ReflectorFacet(-GLASS_CAUSTIC_STRENGTH * tilt, 1.0);
     }
 #endif

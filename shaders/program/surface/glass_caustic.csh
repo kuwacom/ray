@@ -281,22 +281,41 @@ vec3 glassFaceSlope(GlassPhotonFace f, vec2 uv, bool pane) {
 #else
     const float seam = 0.0;
 #endif
+    vec2 tilt = glassPhotonTilt(f.worldCell, f.face, uv, f.sprite, pane, f.U, f.V, seam, GLASS_CAUSTIC_MODE);
+    return tilt.x * f.U + tilt.y * f.V;
+}
+
 #if GLASS_REFRACTION > 0 && GLASS_CAUSTIC_MODE == 2
+vec3 glassConvexSlope(GlassPhotonFace f, vec2 uv) {
     // 凸レンズの公称焦点は厚さ 1 のガラスの出口から測る。厚い塊では同じ曲率のまま焦点が動く
     const float halfOpticalThickness = 0.5 / GLASS_IOR;
     const float focus = GLASS_LENS_FOCUS;
     const float lensScale = 2.0 * focus / (focus + halfOpticalThickness
         + sqrt(focus * focus + halfOpticalThickness * halfOpticalThickness));
-#else
-    const float lensScale = 1.0;
+    vec2 lens = glassSurfaceTilt(f.worldCell, f.face, uv, f.sprite, GLASS_CAUSTIC_MODE);
+#if GLASS_MATERIAL == 2
+    lens *= smoothstep(GLASS_SURFACE_EDGE, GLASS_SEAM_BAND, glassSeamDistance(f.seam, uv));
 #endif
-    vec2 tilt = glassPhotonTilt(f.worldCell, f.face, uv, f.sprite, pane, f.U, f.V, seam, GLASS_CAUSTIC_MODE, lensScale);
-    return tilt.x * f.U + tilt.y * f.V;
+    return lensScale * (lens.x * f.U + lens.y * f.V);
 }
+#endif
 
 #if GLASS_REFRACTION > 0
+#if GLASS_CAUSTIC_MODE == 2
+mat3 glassPhotonSlopes(GlassPhotonFace face, vec2 uv, vec2 uvU, vec2 uvV, bool pane) {
+    // 見た目の細かな凹凸で光束全体を曲げ、足跡の変形は凸レンズの曲率で求める
+    vec2 detail = glassPhotonTilt(face.worldCell, face.face, uv, face.sprite, pane, face.U, face.V, 0.0, 0);
+    vec3 surfaceSlope = detail.x * face.U + detail.y * face.V;
+    return mat3(surfaceSlope + glassConvexSlope(face, uv), surfaceSlope + glassConvexSlope(face, uvU),
+                surfaceSlope + glassConvexSlope(face, uvV));
+}
+
+vec3 glassPhotonRefract(vec3 d, vec3 N, float eta, vec3 slope, const bool leaving) {
+    vec3 bumped = normalize(N - GLASS_CAUSTIC_STRENGTH * slope);
+#else
 vec3 glassPhotonRefract(vec3 d, vec3 N, float eta, GlassPhotonFace face, vec2 uv, bool pane, const bool leaving) {
     vec3 bumped = normalize(N - GLASS_CAUSTIC_STRENGTH * glassFaceSlope(face, uv, pane));
+#endif
     // refract は入射側を向く法線を取る。かすめた側が凹凸で反転したら幾何の面を使う
     if (leaving) {
         bumped = -bumped;
@@ -477,10 +496,18 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
 #if GLASS_REFRACTION > 0
         float outsideIor = 1.0;
         if (!straight) {
+#if GLASS_CAUSTIC_MODE == 2
+            mat3 slopes = glassPhotonSlopes(entry, uv, uvU, uvV, pane);
+            ray = glassPhotonRefract(d, N, etaIn, slopes[0], false);
+            if (dot(ray, N) >= 0.0) continue;
+            rayU = glassPhotonRefract(dU, N, etaIn, slopes[1], false);
+            rayV = glassPhotonRefract(dV, N, etaIn, slopes[2], false);
+#else
             ray = glassPhotonRefract(d, N, etaIn, entry, uv, pane, false);
             if (dot(ray, N) >= 0.0) continue;
             rayU = glassPhotonRefract(dU, N, etaIn, entry, uvU, pane, false);
             rayV = glassPhotonRefract(dV, N, etaIn, entry, uvV, pane, false);
+#endif
         }
 #endif
         vec3 q, exitN;
@@ -524,9 +551,16 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
             outsideIor = outside == BLOCK_WATER ? WATER_IOR : 1.0;
             float etaOut = ior / outsideIor;
             // 出口では法線の向きだけ逆にし、凹凸は同じ面から求める
+#if GLASS_CAUSTIC_MODE == 2
+            mat3 slopes = glassPhotonSlopes(exit, exitUv, exitUvU, exitUvV, pane);
+            ray = glassPhotonRefract(ray, exitN, etaOut, slopes[0], true);
+            rayU = glassPhotonRefract(rayU, exitN, etaOut, slopes[1], true);
+            rayV = glassPhotonRefract(rayV, exitN, etaOut, slopes[2], true);
+#else
             ray = glassPhotonRefract(ray, exitN, etaOut, exit, exitUv, pane, true);
             rayU = glassPhotonRefract(rayU, exitN, etaOut, exit, exitUvU, pane, true);
             rayV = glassPhotonRefract(rayV, exitN, etaOut, exit, exitUvV, pane, true);
+#endif
 #else
 #if GLASS_CAUSTIC_MODE == 1
             if (lightBinsGlass.glassSpriteScale[exitSprite] == 0u) return;
