@@ -19,6 +19,7 @@ from mc import send_job
 from shader_options import parse_options
 
 from .controller import Rig
+from .cursor import guard_background_cursor
 from .perf_process import BACKUP_NAME, recover_perf_process
 from .reload_history import remember_reloads, shader_tree
 from .restart import Client, cache_files, find_client, restart_client, restore_autorun
@@ -115,12 +116,14 @@ def restore_game(rig: Rig, key: str) -> dict:
 
 def restore_session(rig: Rig, key: str, job: dict | None) -> dict:
     try:
+        directory = rig.config.games[key].directory
         if job:
             recover_perf_process(rig.store.out(job))
-            restore_autorun(rig.config.games[key].directory, rig.store.out(job))
+            restore_autorun(directory, rig.store.out(job))
             # 実行役の停止で残った未受領の撮影指示を、復元の後に実行させない
-            (rig.config.games[key].directory / "minescript/ray/cmd.json").unlink(missing_ok=True)
-        return get_session(rig, key, job, recovery=True).close()
+            (directory / "minescript/ray/cmd.json").unlink(missing_ok=True)
+        with guard_background_cursor(directory):
+            return get_session(rig, key, job, recovery=True).close()
     except (OSError, ValueError) as error:
         return {"errors": [str(error)], "junction_ok": False, "ray_txt_ok": False, "reloaded": False}
 
