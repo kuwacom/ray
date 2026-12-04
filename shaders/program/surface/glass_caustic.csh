@@ -286,17 +286,17 @@ vec3 glassFaceSlope(GlassPhotonFace f, vec2 uv, bool pane) {
 }
 
 #if GLASS_REFRACTION > 0 && GLASS_CAUSTIC_MODE == 2
-vec3 glassConvexSlope(GlassPhotonFace f, vec2 uv) {
+float glassConvexPower(GlassPhotonFace f, vec2 uv) {
     // 凸レンズの公称焦点は厚さ 1 のガラスの出口から測る。厚い塊では同じ曲率のまま焦点が動く
     const float halfOpticalThickness = 0.5 / GLASS_IOR;
     const float focus = GLASS_LENS_FOCUS;
     const float lensScale = 2.0 * focus / (focus + halfOpticalThickness
         + sqrt(focus * focus + halfOpticalThickness * halfOpticalThickness));
-    vec2 lens = glassSurfaceTilt(f.worldCell, f.face, uv, f.sprite, GLASS_CAUSTIC_MODE);
+    float strength = lensScale / (2.0 * focus * GLASS_IOR_DELTA);
 #if GLASS_MATERIAL == 2
-    lens *= smoothstep(GLASS_SURFACE_EDGE, GLASS_SEAM_BAND, glassSeamDistance(f.seam, uv));
+    strength *= smoothstep(GLASS_SURFACE_EDGE, GLASS_SEAM_BAND, glassSeamDistance(f.seam, uv));
 #endif
-    return lensScale * (lens.x * f.U + lens.y * f.V);
+    return strength;
 }
 #endif
 
@@ -305,9 +305,10 @@ vec3 glassConvexSlope(GlassPhotonFace f, vec2 uv) {
 mat3 glassPhotonSlopes(GlassPhotonFace face, vec2 uv, vec2 uvU, vec2 uvV, bool pane) {
     // 見た目の細かな凹凸で光束全体を曲げ、足跡の変形は凸レンズの曲率で求める
     vec2 detail = glassPhotonTilt(face.worldCell, face.face, uv, face.sprite, pane, face.U, face.V, 0.0, 0);
-    vec3 surfaceSlope = detail.x * face.U + detail.y * face.V;
-    return mat3(surfaceSlope + glassConvexSlope(face, uv), surfaceSlope + glassConvexSlope(face, uvU),
-                surfaceSlope + glassConvexSlope(face, uvV));
+    float power = glassConvexPower(face, uv);
+    mat2x3 basis = mat2x3(face.U, face.V);
+    vec3 slope = basis * (detail - power * (uv - 0.5));
+    return mat3(slope, slope - power * (basis * (uvU - uv)), slope - power * (basis * (uvV - uv)));
 }
 
 vec3 glassPhotonRefract(vec3 d, vec3 N, float eta, vec3 slope, const bool leaving) {
