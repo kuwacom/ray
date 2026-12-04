@@ -183,9 +183,10 @@ bool resolveOffscreenGlass(TranslucentSpan span, vec3 surfPlayer, vec3 dir, floa
     ivec3 cell = ivec3(floor(voxel + dir * (0.5 * (span.leave - span.enter))));
     vec4 face;
     float faceSky;
-    if (!readWaterGlassFace(cell, voxel, span.normal, face, faceSky)) {
-        // 面表の窓を出た所にも色は残すが、枠は復元できない
-        face = vec4(span.id == BLOCK_GLASS ? vec3(1.0) : tint, span.id == BLOCK_GLASS ? 0.0 : 0.05);
+    if (isGlassPaneBlock(span.id) || !readWaterGlassFace(cell, voxel, span.normal, face, faceSky)) {
+        // 板の面は影パスで記録しない。面表の窓を出た所と同じく厚みに応じた減衰と色は残る
+        bool clearGlass = span.id == BLOCK_GLASS || span.id == BLOCK_GLASS_PANE;
+        face = vec4(clearGlass ? vec3(1.0) : tint, clearGlass ? 0.0 : 0.05);
         faceSky = skyLm;
     }
     // 奥の床と違って、面の散乱は水面とガラスの間だけで吸収される
