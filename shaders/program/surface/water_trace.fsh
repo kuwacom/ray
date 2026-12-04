@@ -387,6 +387,15 @@ void main() {
         dispersionRefl = Fc / F;
     }
 #endif
+#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+    // スネルの窓で方向の空を使う場合だけ、先に近くの空気側の地形を探す
+    if (skyDirect && !side && refrDir.y < WATER_SNELL_TERRAIN_MAX_Y
+    #ifdef WATER_SELF_REFRACTION
+            && selfT < 0.0
+    #endif
+    ) outRefraction = WATER_SNELL_PENDING;
+    else
+#endif
     if (!pending) outRefraction = vec4(hdrToStore(behind), pathLen);
 
     /*

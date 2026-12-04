@@ -132,6 +132,9 @@ bool waterBehindLayerNearby(vec3 surfView, vec3 dir, float maxDist, vec2 floorUv
 }
 
 #if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
+// 通常の保留の UV は R が正。水中から空気へ出るレイは画面の UV を持たない
+const vec4 WATER_SNELL_PENDING = vec4(-1.0, 0.0, 0.0, -1.0);
+
 // UV を引き直さずに済むよう、0〜1 (2^-31 未満は 0) の float のビットを fp16 の正規数 2 つに分ける
 // 通常の経路長は非負なので a の符号が未解決の印、b の符号が画面の当たりの有無
 const uint WATER_REFRACT_UV_MIN_BITS = 0x30000000u;

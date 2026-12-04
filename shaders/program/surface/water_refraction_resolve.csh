@@ -27,6 +27,7 @@
 //@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
+//@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/surface/glass_optics.glsl"
 //@include "/lib/surface/lighting.glsl"
@@ -88,10 +89,10 @@
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
-#include "/lib/common/polarizer.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/surface/material.glsl"
 #include "/lib/surface/brdf.glsl"
+#include "/lib/common/polarizer.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/common/look_presets.glsl"
 #include "/lib/surface/gi.glsl"
@@ -212,6 +213,7 @@ void main() {
 #else
     if (!(seed.a < 0.0)) return;
 #endif
+    bool snell = seed.a < 0.0 && seed.r < 0.0;
 
     vec2 uv = (vec2(texel) + 0.5) / viewSize();
     float d0 = texelFetch(depthtex0, texel, 0).r;
@@ -236,14 +238,14 @@ void main() {
     vec3 V = -surfPlayer / max(dist, 1e-4);
     if (V.y * sign(N.y) < 0.0) N = -N;
 #if defined RAY_GLASS_REFRACTION_TRACE
-    vec3 refrDir = shadeGlass ? normalize(glassSeed.rgb) : refract(-V, N, 1.0 / WATER_IOR);
+    vec3 refrDir = shadeGlass ? normalize(glassSeed.rgb) : refract(-V, N, snell ? WATER_IOR : 1.0 / WATER_IOR);
 #else
-    vec3 refrDir = refract(-V, N, 1.0 / WATER_IOR);
+    vec3 refrDir = refract(-V, N, snell ? WATER_IOR : 1.0 / WATER_IOR);
 #endif
     float dither = interleavedGradientNoise(vec2(texel) + 0.5, frameCounter);
     float floorDist = d1 >= 1.0 ? WATER_SKY_PATH : distance(floorPlayer, surfPlayer);
 
-    vec2 sUv = pendingWaterRefractionUv(seed);
+    vec2 sUv = snell ? uv : pendingWaterRefractionUv(seed);
     bool sValid = seed.b > 0.0;
     WaterRefractHit voxelHit;
     TranslucentSpan glassSpan;
@@ -261,9 +263,9 @@ void main() {
         behindExcess = 0.0;
         lightPart = uint(glassHitFlags >> GLASS_TRACE_LIGHT_PART_SHIFT);
         status = WATER_VOXEL_HIT;
-    } else status = waterRefractVoxel(surfPlayer, refrDir, voxelHit, pathLen, behindExcess, glassSpan, lightPart);
+    } else status = waterRefractVoxel(surfPlayer, refrDir, !snell, voxelHit, pathLen, behindExcess, glassSpan, lightPart);
 #else
-    int status = waterRefractVoxel(surfPlayer, refrDir, voxelHit, pathLen, behindExcess, glassSpan, lightPart);
+    int status = waterRefractVoxel(surfPlayer, refrDir, !snell, voxelHit, pathLen, behindExcess, glassSpan, lightPart);
 #endif
 
     vec3 behind = vec3(0.0);
@@ -272,7 +274,7 @@ void main() {
     vec3 behindDir = refrDir;
     vec2 screenUv = vec2(-1.0);
     // 両方不明で窓内のときの着地は変えず、有限の床だけは未知の距離で吸収しない
-    if (status != WATER_VOXEL_HIT && (sValid || status == WATER_VOXEL_OUTSIDE)) {
+    if (!snell && status != WATER_VOXEL_HIT && (sValid || status == WATER_VOXEL_OUTSIDE)) {
         behindW = 1.0;
         if (sValid) {
             // ボクセルで当たらなくても、画面の像は端で引き伸ばさずそのまま使える
@@ -295,7 +297,9 @@ void main() {
     vec3 selfAlbedo = vec3(0.0);
 #ifdef WATER_SELF_REFRACTION
     #if defined RAY_GLASS_REFRACTION_TRACE
-    if (!shadeGlass) {
+    if (!shadeGlass && !snell) {
+    #else
+    if (!snell) {
     #endif
     WaterRefractHit selfHit;
     selfT = traceWaterSelf(surfPlayer, refrDir, pathLen, false, false, selfHit, selfAlbedo);
@@ -303,9 +307,7 @@ void main() {
         voxelHit = selfHit;
         lightPart = REFLECT_LIGHT_NONE;
     }
-    #if defined RAY_GLASS_REFRACTION_TRACE
     }
-    #endif
 #endif
     // ボクセルの枝で同じ交点の画面色まで決めるので、異なる深さの色と距離は混ぜない
 #if defined RAY_GLASS_REFRACTION_TRACE && DEBUG_VIEW == 16
@@ -313,14 +315,14 @@ void main() {
 #endif
     if (status == WATER_VOXEL_HIT || selfT >= 0.0) {
 #if defined RAY_GLASS_REFRACTION_TRACE
-        bool throughWater = !shadeGlass || (glassHitFlags & GLASS_TRACE_HIT_IN_WATER) != 0;
+        bool throughWater = !snell && (!shadeGlass || (glassHitFlags & GLASS_TRACE_HIT_IN_WATER) != 0);
         behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess, throughWater, lightPart != REFLECT_LIGHT_NONE
     #if DEBUG_VIEW == 16
             , averageFace
     #endif
         );
 #else
-        behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess, lightPart != REFLECT_LIGHT_NONE);
+        behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess, !snell, lightPart != REFLECT_LIGHT_NONE);
 #endif
         if (lightPart != REFLECT_LIGHT_NONE) {
             // 発光の枝を、屈折先を共通に照らすループと水の発光処理から分ける
@@ -344,6 +346,20 @@ void main() {
         return;
     }
 #endif
+    if (snell) {
+        if (status != WATER_VOXEL_HIT) behind = skyReflectionFallback(refrDir, lm.y, 0.0);
+#if WATER_DISPERSION > 0
+        float NoV = saturate(dot(N, V));
+        float F = fresnelDielectric(NoV, 1.0 / WATER_IOR);
+        vec3 ior = WATER_IOR + WATER_IOR_DISPERSION;
+        vec3 Fc = vec3(fresnelDielectric(NoV, 1.0 / ior.r), F, fresnelDielectric(NoV, 1.0 / ior.b));
+        behind *= (1.0 - Fc) / max(1.0 - F, 1e-4);
+#endif
+        // 水中フォグは水面まで後段で掛かる。空気側の距離は水の経路として渡さない
+        imageStore(STORE_WATER_REFR, texel, vec4(hdrToStore(behind), 0.0));
+        imageStore(STORE_WATER_SUNVIS, texel, vec4(0.0, 0.0, 0.0, behindExcess));
+        return;
+    }
 #ifdef WATER_CHROMATIC_ABERRATION
     if (selfT < 0.0) {
         applyWaterChromaticAberration(uv, screenUv, surfView, V, refrDir, vec3(0.0, 1.0, 0.0),

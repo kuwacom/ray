@@ -92,6 +92,9 @@ const vec2 WATER_REFRACT_D_TONE_CLAMP = vec2(0.5, 2.0); // 表の色に掛ける
 
 // 水中から見上げた窓で、屈折先の写しが屈折した向きの投影からこれ以上ずれたら空を直接引く (UV)
 const float WATER_SKY_DIRECT_UV = 0.002;
+// 窓から地形がはみ出す岸の方向に絞り、空の中央を全画素で辿らない
+const float WATER_SNELL_TERRAIN_MAX_Y = 0.5;
+const float WATER_SNELL_TERRAIN_DISTANCE = 16.0;
 
 // 屈折先 tuv を画面の内側へ収める (元の画素 uv からのずれを縮める)
 vec2 clampRefractUv(vec2 uv, vec2 tuv) {
@@ -176,7 +179,7 @@ bool waterRefractScreenHit(vec3 hitPlayer, vec3 hitNormal, ivec3 hitCell, int hi
  * (まっすぐ見た水底の像そのものを使うと、屈折先が画面に無い所が屈折していない像になる)
  * 窓内の無ヒットでも水の深さは分からないので、有限深度の画面ヒットと混ぜない
  */
-int waterRefractVoxel(vec3 surfPlayer, vec3 dir, out WaterRefractHit hit, out float pathLen, out float excess, out TranslucentSpan glassSpan, out uint lightPart) {
+int waterRefractVoxel(vec3 surfPlayer, vec3 dir, bool throughWater, out WaterRefractHit hit, out float pathLen, out float excess, out TranslucentSpan glassSpan, out uint lightPart) {
     pathLen = WATER_SKY_PATH;
     excess = 0.0;
     glassSpan.id = BLOCK_AIR;
@@ -189,13 +192,14 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, out WaterRefractHit hit, out fl
     int hitBlock;
     ivec3 hitCell;
     uint plantFaceColorSky;
-    bool found = traceWaterVoxelRay(o, dir, WATER_REFRACT_D_DISTANCE, true, hitVoxel, hitNormal, hitBlock, hitCell, plantFaceColorSky, glassSpan, lightPart);
+    float reach = throughWater ? WATER_REFRACT_D_DISTANCE : WATER_SNELL_TERRAIN_DISTANCE;
+    bool found = traceWaterVoxelRay(o, dir, reach, true, hitVoxel, hitNormal, hitBlock, hitCell, plantFaceColorSky, glassSpan, lightPart);
     if (glassSpan.id != BLOCK_AIR) {
         glassSpan.enter += inset;
         glassSpan.leave += inset;
     }
     if (!found) {
-        return isInVoxelVolume(o + dir * WATER_REFRACT_D_DISTANCE) ? WATER_VOXEL_MISS : WATER_VOXEL_OUTSIDE;
+        return isInVoxelVolume(o + dir * reach) ? WATER_VOXEL_MISS : WATER_VOXEL_OUTSIDE;
     }
     vec3 hitPlayer = voxelToPlayer(hitVoxel);
     pathLen = dot(hitPlayer - surfPlayer, dir);
@@ -204,7 +208,7 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, out WaterRefractHit hit, out fl
     float wS = 0.0;
     vec2 hitUv;
     ivec2 hitTexel;
-    if (waterRefractScreenHit(hitPlayer, hitNormal, hitCell, hitBlock, plantFaceColorSky != 0u, surfPlayer, dir, hitUv, hitTexel)) {
+    if (throughWater && waterRefractScreenHit(hitPlayer, hitNormal, hitCell, hitBlock, plantFaceColorSky != 0u, surfPlayer, dir, hitUv, hitTexel)) {
         vec4 s = hdrFromStore(texelFetch(colortex0, hitTexel, 0));
         screenColor = s.rgb;
         wS = waterRefractScreenWeight(hitUv);
@@ -240,7 +244,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
                           ) {
 #else
 vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
-                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess, bool lightModel) {
+                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess, bool throughWater, bool lightModel) {
 #endif
 #if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE && DEBUG_VIEW == 16
     averageFace = false;
@@ -276,11 +280,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     vec3 q;
     ivec2 qt;
     // 未登録のブロックはすべて BLOCK_SOLID なので、ID だけでは同じ模様か分からない
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
     bool found = !self && !lightModel && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, throughWater, q, qt);
-#else
-    bool found = !self && !lightModel && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, true, q, qt);
-#endif
     bool wantFloor = !self && !lightModel && !textured && !indexedLight && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
     vec3 voxelColor = vec3(0.0);
     vec3 Efloor = vec3(0.0);
@@ -302,11 +302,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         }
         // 水底の基準 (3) は 5 タップの平均でコースティクスの模様がならされているので、基準の側もコースティクス抜きで照らす
         float floodScale = self || i < 2 ? 1.0 : GI_HIT_FLOOD_SCALE;
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
         vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2 && throughWater, floodScale);
-#else
-        vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2, floodScale);
-#endif
         if (self) return E * selfAlbedo;
         if (i == 0) {
             Ehit = E;
