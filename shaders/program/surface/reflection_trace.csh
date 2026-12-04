@@ -12,6 +12,7 @@
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_REFLECTION
 #define TRACE_EMISSIVE_REFLECTION
+#define TRACE_REFLECTION_WORLD_LIGHTS
 // 背景は描かず空の LUT と画面色を読む。円盤などの未使用の関数が Iris の印字後にも残ると、最適化の余裕を削る
 #define SKY_SKIP_BACKGROUND
 // 画面外のボクセルの当たりの模様 (lib/surface/water_voxel_face.glsl、REFLECTION_VOXEL_TEXTURE)

@@ -832,7 +832,11 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     if (!emissive && !shadeWorld && dynamicHit.a == 0.0) return vec4(0.0);
     // 発光エンティティと手より前に遮るブロックがあるか、既存の 1 本で確かめる
     float voxelLimit = dynamicHit.a > 0.0 ? dynamicDist : maxDist;
-    if (!traceReflectionVoxelRay(originVoxel, dir, voxelLimit, emissive, hitPart, hitVoxel, hitNormal, hitBlock)) {
+    if (!traceReflectionVoxelRay(originVoxel, dir, voxelLimit, emissive, hitPart, hitVoxel, hitNormal, hitBlock
+    #ifdef TRACE_REFLECTION_WORLD_LIGHTS
+        , shadeWorld
+    #endif
+    )) {
         if (dynamicHit.a > 0.0) {
             hitDist = dynamicDist;
             hitEmissive = true;
@@ -888,18 +892,48 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
 #else
     bool onScreen = voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer);
 #endif
+#if defined REFLECTION_VOXEL_FACE_READ && RAY_REFLECTION_VOXEL_TEXTURE > 0
+    vec4 pattern = vec4(1.0, 1.0, 1.0, 0.0);
+    if (useSceneColor && !onScreen) {
+        // 半解像度の足跡はカメラから反射面を経由した距離で決める
+    #if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
+        float hitLen = hitDist;
+    #else
+        float hitLen = distance(hitVoxel, originVoxel);
+    #endif
+        float footprint = (REFLECTION_FACE_FOOTPRINT_SCALE * (length(originPlayer) + hitLen)
+            * maxOf(texelSize() / vec2(gbufferProjection[0][0], gbufferProjection[1][1])) + reflectionFaceSpread * hitLen)
+            / max(dot(-dir, hitNormal), REFLECTION_FACE_MIN_COS);
+        vec4 facePattern;
+        float faceSky;
+        if (readVoxelFacePattern(hitCell, hitVoxel, hitNormal, footprint, facePattern, faceSky)) {
+            pattern = facePattern;
+            skyLm = faceSky;
+        }
+    }
+#endif
 #if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
     if (hitEmissive) {
         // 中心と色で同じ表を展開すると、形の増えた極限の反射 compute が打ち切りに近づく
         int light = getBlockLightIndex(hitBlock);
         LightDef def = getLightDef(light);
         float weight = emissiveReflectionOwnership(distance(vec3(hitCell) + def.shape.xyz, originVoxel));
+#ifdef TRACE_REFLECTION_WORLD_LIGHTS
+        if (shadeWorld) {
+            emissiveGain = mix(EMISSIVE_REFLECTION_STRENGTH, emissiveGain, weight);
+            weight = 1.0;
+        }
+#endif
         // 細い物では同じ平面だけでは隣のブロックの画素を借り得る。セルも一致した画面色だけを使う
         if (onScreen
                 && all(equal(playerToVoxelCell(scenePlayer - hitNormal * VOXEL_HIT_INSET), hitCell))) {
             return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb) * (readGBufferEmission(t) > 0.0 ? emissiveGain : 1.0), weight);
         }
-        return vec4(emissiveShapeRadiance(hitBlock, light, def, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo) * emissiveGain, weight);
+        vec3 glow = emissiveShapeRadiance(hitBlock, light, def, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo);
+#if defined REFLECTION_VOXEL_FACE_READ && RAY_REFLECTION_VOXEL_TEXTURE > 0
+        if (hitPart == REFLECT_LIGHT_BOX) glow *= mix(vec3(1.0), pattern.rgb, pattern.a);
+#endif
+        return vec4(glow * emissiveGain, weight);
     }
 #endif
 #if defined TRACE_EMISSIVE_REFLECTION_ONLY && RAY_BLOCK_REFLECTIONS >= 2 && RAY_BLOCK_REFLECTIONS != 4
@@ -931,21 +965,8 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
          * 画面から借りる処理 (shadeSecondaryHitBorrowing) は展開しない。両方を入れると反射の compute が NVIDIA の最適化の
          * 打ち切りを越え、数 ms 遅くなった (窓の外の当たりは面の平均の色)
          */
-#if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
-        float hitLen = hitDist;
-#else
-        float hitLen = distance(hitVoxel, originVoxel);
-#endif
-        float footprint = (REFLECTION_FACE_FOOTPRINT_SCALE * (length(originPlayer) + hitLen)
-            * maxOf(texelSize() / vec2(gbufferProjection[0][0], gbufferProjection[1][1])) + reflectionFaceSpread * hitLen)
-            / max(dot(-dir, hitNormal), REFLECTION_FACE_MIN_COS);
-        vec4 pattern;
-        float faceSky;
-        if (readVoxelFacePattern(hitCell, hitVoxel, hitNormal, footprint, pattern, faceSky)) {
-            // 葉などの抜けたテクセルは面の平均の色のまま (レイは葉のセルを固体として止まる)
-            albedo = mix(albedo, min(albedo * pattern.rgb, 1.0), pattern.a);
-            skyLm = faceSky;
-        }
+        // 葉などの抜けたテクセルは面の平均の色のまま (レイは葉のセルを固体として止まる)
+        albedo = mix(albedo, min(albedo * pattern.rgb, 1.0), pattern.a);
         vec3 unitE = shadeSecondaryHit(hitPlayer, hitNormal, vec3(1.0), skyLm, false);
 #else
         // 借りる処理と代わりのアルベドの照明で、ヒット点の照明 (重い) を共有する
