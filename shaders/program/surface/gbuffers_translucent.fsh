@@ -675,6 +675,16 @@ void main() {
 // MAT_WATER になるのは水のブロックだけ。materialId は実行時の値なので、他のプログラムに残すとドライバが消せず水の分岐の分だけ重くなる
 #ifdef GBUF_WATER
     if (materialId == MAT_WATER) {
+#if GLASS_REFRACTION == 0
+        ivec2 texel = ivec2(gl_FragCoord.xy);
+        bool recordLayer = isEyeInWater == 0;
+        if (recordLayer) {
+            // SSBO へ書く水面は早期深度テストに頼れないので、不透明な面の奥は波を求める前に除く
+            float opaqueDepth = texelFetch(depthtex1, texel, 0).r;
+            if (gl_FragDepth > opaqueDepth) discard;
+            recordLayer = gl_FragDepth < opaqueDepth;
+        }
+#endif
         vec3 worldPos = playerPos + cameraPosition;
         WaterSea sea = waterSeaState(lmcoord.y);
         WaterLod lod = waterLod(sea, length(playerPos), abs(dot(geoNormal, V)));
@@ -685,14 +695,10 @@ void main() {
         vec2 flow = waterFlowVelocity(faceNormal, geoNormal);
         if (geoNormal.y > 0.5 && dot(flow, flow) < 1e-4) worldPos = waterParallax(sea, lod, worldPos, -V);
         vec3 normal = getWaterNormal(lod, worldPos, geoNormal, flow);
-#if GLASS_REFRACTION == 0
-        ivec2 texel = ivec2(gl_FragCoord.xy);
-        // 深度テストに負けた水も記録するが、不透明な面の裏まで残すと後で先頭の水面を選べない
-        if (isEyeInWater == 0 && gl_FragDepth < texelFetch(depthtex1, texel, 0).r) {
-            recordWaterBehindGlass(texel, -viewPos.z, normal, lmcoord.y);
-        }
-#endif
         outData = encodeTranslucentDataTint(normal, lmcoord, MAT_WATER, 0);
+#if GLASS_REFRACTION == 0
+        if (recordLayer) recordWaterBehindGlass(texel, -viewPos.z, outData.rg, lmcoord.y);
+#endif
     #ifdef WATER_TEXTURE
         outColor = vec4(forwardDiffuse(m, playerPos, geoNormal, geoNormal, V, dither), albedo.a * WATER_TEXTURE_OPACITY);
     #else

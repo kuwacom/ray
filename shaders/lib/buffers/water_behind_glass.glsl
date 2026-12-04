@@ -19,10 +19,10 @@ int waterBehindGlassIndex(ivec2 texel) {
 }
 
 #ifdef SSBO_SURFACE_LAYERS_WRITE
-void recordWaterBehindGlass(ivec2 texel, float viewDepth, vec3 normal, float skylight) {
+void recordWaterBehindGlass(ivec2 texel, float viewDepth, vec2 octNormal, float skylight) {
     // 同じ画素を描く水面の順に依存せず、深度と法線を一度に残す。遠景でも画面深度より精度を保てるようカメラ空間で詰める
     uint depth = packHalf2x16(vec2(viewDepth, 0.0));
-    uvec2 oct = uvec2(round(octEncode(normal) * 63.0));
+    uvec2 oct = uvec2(round(octNormal * 63.0));
     uint sky = uint(round(skylight * 15.0));
     uint data = ((65535u - depth) << 16u) | (sky << 12u) | (oct.y << 6u) | oct.x;
     atomicMax(surfaceLayers.pixels[waterBehindGlassIndex(texel)], data);
