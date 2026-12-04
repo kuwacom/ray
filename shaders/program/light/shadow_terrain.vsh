@@ -243,7 +243,7 @@ void main() {
                     if ((gl_VertexID & 3) == 0) storeWaterPlantFace(faceBase, blockId, normalPlayer, texcoord,
                         decodeTerrainMidUv(mc_midTexCoord), glcolor.rgb, skyLight, emission);
                 } else if ((!hasWaterShapeFace(blockId) || !storeWaterShapeFace(faceBase, blockId, midOffset, normalPlayer, texcoord,
-                             decodeTerrainMidUv(mc_midTexCoord), glcolor.rgb, skyLight)) && (unitFaceStage || waterGlass || hasWaterPanelFace(blockId))) {
+                             decodeTerrainMidUv(mc_midTexCoord), glcolor.rgb, skyLight)) && (unitFaceStage || waterGlass)) {
                     storeWaterVoxelFace(faceBase, midOffset, normalPlayer, texcoord, glcolor.rgb, skyLight);
                 }
             }

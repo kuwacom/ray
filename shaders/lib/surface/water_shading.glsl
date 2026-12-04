@@ -263,7 +263,8 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             / max(dot(-dir, hit.normal), 0.05);
         textured = readWaterVoxelFace(hit.cell, playerToVoxel(hit.player), hit.normal, footprint, hit.block, hitAlbedo, hitSky);
     }
-    vec3 shadeNormal = !self && isSeagrassOrKelp(hit.block) ? vec3(0.0, 1.0, 0.0) : hit.normal;
+    bool grassy = isSeagrassOrKelp(hit.block) || uint(hit.block - BLOCK_PLANT_SHORT) <= uint(BLOCK_PLANT_TALL_UPPER - BLOCK_PLANT_SHORT);
+    vec3 shadeNormal = !self && grassy ? vec3(0.0, 1.0, 0.0) : hit.normal;
     int light = !self && hit.block > BLOCK_LIGHT_BASE && hit.block <= BLOCK_LIGHT_LAST ? getBlockLightIndex(hit.block) : LIGHT_NONE;
     bool indexedLight = light != LIGHT_NONE;
 

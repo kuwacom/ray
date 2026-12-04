@@ -12,6 +12,7 @@
 const float WATER_PLANT_TEXELS = 16.0;
 const float WATER_PLANT_ALPHA = 0.1;
 const float WATER_PLANT_CROSS_HALF = 0.45;
+const float DRY_PLANT_CROSS_HALF = 0.4;
 const float WATER_FAN_COS = 0.92387953;
 const float WATER_FAN_SIN = 0.38268343;
 const float WATER_WALL_FAN_PIVOT = 14.0 / WATER_PLANT_TEXELS;
@@ -125,6 +126,7 @@ bool traceWaterPlantFace(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, floa
     uvLo += pad;
     uvHi -= pad;
     bool grass = id == BLOCK_SEAGRASS;
+    float crossHalf = id <= BLOCK_PLANT_TALL_UPPER ? DRY_PLANT_CROSS_HALF : WATER_PLANT_CROSS_HALF;
     bool floorFan = id == BLOCK_CORAL_FAN;
     bool wallFan = !pickle && id >= BLOCK_CORAL_WALL_FAN_FIRST;
     int pickles = int(data.w >> 30u) + 1;
@@ -159,7 +161,7 @@ bool traceWaterPlantFace(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, floa
             vec3 stem = waterPickleModel(pickles, face >> 1);
             quad = waterPlantCross((stem + vec3(0.0, 2.7, 0.0)) / WATER_PLANT_TEXELS,
                 0.5 / WATER_PLANT_TEXELS, 3.5 / WATER_PLANT_TEXELS, second);
-        } else quad = waterPlantCross(vec3(0.5, 1.0, 0.5), WATER_PLANT_CROSS_HALF, 1.0, second);
+        } else quad = waterPlantCross(vec3(0.5, 1.0, 0.5), crossHalf, 1.0, second);
         if (!hitWaterPlantQuad(quad, ro, dir, t0, hitT, t, normal, uv, pickle ? -1 : int(floorFan))) continue;
         if (pickle) {
             float u = second ? 13.0 + 2.0 * uv.x : 3.0 - 2.0 * uv.x;

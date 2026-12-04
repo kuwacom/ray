@@ -801,7 +801,8 @@ float emissiveScreenImageGain(ivec2 texel, float gain, float hitDist, bool place
     return 1.0;
 }
 
-#if defined REFLECTION_VOXEL_FACE_READ && RAY_REFLECTION_VOXEL_TEXTURE > 0
+#if defined REFLECTION_VOXEL_FACE_READ && (RAY_REFLECTION_VOXEL_TEXTURE > 0 || (RAY_WATER_SHAPE_FACES && defined TRACE_REFLECTION_WORLD_LIGHTS && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)))
+#define REFLECTION_FACE_LIGHT_PATTERN
 // 反射は半分の解像度なので画素 2 つ分、かすめる面で足跡が無限に伸びないよう cos の下限
 const float REFLECTION_FACE_FOOTPRINT_SCALE = 2.0;
 const float REFLECTION_FACE_MIN_COS = 0.05;
@@ -892,9 +893,13 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
 #else
     bool onScreen = voxelHitOnScreen(hitPlayer, hitNormal, t, scenePlayer);
 #endif
-#if defined REFLECTION_VOXEL_FACE_READ && RAY_REFLECTION_VOXEL_TEXTURE > 0
+#ifdef REFLECTION_FACE_LIGHT_PATTERN
     vec4 pattern = vec4(1.0, 1.0, 1.0, 0.0);
-    if (useSceneColor && !onScreen) {
+    if (useSceneColor && !onScreen
+    #if RAY_REFLECTION_VOXEL_TEXTURE == 0
+            && hitPart == REFLECT_LIGHT_BOX
+    #endif
+    ) {
         // 半解像度の足跡はカメラから反射面を経由した距離で決める
     #if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
         float hitLen = hitDist;
@@ -930,7 +935,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
             return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb) * (readGBufferEmission(t) > 0.0 ? emissiveGain : 1.0), weight);
         }
         vec3 glow = emissiveShapeRadiance(hitBlock, light, def, hitPart, hitVoxel - vec3(hitCell) - 0.5, hitNormal, albedo);
-#if defined REFLECTION_VOXEL_FACE_READ && RAY_REFLECTION_VOXEL_TEXTURE > 0
+#ifdef REFLECTION_FACE_LIGHT_PATTERN
         if (hitPart == REFLECT_LIGHT_BOX) glow *= mix(vec3(1.0), pattern.rgb, pattern.a);
 #endif
         return vec4(glow * emissiveGain, weight);

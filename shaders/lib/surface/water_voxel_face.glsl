@@ -49,7 +49,8 @@ const int WATER_CORAL_WALL_FAN_COUNT = 4;
 const uint WATER_PICKLE_UV_MASK = 32767u;
 
 bool hasWaterPlantFace(int id) {
-    return isSeagrassOrKelp(id) || uint(id - BLOCK_CORAL) < uint(2 + WATER_CORAL_WALL_FAN_COUNT)
+    return uint(id - BLOCK_PLANT_SHORT) <= uint(BLOCK_PLANT_TALL_UPPER - BLOCK_PLANT_SHORT)
+        || isSeagrassOrKelp(id) || uint(id - BLOCK_CORAL) < uint(2 + WATER_CORAL_WALL_FAN_COUNT)
         || id == BLOCK_LIGHT_BASE + LIGHT_SEA_PICKLE;
 }
 
@@ -135,7 +136,14 @@ bool storeWaterShapeFace(int i, int blockId, vec3 midOffset, vec3 normal, vec2 u
     bool positive = normal[axis] > 0.0;
     if (abs(normal[axis]) <= 0.99 || (WATER_FACE_SLOTS == 5 && axis == 1 && !positive)) return true;
     // 完全に塞ぐ面は今までの形式を使い、反射の面の読み方を変えない
-    if ((getShapeCoveredFaces(blockId) & (1u << uint(2 * axis + int(!positive)))) != 0u) return false;
+    uint covered = getShapeCoveredFaces(blockId) >> uint(2 * axis);
+    if (hasWaterPanelFace(blockId) && (covered & 3u) != 0u) {
+        // 板の広い両面は面内を一杯に覆う。内側でも単位面の形式にするとレイ中のアルファ判定で UV の基底を解かずに済む
+        midOffset[axis] = positive ? -0.5 : 0.5;
+        storeWaterVoxelFace(i, midOffset, normal, uv, tint, sky);
+        return true;
+    }
+    if ((covered & (1u << uint(!positive))) != 0u) return false;
     vec3 pos = 0.5 - midOffset;
     vec3 middle = waterShapeMiddle(blockId);
     bvec3 onLo = lessThanEqual(abs(pos), vec3(WATER_FACE_CORNER_EPS));
@@ -252,7 +260,7 @@ bool waterShapeFaceUv(uvec3 data, vec2 middle, out vec2 uv0, out vec2 du, out ve
 }
 #endif
 
-bool sampleWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, int block, out vec4 rgba, out float sky) {
+bool readWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, int block, out vec3 albedo, out float sky) {
     int i = waterVoxelFaceCellBase(cell);
     if (i < 0) return false;
     int axis = abs(N.x) > 0.5 ? 0 : abs(N.y) > 0.5 ? 1 : 2;
@@ -293,26 +301,27 @@ bool sampleWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, in
         uv = clamp(uv, center - halfUv, center + halfUv);
     }
 #endif
-    rgba = textureLod(waterTerrainAtlas, uv, lod);
-    rgba.rgb *= tint.rgb;
+    vec3 rgb = textureLod(waterTerrainAtlas, uv, lod).rgb;
+    albedo = applyColorBlockAlbedo(block, srgbToLinear(rgb * tint.rgb), isPatternAlbedoBlock(block) ? colorBlockMeanMax(block) : 0.0);
     sky = waterFaceSky(data.w);
-    return true;
-}
-
-bool readWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, int block, out vec3 albedo, out float sky) {
-    vec4 rgba;
-    if (!sampleWaterVoxelFace(cell, hitVoxel, N, footprint, block, rgba, sky)) return false;
-    albedo = applyColorBlockAlbedo(block, srgbToLinear(rgba.rgb), isPatternAlbedoBlock(block) ? colorBlockMeanMax(block) : 0.0);
     return true;
 }
 
 #if RAY_WATER_SHAPE_FACES
 bool waterPanelFaceOpaque(ivec3 cell, int id, vec3 voxel, vec3 normal) {
     if (!hasWaterPanelFace(id)) return true;
-    vec4 rgba;
-    float sky;
-    // 薄い板の両側で穴は同じ位置。面の記録がある範囲に限って切り抜く
-    return !sampleWaterVoxelFace(cell, voxel, normal, 0.0, id, rgba, sky) || rgba.a >= 0.1;
+    int axis = abs(normal.x) > 0.5 ? 0 : abs(normal.y) > 0.5 ? 1 : 2;
+    int base = waterVoxelFaceCellBase(cell);
+    if (base < 0 || (WATER_FACE_SLOTS == 5 && axis == 1 && normal.y < 0.0)) return true;
+    uvec4 data = waterVoxelFace.faces[base + waterVoxelFaceOffset(axis, normal[axis] > 0.0)];
+    // 広い両面の穴だけを通す。厚みのある縁の狭い面は部分形状の形式なのでここには入らない
+    if (any(equal(data.xyz, uvec3(0u))) || any(notEqual(data.xyz & WATER_FACE_PLAIN, uvec3(data.w & WATER_FACE_PLAIN)))) return true;
+    vec2 uv0 = unpackWaterFaceUv(data.x);
+    ivec2 axes = waterVoxelFaceAxes(axis);
+    vec3 local = voxel - vec3(cell);
+    vec2 uv = uv0 + (unpackWaterFaceUv(data.y) - uv0) * saturate(local[axes.x])
+                  + (unpackWaterFaceUv(data.z) - uv0) * saturate(local[axes.y]);
+    return textureLod(waterTerrainAtlas, uv, 0.0).a >= 0.1;
 }
 #endif
 
@@ -373,6 +382,7 @@ bool readVoxelFacePattern(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, ou
     int i = waterVoxelFaceCellBase(cell);
     if (i < 0) return false;
     int axis = abs(N.x) > 0.5 ? 0 : abs(N.y) > 0.5 ? 1 : 2;
+    if (WATER_FACE_SLOTS == 5 && axis == 1 && N.y < 0.0) return false;
     uvec4 data = waterVoxelFace.faces[i + waterVoxelFaceOffset(axis, N[axis] > 0.0)];
     if (any(equal(data.xyz, uvec3(0u))) || any(notEqual(data.xyz & WATER_FACE_PLAIN, uvec3(data.w & WATER_FACE_PLAIN)))) return false;
     vec2 uv0 = unpackWaterFaceUv(data.x);
