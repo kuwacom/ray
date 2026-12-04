@@ -22,8 +22,12 @@
 #define WATER_CAUSTICS_SECONDARY
 #define SECONDARY_HAND_SHADOWS
 #define SSBO_SPARK_SCREEN
+#define SSBO_WATER_BEHIND_GLASS
 #define WATER_VOXEL_FACE_READ
 //@include "/lib/common/common.glsl"
+#if GLASS_REFRACTION == 0
+    //@include "/lib/buffers/water_behind_glass.glsl"
+#endif
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
@@ -66,6 +70,13 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
+#if GLASS_REFRACTION == 0
+    #include "/lib/buffers/surface_layers.glsl"
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/transforms.glsl"
+    #include "/lib/ids/material_ids.glsl"
+    #include "/lib/buffers/water_behind_glass.glsl"
+#endif
 #include "/lib/common/color.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
@@ -204,6 +215,9 @@ void main() {
     vec4 translucent = texelFetch(TEX_TRANSLUCENT, texel, 0);
     outTranslucent = translucent;
     bool hasSurface = d0 < d1 && !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
+#if GLASS_REFRACTION == 0
+    bool behindGlass = hasSurface && readWaterBehindGlass(texel, d1, d0, nT, lmT, matT);
+#endif
     bool water = hasSurface && matT == MAT_WATER;
     outRefraction = vec4(0.0);
     if (!hasSurface) return;
@@ -234,11 +248,13 @@ void main() {
     if (!water) {
 #if GLASS_MATERIAL > 0
         int backId = BLOCK_AIR;
+#if GLASS_REFRACTION > 0
         if (isGlassMaterial(matT)) {
             int tintIndex = translucentTintIndex(surfaceFlags);
             int surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
             backId = glassBackCell(surfPlayer, faceRef, surfaceId);
         }
+#endif
         // 水でない画素の a は空いているので、合成側にボクセルの読みを展開せずに済む
         imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, float(backId)));
 #else
@@ -357,7 +373,12 @@ void main() {
         applyWaterChromaticAberration(texcoord, screenUv, surfView, V, refrDir, flatN, eta, d0, pathLen, below, behind);
     }
 #endif
+#if GLASS_REFRACTION == 0
+    // 手前のガラスの色は水の奥へずらさず、元の画素に残して最後に重ねる
+    if (!pending && !behindGlass) {
+#else
     if (!pending) {
+#endif
         outTranslucent = resolveWaterBehindLayer(texel, texcoord, translucent, surfPlayer, surfView, behindDir,
             behindUv, behindW, d1, pathLen, floorDist, dither);
     }
@@ -453,7 +474,11 @@ void main() {
     #endif
     }
 #endif
+#if GLASS_REFRACTION == 0
+    if (!behindGlass && hasBeaconBeams()) outMirror.rgb += hdrFromStore(texelFetch(TEX_EARLY_MIRROR, texel, 0).rgb);
+#else
     if (hasBeaconBeams()) outMirror.rgb += hdrFromStore(texelFetch(TEX_EARLY_MIRROR, texel, 0).rgb);
+#endif
 #if WATER_DISPERSION > 0
     outMirror.rgb *= dispersionRefl;
 #endif

@@ -19,7 +19,11 @@
 // 透過先の照明は前のパスで屈折済み。最終合成の界面の鏡面・泡で点光源の光路まで解くと NVIDIA の最適化が打ち切られる
 #define WATER_LAMP_COMPOSITE_REUSE
 #define IMG_GLASS_PATH_DEBUG
+#define SSBO_WATER_BEHIND_GLASS
 //@include "/lib/common/common.glsl"
+#if GLASS_REFRACTION == 0
+    //@include "/lib/buffers/water_behind_glass.glsl"
+#endif
 //@include "/lib/common/joint_bilateral.glsl"
 //@include "/lib/common/water_normal.glsl"
 //@include "/lib/surface/surface.glsl"
@@ -70,6 +74,13 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
+#if GLASS_REFRACTION == 0
+    #include "/lib/buffers/surface_layers.glsl"
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/transforms.glsl"
+    #include "/lib/ids/material_ids.glsl"
+    #include "/lib/buffers/water_behind_glass.glsl"
+#endif
 #include "/lib/common/joint_bilateral.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/common/transforms.glsl"
@@ -329,11 +340,20 @@ void main() {
     int matT;
     bool hasSurface = false;
     bool armor = false;
+#if GLASS_REFRACTION == 0
+    bool behindGlass = false;
+    float glassDepth = d0;
+    int glassMaterial;
+#endif
     if (d0 < d1) {
         data = texelFetch(colortex5, texel, 0);
         decodeTranslucentData(data, nT, lmT, matT);
         hasSurface = !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
         armor = matT == MAT_METAL_ARMOR && !isHandDepth(d0);
+#if GLASS_REFRACTION == 0
+        glassMaterial = matT;
+        behindGlass = hasSurface && readWaterBehindGlass(texel, d1, d0, nT, lmT, matT);
+#endif
     }
     bool water = hasSurface && matT == MAT_WATER;
     vec3 surfView;
@@ -575,10 +595,21 @@ void main() {
 #endif
     // 装備とガラスは同じ反射バッファを読む。背景と分ける前にまとめ、空の反射やバッファの補間を重複して展開しない
     vec3 surfaceEnv = vec3(0.0);
+#if GLASS_REFRACTION == 0
+    if (armor || (hasSurface && (!water || behindGlass))) {
+        vec3 glassNormal = behindGlass ? octDecode(data.rg) : nT;
+        vec3 normal = dot(glassNormal, V) < 0.0 ? -glassNormal : glassNormal;
+        float glassDist = behindGlass ? length(screenToPlayer(vec3(texcoord, glassDepth))) : dist;
+        float glassSky = behindGlass ? unpack2x8(data.b).y : lmT.y;
+        float glassRoughness = behindGlass ? translucentRoughness(glassMaterial, surfaceFlags) : roughness;
+        surfaceEnv = reflectionAt(texel, glassDist, reflect(-V, normal), glassSky, glassRoughness, vec3(0.0));
+    }
+#else
     if (armor || (hasSurface && matT != MAT_WATER)) {
         vec3 normal = dot(nT, V) < 0.0 ? -nT : nT;
         surfaceEnv = reflectionAt(texel, dist, reflect(-V, normal), lmT.y, roughness, vec3(0.0));
     }
+#endif
     if (!hasSurface) {
 #ifdef GLASS_PATH_DEBUG
         imageStore(debugImg, texel, vec4(0.0));
@@ -707,7 +738,7 @@ void main() {
         } else
 #endif
         F = fresnelDielectric(NoV, eta);
-#if WATER_REFRACTION >= 1
+#if WATER_REFRACTION >= 1 && GLASS_REFRACTION > 0
         if ((matT == MAT_ICE || matT == MAT_SLIME_HONEY
     #if GLASS_MATERIAL == 2 || (GLASS_MATERIAL > 0 && (GLASS_CAUSTIC_MODE >= 2 || REFLECTOR_GLASS_CAUSTIC_MODE >= 2))
                 || glass
@@ -857,8 +888,14 @@ void main() {
         R = waterRoughReflectDir(R, roughVar);
         vec3 refl;
 #if REFLECTIONS > 0
+#if GLASS_REFRACTION == 0
+        // 半解像度の反射は最前面のガラス用。奥の水は空と通常のフル解像度の鏡面を使う
+        float skyWeight = 0.0;
+        vec4 rs = behindGlass ? vec4(0.0) : sampleWaterReflection(texel, dist, skyWeight);
+#else
         float skyWeight;
         vec4 rs = sampleWaterReflection(texel, dist, skyWeight);
+#endif
         vec3 fallback = below ? vec3(0.0) : skyReflectionFallback(R, lmT.y, 0.0);
         // 空の映り込みにも描画距離までのフォグを掛ける (物の映り込みは composite / composite1 が当たりまでの距離で掛けた)
         vec3 fogT = vec3(1.0), fogS = vec3(0.0);
@@ -978,12 +1015,19 @@ void main() {
 #endif
 #if GLASS_MATERIAL > 0
         if (glass) {
+#if GLASS_REFRACTION > 0
             int backId = int(sunAndBack.a);
+#endif
             vec3 ti = glassCellTransmittance(surfaceId);
+#if GLASS_REFRACTION > 0
             if (backId != BLOCK_AIR) ti *= glassCellTransmittance(backId);
             // 吸収の距離は入射角ではなくガラス内の屈折角で伸びる
             vec3 slabTransmission;
             glassSlabFresnel(F, glassAbsorption(ti, NoV, eta, glassThickness(surfaceId, faceRef.y)), reflectionWeight, slabTransmission);
+#else
+            vec3 slabTransmission;
+            glassSlabFresnel(F, ti, reflectionWeight, slabTransmission);
+#endif
             transmit *= slabTransmission;
             specF0 = glassOpticalF0(eta);
             legacyTint = false;
@@ -1043,6 +1087,31 @@ void main() {
     sparkleLum *= 1.0 - foam;
 
     // 水の上に重なった物 (WATER_TEXTURE の水テクスチャ・パーティクル・雨) を重ねる
+#if GLASS_REFRACTION == 0
+    if (behindGlass) {
+        // 水の色は解決済みなので、ガラスの透過色と手前の反射を同じ画素に重ねるだけでよい
+        float glassNoV = abs(dot(octDecode(data.rg), V));
+        vec3 tint = vec3(1.0);
+        float glassIor = glassMaterial == MAT_ICE ? ICE_IOR : GLASS_IOR;
+#if GLASS_MATERIAL > 0
+        int id = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
+        glassIor = glassOpticalIor(id);
+        tint = glassCellTransmittance(id);
+#else
+        if (tintIndex > 0) {
+            vec4 legacy = getTint(tintIndex - 1);
+            tint = mix(vec3(1.0), legacy.rgb, legacy.a * GLASS_TINT_STRENGTH);
+        }
+#endif
+        float glassFresnel = fresnelDielectric(glassNoV, glassIor);
+        vec3 through = tint * (1.0 - glassFresnel);
+        color *= through;
+        sparkleLum *= luminance(through);
+        outTranslucentTransmission = vec4(through * (1.0 - translucent.a),
+            isGlassMaterial(glassMaterial) ? -1.0 : 1.0 - translucent.a);
+        translucent.rgb = translucent.rgb * (1.0 - glassFresnel) + surfaceEnv * glassFresnel;
+    }
+#endif
     vec3 result = color * (1.0 - translucent.a) + translucent.rgb;
     float sparkleShare = saturate(sparkleLum * (1.0 - translucent.a) / max(luminance(result), 1e-6));
     outColor = vec4(hdrToStore(result), 1.0 + sparkleShare);

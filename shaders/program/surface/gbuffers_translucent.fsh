@@ -16,6 +16,7 @@
 #endif
 #ifdef GBUF_WATER
     #define SSBO_CLEAR_GLASS
+    #define SSBO_WATER_BEHIND_GLASS
     #define SSBO_SURFACE_LAYERS_WRITE
 #endif
 #ifdef GBUF_PARTICLES_TRANSLUCENT
@@ -25,6 +26,9 @@
     #define SSBO_SURFACE_LAYERS_WRITE
 #endif
 //@include "/lib/buffers/clear_glass.glsl"
+#if defined GBUF_WATER && GLASS_REFRACTION == 0
+    //@include "/lib/buffers/water_behind_glass.glsl"
+#endif
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/surface/surface.glsl"
@@ -81,6 +85,10 @@
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/buffers/clear_glass.glsl"
+#if defined GBUF_WATER && GLASS_REFRACTION == 0
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/buffers/water_behind_glass.glsl"
+#endif
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/common/encoding.glsl"
@@ -512,6 +520,10 @@ void main() {
         }
     #endif
         if (clearGlass && albedo.a < 0.01) {
+#if GLASS_REFRACTION == 0
+            // 像を曲げない透明な芯は水に深度を譲り、窓の反射だけを別に記録する
+            keepGlassFace = false;
+#else
             // 消した内側の枠も水側に譲らないと、元の枠の形に水槽の屈折が途切れる
             vec3 axis = glassFaceAxis(normalPlayer);
             vec3 inside = playerToVoxel(playerPos) - axis * GLASS_FACE_INSET;
@@ -523,6 +535,7 @@ void main() {
     #if GLASS_MATERIAL == 2
             clearCore = keepGlassFace;
     #endif
+#endif
         }
     }
     if (albedo.a < 0.01 && !keepGlassFace) {
@@ -672,6 +685,13 @@ void main() {
         vec2 flow = waterFlowVelocity(faceNormal, geoNormal);
         if (geoNormal.y > 0.5 && dot(flow, flow) < 1e-4) worldPos = waterParallax(sea, lod, worldPos, -V);
         vec3 normal = getWaterNormal(lod, worldPos, geoNormal, flow);
+#if GLASS_REFRACTION == 0
+        ivec2 texel = ivec2(gl_FragCoord.xy);
+        // 深度テストに負けた水も記録するが、不透明な面の裏まで残すと後で先頭の水面を選べない
+        if (isEyeInWater == 0 && gl_FragDepth < texelFetch(depthtex1, texel, 0).r) {
+            recordWaterBehindGlass(texel, -viewPos.z, normal, lmcoord.y);
+        }
+#endif
         outData = encodeTranslucentDataTint(normal, lmcoord, MAT_WATER, 0);
     #ifdef WATER_TEXTURE
         outColor = vec4(forwardDiffuse(m, playerPos, geoNormal, geoNormal, V, dither), albedo.a * WATER_TEXTURE_OPACITY);

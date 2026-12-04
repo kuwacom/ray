@@ -10,7 +10,11 @@
 #define OFFSCREEN_GI_READ
 #define WATER_CAUSTICS_SECONDARY
 #define SECONDARY_HAND_SHADOWS
+#define SSBO_WATER_BEHIND_GLASS
 //@include "/lib/buffers/slots.glsl"
+#if GLASS_REFRACTION == 0
+    //@include "/lib/buffers/water_behind_glass.glsl"
+#endif
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/glass_transfer.glsl"
@@ -49,6 +53,16 @@
 #include "/lib/settings.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/slots.glsl"
+#if GLASS_REFRACTION == 0
+    #include "/lib/common/uniforms.glsl"
+    #include "/lib/buffers/surface_layers.glsl"
+    #include "/lib/common/constants.glsl"
+    #include "/lib/common/math.glsl"
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/transforms.glsl"
+    #include "/lib/ids/material_ids.glsl"
+    #include "/lib/buffers/water_behind_glass.glsl"
+#endif
 #include "/lib/common/constants.glsl"
 #include "/lib/common/math.glsl"
 #include "/lib/common/color.glsl"
@@ -223,6 +237,9 @@ void main() {
     vec2 lm;
     int mat;
     decodeTranslucentData(texelFetch(colortex5, texel, 0), N, lm, mat);
+#if GLASS_REFRACTION == 0
+    bool behindGlass = readWaterBehindGlass(texel, d1, d0, N, lm, mat);
+#endif
     vec3 surfView = screenToView(vec3(uv, d0));
     vec3 surfPlayer = viewToPlayer(surfView);
 #if defined RAY_GLASS_REFRACTION_TRACE
@@ -348,16 +365,31 @@ void main() {
     vec4 translucent = imageLoad(STORE_TRANSLUCENT, texel);
     float layerPath = selfT >= 0.0 ? selfT : pathLen;
     vec4 layer;
+#if GLASS_REFRACTION == 0
+    bool glassResolved = !behindGlass && resolveOffscreenGlass(glassSpan, surfPlayer, refrDir, lm.y, behind, layerPath, behindExcess, layer);
+    if (!behindGlass) {
+        vec4 resolved = glassResolved
+            ? refractBehindLayer(translucent, texelFetch(TEX_WATER_BEHIND, texel, 0), layer)
+            : resolveWaterBehindLayer(texel, uv, translucent, surfPlayer, surfView, behindDir,
+                behindUv, behindW, d1, pathLen, floorDist, dither);
+        imageStore(STORE_TRANSLUCENT, texel, resolved);
+    }
+#else
     bool glassResolved = resolveOffscreenGlass(glassSpan, surfPlayer, refrDir, lm.y, behind, layerPath, behindExcess, layer);
     vec4 resolved = glassResolved
         ? refractBehindLayer(translucent, texelFetch(TEX_WATER_BEHIND, texel, 0), layer)
         : resolveWaterBehindLayer(texel, uv, translucent, surfPlayer, surfView, behindDir,
             behindUv, behindW, d1, pathLen, floorDist, dither);
     imageStore(STORE_TRANSLUCENT, texel, resolved);
+#endif
     if (selfT >= 0.0) behindExcess = 0.0;
 #ifdef RAY_WATER_ENTITY_REFRACTION
     // ガラスを通った経路長と色はここで確定させ、後段は水だけの経路を補う
+#if GLASS_REFRACTION == 0
+    if (!behindGlass && !glassResolved) layerPath = -layerPath;
+#else
     if (!glassResolved) layerPath = -layerPath;
+#endif
 #endif
     imageStore(STORE_WATER_REFR, texel, vec4(hdrToStore(behind), layerPath));
     vec3 sunVis = imageLoad(STORE_WATER_SUNVIS, texel).rgb;
