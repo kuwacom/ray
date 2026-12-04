@@ -568,18 +568,13 @@ bool traceWaterPlantFace(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, floa
 bool traceVoxelRayWithVisibility(vec3 originVoxel, vec3 dir, float maxDist, uint flags, out vec3 transmittance, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     transmittance = vec3(1.0);
 #elif defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
-bool traceReflectionVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool emissive, out uint hitPart, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId
-#ifdef TRACE_REFLECTION_WORLD_LIGHTS
-        , bool world
-#endif
-) {
+bool traceReflectionVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool emissive, out uint hitPart, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     hitPart = REFLECT_LIGHT_NONE;
 #elif RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
 bool traceWaterVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool cutout, out vec3 hitVoxel, out vec3 hitNormal,
-                         out int hitBlockId, out ivec3 hitCell, out uint plantFaceColorSky, out TranslucentSpan glassSpan, out uint hitPart) {
+                         out int hitBlockId, out ivec3 hitCell, out uint plantFaceColorSky, out TranslucentSpan glassSpan) {
     plantFaceColorSky = 0u;
     glassSpan.id = BLOCK_AIR;
-    hitPart = REFLECT_LIGHT_NONE;
 #else
 bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
 #endif
@@ -698,41 +693,15 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #endif
             solid = !initial && (isVoxelOpaque(id) || id == BLOCK_LEAVES);
         }
-#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
-        if (cutout && !solid) {
-            if (id == BLOCK_LIGHT_BASE + LIGHT_LAVA) {
-                // 発光だけを遮蔽として扱わず、像を作るレイにだけ溶岩の表面を入れる
-                solid = !initial && tEnter < minOf(tMax);
-            } else if (uint(id - (BLOCK_LIGHT_BASE + LIGHT_TORCH)) <= uint(LIGHT_COPPER_TORCH - LIGHT_TORCH)
-                    || uint(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH) <= uint(BLOCK_LIGHT_MODEL_TORCH_WALL_WEST - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH)) {
-                float t = min(minOf(tMax), maxDist);
-                vec3 sn;
-                if (emissiveTorchHit(id, originVoxel - vec3(cell), dir, rdInv, tEnter, t, sn)) {
-                    solid = true;
-                    tHit = t;
-                    n = sn;
-                    hitPart = REFLECT_LIGHT_BODY;
-                }
-            }
-        }
-#endif
 #if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
-#ifdef TRACE_REFLECTION_WORLD_LIGHTS
-        // 近傍専用のレイは従来の距離。地形を辿るレイでは、その先も形を候補にする
-        const float worldLightRange = 32.0;
-        float lightRange = world ? worldLightRange : REFLECT_LIGHT_RANGE;
-        if ((emissive || world) && id > BLOCK_LIGHT_BASE && id <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST && (initial || tEnter < lightRange)) {
-#else
-        const float lightRange = REFLECT_LIGHT_RANGE;
         if (emissive && (initial || tEnter < REFLECT_LIGHT_RANGE)) {
-#endif
             int light = getBlockLightIndex(id);
             if (!initial && solid) {
                 if (light != LIGHT_NONE) hitPart = REFLECT_LIGHT_BOX;
             } else {
                 vec3 sn;
                 float modelHit;
-                float end = initial ? maxDist : min(maxDist, lightRange);
+                float end = initial ? maxDist : min(maxDist, REFLECT_LIGHT_RANGE);
                 hitPart = emissiveShapeHit(id, light, originVoxel - vec3(cell), dir, tEnter,
                                            min(minOf(tMax), end), modelHit, sn);
                 if (hitPart != REFLECT_LIGHT_NONE) {
@@ -786,8 +755,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
     ivec3 cell;
     uint plantFaceColorSky;
     TranslucentSpan glassSpan;
-    uint hitPart;
-    return traceWaterVoxelRay(originVoxel, dir, maxDist, false, hitVoxel, hitNormal, hitBlockId, cell, plantFaceColorSky, glassSpan, hitPart);
+    return traceWaterVoxelRay(originVoxel, dir, maxDist, false, hitVoxel, hitNormal, hitBlockId, cell, plantFaceColorSky, glassSpan);
 }
 #endif
 
@@ -808,11 +776,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #elif defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
 bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     uint hitPart;
-    return traceReflectionVoxelRay(originVoxel, dir, maxDist, false, hitPart, hitVoxel, hitNormal, hitBlockId
-#ifdef TRACE_REFLECTION_WORLD_LIGHTS
-        , false
-#endif
-    );
+    return traceReflectionVoxelRay(originVoxel, dir, maxDist, false, hitPart, hitVoxel, hitNormal, hitBlockId);
 }
 #endif
 

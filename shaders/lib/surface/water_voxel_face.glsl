@@ -2,7 +2,6 @@
 #define SURFACE_WATER_VOXEL_FACE_GLSL
 
 //@include "/lib/settings.glsl"
-//@include "/lib/buffers/block_data.glsl"
 //@include "/lib/buffers/surface_scratch.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/math.glsl"
@@ -48,26 +47,14 @@ const int WATER_CORAL_WALL_FAN_COUNT = 4;
 const uint WATER_PICKLE_UV_MASK = 32767u;
 
 bool hasWaterPlantFace(int id) {
-    return uint(id - BLOCK_PLANT_SHORT) <= uint(BLOCK_PLANT_TALL_UPPER - BLOCK_PLANT_SHORT)
-        || isSeagrassOrKelp(id) || uint(id - BLOCK_CORAL) < uint(2 + WATER_CORAL_WALL_FAN_COUNT)
+    return isSeagrassOrKelp(id) || uint(id - BLOCK_CORAL) < uint(2 + WATER_CORAL_WALL_FAN_COUNT)
         || id == BLOCK_LIGHT_BASE + LIGHT_SEA_PICKLE;
 }
 
 bool hasWaterShapeFace(int id) {
     return id == BLOCK_SLAB_BOTTOM || id == BLOCK_SLAB_TOP
         || uint(id - BLOCK_STAIRS_FIRST) <= uint(BLOCK_STAIRS_LAST - BLOCK_STAIRS_FIRST)
-        || uint(id - BLOCK_STAIRS_INNER_FIRST) <= uint(BLOCK_STAIRS_INNER_LAST - BLOCK_STAIRS_INNER_FIRST)
-        || id == BLOCK_SNOW_LAYER || uint(id - BLOCK_SNOW_LAYER_2) <= uint(BLOCK_SNOW_LAYER_8 - BLOCK_SNOW_LAYER_2);
-}
-
-vec3 waterShapeMiddle(int id) {
-    if (id == BLOCK_SNOW_LAYER || uint(id - BLOCK_SNOW_LAYER_2) <= uint(BLOCK_SNOW_LAYER_8 - BLOCK_SNOW_LAYER_2)) {
-        // 雪は高さに内側の座標が一つだけあるので、ハーフ・階段と同じ 3 値で持てる
-        vec3 lo, hi;
-        unpackShapeBox(getShape(getShapeIndex(id)).x, lo, hi);
-        return mix(mix(hi, vec3(0.5), equal(hi, vec3(1.0))), lo, greaterThan(lo, vec3(0.0)));
-    }
-    return vec3(0.5);
+        || uint(id - BLOCK_STAIRS_INNER_FIRST) <= uint(BLOCK_STAIRS_INNER_LAST - BLOCK_STAIRS_INNER_FIRST);
 }
 #endif
 
@@ -128,14 +115,10 @@ bool storeWaterShapeFace(int i, int blockId, vec3 midOffset, vec3 normal, vec2 u
     bool positive = normal[axis] > 0.0;
     if (abs(normal[axis]) <= 0.99 || (WATER_FACE_SLOTS == 5 && axis == 1 && !positive)) return true;
     // 完全に塞ぐ面は今までの形式を使い、反射の面の読み方を変えない
-    uint covered = getShapeCoveredFaces(blockId) >> uint(2 * axis);
-    if ((covered & (1u << uint(!positive))) != 0u) return false;
-    vec3 pos = 0.5 - midOffset;
-    vec3 middle = waterShapeMiddle(blockId);
-    bvec3 onLo = lessThanEqual(abs(pos), vec3(WATER_FACE_CORNER_EPS));
-    bvec3 onHi = lessThanEqual(abs(pos - 1.0), vec3(WATER_FACE_CORNER_EPS));
-    if (any(greaterThan(abs(pos - mix(mix(middle, vec3(0.0), onLo), vec3(1.0), onHi)), vec3(WATER_FACE_CORNER_EPS)))) return true;
-    ivec3 grid = mix(mix(ivec3(1), ivec3(0), onLo), ivec3(2), onHi);
+    if ((getShapeCoveredFaces(blockId) & (1u << uint(2 * axis + int(!positive)))) != 0u) return false;
+    ivec3 grid = ivec3(round((0.5 - midOffset) * 2.0));
+    if (any(greaterThan(abs(0.5 - midOffset - 0.5 * vec3(grid)), vec3(WATER_FACE_CORNER_EPS)))
+            || any(greaterThan(uvec3(grid), uvec3(2u)))) return true;
     bvec2 highUv = greaterThan(uv, midUv);
     int corner = int(highUv.x) + 2 * int(highUv.y);
     if (corner == 3) return true;
@@ -217,10 +200,9 @@ float waterFaceSky(uint w) {
 
 #ifdef WATER_VOXEL_FACE_READ
 #if RAY_WATER_SHAPE_FACES
-vec2 unpackWaterShapePosition(uint data, vec2 middle) {
+vec2 unpackWaterShapePosition(uint data) {
     int index = int(data & WATER_SHAPE_VERTEX_T_MASK) - 1;
-    ivec2 grid = ivec2(index % 3, index / 3);
-    return mix(0.5 * vec2(grid), middle, equal(grid, ivec2(1)));
+    return 0.5 * vec2(index % 3, index / 3);
 }
 
 vec2 unpackWaterShapeUv(uint data, bvec2 highUv) {
@@ -228,10 +210,10 @@ vec2 unpackWaterShapeUv(uint data, bvec2 highUv) {
     return vec2(mix(uvec2(WATER_SHAPE_UV_MASK) - q, q, highUv)) / float(WATER_SHAPE_UV_MASK);
 }
 
-bool waterShapeFaceUv(uvec3 data, vec2 middle, out vec2 uv0, out vec2 du, out vec2 dv) {
+bool waterShapeFaceUv(uvec3 data, out vec2 uv0, out vec2 du, out vec2 dv) {
     if (any(equal(data & WATER_SHAPE_VERTEX_T_MASK, uvec3(0u)))) return false;
-    vec2 p0 = unpackWaterShapePosition(data.x, middle);
-    mat2 positions = mat2(unpackWaterShapePosition(data.y, middle) - p0, unpackWaterShapePosition(data.z, middle) - p0);
+    vec2 p0 = unpackWaterShapePosition(data.x);
+    mat2 positions = mat2(unpackWaterShapePosition(data.y) - p0, unpackWaterShapePosition(data.z) - p0);
     float det = determinant(positions);
     if (det == 0.0) return false;
     vec2 s0 = unpackWaterShapeUv(data.x, bvec2(false));
@@ -254,13 +236,11 @@ bool readWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, int 
     i += waterVoxelFaceOffset(axis, N[axis] > 0.0);
     uvec4 data = waterVoxelFace.faces[i];
     if (any(equal(data.xyz, uvec3(0u)))) return false;
-    ivec2 axes = waterVoxelFaceAxes(axis);
     vec2 uv0, du, dv;
 #if RAY_WATER_SHAPE_FACES
     bool shaped = (data.w & WATER_FACE_PLAIN) != 0u && all(equal(data.xyz & WATER_FACE_PLAIN, uvec3(0u))) && hasWaterShapeFace(block);
     if (shaped) {
-        vec3 middle = waterShapeMiddle(block);
-        if (!waterShapeFaceUv(data.xyz, vec2(middle[axes.x], middle[axes.y]), uv0, du, dv)) return false;
+        if (!waterShapeFaceUv(data.xyz, uv0, du, dv)) return false;
     } else
 #endif
     {
@@ -275,6 +255,7 @@ bool readWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, int 
     vec2 uTexels = abs(du) * atlas;
     vec2 vTexels = abs(dv) * atlas;
     if (min(maxOf(uTexels), maxOf(vTexels)) < 1.0 || maxOf(min(uTexels, vTexels)) > 0.5) return false;
+    ivec2 axes = waterVoxelFaceAxes(axis);
     vec3 p = hitVoxel - vec3(cell);
     vec2 f = saturate(vec2(p[axes.x], p[axes.y]));
     float lod = log2(max(footprint * max(maxOf(uTexels), maxOf(vTexels)), 1.0));
@@ -350,7 +331,6 @@ bool readVoxelFacePattern(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, ou
     int i = waterVoxelFaceCellBase(cell);
     if (i < 0) return false;
     int axis = abs(N.x) > 0.5 ? 0 : abs(N.y) > 0.5 ? 1 : 2;
-    if (WATER_FACE_SLOTS == 5 && axis == 1 && N.y < 0.0) return false;
     uvec4 data = waterVoxelFace.faces[i + waterVoxelFaceOffset(axis, N[axis] > 0.0)];
     if (any(equal(data.xyz, uvec3(0u))) || any(notEqual(data.xyz & WATER_FACE_PLAIN, uvec3(data.w & WATER_FACE_PLAIN)))) return false;
     vec2 uv0 = unpackWaterFaceUv(data.x);

@@ -25,7 +25,6 @@
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/block_data.glsl"
-//@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/voxel.glsl"
@@ -92,9 +91,6 @@ const vec2 WATER_REFRACT_D_TONE_CLAMP = vec2(0.5, 2.0); // 表の色に掛ける
 
 // 水中から見上げた窓で、屈折先の写しが屈折した向きの投影からこれ以上ずれたら空を直接引く (UV)
 const float WATER_SKY_DIRECT_UV = 0.002;
-// 窓から地形がはみ出す岸の方向に絞り、空の中央を全画素で辿らない
-const float WATER_SNELL_TERRAIN_MAX_Y = 0.5;
-const float WATER_SNELL_TERRAIN_DISTANCE = 12.0;
 
 // 屈折先 tuv を画面の内側へ収める (元の画素 uv からのずれを縮める)
 vec2 clampRefractUv(vec2 uv, vec2 tuv) {
@@ -179,11 +175,10 @@ bool waterRefractScreenHit(vec3 hitPlayer, vec3 hitNormal, ivec3 hitCell, int hi
  * (まっすぐ見た水底の像そのものを使うと、屈折先が画面に無い所が屈折していない像になる)
  * 窓内の無ヒットでも水の深さは分からないので、有限深度の画面ヒットと混ぜない
  */
-int waterRefractVoxel(vec3 surfPlayer, vec3 dir, bool throughWater, out WaterRefractHit hit, out float pathLen, out float excess, out TranslucentSpan glassSpan, out uint lightPart) {
+int waterRefractVoxel(vec3 surfPlayer, vec3 dir, out WaterRefractHit hit, out float pathLen, out float excess, out TranslucentSpan glassSpan) {
     pathLen = WATER_SKY_PATH;
     excess = 0.0;
     glassSpan.id = BLOCK_AIR;
-    lightPart = REFLECT_LIGHT_NONE;
     // 水面のすぐ下 (水のセル) から辿る。始点セルでは部分形状と切り抜き面だけを判定する
     float inset = 0.02 + length(surfPlayer) * 0.002;
     vec3 o = playerToVoxel(surfPlayer + dir * inset);
@@ -192,14 +187,13 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, bool throughWater, out WaterRef
     int hitBlock;
     ivec3 hitCell;
     uint plantFaceColorSky;
-    float reach = throughWater ? WATER_REFRACT_D_DISTANCE : WATER_SNELL_TERRAIN_DISTANCE;
-    bool found = traceWaterVoxelRay(o, dir, reach, true, hitVoxel, hitNormal, hitBlock, hitCell, plantFaceColorSky, glassSpan, lightPart);
+    bool found = traceWaterVoxelRay(o, dir, WATER_REFRACT_D_DISTANCE, true, hitVoxel, hitNormal, hitBlock, hitCell, plantFaceColorSky, glassSpan);
     if (glassSpan.id != BLOCK_AIR) {
         glassSpan.enter += inset;
         glassSpan.leave += inset;
     }
     if (!found) {
-        return isInVoxelVolume(o + dir * reach) ? WATER_VOXEL_MISS : WATER_VOXEL_OUTSIDE;
+        return isInVoxelVolume(o + dir * WATER_REFRACT_D_DISTANCE) ? WATER_VOXEL_MISS : WATER_VOXEL_OUTSIDE;
     }
     vec3 hitPlayer = voxelToPlayer(hitVoxel);
     pathLen = dot(hitPlayer - surfPlayer, dir);
@@ -208,7 +202,7 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, bool throughWater, out WaterRef
     float wS = 0.0;
     vec2 hitUv;
     ivec2 hitTexel;
-    if (throughWater && waterRefractScreenHit(hitPlayer, hitNormal, hitCell, hitBlock, plantFaceColorSky != 0u, surfPlayer, dir, hitUv, hitTexel)) {
+    if (waterRefractScreenHit(hitPlayer, hitNormal, hitCell, hitBlock, plantFaceColorSky != 0u, surfPlayer, dir, hitUv, hitTexel)) {
         vec4 s = hdrFromStore(texelFetch(colortex0, hitTexel, 0));
         screenColor = s.rgb;
         wS = waterRefractScreenWeight(hitUv);
@@ -219,7 +213,7 @@ int waterRefractVoxel(vec3 surfPlayer, vec3 dir, bool throughWater, out WaterRef
 }
 vec3 waterRefractEmission(int block, vec3 normal, int light, uint flags, vec3 albedo, bool textured) {
     vec3 srgb = linearToSrgb(albedo);
-    float emission = estimateEmission(srgb, light == LIGHT_LAVA ? MAT_LAVA : MAT_EMISSIVE_BLOCK);
+    float emission = estimateEmission(srgb, MAT_EMISSIVE_BLOCK);
     bool facing = isFacingLight(light);
     if (facing) {
         float shell = light == LIGHT_JACK_O_LANTERN ? JACK_O_LANTERN_SHELL_EMISSION : 0.0;
@@ -230,7 +224,7 @@ vec3 waterRefractEmission(int block, vec3 normal, int light, uint flags, vec3 al
         int face = lightFaceClass(abs(normal.y) > 0.5 ? 1 : 0, normal.y);
         emission = lightMaskEnergy(readLightMask(light, face));
     }
-    // 小物の発光は形の部位で決めるので、ここでは単位面とシーピクルスの倍率だけを使う
+    // このレイで当たる光源は単位面とシーピクルスなので、炎・手持ち等の種類の分岐は展開しない
     return visibleEmissionRadiance(albedo, emission, emissionBlockGain(flags));
 }
 
@@ -244,7 +238,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
                           ) {
 #else
 vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
-                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess, bool throughWater, bool lightModel) {
+                          bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess) {
 #endif
 #if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE && DEBUG_VIEW == 16
     averageFace = false;
@@ -263,8 +257,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             / max(dot(-dir, hit.normal), 0.05);
         textured = readWaterVoxelFace(hit.cell, playerToVoxel(hit.player), hit.normal, footprint, hit.block, hitAlbedo, hitSky);
     }
-    bool grassy = isSeagrassOrKelp(hit.block) || uint(hit.block - BLOCK_PLANT_SHORT) <= uint(BLOCK_PLANT_TALL_UPPER - BLOCK_PLANT_SHORT);
-    vec3 shadeNormal = !self && grassy ? vec3(0.0, 1.0, 0.0) : hit.normal;
+    vec3 shadeNormal = !self && isSeagrassOrKelp(hit.block) ? vec3(0.0, 1.0, 0.0) : hit.normal;
     int light = !self && hit.block > BLOCK_LIGHT_BASE && hit.block <= BLOCK_LIGHT_LAST ? getBlockLightIndex(hit.block) : LIGHT_NONE;
     bool indexedLight = light != LIGHT_NONE;
 
@@ -281,8 +274,12 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     vec3 q;
     ivec2 qt;
     // 未登録のブロックはすべて BLOCK_SOLID なので、ID だけでは同じ模様か分からない
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
     bool found = !self && !lightModel && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, throughWater, q, qt);
-    bool wantFloor = throughWater && !self && !lightModel && !textured && !indexedLight && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
+#else
+    bool found = !self && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, true, q, qt);
+#endif
+    bool wantFloor = !self && !textured && !indexedLight && d1 < 1.0 && floorPlayer.y < surfPlayer.y;
     vec3 voxelColor = vec3(0.0);
     vec3 Efloor = vec3(0.0);
     vec3 Ehit = vec3(0.0);
@@ -303,7 +300,11 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         }
         // 水底の基準 (3) は 5 タップの平均でコースティクスの模様がならされているので、基準の側もコースティクス抜きで照らす
         float floodScale = self || i < 2 ? 1.0 : GI_HIT_FLOOD_SCALE;
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
         vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2 && throughWater, floodScale);
+#else
+        vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2, floodScale);
+#endif
         if (self) return E * selfAlbedo;
         if (i == 0) {
             Ehit = E;
@@ -352,11 +353,15 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             voxelColor *= tone;
         }
     }
+#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
     if (!lightModel && (indexedLight || hit.block == BLOCK_SOLID)) {
+#else
+    if (indexedLight || hit.block == BLOCK_SOLID) {
+#endif
         // 光源の表とフラグを重い二次照明のループに持ち込まない
         uint voxel = fetchVoxelBlockData(hit.cell);
         LightDef def = getLightDef(light);
-        bool emits = indexedLight ? (light == LIGHT_LAVA || resolveLightLevel(def, float(unpackVoxelEmission(voxel))) > 0.0) : isGenericLightVoxel(voxel);
+        bool emits = indexedLight ? resolveLightLevel(def, float(unpackVoxelEmission(voxel))) > 0.0 : isGenericLightVoxel(voxel);
         if (emits) {
             uint flags = indexedLight ? def.info.x : LIGHT_FLAG_OCCLUDES;
             vec3 glow = waterRefractEmission(hit.block, hit.normal, light, flags, hitAlbedo, textured);

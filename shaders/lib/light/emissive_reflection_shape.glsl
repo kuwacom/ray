@@ -44,7 +44,7 @@ bool hasEntityReflectionShape(int light, uint flags) {
         && light != LIGHT_ENTITY_LIGHTNING);
 }
 
-#if defined TRACE_EMISSIVE_REFLECTION || (RAY_WATER_SHAPE_FACES && defined WATER_REFRACTION_RESOLVE)
+#if defined TRACE_EMISSIVE_REFLECTION || (defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE)
 // 全身を照らす球の半径とは異なる。寸法はバニラの end_rod / template_lantern / template_torch のモデル座標
 const float REFLECT_MODEL_UNIT = 1.0 / 16.0;
 const vec3 ROD_CORE_MIN = vec3(7, 1, 7);
@@ -83,7 +83,7 @@ vec3 emissiveWallTorchPivot(int id) {
     return vec3(0.5, 3.5 * REFLECT_MODEL_UNIT, 0.5) - facingDirection(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH) * 0.5;
 }
 
-#if defined TRACE_EMISSIVE_REFLECTION || (RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE)
+#ifdef TRACE_EMISSIVE_REFLECTION
 bool emissiveBoxHit(vec3 ro, vec3 invDir, vec3 lo, vec3 hi, float tEnter, inout float tHit, out vec3 n) {
     vec3 a = (lo * REFLECT_MODEL_UNIT - ro) * invDir;
     vec3 b = (hi * REFLECT_MODEL_UNIT - ro) * invDir;
@@ -95,21 +95,6 @@ bool emissiveBoxHit(vec3 ro, vec3 invDir, vec3 lo, vec3 hi, float tEnter, inout 
     return true;
 }
 
-#if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
-// 水底を辿るループには複数の部位を持つ光源の交差を展開しない
-bool emissiveTorchHit(int id, vec3 ro, vec3 dir, vec3 invDir, float tEnter, inout float tHit, out vec3 n) {
-    if (id < BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH) return emissiveBoxHit(ro, invDir, TORCH_MIN, TORCH_MAX, tEnter, tHit, n);
-    mat3 basis = emissiveWallTorchBasis(id);
-    ro = (ro - emissiveWallTorchPivot(id)) * basis + vec3(0.5, 0.0, 0.5);
-    dir *= basis;
-    invDir = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(dir, vec3(0.0))) / max(abs(dir), vec3(1e-7));
-    bool hit = emissiveBoxHit(ro, invDir, TORCH_MIN, TORCH_MAX, tEnter, tHit, n);
-    n = basis * n;
-    return hit;
-}
-#endif
-
-#ifdef TRACE_EMISSIVE_REFLECTION
 uint emissiveShapeHit(int id, int light, vec3 ro, vec3 dir, float tEnter, float tLeave, out float tHit, out vec3 n) {
     bool rod = light == LIGHT_END_ROD;
     bool torch = light >= LIGHT_TORCH && light <= LIGHT_COPPER_TORCH;
@@ -170,7 +155,6 @@ uint emissiveCandleHit(int count, vec3 ro, vec3 invDir, float tEnter, float tLea
     }
     return part;
 }
-#endif
 #endif
 #endif
 #endif
