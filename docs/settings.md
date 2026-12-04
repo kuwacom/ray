@@ -300,6 +300,7 @@
 | WAVING_PLANTS | ON | ON / OFF |
 | WAVING_LEAVES | ON | ON / OFF |
 | RAIN_PUDDLES | ON | ON / OFF |
+| PUDDLE_CAUSTICS | OFF | ON / OFF |
 | PUDDLE_AMOUNT | 0.3 | 0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0 |
 | PUDDLE_SIZE | 1.0 | 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0 |
 | RAIN_WETNESS | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0 |

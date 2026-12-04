@@ -274,6 +274,7 @@ class Disable:
 WATER_TRANSMIT_OFF = "!defined WATER_LAMP_CAUSTICS || WATER_CAUSTICS_STRENGTH == 0"
 WATER_CAUSTIC_OFF = "!defined WATER_WAVES || !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
 WATER_POINT_OFF = "!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0"
+PUDDLE_OFF = "!defined PUDDLE_CAUSTICS || !defined RAIN_PUDDLES"
 WATER_OFFSCREEN_GI_OFF = "!defined WATER_OFFSCREEN_GI || GI_MODE != 3 || WATER_REFRACTION < 1 || WATER_REFRACTION_MODE != 2"
 WATER_REFRACTION_D_OFF = "WATER_REFRACTION < 1 || WATER_REFRACTION_MODE != 2"
 GLASS_REFLECTION_OFF = "BLOCK_REFLECTIONS < 2 && (BLOCK_REFLECTIONS >= 0 || REFLECTIONS < 2)"
@@ -307,7 +308,9 @@ DISABLED: list[Disable] = [
             ("world-1",), "Only local lights contribute in the Nether"),
     # 透過は候補と _a (空でも可) を残し、Iris の連番を切らない
     Disable(("deferred9", "deferred9_a"), f"#if {WATER_CAUSTIC_OFF} || (({WATER_TRANSMIT_OFF} || {WATER_POINT_OFF})"
-            f" && (!defined WATER_REFLECT_LIGHT || (!defined REFLECTOR_SUN && ({WATER_POINT_OFF}))))", CELESTIAL_WORLDS),
+            f" && ((({PUDDLE_OFF}) && !defined WATER_REFLECT_LIGHT) || (!defined REFLECTOR_SUN && ({WATER_POINT_OFF}))))", ("world0",)),
+    Disable(("deferred9", "deferred9_a"), f"#if {WATER_CAUSTIC_OFF} || (({WATER_TRANSMIT_OFF} || {WATER_POINT_OFF})"
+            f" && (!defined WATER_REFLECT_LIGHT || (!defined REFLECTOR_SUN && ({WATER_POINT_OFF}))))", ("world1",)),
     Disable(("deferred9", "deferred9_a"), f"#if {WATER_CAUSTIC_OFF} || {WATER_POINT_OFF}"
             f" || (!defined WATER_REFLECT_LIGHT && ({WATER_TRANSMIT_OFF}))", ("world-1",), "For water placed by commands or mods"),
     Disable(("deferred9_b",), f"#if {WATER_CAUSTIC_OFF} || {WATER_POINT_OFF} || {WATER_TRANSMIT_OFF}"),

@@ -19,6 +19,7 @@
 //@include "/lib/surface/caustic_photons.glsl"
 //@include "/lib/surface/reflector_light.glsl"
 //@include "/lib/surface/water_reflect_source.glsl"
+//@include "/lib/surface/puddle_reflect_source.glsl"
 //@include "/lib/surface/water_self.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -112,6 +113,8 @@
 #include "/lib/surface/glass_caustic.glsl"
 #include "/lib/surface/caustic_photons.glsl"
 #include "/lib/surface/water_reflect_source.glsl"
+#include "/lib/surface/puddle.glsl"
+#include "/lib/surface/puddle_reflect_source.glsl"
 // END GENERATED includes
 
 #if defined WATER_TRANSMIT_PASS && WATER_REFLECT_PHOTONS == 16
@@ -163,6 +166,10 @@ shared int waterNearEnd;
 #ifndef WATER_TRANSMIT_PASS
 shared uint waterPrimaryCount;
 shared int waterExtraEnd;
+#ifdef PUDDLE_REFLECT
+shared uint waterPuddleStart;
+shared int waterPuddleEnd;
+#endif
 #endif
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0 && !defined WATER_TRANSMIT_PASS
 shared int waterFarEnd;
@@ -202,6 +209,20 @@ void selectWaterSource(uint index) {
 #ifdef WATER_TRANSMIT_PASS
     const bool extra = false;
 #else
+#ifdef PUDDLE_REFLECT
+    if (index >= waterPuddleStart) {
+        index -= waterPuddleStart;
+        uint count = PUDDLE_REFLECT_ENTRY(PUDDLE_REFLECT_RING_START);
+        while (index >= count) {
+            index -= count;
+            count = PUDDLE_REFLECT_ENTRY(PUDDLE_REFLECT_RING_START + ++ring);
+        }
+        waterSourceCode = PUDDLE_REFLECT_ENTRY(uint(PUDDLE_REFLECT_LIST_START + ring * PUDDLE_REFLECT_CELLS) + index);
+        waterReflectSeen = 0u;
+        waterReflectShelter = 0u;
+        return;
+    }
+#endif
     bool extra = index >= waterPrimaryCount;
     if (extra) index -= waterPrimaryCount;
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
@@ -261,6 +282,10 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
     // 粗い格子から見て短い波を薄め、近景の格子では可視の水面と同じ層を使う
     footprint = lodLevel > 0 ? 0.5 / float(side) : 0.0;
 #endif
+#ifdef PUDDLE_REFLECT
+    bool puddle = (waterSourceCode & PUDDLE_REFLECT_SOURCE) != 0u;
+    if (puddle) side = directional ? 16u : 8u;
+#endif
     uint groups = max(side / 16u, 1u);
     if (gl_WorkGroupID.x >= groups * groups) return;
     uvec2 group = uvec2(gl_WorkGroupID.x % groups, gl_WorkGroupID.x / groups);
@@ -280,15 +305,26 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
 #endif
     if (activeRay) {
         vec2 pos = vec2(worldCell.xz) + uv;
-        vec3 wave = waterChoppy(waterWaveSum(waterReflectSea, pos, 0, WATER_LAYERS, footprint));
-        vec2 g = wave.yz;
-        if (biome_precipitation == 1) g += rainRipples(pos, rainStrength * openSky);
+        vec2 g;
+        float surfaceOffset = WATER_SELF_SURFACE;
+    #ifdef PUDDLE_REFLECT
+        if (puddle) {
+            g = puddleWaveGradient(pos, stepUv) + rainRipples(pos, rainStrength * PUDDLE_RIPPLES);
+            h = 0.0;
+            surfaceOffset = 1.0;
+        } else
+    #endif
+        {
+            vec3 wave = waterChoppy(waterWaveSum(waterReflectSea, pos, 0, WATER_LAYERS, footprint));
+            g = wave.yz;
+            if (biome_precipitation == 1) g += rainRipples(pos, rainStrength * openSky);
+            h = wave.x;
+        }
         n = normalize(vec3(-g.x, 1.0, -g.y));
-        h = wave.x;
 #if WATER_CAUSTICS_STRENGTH != 100
         h *= WATER_CAUSTICS_STRENGTH / 100.0;
 #endif
-        o = vec3(cell) + vec3(uv.x, WATER_SELF_SURFACE + h + REFLECTOR_FACE_OFFSET, uv.y);
+        o = vec3(cell) + vec3(uv.x, surfaceOffset + h + REFLECTOR_FACE_OFFSET, uv.y);
 #ifdef WATER_REFLECT_LAMPS
         if (!directional) {
             vec3 delta = lamp.posRadius.xyz - o;
@@ -300,6 +336,9 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
         r = reflect(-L, n);
 #else
         // フレネル反射には元の傾きを使い、光子の着地点だけを動かす
+    #ifdef PUDDLE_REFLECT
+        if (!puddle)
+    #endif
         g *= WATER_CAUSTICS_STRENGTH / 100.0;
         r = reflect(-L, normalize(vec3(-g.x, 1.0, -g.y)));
 #endif
@@ -309,7 +348,21 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
     if (!activeRay) return;
     float cosI = dot(n, L);
     if (r.y <= REFLECTOR_MIN_COS || cosI <= 0.0 || L.y <= 0.0) return;
-    float maxPath = float(WATER_REFLECT_DISTANCE);
+    float reach = float(WATER_REFLECT_DISTANCE);
+    float gain = WATER_REFLECT_LIGHT_STRENGTH;
+    float fresnel = fresnelDielectric(cosI, WATER_IOR);
+#ifdef PUDDLE_REFLECT
+    if (puddle) {
+        float growth = smoothstep(PUDDLE_GROWTH.x, PUDDLE_GROWTH.y, rainWetness);
+        float threshold = puddleThreshold(PUDDLE_AMOUNT * growth);
+        float noise = puddleNoise(vec2(worldCell.xz) + uv);
+        gain = smoothstep(threshold - 0.5 * PUDDLE_EDGE, threshold + 0.5 * PUDDLE_EDGE, noise) * growth;
+        if (gain <= 0.0) return;
+        fresnel = mix(PUDDLE_F0, 1.0, pow5(1.0 - cosI));
+        reach = PUDDLE_REFLECT_DISTANCE;
+    }
+#endif
+    float maxPath = reach;
     float discRadius = sun.angularSize * WATER_REFLECT_CELESTIAL_BLUR;
     vec3 incident = vec3(0.0);
 #ifdef WATER_REFLECT_SUN
@@ -344,7 +397,7 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
     int plane = full ? 0 : waterCausticPlane(hv[axis], id);
     if (plane < 0) return;
     float path = length(hv - o);
-    float fade = 1.0 - smoothstep(float(WATER_REFLECT_DISTANCE) - WATER_REFLECT_FADE, float(WATER_REFLECT_DISTANCE), path);
+    float fade = 1.0 - smoothstep(reach - WATER_REFLECT_FADE, reach, path);
     fade *= voxelEdgeFade(hv, REFLECTOR_VOLUME_FADE) * sourceWeight;
 #ifdef WATER_REFLECT_LAMPS
     if (!directional) {
@@ -353,8 +406,7 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
         fade *= lightFalloff(lampDist + path, lamp.posRadius.w) * sqr((nearDist + path) / nearDist);
     }
 #endif
-    float fresnel = fresnelDielectric(cosI, WATER_IOR);
-    vec3 e = incident * transmit * (cosI * fresnel * sqr(stepUv) * reflectorCausticUnit() * fade * WATER_REFLECT_LIGHT_STRENGTH);
+    vec3 e = incident * transmit * (cosI * fresnel * sqr(stepUv) * reflectorCausticUnit() * fade * gain);
 
     // 近くの光子をもう一度波から引かず、グループ端では逆向きの隣を使う
     uint last = min(side, 16u) - 1u;
@@ -530,15 +582,22 @@ int prepareWaterSource(uint index, LightSample sun, out WaterSource src) {
     barrier();
     uint code = waterSourceCode;
     ivec3 cell = waterReflectSourceCell(code);
-    vec3 center = vec3(cell) + vec3(0.5, WATER_SELF_SURFACE, 0.5);
+#ifdef PUDDLE_REFLECT
+    bool puddle = (code & PUDDLE_REFLECT_SOURCE) != 0u;
+#else
+    const bool puddle = false;
+#endif
+    float height = puddle ? 1.0 + REFLECTOR_FACE_OFFSET : WATER_SELF_SURFACE;
+    vec3 center = vec3(cell) + vec3(0.5, height, 0.5);
     bool sunActive = (code & WATER_REFLECT_SOURCE_SUN) != 0u && maxOf(sun.irradiance) > 0.0;
-    if (lane < uint(WATER_REFLECT_PROBES)) probeWaterSource(cell, center, lane, sunActive);
+    if (lane < uint(WATER_REFLECT_PROBES) && (!puddle || sunActive)) probeWaterSource(cell, center, lane, sunActive);
 #ifdef WATER_REFLECT_LAMPS
     if (lane == 0u) {
         waterReflectLampCount = 0;
         // 点光源の格子は最大 16² なので、区画 0 だけで選ぶ
         if (gl_WorkGroupID.x == 0u && (code & WATER_REFLECT_SOURCE_LAMPS) != 0u) {
-            waterReflectLampCount = waterReflectLamps(cell, waterReflectPointLights, waterReflectHands);
+            waterReflectLampCount = waterReflectLamps(cell, height, waterReflectPointLights, waterReflectHands);
+            if (puddle) waterReflectLampCount = min(waterReflectLampCount, 1);
         }
     }
 #endif
@@ -552,7 +611,7 @@ int prepareWaterSource(uint index, LightSample sun, out WaterSource src) {
     float openSky = 1.0 - float(waterReflectShelter) / float(WATER_REFLECT_PROBES);
     if (lane == 0u) {
         // 水面のライトマップをボクセルに持たないので、屋根の無い割合を同じ凪の範囲へ写す
-        waterReflectSea = waterSeaState(mix(WATER_SHELTER_SKYLM.x, WATER_SHELTER_SKYLM.y, openSky));
+        if (!puddle) waterReflectSea = waterSeaState(mix(WATER_SHELTER_SKYLM.x, WATER_SHELTER_SKYLM.y, openSky));
 #ifdef WATER_REFLECT_SUN
         if (sunActive) waterReflectCloud = getCloudShadow(voxelToPlayer(center));
 #endif
@@ -560,6 +619,15 @@ int prepareWaterSource(uint index, LightSample sun, out WaterSource src) {
     barrier();
     sunActive = sunActive && waterReflectCloud > 0.0;
     float distance = reflectorCausticSourceDistance(cell);
+#ifdef PUDDLE_REFLECT
+    if (puddle) {
+        float cutoff = float(waterPuddleEnd);
+        float weight = 1.0 - smoothstep(max(cutoff - WATER_REFLECT_FADE, 0.0), cutoff, distance);
+        int first = sunActive ? -1 : 0;
+        src = WaterSource(cell, 1.0, weight, first, lamps - first, 0, 0.0);
+        return src.perGrid;
+    }
+#endif
     float waterSourceCutoff = float(waterNearEnd);
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     if (index >= waterNearCount) waterSourceCutoff = float(waterFarEnd);
@@ -591,6 +659,10 @@ void main() {
     uint candidates = lightBins.waterTransmitList[WATER_TRANSMIT_COUNT];
 #else
     uint candidates = lightBins.waterReflectList[WATER_REFLECT_COUNT] + lightBins.waterReflectList[WATER_REFLECT_EXTRA_COUNT];
+    #ifdef PUDDLE_REFLECT
+    uint puddles = PUDDLE_REFLECT_ENTRY(PUDDLE_REFLECT_COUNT);
+    candidates += puddles;
+    #endif
     #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
     candidates += lightBins.waterReflectList[WATER_REFLECT_FAR_COUNT];
     #endif
@@ -616,6 +688,20 @@ void main() {
         if (waterPrimaryCount < budget && lightBins.waterReflectList[WATER_REFLECT_EXTRA_COUNT] != 0u) {
             waterSourceCount += boundWaterSources(0, WATER_REFLECT_RANGE_END, budget - waterPrimaryCount, true, waterExtraEnd);
         }
+    #ifdef PUDDLE_REFLECT
+        waterPuddleStart = waterSourceCount;
+        if (puddles != 0u) {
+            uint used = 0u;
+            int ring;
+            for (ring = 0; ring < PUDDLE_REFLECT_RANGE; ring++) {
+                uint count = PUDDLE_REFLECT_ENTRY(PUDDLE_REFLECT_RING_START + ring);
+                if (used + count > uint(PUDDLE_REFLECT_CELLS)) break;
+                used += count;
+            }
+            waterPuddleEnd = ring;
+            waterSourceCount += used;
+        }
+    #endif
 #endif
     }
     barrier();

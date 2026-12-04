@@ -760,22 +760,19 @@ const int REFLECTOR_CAUSTIC_LAMP_CANDIDATES = 8;
  * ビンの順はビン全体 (8 ブロック) から見た重要度なので、先頭をそのまま使うと、数が 1 の時に隣の反射体のそばの光源を取りうる。
  * 反射は光子 (deferred_c) と平面 (reflectorCausticLamp) が同じ関数で選ぶので、二重にも抜けにもならない。透過・水面の光子にも使う
  */
-void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_CAUSTIC_LIGHTS]) {
+void reflectorCausticLampSlots(ivec3 cell, float height, out int bin, out int slots[REFLECTOR_CAUSTIC_LIGHTS]) {
     bin = lightBinIndex(cell);
     float weights[REFLECTOR_CAUSTIC_LIGHTS];
     for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
         slots[j] = -1;
         weights[j] = 0.0;
     }
-    vec3 center = vec3(cell) + 0.5;
-#if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
-    // 水平方向の受光面より下にある光源に上位枠を使わない
-    center.y = float(cell.y) + WATER_SELF_SURFACE;
-#endif
+    vec3 center = vec3(cell) + vec3(0.5, height, 0.5);
     uint n = min(lightBinCount(bin), uint(REFLECTOR_CAUSTIC_LAMP_CANDIDATES));
     for (uint k = 0u; k < n; k++) {
         LightInstance L = lightBinLight(bin, k);
 #if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
+        // 水平方向の受光面より下にある光源に上位枠を使わない
         if (L.posRadius.y <= center.y) continue;
 #endif
         float w = luminance(L.colorSize.rgb) * lightFalloff(distance(L.posRadius.xyz, center), L.posRadius.w);
@@ -792,6 +789,14 @@ void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_
         }
     }
 }
+
+void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_CAUSTIC_LIGHTS]) {
+#if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
+    reflectorCausticLampSlots(cell, WATER_SELF_SURFACE, bin, slots);
+#else
+    reflectorCausticLampSlots(cell, 0.5, bin, slots);
+#endif
+}
 #endif
 
 #if (defined WATER_REFLECT_LAMPS || defined WATER_TRANSMIT_LAMPS) && defined WATER_REFLECT_SELECT_LAMPS
@@ -799,17 +804,17 @@ const int WATER_REFLECT_LAMP_SLOTS = REFLECTOR_CAUSTIC_LIGHTS + REFLECTOR_HANDS;
 #endif
 
 #if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
-int waterReflectLamps(ivec3 cell, out LightInstance lamps[WATER_REFLECT_LAMP_SLOTS], out uint hands) {
+int waterReflectLamps(ivec3 cell, float height, out LightInstance lamps[WATER_REFLECT_LAMP_SLOTS], out uint hands) {
     hands = 0u;
     if (REFLECTOR_BLOCKLIGHT_STRENGTH <= 0.0) return 0;
     int bin;
     int slots[REFLECTOR_CAUSTIC_LIGHTS];
-    reflectorCausticLampSlots(cell, bin, slots);
+    reflectorCausticLampSlots(cell, height, bin, slots);
     int count = 0;
     for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
         if (slots[j] >= 0) lamps[count++] = lightBinLight(bin, uint(slots[j]));
     }
-    vec3 center = vec3(cell) + vec3(0.5, WATER_SELF_SURFACE, 0.5);
+    vec3 center = vec3(cell) + vec3(0.5, height, 0.5);
     for (int j = 0; j < REFLECTOR_HANDS; j++) {
         LightInstance lamp = reflectorHandLight(j == 0);
         if (maxOf(lamp.colorSize.rgb) <= 0.0 || distance(lamp.posRadius.xyz, center) >= lamp.posRadius.w) continue;
