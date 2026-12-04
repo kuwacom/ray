@@ -204,7 +204,8 @@ void selectGlassSource(uint index) {
 
 bool glassPhotonCube(int id) {
 #if GLASS_REFRACTION > 0
-    return isGlassOrIceCube(id);
+    // 遮光ガラスは同じ塊に連結せず、出口の後の遮蔽物として扱う
+    return id == BLOCK_ICE || (isGlassBlock(id) && id != BLOCK_TINTED_GLASS);
 #else
     return glassCausticSpriteIndex(id) >= 0 && !glassCausticPane(id);
 #endif
@@ -360,7 +361,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         axis = glassCausticFaceAxis(face);
         N = glassCausticFaceNormal(face);
         front = causticBlockId(cell + ivec3(N));
-        if (glassPhotonCube(front) || reflectorCausticFullBlock(front)) return;
+        if (front == BLOCK_TINTED_GLASS || glassPhotonCube(front) || reflectorCausticFullBlock(front)) return;
     }
     vec3 U, V;
     glassCausticFaceBasis(axis, N[axis], U, V);
