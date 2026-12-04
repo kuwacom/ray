@@ -45,6 +45,7 @@
 
 const float WATER_REFRACT_MAX_DISTANCE = 8.0;  // 屈折先を探す最大距離 (ブロック)
 const int WATER_REFRACT_STEPS = 16;
+const float WATER_SKY_PATH = WATER_SKY_PATH_BLOCKS; // 屈折先が空 (描画距離の外) の時に仮定する水の経路長
 const float WATER_F0 = 0.02;                   // 水の垂直入射の反射率
 const float WATER_ROUGHNESS = 0.02;            // 側面の水の太陽の鏡面の alpha
 const float WATER_SUN_ROUGHNESS = MIN_ROUGHNESS; // 上面の水は表面張力波より細かい所では光学的に滑らか

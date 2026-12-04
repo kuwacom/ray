@@ -10,13 +10,10 @@
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/water.glsl"
-//@include "/lib/sky/atmosphere.glsl"
-//@include "/lib/ids/id_decode.glsl"
 //@include "/lib/surface/glass_refraction.glsl"
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
 //@include "/lib/light/glass_pane.glsl"
-//@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/light/trace.glsl"
 
 #if defined RAY_GLASS_REFRACTION_TRACE
@@ -546,7 +543,7 @@ float glassTraceOcean(vec3 origin, vec3 dir, bool seenFloor, vec2 pixel, float m
     if (!isInVoxelVolume(cell)) return 0.0;
     uint data = fetchVoxelBlockData(cell);
     if (unpackVoxelBlockId(data) != BLOCK_WATER || unpackVoxelEmission(data) != 0) return 0.0;
-    if (!seenFloor) return WATER_SKY_PATH;
+    if (!seenFloor) return WATER_SKY_PATH_BLOCKS;
     float depth = texelFetch(depthtex1, ivec2(pixel), 0).r;
     float floorY = screenToPlayer(vec3(pixel / viewSize(), depth)).y;
     return max(surface.y - floorY, 0.0) / mu;

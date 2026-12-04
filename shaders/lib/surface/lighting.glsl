@@ -605,9 +605,10 @@ vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 loca
                 glow = (light == LIGHT_SEA_LANTERN ? vec3(0.444, 0.524, 0.483) : albedo) * emission;
             }
         }
-    } else
-#endif
+    } else if (part == REFLECT_LIGHT_BODY) {
+#else
     if (part == REFLECT_LIGHT_BODY) {
+#endif
         if (light == LIGHT_END_ROD) glow = vec3(0.974, 0.898, 0.781);
         else if (light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN) {
             float height = local.y + 0.5 - (id == BLOCK_LIGHT_MODEL_LANTERN_HANGING ? REFLECT_MODEL_UNIT : 0.0);

@@ -19,6 +19,6 @@
 //@include "/lib/common/water_lod.glsl"
 //@include "/lib/common/water_normal.glsl"
 
-const float WATER_SKY_PATH = 64.0; // 屈折先が空 (描画距離の外) の時に仮定する水の経路長
+#define WATER_SKY_PATH_BLOCKS 64.0
 
 #endif

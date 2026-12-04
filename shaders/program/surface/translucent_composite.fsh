@@ -139,8 +139,6 @@
 #endif
 #if defined RAY_GLASS_REFRACTION_TRACE
     #include "/lib/common/pre_exposure.glsl"
-    #include "/lib/common/phase.glsl"
-    #include "/lib/sky/atmosphere.glsl"
     #include "/lib/ids/entity_ids.glsl"
     #include "/lib/ids/reflector_ids.glsl"
     #include "/lib/ids/id_decode.glsl"
@@ -173,10 +171,12 @@
     #include "/lib/light/light_table_data.glsl"
     #include "/lib/light/light_table.glsl"
     #include "/lib/light/blocklight.glsl"
+    #include "/lib/common/phase.glsl"
     #include "/lib/sky/cloud_styles.glsl"
     #include "/lib/sky/clouds.glsl"
     #include "/lib/common/celestial_shape.glsl"
     #include "/lib/common/polarizer.glsl"
+    #include "/lib/sky/atmosphere.glsl"
     #include "/lib/sky/celestial.glsl"
     #include "/lib/sky/sh.glsl"
     #include "/lib/sky/sky_color.glsl"

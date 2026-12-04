@@ -15,6 +15,8 @@
 //@include "/lib/sky/fog.glsl"
 //@include "/lib/sky/beacon_beam.glsl"
 #if defined RAY_GLASS_REFRACTION_TRACE
+    //@include "/lib/sky/atmosphere.glsl"
+    //@include "/lib/light/emissive_reflection_shape.glsl"
     //@include "/lib/surface/glass_trace.glsl"
 #endif
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
