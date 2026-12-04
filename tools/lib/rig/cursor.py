@@ -14,6 +14,7 @@ SM_XVIRTUALSCREEN = 76
 SM_YVIRTUALSCREEN = 77
 SM_CXVIRTUALSCREEN = 78
 SM_CYVIRTUALSCREEN = 79
+CLIP_CHECK_INTERVAL = 0.05
 
 
 class CursorClip:
@@ -56,8 +57,9 @@ class CursorClip:
 
 
 @contextmanager
-def guard_background_cursor(directory: Path) -> Iterator[dict[str, int]]:
-    stats = {"released": 0}
+def guard_background_cursor(directory: Path, *, stats: dict[str, int] | None = None) -> Iterator[dict[str, int]]:
+    if stats is None:
+        stats = {"released": 0}
     if os.name != "nt":
         yield stats
         return
@@ -83,7 +85,7 @@ def guard_background_cursor(directory: Path) -> Iterator[dict[str, int]]:
         try:
             while not stopped.is_set():
                 release()
-                stopped.wait(0.05)
+                stopped.wait(CLIP_CHECK_INTERVAL)
             release()
         except (OSError, ValueError) as error:
             errors.append(error)
