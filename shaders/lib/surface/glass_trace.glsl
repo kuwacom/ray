@@ -161,6 +161,7 @@ int readGlassTrace(ivec2 texel, float depth, vec3 player, vec3 face, vec4 surfac
     result.waterReflection = vec3(0.0);
     if (farWater || ocean) {
         // 遠い水だけ入射側の余弦を持ち、水面の反射を水中の吸収とは別に合成する
+        result.waterMu = sqr(result.waterMu);
         result.waterReflection = hdrFromStore(payload.rgb);
         result.waterFresnel = fresnelDielectric(result.waterMu, WATER_IOR);
         result.waterMu = glassTraceWaterCos(result.waterMu);
@@ -622,7 +623,8 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
             float ocean = water ? 0.0 : glassTraceOcean(ray.player, ray.direction, visible && !sky, pixel, glassTraceWaterCos(-ray.direction.y));
             if (water || ocean > 0.0) {
                 hitFlags |= water ? GLASS_TRACE_FAR_WATER : GLASS_TRACE_OCEAN;
-                ray.waterMu = -ray.direction.y;
+                // 斜めに見た水面ほど反射率が急に変わるので、低い角度に符号の刻みを多く割く
+                ray.waterMu = sqrt(-ray.direction.y);
                 ray.waterLength += ocean;
             }
             if (visible && (ocean == 0.0 || !sky)) {
