@@ -5,7 +5,11 @@
 #define IMG_GI_RAW
 #define IMG_BLOCKLIGHT_AUX
 #define SSBO_SPARK_SCREEN
+#define SSBO_WATER_BEHIND_GLASS
 //@include "/lib/buffers/slots.glsl"
+#if GLASS_REFRACTION == 0
+    //@include "/lib/buffers/water_behind_glass.glsl"
+#endif
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/water_normal.glsl"
 //@include "/lib/sky/beacon_beam.glsl"
@@ -31,6 +35,16 @@
 #include "/lib/settings.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/slots.glsl"
+#if GLASS_REFRACTION == 0
+    #include "/lib/common/uniforms.glsl"
+    #include "/lib/buffers/surface_layers.glsl"
+    #include "/lib/common/constants.glsl"
+    #include "/lib/common/math.glsl"
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/transforms.glsl"
+    #include "/lib/ids/material_ids.glsl"
+    #include "/lib/buffers/water_behind_glass.glsl"
+#endif
 #include "/lib/common/uniforms.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/common/constants.glsl"
@@ -231,6 +245,10 @@ void main() {
     vec4 data = texelFetch(colortex5, texel, 0);
     decodeTranslucentData(data, normal, lm, mat);
     bool front = d0 < d1 && !isFrontHandDepth(d0, mat) && isReflectiveTranslucent(mat);
+#if GLASS_REFRACTION == 0 && RAY_BLOCK_REFLECTIONS > 0
+    // 奥の水は composite1 のフラグメントで鏡面を求め、手前のガラスは半解像度の反射を使う
+    if (front && readWaterBehindGlass(texel, d1, d0, normal, lm, mat)) return;
+#endif
 #if REFLECTIONS > 0
     bool water = front && mat == MAT_WATER;
 #else
