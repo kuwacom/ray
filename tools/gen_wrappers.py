@@ -302,7 +302,7 @@ DISABLED: list[Disable] = [
     Disable(("deferred_c",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
             " || (REFLECTOR_GLASS_CAUSTIC_MODE == 0 && (REFLECTOR_PATTERN_MODE != 1 || (!defined REFLECTOR_GEM_PATTERN && !defined REFLECTOR_METAL_PATTERN)))"
             " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0", ("world-1",)),
-    Disable(("deferred8",), "#if GLASS_CAUSTIC_MODE == 0 || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)", CELESTIAL_WORLDS),
+    Disable(("deferred8",), "#if (GLASS_REFRACTION == 0 && GLASS_CAUSTIC_MODE == 0) || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)", CELESTIAL_WORLDS),
     Disable(("deferred8",), "#if GLASS_CAUSTIC_MODE == 0 || REFLECTOR_CAUSTIC_LIGHTS == 0 || (!defined GLASS_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)",
             ("world-1",), "Only local lights contribute in the Nether"),
     # 透過は候補と _a (空でも可) を残し、Iris の連番を切らない

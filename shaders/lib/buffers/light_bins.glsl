@@ -106,12 +106,12 @@ const int REFLECTOR_CAUSTIC_UINTS = REFLECTOR_CAUSTIC_PAGE_DATA + REFLECTOR_CAUS
 const int REFLECTOR_CAUSTIC_UINTS = REFLECTOR_CAUSTIC_DENSE_UINTS;
 #endif
 
-#if GLASS_CAUSTIC_MODE != 0 && (defined HAS_SUN_SHADOWS || REFLECTOR_CAUSTIC_LIGHTS > 0) && (defined GLASS_CAUSTIC_CLEAR || defined GLASS_CAUSTIC_STAINED)
+#if (defined GLASS_CAUSTIC_CLEAR || defined GLASS_CAUSTIC_STAINED) && ((defined HAS_SUN_SHADOWS && (GLASS_REFRACTION > 0 || GLASS_CAUSTIC_MODE != 0)) || (REFLECTOR_CAUSTIC_LIGHTS > 0 && GLASS_CAUSTIC_MODE != 0))
 #define GLASS_CAUSTIC
 #ifdef HAS_SUN_SHADOWS
 #define GLASS_CAUSTIC_SUN
 #endif
-#if REFLECTOR_CAUSTIC_LIGHTS > 0
+#if REFLECTOR_CAUSTIC_LIGHTS > 0 && GLASS_CAUSTIC_MODE != 0
 #define GLASS_CAUSTIC_LAMPS
 #endif
 #endif
@@ -208,7 +208,8 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     // 近くに反射体があるビンの印 (REFLECTOR_LIGHT)。begin で 0 -> deferred (floodfill) が付ける -> 反射光を受ける点が読む
     uint reflectorNearBits[REFLECTOR_NEAR_ALLOC];
     // 反射体のコースティクスの一覧とタイル (REFLECTOR_LIGHT)。begin で見出しとタイルをクリア -> deferred が一覧 -> deferred_c / deferred9_a が積む -> deferred30 などが読む
-#ifdef CAUSTIC_TRANSMISSION
+#if defined CAUSTIC_TRANSMISSION && (defined SSBO_LIGHT_BINS_TILES || DEBUG_VIEW == 15)
+    // 透過の一覧を使わないパスでは長い固定長配列をリンクせず、後続のメンバーの番地だけをそろえる
     uint causticList[GLASS_CAUSTIC_LIST_ALLOC];
 #else
     uint causticList[REFLECTOR_CAUSTIC_LIST_ALLOC];
