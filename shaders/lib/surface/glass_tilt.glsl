@@ -125,8 +125,11 @@ float glassTextureFade(float edge) {
     return smoothstep(GLASS_SEAM_BAND, trimWidth, edge);
 }
 
-vec2 glassRealTilt(ivec3 worldCell, int face, vec2 uv, int sprite, vec3 U, vec3 V, vec2 detail, float seam, const int mode) {
-    if (mode >= 2) detail += glassSurfaceTilt(worldCell, face, uv, sprite, mode) * smoothstep(GLASS_SURFACE_EDGE, GLASS_SEAM_BAND, seam);
+vec2 glassRealTilt(ivec3 worldCell, int face, vec2 uv, int sprite, vec3 U, vec3 V, vec2 detail, float seam, const int mode, const float shapeScale) {
+    if (mode >= 2) {
+        float strength = shapeScale * smoothstep(GLASS_SURFACE_EDGE, GLASS_SEAM_BAND, seam);
+        detail += glassSurfaceTilt(worldCell, face, uv, sprite, mode) * strength;
+    }
     // 位相をワールド座標に固定すると、テクスチャの縁を消した所でも面の揺れがセルをまたぐ
     const float period = 64.0;
     const vec3 wave = (2.0 * PI / period) * vec3(8.0, 5.0, 7.0);
@@ -175,7 +178,7 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
     if (flip) slope.x = -slope.x;
     float seam = GLASS_SEAM_BAND;
     if (mode >= 2) seam = glassSeamDistance(glassSeamConnections(cell, id, uv, pane, U, V, vec2(0.0)), uv);
-    vec2 tilt = glassRealTilt(worldCell, face, uv, sprite, U, V, slope, seam, mode);
+    vec2 tilt = glassRealTilt(worldCell, face, uv, sprite, U, V, slope, seam, mode, 1.0);
 #else
     vec2 tilt = glassSurfaceTilt(worldCell, face, uv, 0, mode);
 #endif
@@ -183,14 +186,14 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
 }
 #endif
 
-vec2 glassPhotonTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, float seam, const int mode) {
+vec2 glassPhotonTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, float seam, const int mode, const float shapeScale) {
 #if GLASS_MATERIAL == 2
     bool flip = pane && U.x + U.z < 0.0;
     vec2 spriteUv = pane ? glassPaneSpriteUv(uv, flip) : uv;
     float trim = glassTextureFade(minOf(min(uv, 1.0 - uv)));
     vec2 slope = trim > 0.0 ? glassSurfaceTilt(worldCell, face, spriteUv, sprite, 1) * trim : vec2(0.0);
     if (flip) slope.x = -slope.x;
-    return glassRealTilt(worldCell, face, uv, sprite, U, V, slope, seam, mode);
+    return glassRealTilt(worldCell, face, uv, sprite, U, V, slope, seam, mode, shapeScale);
 #else
 #ifdef GLASS_CAUSTIC_SPRITE
     if (pane && mode == 1) {
@@ -207,7 +210,7 @@ vec2 glassPhotonTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, 
 #if GLASS_MATERIAL == 1
     if (mode == 1) return vec2(0.0);
 #endif
-    return glassSurfaceTilt(worldCell, face, uv, sprite, mode);
+    return shapeScale * glassSurfaceTilt(worldCell, face, uv, sprite, mode);
 #endif
 }
 #endif
