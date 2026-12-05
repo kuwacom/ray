@@ -19,6 +19,10 @@
     //@include "/lib/light/emissive_reflection_shape.glsl"
     //@include "/lib/surface/glass_trace.glsl"
 #endif
+#if defined RAY_GLASS_COAT_ACTIVE && RAY_BLOCK_REFLECTIONS >= 2
+    //@include "/lib/light/glass_coat.glsl"
+    //@include "/lib/surface/glass_optics.glsl"
+#endif
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     //@include "/lib/surface/firework_reflection.glsl"
 #endif
@@ -125,9 +129,14 @@
 #include "/lib/sky/beacon_beam.glsl"
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     #include "/lib/common/glass_depth.glsl"
+    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/surface/glass_refraction.glsl"
     #include "/lib/surface/glass_trace.glsl"
+#endif
+#if defined RAY_GLASS_COAT_ACTIVE && RAY_BLOCK_REFLECTIONS >= 2
+    #include "/lib/light/glass_coat.glsl"
+    #include "/lib/surface/glass_optics.glsl"
 #endif
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     #include "/lib/buffers/firework_light.glsl"
@@ -191,6 +200,10 @@ void main() {
     bool lit = (data & 1u) != 0u;
     bool dynamicLit = dist < REFLECT_LIGHT_RECEIVER_RANGE && dynamicReflectionAvailable();
     float F = fresnelDielectric(dot(N, V), GLASS_IOR);
+#ifdef RAY_GLASS_COAT_ACTIVE
+    float coat = clearGlassCoatStrength(p, N);
+    F = glassCoatFresnel(F, coat);
+#endif
     float imageGain = emissiveImageGain(F);
 #if RAY_BLOCK_REFLECTIONS == 4
     float rayLen;

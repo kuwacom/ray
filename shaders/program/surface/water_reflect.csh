@@ -90,6 +90,7 @@
 #include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_refract.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/buffers/global_lights.glsl"

@@ -14,6 +14,7 @@
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
 //@include "/lib/light/glass_pane.glsl"
+//@include "/lib/light/glass_coat.glsl"
 //@include "/lib/light/trace.glsl"
 
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
@@ -475,6 +476,9 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
                         hit.reflection = luminance(reflected);
                         logTint = vec3(0.0);
                     } else {
+#ifdef RAY_GLASS_COAT_ACTIVE
+                        if (medium == BLOCK_AIR || medium == BLOCK_WATER) hit.transmission *= 1.0 - glassCoatStrength(nextMedium);
+#endif
                         hit.transmission *= 1.0 - glassTraceInterfaceFresnel(dot(direction, outward), dot(refracted, outward), ior, nextIor);
                     }
                     hit.waterExit = hit.waterExit || (medium == BLOCK_WATER && nextMedium != BLOCK_WATER);

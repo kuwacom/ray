@@ -25,6 +25,7 @@
     //@include "/lib/light/light_table.glsl"
     //@include "/lib/surface/glass_optics.glsl"
 #endif
+//@include "/lib/light/glass_coat.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -96,8 +97,10 @@
     #include "/lib/common/gbuffer.glsl"
     #include "/lib/surface/material.glsl"
     #include "/lib/surface/brdf.glsl"
+    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
 #endif
+#include "/lib/light/glass_coat.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 256) in;
@@ -130,6 +133,17 @@ vec4 opticalGlassStaticTint(int index) {
 }
 #endif
 
+#ifdef RAY_GLASS_COAT_ACTIVE
+// 種類ごとに異なる添字で引くため、各パスの定数配列にせず起動時に共有表へ移す
+const int GLASS_REFLECTANCE_TABLE[GLASS_COAT_TYPES] = int[](
+    RAY_GLASS_R_CLEAR, RAY_GLASS_R_WHITE, RAY_GLASS_R_ORANGE, RAY_GLASS_R_MAGENTA,
+    RAY_GLASS_R_LIGHT_BLUE, RAY_GLASS_R_YELLOW, RAY_GLASS_R_LIME, RAY_GLASS_R_PINK,
+    RAY_GLASS_R_GRAY, RAY_GLASS_R_LIGHT_GRAY, RAY_GLASS_R_CYAN, RAY_GLASS_R_PURPLE,
+    RAY_GLASS_R_BLUE, RAY_GLASS_R_BROWN, RAY_GLASS_R_GREEN, RAY_GLASS_R_RED,
+    RAY_GLASS_R_BLACK, RAY_GLASS_R_TINTED
+);
+#endif
+
 void main() {
     int i = int(gl_LocalInvocationIndex);
     blockData.lightDefs[i] = lightDefStatic(i);
@@ -148,7 +162,14 @@ void main() {
         blockData.shapes[i] = shapeStatic(i, faces);
         blockData.shapeFaces[i] = faces;
     }
-#if TRANSLUCENT_BLOCK_MATERIAL > 0
+#ifdef RAY_GLASS_COAT_ACTIVE
+    if (i < GLASS_COAT_TINT_BASE) blockData.tints[i] = opticalGlassStaticTint(i);
+    else if (i < GLASS_COAT_TINT_BASE + GLASS_COAT_TYPES) {
+        float r = float(GLASS_REFLECTANCE_TABLE[i - GLASS_COAT_TINT_BASE]);
+        // 素のガラスを差し引き、4% と 100% は正確に 0 と 1 にする
+        blockData.tints[i] = vec4((r - 4.0) / 96.0, 0.0, 0.0, 0.0);
+    }
+#elif TRANSLUCENT_BLOCK_MATERIAL > 0
     if (i < TINT_TABLE_SIZE) blockData.tints[i] = opticalGlassStaticTint(i);
 #else
     if (i < TINT_TABLE_SIZE) blockData.tints[i] = tintStatic(i);

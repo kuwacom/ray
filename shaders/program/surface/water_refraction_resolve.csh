@@ -148,6 +148,7 @@
 #include "/lib/sky/fog_styles.glsl"
 #include "/lib/sky/fog.glsl"
 #include "/lib/surface/composite_specular.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/surface/glass_optics.glsl"
 #include "/lib/surface/water_plant_face.glsl"
 #include "/lib/surface/water_self.glsl"

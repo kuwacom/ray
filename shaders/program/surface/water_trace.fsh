@@ -164,6 +164,7 @@
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflection.glsl"
 #if TRANSLUCENT_BLOCK_MATERIAL > 0
+    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/common/glass_depth.glsl"
 #endif

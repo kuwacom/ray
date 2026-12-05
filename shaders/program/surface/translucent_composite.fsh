@@ -54,6 +54,7 @@
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/polarizer.glsl"
+//@include "/lib/light/glass_coat.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_shadow.glsl"
@@ -122,6 +123,7 @@
     #include "/lib/light/voxel_read.glsl"
     #include "/lib/light/voxel_color.glsl"
     #include "/lib/light/voxel.glsl"
+    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
 #endif
 #include "/lib/common/glass_depth.glsl"
@@ -134,6 +136,7 @@
     #include "/lib/light/block_data.glsl"
     #include "/lib/light/voxel_color.glsl"
     #include "/lib/light/voxel.glsl"
+    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/surface/glass_refraction.glsl"
     #include "/lib/common/celestial_shape.glsl"
@@ -158,6 +161,7 @@
     #include "/lib/light/block_data.glsl"
     #include "/lib/light/voxel_color.glsl"
     #include "/lib/light/voxel.glsl"
+    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/surface/glass_refraction.glsl"
     #include "/lib/common/exposure.glsl"
@@ -257,6 +261,7 @@
 #include "/lib/surface/offscreen_gi.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/common/jitter.glsl"
+#include "/lib/light/glass_coat.glsl"
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
@@ -1141,6 +1146,9 @@ void main() {
         }
 #endif
         float glassFresnel = fresnelDielectric(glassNoV, glassIor);
+#ifdef RAY_GLASS_COAT_ACTIVE
+        glassFresnel = glassCoatFresnel(glassFresnel, glassCoatStrength(id));
+#endif
         vec3 through = tint * (1.0 - glassFresnel);
         color *= through;
         sparkleLum *= luminance(through);

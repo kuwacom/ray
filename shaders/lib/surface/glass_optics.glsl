@@ -10,6 +10,7 @@
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/material.glsl"
+//@include "/lib/light/glass_coat.glsl"
 
 #if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
 // ガラスは GLASS_IOR (1.5)、水は WATER_IOR (1.333) と同じ値を使う
@@ -70,14 +71,17 @@ void glassSlabFresnel(float f, vec3 ti, out vec3 reflection, out vec3 transmissi
 }
 
 #ifdef RAY_GLASS_COAT_ACTIVE
-float glassCoatStrength(int id) {
-    const float coat = (float(GLASS_REFLECTANCE_C_CLEAR) - 4.0) / 96.0;
-    return id == BLOCK_GLASS || id == BLOCK_GLASS_PANE ? coat : 0.0;
-}
-
-float glassCoatFresnel(float fd, float coat) {
-    // 水中などでは素のフレネルが空気中の F0 を下回るため、反射防止コートの下限を守る
-    return max(0.0, coat + (1.0 - coat) * fd);
+float clearGlassCoatStrength(vec3 playerPos, vec3 face) {
+#if VOXEL_VOLUME > 0
+    ivec3 cell = ivec3(floor(playerToVoxel(playerPos) - face * GLASS_FACE_INSET));
+    if (isInVoxelVolume(cell)) {
+        int id = fetchVoxelBlockId(cell);
+        int index = glassCoatIndex(id);
+        if (index >= 0) return fetchGlassCoat(index);
+    }
+#endif
+    // 深度しか持たない透明な画素は、範囲外やボクセル化されなかった面を普通のガラスとみなす
+    return fetchGlassCoat(0);
 }
 
 // 反射コートは入射面だけに掛け、内部の往復には両面それぞれの反射率を使う

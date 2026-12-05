@@ -125,6 +125,7 @@
 #include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/material.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/brdf.glsl"

@@ -125,6 +125,7 @@
     #include "/lib/light/block_data.glsl"
     #include "/lib/light/voxel_color.glsl"
     #include "/lib/light/voxel.glsl"
+    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/light/glass_sprite.glsl"
     #include "/lib/surface/glass_tilt.glsl"
@@ -181,6 +182,7 @@
 #include "/lib/surface/generated_normal.glsl"
 #if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/light/glass_sprite.glsl"
+    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/surface/translucent_volume.glsl"
 #endif

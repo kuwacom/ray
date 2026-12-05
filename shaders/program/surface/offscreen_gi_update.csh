@@ -105,6 +105,7 @@
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/gi_voxel.glsl"
 #include "/lib/surface/offscreen_gi.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"
 #include "/lib/surface/material.glsl"

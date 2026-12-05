@@ -55,6 +55,7 @@
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_refract.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/buffers/global_lights.glsl"

@@ -33,7 +33,25 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define GLASS_SMOOTH_FRAME false // [false true 2 3] 透明ガラスの枠。false=標準 true=つるつるでも標準の枠 2=手前の輪郭 3=奥まで
 #define GLASS_STAINED_DENSITY 0.67 // [0.00 0.25 0.50 0.67 0.80 1.00 1.25 1.50 2.00] 色付きガラスの吸収係数の倍率
 #define GLASS_STAINED_COLOR_SOURCE 0 // [0 1] 色付きガラスの色 0=設定 1=テクスチャ
+#define GLASS_REFLECTANCE_PRESET 1 // [0 1 2 3 4] 反射コート 0=カスタム 1=なし 2=遮熱ガラスの街 3=ミラーのビル 4=すべて鏡
 #define GLASS_REFLECTANCE_C_CLEAR 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 普通のガラスと板ガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_TINTED 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 遮光ガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_WHITE 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 白のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_ORANGE 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 橙色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_MAGENTA 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 赤紫色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_LIGHT_BLUE 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 空色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_YELLOW 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 黄色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_LIME 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 黄緑色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_PINK 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 桃色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_GRAY 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 灰色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_LIGHT_GRAY 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 薄灰色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_CYAN 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 青緑色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_PURPLE 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 紫色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_BLUE 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 青色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_BROWN 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 茶色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_GREEN 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 緑色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_RED 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 赤色のガラスの反射率 (%)
+#define GLASS_REFLECTANCE_C_BLACK 4 // [0 2 4 6 8 10 15 20 25 30 40 50 60 70 80 90 95 100] 黒色のガラスの反射率 (%)
 #define GLASS_DYE_WHITE_R 0.98 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 0.98 1.00]
 #define GLASS_DYE_WHITE_G 0.98 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 0.98 1.00]
 #define GLASS_DYE_WHITE_B 0.98 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 0.98 1.00]
