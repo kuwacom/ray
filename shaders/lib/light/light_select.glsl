@@ -293,26 +293,30 @@ float lightMaskEnergy(LightFaceMask f) {
 const float LANTERN_FLAME_HALF_WIDTH = 0.6;
 const float LANTERN_FRAME_TRANSITION = 0.24; // 正規化した方向での枠の半影の幅
 const vec2 LANTERN_FRAME_FADE = vec2(0.4, 2.4); // 炎から受光点までの距離 (ブロック)
-const float LANTERN_GRAZING_GLOW = 0.06;
+const float LANTERN_CAP_FALLOFF = 1.22;
+const float LANTERN_CAP_PENUMBRA = 0.35;
 
 float lanternWindowGate(vec3 d, float dist) {
-    const float diffusion = LIGHT_LANTERN_DIFFUSION_STRENGTH;
-    // 上下の硬い境目を先に和らげ、枠の影の拡散距離はスライダーの全域で変える
-    const float directionalBlend = min(2.0 * diffusion, 1.0);
+    const float strength = LIGHT_LANTERN_DIFFUSION_STRENGTH;
+    // 低い値では窓の形を残すため、方向と距離の係数は二乗で変える
+    const float diffusion = strength * strength;
     const vec2 body = LANTERN_BODY_MAX.xy - LANTERN_BODY_MIN.xy;
     const float sharpSlope = body.x * (0.25 / LANTERN_FLAME_HALF_WIDTH);
     const float sharpHeight = 0.5 + LANTERN_WINDOW_UV_SIZE.y * body.y * (0.25 / LANTERN_FLAME_HALF_WIDTH);
-    const float frameSlope = mix(sharpSlope, 1.0 / LANTERN_FRAME_TRANSITION, directionalBlend);
-    const float height = mix(sharpHeight, 1.0, directionalBlend);
-    const float verticalSlope = (1.0 - directionalBlend) * sharpSlope;
-    const float verticalCurve = directionalBlend * (1.0 - LANTERN_GRAZING_GLOW * diffusion);
+    const float frameSlope = mix(sharpSlope, 1.0 / LANTERN_FRAME_TRANSITION, diffusion);
+    const float height = mix(sharpHeight, 1.0, diffusion);
+    const float verticalSlope = (1.0 - diffusion) * sharpSlope;
+    const float verticalCurve = diffusion * LANTERN_CAP_FALLOFF;
     vec3 a = abs(d);
     float face = max(a.x, a.z);
     // 側面への投影から、距離で正規化した広い分布へ移る。上下と四隅で逆数を共用する
-    a /= max(mix(face, dist, directionalBlend), EPS);
-    // ガラスで散乱するほど上下に少し光が届く。蓋と台座の向きには弱い
-    float vertical = height - a.y * (verticalSlope + verticalCurve * a.y);
-    if (directionalBlend < 1.0) vertical = saturate(vertical);
+    a /= max(mix(face, dist, diffusion), EPS);
+    // 蓋・台座の真裏には直射を通さず、境目だけを半影にする
+    float vertical = saturate(height - a.y * (verticalSlope + verticalCurve * a.y));
+    if (diffusion > 0.0) {
+        float edge = 1.0 - saturate(vertical / max(LANTERN_CAP_PENUMBRA * diffusion, EPS));
+        vertical *= 1.0 - edge * edge;
+    }
 
     // 3 種とも同じ枠を持つので、通常のランタンの側面マスクの窓を使う
     float edge = min(a.x, a.z) - max(a.x, a.z) * LANTERN_WINDOW_UV_SIZE.x;
