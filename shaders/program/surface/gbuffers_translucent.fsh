@@ -314,11 +314,9 @@ vec3 forwardDiffuse(Material m, vec3 playerPos, vec3 normal, vec3 geoNormal, vec
     #else
     const uint tracedTerms = SL_HAND | SL_BLOCK_SPECULAR_TRACED;
     #endif
-    const int ambientBlockMode = SL_BLOCK_NONE;
 #else
     const int tracedBlockMode = SL_BLOCK_NONE;
     const uint tracedTerms = SL_HAND;
-    const int ambientBlockMode = SL_BLOCK_FORWARD;
 #endif
     SurfacePoint p = surfacePoint(playerPos, normal);
     p.geoNormal = geoNormal;
@@ -376,10 +374,13 @@ vec3 forwardDiffuse(Material m, vec3 playerPos, vec3 normal, vec3 geoNormal, vec
     #endif
     }
 #endif
-    vec3 tracedBlock = L.block;
-    L = gatherSurfaceLights(p, SL_SUN_NONE, ambientBlockMode, SL_SKY);
-
-    vec3 ambient = L.sky + (tracedBlockMode == SL_BLOCK_NONE ? L.block : tracedBlock) + minAmbientIrradiance();
+    // 前方の環境光には GI がなく、手持ち・設置光源のトレースを再び展開する必要はない
+#ifdef GBUF_FORWARD_OPAQUE
+    vec3 block = L.block;
+#else
+    vec3 block = getBlockLightForward(p.playerPos, p.normal, p.lightmap.x);
+#endif
+    vec3 ambient = getSkyIrradiance(p.normal) * skylightCurve(p.lightmap.y) + block + minAmbientIrradiance();
     if (shiny) {
         // 環境光の鏡面のうち最低限の環境光 (映り込みの外れた洞窟でも真っ黒にしない)。ブロックライトは足さない:
         // 灯りは設置光源ごとの鏡面 (上) と周りの映り込み (composite2) が受け持ち、照度をそのまま映すと夜の装備が拡散の白い面のようになる
@@ -391,8 +392,7 @@ vec3 forwardDiffuse(Material m, vec3 playerPos, vec3 normal, vec3 geoNormal, vec
      * 周りの壁・床で跳ね返った光を、影なし・向きなしの照度の一定割合の環境光として足す
      * (影付きの照度に掛けると、体で遮られた側に何も残らない)
      */
-    L = gatherSurfaceLights(p, SL_SUN_NONE, SL_BLOCK_NONE, SL_HAND_FILL);
-    ambient += L.handFill * HAND_LIGHT_BOUNCE;
+    ambient += getHandLightFill(p.playerPos) * HAND_LIGHT_BOUNCE;
     return color + evalDiffuseIrradiance(m, ambient);
 }
 
