@@ -613,9 +613,19 @@ void main() {
             }
         }
         if (FLOOD_BOUNCE_STRENGTH > 0.0) light += floodBounce(cell);
-        light *= (FLOOD_DECAY / 6.0) * floodCellTransmittance(voxelHasWaterSurface(voxelData, voxelId) ? BLOCK_WATER : voxelId);
 #ifdef RAY_GLASS_COAT_ACTIVE
-        light *= glassCoatTransmittance(voxelId);
+        bool wet = voxelHasWaterSurface(voxelData, voxelId);
+        vec3 through;
+        if (isTintBlock(voxelId)) {
+            // コートと透過色を一度に読み、広い空気セルではガラスの種類を判定しない
+            vec4 tint = getTint(getTintIndex(voxelId));
+            through = (wet && voxelId != BLOCK_WATER ? floodCellTransmittance(BLOCK_WATER) : tint.rgb) * glassTintCoatThrough(tint.a);
+        } else {
+            through = floodCellTransmittance(wet ? BLOCK_WATER : voxelId);
+        }
+        light *= (FLOOD_DECAY / 6.0) * through;
+#else
+        light *= (FLOOD_DECAY / 6.0) * floodCellTransmittance(voxelHasWaterSurface(voxelData, voxelId) ? BLOCK_WATER : voxelId);
 #endif
     }
     light = max(light, emission);
