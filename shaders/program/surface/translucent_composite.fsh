@@ -929,7 +929,7 @@ void main() {
         sparkleLum = behindExcess * (1.0 - F);
         if (below) {
             /*
-             * 水中から見た水面は gbuffers_water が colortex4 の水面の奥の分を F だけ消して a に F を足してある
+             * 水中から見た水面は composite1 が colortex4 の水面の奥の分を F だけ消して a に F を足してある
              * (水面の奥の半透明が全反射に透けないように)。屈折先は (1 - a) で、反射は a の外で足す
              */
             float transmit = F < 1.0 ? 1.0 - translucent.a : 0.0;

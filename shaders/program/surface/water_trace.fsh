@@ -270,13 +270,18 @@ void main() {
     vec3 faceN = side ? waterSideFaceNormal(N) : vec3(0.0, 1.0, 0.0);
     vec3 refrDir = refract(-V, N, 1.0 / eta);
     bool refracts = dot(refrDir, refrDir) > 0.5;
+    float undersideF = below ? (refracts ? fresnelDielectric(dot(N, V), eta) : 1.0) : 0.0;
 
     // 側面から入った光が水を出る所 (水の厚み)
     vec3 exitOutward = vec3(0.0);
     float exitDist = -1.0;
     // 面のすぐ内側 (水のセル)。深度の精度の分だけ遠いほど深く入れる
-    vec3 insidePlayer = surfPlayer - faceN * (0.01 + dist * 0.002);
-    if (!below && side && refracts) exitDist = waterExitDistance(insidePlayer, refrDir, exitOutward);
+    float surfaceInset = 0.01 + dist * 0.002;
+    if (!below && side && refracts) {
+        vec3 insidePlayer = surfPlayer + refrDir * surfaceInset;
+        exitDist = waterBoundaryDistance(insidePlayer, refrDir, true, 0.0, exitOutward);
+        if (exitDist > 0.0) exitDist += surfaceInset;
+    }
 
     vec2 refrUv = texcoord;
     float floorDist = d1 >= 1.0 ? WATER_SKY_PATH : distance(floorPlayer, surfPlayer);
@@ -330,20 +335,57 @@ void main() {
         }
     #endif
         if (!refrDone && !pending) {
-            traceWaterFallback(texcoord, surfPlayer, surfView, V, refrDir, flatRefr, below, checkHeight, d0, d1,
+            traceWaterFallback(texcoord, surfPlayer, surfView, V, refrDir, flatRefr, below && !side, checkHeight, d0, d1,
                 floorDist, exitDist, exitOutward, dither, refrUv, behindDir, pathLen, skyDirect);
         }
     }
 #endif
-    if (skyDirect) {
-        // 太陽の円盤は足さない (画面の空の写しの太陽と重なって大きすぎた)
-        behind = skyReflectionFallback(refrDir, lmT.y, 0.0);
-    } else if (!refrDone && !pending) {
+    if (!skyDirect && !refrDone && !pending) {
         vec4 sColor = hdrFromStore(texture(colortex0, refrUv));
         behind = sColor.rgb;
         behindExcess = behindSparkle(sColor);
         behindUv = refrUv;
         screenUv = refrUv;
+    }
+    vec3 skyDir = refrDir;
+    vec3 reentryDir;
+    float reentryLen = 0.0;
+    float reentryF = 0.0;
+    if (refracts && (exitDist > 0.0 || (below && side))) {
+        // 手前の水を出た光線だけ、空気を挟んだ次の水面に当てる。depthtex1 は奥の水面を持たない
+        vec3 airStart = exitDist > 0.0 ? surfPlayer + refrDir * exitDist : surfPlayer;
+        vec3 airDir = exitDist > 0.0 ? refract(refrDir, -exitOutward, WATER_IOR) : refrDir;
+#if WATER_REFRACTION == 0
+        airDir = -V;
+#endif
+        if (dot(airDir, airDir) > 0.5) {
+            vec3 origin = airStart + airDir * surfaceInset;
+            float terrainDepth = textureLod(depthtex1, refrUv, 0.0).r;
+            vec3 terrain = screenToPlayer(vec3(refrUv, terrainDepth));
+            float reach = terrainDepth >= 1.0 ? WATER_SKY_PATH : dot(terrain - origin, airDir);
+            vec3 farNormal;
+            float entrance = waterBoundaryDistance(origin, airDir, false, reach, farNormal);
+            if (entrance >= 0.0) {
+                vec3 farSurface = origin + airDir * entrance;
+                reentryDir = refract(airDir, farNormal, 1.0 / WATER_IOR);
+                reentryF = fresnelDielectric(dot(-airDir, farNormal), WATER_IOR);
+                reentryLen = terrainDepth >= 1.0 ? WATER_SKY_PATH : max(dot(terrain - farSurface, airDir), 0.0);
+                if (farNormal.y > 0.5 && terrainDepth < 1.0) {
+                    reentryLen = max(farSurface.y - terrain.y, 0.0) / max(-reentryDir.y, 0.05);
+                }
+                skyDir = reflect(airDir, farNormal);
+            }
+        }
+    }
+    if (skyDirect || reentryF > 0.0) {
+        // 太陽の円盤は足さない (画面の空の写しの太陽と重なって大きすぎた)
+        vec3 sky = skyReflectionFallback(skyDir, lmT.y, 0.0);
+        if (reentryF > 0.0) {
+            behind = mix(waterUndersideReflection(behind, reentryDir, reentryLen, lmT.y, 1.0), sky, reentryF);
+            behindExcess *= exp(-luminance(waterExtinction()) * reentryLen) * (1.0 - reentryF);
+        } else {
+            behind = sky;
+        }
     }
 #ifdef WATER_SELF_REFRACTION
     #if REFLECTIONS > 0 && REFLECTIONS != 4
@@ -368,7 +410,7 @@ void main() {
     }
 #endif
 #if defined WATER_CHROMATIC_ABERRATION && WATER_REFRACTION >= 1
-    if (refracts) {
+    if (refracts && reentryF == 0.0) {
         vec3 flatN = side ? faceN : vec3(0.0, sign(N.y), 0.0);
         applyWaterChromaticAberration(texcoord, screenUv, surfView, V, refrDir, flatN, eta, d0, pathLen, below, behind);
     }
@@ -380,7 +422,7 @@ void main() {
     if (!pending) {
 #endif
         outTranslucent = resolveWaterBehindLayer(texel, texcoord, translucent, surfPlayer, surfView, behindDir,
-            behindUv, behindW, d1, pathLen, floorDist, dither);
+            behindUv, behindW, d1, pathLen, floorDist, dither, undersideF);
     }
 #ifdef WATER_SELF_REFRACTION
     if (selfT >= 0.0 && !selfMirror) {
@@ -394,14 +436,14 @@ void main() {
     /*
      * スネルの窓の縁: 臨界角の手前でフレネルが 1 へ急に上がる角度が波長で違う (赤 48.7 度、青 48.2 度)。
      * 縁の内側の空が赤みを帯び、外の全反射の映り込みとの境が青く縁取られる。波で割れた窓の斑の縁ごとに出る
-     * 合成 (composite2) は水中から見た水面を 屈折先 x (1 - a) + 映り込み x F で混ぜる (a は gbuffers_water が足した緑の F を含む)。
+     * 合成 (composite2) は水中から見た水面を 屈折先 x (1 - a) + 映り込み x F で混ぜる (a は奥の層に足した緑の F を含む)。
      * 色ごとの F はここで掛けておく: 屈折先は (1 - 色ごとの F) / (1 - F) 倍、フル解像度の SSR の映り込みは 色ごとの F / F 倍
      * (composite2 で掛けると、窓の縁の数式を足すだけで composite2 のリンクが 2 倍に延びた。半分の解像度の反射は緑の F のまま)
      */
     vec3 dispersionRefl = vec3(1.0);
     if (below && refracts) {
         float NoV = saturate(dot(N, V));
-        float F = fresnelDielectric(NoV, eta);
+        float F = undersideF;
         vec3 ior = WATER_IOR + WATER_IOR_DISPERSION;
         vec3 Fc = vec3(fresnelDielectric(NoV, 1.0 / ior.r), F, fresnelDielectric(NoV, 1.0 / ior.b));
         behind *= (1.0 - Fc) / max(1.0 - F, 1e-4);

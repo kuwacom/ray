@@ -371,7 +371,7 @@ void main() {
         vec4 resolved = glassResolved
             ? refractBehindLayer(translucent, texelFetch(TEX_WATER_BEHIND, texel, 0), layer)
             : resolveWaterBehindLayer(texel, uv, translucent, surfPlayer, surfView, behindDir,
-                behindUv, behindW, d1, pathLen, floorDist, dither);
+                behindUv, behindW, d1, pathLen, floorDist, dither, 0.0);
         imageStore(STORE_TRANSLUCENT, texel, resolved);
     }
 #else
@@ -379,7 +379,7 @@ void main() {
     vec4 resolved = glassResolved
         ? refractBehindLayer(translucent, texelFetch(TEX_WATER_BEHIND, texel, 0), layer)
         : resolveWaterBehindLayer(texel, uv, translucent, surfPlayer, surfView, behindDir,
-            behindUv, behindW, d1, pathLen, floorDist, dither);
+            behindUv, behindW, d1, pathLen, floorDist, dither, 0.0);
     imageStore(STORE_TRANSLUCENT, texel, resolved);
 #endif
     if (selfT >= 0.0) behindExcess = 0.0;

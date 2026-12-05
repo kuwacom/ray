@@ -410,14 +410,14 @@ bool validRefraction(vec2 uv, float surfaceDepth) {
 }
 
 /*
- * 水面の屈折先が水の中か。深度が水面より奥でも、岸のブロックの水面から出た側面は水の外で、そこを拾うと
- * 吸収されない明るい岸の色が水際に沿って帯になる。上向きの水面を上から見た時だけ高さで確かめる
+ * 深度だけでは屈折先の媒質を判定できない。上面では岸の水面より上 (入水) や水底 (出水) を拾わない
+ * heightSign は入水で 1、出水で -1、側面で 0 (高さを使わない)
  */
-bool refractionInWater(vec2 uv, float surfaceDepth, float surfaceY, bool checkHeight) {
+bool waterRefractionCandidate(vec2 uv, float surfaceDepth, float surfaceY, float heightSign) {
     if (!validRefraction(uv, surfaceDepth)) return false;
-    if (!checkHeight) return true;
+    if (heightSign == 0.0) return true;
     float d = texture(depthtex1, uv).r;
-    return d >= 1.0 || screenToPlayer(vec3(uv, d)).y < surfaceY + WATER_REFRACT_SURFACE_EPS;
+    return d >= 1.0 || (screenToPlayer(vec3(uv, d)).y - surfaceY) * heightSign < WATER_REFRACT_SURFACE_EPS;
 }
 
 #if REFLECTIONS > 0
@@ -487,30 +487,51 @@ bool isWaterCell(ivec3 cell) {
 }
 
 /*
- * 水の側面から入った光線 (originPlayer から dir) が水を出るまでの距離。ボクセルで辿り、水でないセル (空気・ガラス・地形) に入った所
- * outward = 出る面の外向きの法線。見つからない (体積の外・WATER_EXIT_STEPS より厚い) 時は -1
+ * 水の側面から出るまで、または空気を挟んで別の水へ入るまでの距離。normal は水の外向きの法線
+ * 見つからない (体積の外・WATER_EXIT_STEPS を超える・入水前に地形と交差する) 時は -1
  * 深度 (depthtex1) は水の裏の面を持たないので、側面の水の厚みを奥の地形までの距離で測ると、ガラスの水槽 (厚み 3) の向こうに
  * 遠くの山があるだけで数十ブロックの水として吸収され、真っ暗な紺になっていた
  */
-float waterExitDistance(vec3 originPlayer, vec3 dir, out vec3 outward) {
-    outward = vec3(0.0);
+float waterBoundaryDistance(vec3 originPlayer, vec3 dir, bool fromWater, float reach, out vec3 normal) {
+    normal = vec3(0.0);
     vec3 p = playerToVoxel(originPlayer);
     ivec3 cell = ivec3(floor(p));
-    if (!isInVoxelVolume(cell) || !isWaterCell(cell)) return -1.0;
+    if (!isInVoxelVolume(cell) || isWaterCell(cell) != fromWater) return -1.0;
     ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
     vec3 tDelta = 1.0 / max(abs(dir), vec3(1e-7));
     vec3 fr = p - vec3(cell);
     vec3 tMax = mix(fr, 1.0 - fr, vec3(greaterThan(stepDir, ivec3(0)))) * tDelta;
     for (int i = 0; i < WATER_EXIT_STEPS; i++) {
         float t = minOf(tMax);
+        if (!fromWater && t >= reach) break;
         vec3 axis;
         if (tMax.x == t) { cell.x += stepDir.x; tMax.x += tDelta.x; axis = vec3(float(stepDir.x), 0.0, 0.0); }
         else if (tMax.y == t) { cell.y += stepDir.y; tMax.y += tDelta.y; axis = vec3(0.0, float(stepDir.y), 0.0); }
         else { cell.z += stepDir.z; tMax.z += tDelta.z; axis = vec3(0.0, 0.0, float(stepDir.z)); }
         if (!isInVoxelVolume(cell)) return -1.0;
-        if (!isWaterCell(cell)) {
-            outward = axis;
+        if (fromWater && !isWaterCell(cell)) {
+            normal = axis;
             return t;
+        }
+        if (!fromWater) {
+            int id = unpackVoxelBlockId(readVoxelBlock(cell));
+            if (id == BLOCK_WATER || id == BLOCK_WATER_FLOWING) {
+                // 空のセルから水源に入る時は、セル上端でなく実際の水面まで進める
+                float top = float(cell.y) + WATER_SELF_SURFACE;
+                float y = p.y + dir.y * t;
+                if (y <= top) {
+                    normal = -axis;
+                    return t;
+                }
+                if (dir.y < 0.0) {
+                    float surface = (top - p.y) / dir.y;
+                    if (surface < min(minOf(tMax), reach)) {
+                        normal = vec3(0.0, 1.0, 0.0);
+                        return surface;
+                    }
+                }
+            }
+            if (isVoxelOpaque(id) || isShapeBlock(id)) break;
         }
     }
     return -1.0;

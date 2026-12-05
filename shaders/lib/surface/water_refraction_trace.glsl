@@ -48,7 +48,7 @@ const float WATER_BEHIND_MAX_ALPHA = 0.99;
 
 /*
  * colortex4 = 手前の層 over 奥の層 (TEX_WATER_BEHIND) から手前の層を割り出し、奥の層を屈折した位置の値 (behindRefr) に差し替える
- * 手前の層は水より後に描かれた物 (雨・パーティクル・WATER_TEXTURE、水中から見た水面の F の覆い)。屈折させずに残す
+ * 手前の層は水より後に描かれた物 (雨・パーティクル・WATER_TEXTURE)。屈折させずに残す
  * 奥の層を屈折先の色 (outRefraction) に入れると合成の吸収が水底までの長さで掛かり、浅いガラスまで暗く沈むので、colortex4 の側で入れ替える
  */
 vec4 refractBehindLayer(vec4 translucent, vec4 behindHere, vec4 behindRefr) {
@@ -213,7 +213,7 @@ bool traceWaterScreenD(vec2 uv, vec3 surfPlayer, vec3 surfView, vec3 floorPlayer
 
 #if WATER_REFRACTION >= 1
 void traceWaterFallback(vec2 uv, vec3 surfPlayer, vec3 surfView, vec3 V, vec3 refrDir, vec3 flatRefr,
-                        bool below, bool checkHeight, float d0, float d1, float floorDist,
+                        bool exitsTop, bool checkHeight, float d0, float d1, float floorDist,
                         float exitDist, vec3 exitOutward, float dither,
                         out vec2 refrUv, out vec3 behindDir, inout float pathLen, out bool skyDirect) {
     refrUv = uv;
@@ -233,12 +233,13 @@ void traceWaterFallback(vec2 uv, vec3 surfPlayer, vec3 surfView, vec3 V, vec3 re
 #endif
     vec3 refrView = playerToViewDir(bendDir);
     behindDir = bendDir;
+    float heightSign = checkHeight ? 1.0 : exitsTop ? -1.0 : 0.0;
     bool found = false;
 #if WATER_REFRACTION == 2
     // 水を出る所が分かった側面は下の板の近似で写す (屈折した向きのまま奥まで辿ると、薄い滝の向こうが厚い水のように大きくずれる)
     if (exitDist <= 0.0) {
         vec4 hit = traceScreenRay(surfView, refrView, WATER_REFRACT_MAX_DISTANCE * 4.0, WATER_REFRACT_STEPS, dither);
-        if (hit.w > 0.5 && refractionInWater(hit.xy, d0, surfPlayer.y, checkHeight)) {
+        if (hit.w > 0.5 && waterRefractionCandidate(hit.xy, d0, surfPlayer.y, heightSign)) {
             refrUv = hit.xy;
             found = true;
         }
@@ -268,8 +269,9 @@ void traceWaterFallback(vec2 uv, vec3 surfPlayer, vec3 surfView, vec3 V, vec3 re
 #endif
         // 水の外を指したら元の画素の側へ寄せ直す (水際でも少しは歪み、岸の水面より上は拾わない)
         for (int k = 0; k < WATER_REFRACT_RETRY; k++) {
-            if (refractionInWater(tuv, d0, surfPlayer.y, checkHeight)) {
+            if (waterRefractionCandidate(tuv, d0, surfPlayer.y, heightSign)) {
                 refrUv = tuv;
+                found = true;
                 break;
             }
             tuv = mix(uv, tuv, 0.5);
@@ -279,8 +281,9 @@ void traceWaterFallback(vec2 uv, vec3 surfPlayer, vec3 surfView, vec3 V, vec3 re
          * 端へ寄せた写しと元の画素への寄せ直しは、屈折していない向き (窓の外側に近い、地平線寄りの空) を読むので、
          * 窓の中が全反射の側より暗くなっていた。空へ抜ける向きで写しが屈折した向きを指せない時は、その向きの空を直接引く
          */
-        if (below && d1 >= 1.0 && refrDir.y > 0.0) {
-            skyDirect = any(greaterThan(abs(refrUv - targetUv), vec2(WATER_SKY_DIRECT_UV)));
+        if (exitsTop && refrDir.y > 0.0) {
+            bool shifted = any(greaterThan(abs(refrUv - targetUv), vec2(WATER_SKY_DIRECT_UV)));
+            skyDirect = !found || (shifted && textureLod(depthtex1, refrUv, 0.0).r >= 1.0);
         }
     }
     float dr = textureLod(depthtex1, refrUv, 0.0).r;
@@ -362,7 +365,7 @@ void applyWaterChromaticAberration(vec2 uv, vec2 screenUv, vec3 surfView, vec3 V
 #endif
 
 vec4 resolveWaterBehindLayer(ivec2 texel, vec2 uv, vec4 translucent, vec3 surfPlayer, vec3 surfView, vec3 behindDir,
-                             vec2 behindUv, float behindW, float d1, float pathLen, float floorDist, float dither) {
+                             vec2 behindUv, float behindW, float d1, float pathLen, float floorDist, float dither, float reflected) {
     if (behindDir != vec3(0.0)) {
         float layerReach = d1 >= 1.0 ? WATER_BEHIND_TRACE_DISTANCE : max(pathLen, floorDist) + 1.0;
         float traceDist = min(layerReach, WATER_BEHIND_TRACE_DISTANCE);
@@ -399,6 +402,7 @@ vec4 resolveWaterBehindLayer(ivec2 texel, vec2 uv, vec4 translucent, vec3 surfPl
         if (matB != MAT_WATER) behindW = 0.0;
     }
     vec4 behindRefr = behindW > 0.0 ? textureLod(TEX_WATER_BEHIND, behindUv, 0.0) * behindW : vec4(0.0);
+    behindRefr = behindRefr * (1.0 - reflected) + vec4(0.0, 0.0, 0.0, reflected);
     return refractBehindLayer(translucent, texelFetch(TEX_WATER_BEHIND, texel, 0), behindRefr);
 }
 
