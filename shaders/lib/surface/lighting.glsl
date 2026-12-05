@@ -169,7 +169,8 @@ vec3 secondaryHitBinLights(vec3 fromVoxel, vec3 normal, bool nearField, out int 
     uint n = lightBinCount(bin);
     vec3 E = vec3(0.0);
     float strongestW = 0.0;
-#if GI_HIT_LIGHTS > 0
+    // 反射のパスは nearField のみなので、GI 用の光源選びはコンパイル時に外す
+#if GI_HIT_LIGHTS > 0 && !defined TRACE_EMISSIVE_REFLECTION
     /*
      * 画面の外の GI の当たり (画面に映る当たりと反射は deferred2 の結果を使う) は、光源が多いビンでは
      * GI_HIT_LIGHTS 個だけを等間隔 (起点は乱数) に拾い、拾った数の比で戻す。ビンは重要度の順なので明るい順に層別される。
@@ -203,12 +204,14 @@ vec3 secondaryHitBinLights(vec3 fromVoxel, vec3 normal, bool nearField, out int 
         vec3 e = evalLightIrradiance(L, fromVoxel, normal, normal, nearField);
 #endif
         if (maxOf(e) <= 0.0) continue;
+#ifndef TRACE_EMISSIVE_REFLECTION
         if (!nearField && isLavaLight(L)) e *= LAVA_GI_DIRECT_GAIN;
+#endif
         E += e;
         float w = luminance(e);
         if (w > strongestW) { strongestW = w; strongest = ci; }
     }
-#if GI_HIT_LIGHTS > 0
+#if GI_HIT_LIGHTS > 0 && !defined TRACE_EMISSIVE_REFLECTION
     E *= stride;
 #endif
     return E;
@@ -912,6 +915,11 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
 #if defined TRACE_EMISSIVE_REFLECTION_ONLY && RAY_BLOCK_REFLECTIONS >= 2 && RAY_BLOCK_REFLECTIONS != 4
     return vec4(0.0);
 #else
+#ifdef TRACE_EMISSIVE_REFLECTION
+    // 反射専用パスは画面色を使う。GI の当たりの着色まで展開すると NVIDIA の最適化の余裕が減る
+    if (onScreen) return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb), 1.0);
+    {
+#else
     if (onScreen) {
         if (useSceneColor) return vec4(hdrFromStore(texelFetch(colortex0, t, 0).rgb), 1.0);
         albedo = srgbToLinear(texelFetch(colortex1, t, 0).rgb);
@@ -931,6 +939,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     }
     // useSceneColor = false は GI (多重反射込み)、true は反射
     if (useSceneColor) {
+#endif
 #if defined REFLECTION_VOXEL_FACE_READ && RAY_REFLECTION_VOXEL_TEXTURE > 0
         /*
          * 近くの単位面は、影パスが記録したアトラスの UV で当たりの点の模様を読み、その面のスカイライトで照らす
@@ -967,6 +976,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         return vec4(shadeSecondaryHitReflectedFrom(unitE, hitPlayer, hitNormal, albedo, screenTexel)
             + albedo * (emission * EMISSION_LUMINANCE * EMISSION_STRENGTH), 1.0);
     }
+#ifndef TRACE_EMISSIVE_REFLECTION
 #ifdef OFFSCREEN_GI_UPDATE
     // 画面の点は影付きの直接光を再利用し、画面外の点にも設置光源からの照り返しを残す
     vec3 E = vec3(0.0);
@@ -999,6 +1009,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
 #endif
     vec3 emitted = albedo * secondaryHitEmission(emission, hitBlock, hitMaterial);
     return vec4(shadeSecondaryHitGi(hitPlayer, hitNormal, albedo, skyLm, prev, E, emitted, transmittance), 1.0);
+#endif
 #endif
 }
 

@@ -289,57 +289,50 @@ float lightMaskEnergy(LightFaceMask f) {
     return f.ratio * (f.rect.z - f.rect.x) * (f.rect.w - f.rect.y);
 }
 
-#if LIGHT_LANTERN_DIFFUSION_STRENGTH == 0
 // ガラスを照らす炎の見かけの半幅 (テクセル)。隅の枠より小さく、枠の真後ろには本影が残る
 const float LANTERN_FLAME_HALF_WIDTH = 0.6;
-
-float lanternWindowGate(vec3 d) {
-    // 3 種とも同じ枠を持つので、通常のランタンの側面マスクの窓を使う
-    const vec2 body = LANTERN_BODY_MAX.xy - LANTERN_BODY_MIN.xy;
-    const vec2 windowHalf = LANTERN_WINDOW_UV_SIZE * (0.5 * body);
-    vec3 a = abs(d);
-    float face = max(max(a.x, a.z), EPS);
-    // まず当たる側面に投影し、炎が窓からはみ出す分を引く。天井・床の向きと四隅の対角は窓を外れる
-    vec2 offset = vec2(min(a.x, a.z), a.y) * (0.5 * body.x / face);
-    vec2 vis = clamp(0.5 + (windowHalf - offset) * (0.5 / LANTERN_FLAME_HALF_WIDTH), 0.0, 1.0);
-    return vis.x * vis.y;
-}
-#else
-#if LIGHT_LANTERN_DIFFUSION_STRENGTH == 1
-const float LANTERN_FRAME_TRANSITION = 0.20;
-const vec2 LANTERN_FRAME_FADE = vec2(0.7, 3.8);
-const float LANTERN_GRAZING_GLOW = 0.02;
-#else
 const float LANTERN_FRAME_TRANSITION = 0.24; // 正規化した方向での枠の半影の幅
 const vec2 LANTERN_FRAME_FADE = vec2(0.4, 2.4); // 炎から受光点までの距離 (ブロック)
 const float LANTERN_GRAZING_GLOW = 0.06;
-#endif
 
 float lanternWindowGate(vec3 d, float dist) {
-#ifdef WATER_REFRACTION_RESOLVE
-    // 画面外の屈折先は照明の近似なので、窓の細部を展開せず散乱した光だけを使う
-    float y = d.y / max(dist, EPS);
-    return 1.0 - (1.0 - LANTERN_GRAZING_GLOW) * y * y;
-#else
-    // 3 種とも同じ枠の中に窓がある。銅自体も明るいので、窓の寸法は通常のランタンの側面マスクから取る
-    vec3 a = abs(d) / max(dist, EPS);
+    const float diffusion = LIGHT_LANTERN_DIFFUSION_STRENGTH;
+    // 上下の硬い境目を先に和らげ、枠の影の拡散距離はスライダーの全域で変える
+    const float directionalBlend = min(2.0 * diffusion, 1.0);
+    const vec2 body = LANTERN_BODY_MAX.xy - LANTERN_BODY_MIN.xy;
+    const float sharpSlope = body.x * (0.25 / LANTERN_FLAME_HALF_WIDTH);
+    const float sharpHeight = 0.5 + LANTERN_WINDOW_UV_SIZE.y * body.y * (0.25 / LANTERN_FLAME_HALF_WIDTH);
+    const float frameSlope = mix(sharpSlope, 1.0 / LANTERN_FRAME_TRANSITION, directionalBlend);
+    const float height = mix(sharpHeight, 1.0, directionalBlend);
+    const float verticalSlope = (1.0 - directionalBlend) * sharpSlope;
+    const float verticalCurve = directionalBlend * (1.0 - LANTERN_GRAZING_GLOW * diffusion);
+    vec3 a = abs(d);
+    float face = max(a.x, a.z);
+    // 側面への投影から、距離で正規化した広い分布へ移る。上下と四隅で逆数を共用する
+    a /= max(mix(face, dist, directionalBlend), EPS);
+    // ガラスで散乱するほど上下に少し光が届く。蓋と台座の向きには弱い
+    float vertical = height - a.y * (verticalSlope + verticalCurve * a.y);
+    if (directionalBlend < 1.0) vertical = saturate(vertical);
+
+    // 3 種とも同じ枠を持つので、通常のランタンの側面マスクの窓を使う
     float edge = min(a.x, a.z) - max(a.x, a.z) * LANTERN_WINDOW_UV_SIZE.x;
-    float frame = saturate(0.5 + edge / LANTERN_FRAME_TRANSITION);
+    float frame = saturate(0.5 + edge * frameSlope);
+#ifdef WATER_REFRACTION_RESOLVE
+    // 画面外の屈折先の近似では、拡散が強いほど枠の細部を省く
+    float detail = 1.0 - diffusion;
+#else
     // 炎と窓全体から来る光が重なるほど半影が広がり、遠くで枠の模様が残らない
-    float detail = saturate((LANTERN_FRAME_FADE.y - dist) / (LANTERN_FRAME_FADE.y - LANTERN_FRAME_FADE.x));
-    // ガラスで散乱した光は蓋・台座の方向にも少し届く。方位によらない広い分布で窓の角を写さない
-    return (1.0 - frame * detail * detail * detail) * (1.0 - (1.0 - LANTERN_GRAZING_GLOW) * a.y * a.y);
+    const float decay = diffusion / (LANTERN_FRAME_FADE.y - LANTERN_FRAME_FADE.x);
+    const float detailAtOrigin = 1.0 + LANTERN_FRAME_FADE.x * decay;
+    float detail = saturate(fma(-dist, decay, detailAtOrigin));
+    detail = detail * detail * detail;
 #endif
+    return (1.0 - frame * detail) * vertical;
 }
-#endif
 
 float lightEmissionGate(LightInstance L, vec3 d, float dist) {
     if (L.colorSize.a >= 0.0) return 1.0;
-#if LIGHT_LANTERN_DIFFUSION_STRENGTH == 0
-    if (L.colorSize.a == -LANTERN_SOURCE_RADIUS) return lanternWindowGate(d);
-#else
     if (L.colorSize.a == -LANTERN_SOURCE_RADIUS) return lanternWindowGate(d, dist);
-#endif
     vec3 f = fract(L.posRadius.xyz) - 0.5;
     vec3 front = abs(f.x) > abs(f.z) ? vec3(sign(f.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(f.z));
     return clamp(dot(front, d) / max(dist, 1e-4), 0.0, 1.0);
