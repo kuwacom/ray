@@ -7,6 +7,7 @@
 #ifndef POST_VELOCITY_GLSL
 #define POST_VELOCITY_GLSL
 
+//@include "/lib/buffers/slots.glsl"
 //@include "/lib/settings.glsl"
 //@include "/lib/common/jitter.glsl"
 //@include "/lib/common/samplers.glsl"
@@ -35,7 +36,7 @@ vec4 encodeHandVelocity() { return vec4(0.0, 0.0, 0.0, 1.0); }
  * その点で速度を求めて uv に足す (ジッターを速度に混ぜると静止時に履歴が揺れてぼける)
  */
 vec2 getPreviousUv(vec2 uv, float depth) {
-    vec4 v = texture(colortex15, uv);
+    vec4 v = texture(TEX_VELOCITY, uv);
     if (v.a > 0.5) return uv + v.rg;
     // 半透明の手 (gbuffers_hand_water) は速度を書かないので、ここで止める
     if (isHandDepth(depth)) return uv;

@@ -672,7 +672,7 @@ void main() {
 #endif
         if (armor) {
             // 金属・宝石の装備: 前方で照らした色に、不透明の金属と同じ 反射 x 重み を足す (重みは colortex15 の rgb、gbuffers_translucent.fsh)
-            vec3 armorEnv = surfaceEnv * (texelFetch(colortex15, texel, 0).rgb / ARMOR_ENV_WEIGHT_SCALE);
+            vec3 armorEnv = surfaceEnv * (texelFetch(TEX_VELOCITY, texel, 0).rgb / ARMOR_ENV_WEIGHT_SCALE);
             result += armorEnv;
             sparkle += luminance(sparkleExcess(armorEnv, getExposure()));
         }
@@ -1020,7 +1020,12 @@ void main() {
             // 波頭は絶対の高さで測る (高さの RMS だけで割ると、ほぼ平らな湖も海と同じだけ光る)
             float crest = smoothstep(0.0, max(2.0 * sea.heightRms, WATER_CREST_HEIGHT), waves.x);
             // 粗さへ回した細かい波の分は、太陽 (月) を映す点の集まりとして描く (WATER_GLITTER)
-#ifdef WATER_GLITTER
+#ifdef RAY_WATER_GLINT_SPLIT
+            if (top && lod.heights > 0.0 && maxOf(sunSpecVis) > 0.0) {
+                sunAlpha = texelFetch(TEX_WATER_GLINT_ALPHA, texel, 0).a;
+                glitter = texelFetch(TEX_WATER_GLINT_GAIN, texel, 0).b;
+            }
+#elif defined WATER_GLITTER
             // 日陰・雲の影では光源が映らないので探さない
             if (top && lod.heights > 0.0 && maxOf(sunSpecVis) > 0.0) {
                 // 太陽 (月) の照り返しの粗さだけに、場所ごとのさざ波の強さのむらを掛ける (灯りの照り返しと反射の向きは一様のまま)

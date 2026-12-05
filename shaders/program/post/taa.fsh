@@ -43,6 +43,8 @@
     #include "/lib/common/glass_depth.glsl"
 #endif
 #include "/lib/common/temporal.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/buffers/slots.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/post/velocity.glsl"
@@ -57,8 +59,6 @@
 #include "/lib/post/camera_exposure.glsl"
 #include "/lib/post/camera.glsl"
 #include "/lib/post/grading.glsl"
-#include "/lib/buffers/images.glsl"
-#include "/lib/buffers/slots.glsl"
 #include "/lib/common/pre_exposure.glsl"
 #include "/lib/post/bloom.glsl"
 #include "/lib/common/noise.glsl"
@@ -192,7 +192,7 @@ float expectedPreviousDistance(vec2 uv, float depth, out float tolerance) {
     if (isHandDepth(depth)) return -1.0;
     if (depth >= 1.0) return TAA_SKY_DISTANCE;
     // 動くエンティティは前フレームの位置が分からないので、今の距離を緩い許容で比べる
-    if (texture(colortex15, uv).a > 0.5) {
+    if (texture(TEX_VELOCITY, uv).a > 0.5) {
         tolerance = TAA_DEPTH_TOLERANCE * TAA_MOVING_TOLERANCE_SCALE;
         return length(screenToPlayer(vec3(uv, depth)));
     }

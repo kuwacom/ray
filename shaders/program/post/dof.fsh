@@ -43,6 +43,8 @@
 #if TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/common/glass_depth.glsl"
 #endif
+#include "/lib/buffers/images.glsl"
+#include "/lib/buffers/slots.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/post/velocity.glsl"
@@ -56,8 +58,6 @@
 #include "/lib/post/camera_exposure.glsl"
 #include "/lib/post/camera.glsl"
 #include "/lib/post/grading.glsl"
-#include "/lib/buffers/images.glsl"
-#include "/lib/buffers/slots.glsl"
 #include "/lib/common/pre_exposure.glsl"
 #include "/lib/post/bloom.glsl"
 #include "/lib/common/noise.glsl"
