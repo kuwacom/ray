@@ -292,6 +292,10 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
         direction = refract(incident, face, frontIor / ior);
     }
     float f = fresnelDielectric(dot(-incident, normal), ior / frontIor);
+#ifdef RAY_GLASS_COAT_ACTIVE
+    float fd = f;
+    f = glassCoatFresnel(fd, glassCoatStrength(medium));
+#endif
     vec3 origin = playerToVoxel(player);
     float coordinate = dot(origin, face);
     float snapped = isGlassPaneBlock(medium) ? round(coordinate * 16.0) / 16.0 : round(coordinate);
@@ -463,7 +467,11 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
                     }
                     if (interfaces == 1 && bounces == 0 && nextIor == frontIor && outward == -face) {
                         vec3 reflected;
+#ifdef RAY_GLASS_COAT_ACTIVE
+                        glassSlabFresnel2(f, fd, exp2(logTint), reflected, hit.transmission);
+#else
                         glassSlabFresnel(f, exp2(logTint), reflected, hit.transmission);
+#endif
                         hit.reflection = luminance(reflected);
                         logTint = vec3(0.0);
                     } else {

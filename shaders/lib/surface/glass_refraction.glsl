@@ -103,7 +103,11 @@ float glassSideDistance(ivec3 cell, ivec3 stepDir, float first, float stride, fl
 #endif
 }
 
+#ifdef RAY_GLASS_COAT_ACTIVE
+GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 face, int id, float behindDistance, float coat) {
+#else
 GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 face, int id, float behindDistance) {
+#endif
     vec3 pos = playerToVoxel(player);
     bool pane = isGlassPaneBlock(id);
     // 深度の復元誤差で面の所属セルをまたがないよう、立方体は整数の面に戻す
@@ -120,6 +124,10 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
     float ior = glassOpticalIor(id);
     float eta = ior / (fromWater ? WATER_IOR : 1.0);
     float f = fresnelDielectric(dot(-incident, normal), eta);
+#ifdef RAY_GLASS_COAT_ACTIVE
+    float fd = f;
+    f = glassCoatFresnel(fd, coat);
+#endif
     GlassRefraction ray = GlassRefraction(vec3(0.0), incident, vec3(f), vec3(0.0), vec3(0.0), f, eta, 0.0, 0.0, vec3(0.0));
     vec3 inside = refract(incident, normal, 1.0 / eta);
     if (dot(inside, inside) < 0.5) {
@@ -234,7 +242,11 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
     } else {
         ray.direction = outside;
         if (parallel && fromWater == toWater) {
+#ifdef RAY_GLASS_COAT_ACTIVE
+            glassSlabFresnel2(f, fd, tint, ray.reflection, ray.transmission);
+#else
             glassSlabFresnel(f, tint, ray.reflection, ray.transmission);
+#endif
         } else {
             float fOut = fresnelDielectric(dot(inside, outFace), outEta);
             ray.transmission = (1.0 - f) * (1.0 - fOut) * tint;

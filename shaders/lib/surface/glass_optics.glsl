@@ -69,11 +69,36 @@ void glassSlabFresnel(float f, vec3 ti, out vec3 reflection, out vec3 transmissi
     reflection = f + transmission * ft;
 }
 
+#ifdef RAY_GLASS_COAT_ACTIVE
+float glassCoatStrength(int id) {
+    const float coat = (float(GLASS_REFLECTANCE_C_CLEAR) - 4.0) / 96.0;
+    return id == BLOCK_GLASS || id == BLOCK_GLASS_PANE ? coat : 0.0;
+}
+
+float glassCoatFresnel(float fd, float coat) {
+    // 水中などでは素のフレネルが空気中の F0 を下回るため、反射防止コートの下限を守る
+    return max(0.0, coat + (1.0 - coat) * fd);
+}
+
+// 反射コートは入射面だけに掛け、内部の往復には両面それぞれの反射率を使う
+void glassSlabFresnel2(float fIn, float fOut, vec3 ti, out vec3 reflection, out vec3 transmission) {
+    vec3 ftOut = fOut * ti;
+    vec3 passThrough = (1.0 - fIn) * ti / max(1.0 - fIn * ti * ftOut, EPS);
+    transmission = (1.0 - fOut) * passThrough;
+    reflection = fIn + (1.0 - fIn) * passThrough * ftOut;
+}
+#endif
+
 vec3 glassDirectTransmission(int id, vec3 cellTint, float cosine, float thickness) {
     float ior = glassOpticalIor(id);
     vec3 absorption = glassAbsorption(cellTint, cosine, ior, thickness);
     vec3 reflection, transmission;
+#ifdef RAY_GLASS_COAT_ACTIVE
+    float fd = fresnelDielectric(cosine, ior);
+    glassSlabFresnel2(glassCoatFresnel(fd, glassCoatStrength(id)), fd, absorption, reflection, transmission);
+#else
     glassSlabFresnel(fresnelDielectric(cosine, ior), absorption, reflection, transmission);
+#endif
     return transmission;
 }
 #endif

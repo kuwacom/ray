@@ -373,6 +373,9 @@ void main() {
     int tintIndex;
     vec3 N, faceRef;
     bool backFace;
+#ifdef RAY_GLASS_COAT_ACTIVE
+    float coat = 0.0;
+#endif
 #if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     bool glass = false;
     int surfaceId;
@@ -386,6 +389,9 @@ void main() {
         surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : glass ? BLOCK_GLASS : BLOCK_AIR;
         glass = glass || isOpticalGlassBlock(surfaceId);
         if (glass) faceRef = glassFaceAxis(nT);
+#ifdef RAY_GLASS_COAT_ACTIVE
+        if (glass) coat = glassCoatStrength(surfaceId);
+#endif
 #endif
         backFace = dot(faceRef, V) < 0.0;
         N = backFace ? -nT : nT;
@@ -452,6 +458,9 @@ void main() {
             farWaterReflection = path.waterReflection;
             glassEta = glassOpticalIor(surfaceId) / (isEyeInWater == 1 ? WATER_IOR : 1.0);
             glassFresnel = fresnelDielectric(dot(N, V), glassEta);
+#ifdef RAY_GLASS_COAT_ACTIVE
+            glassFresnel = glassCoatFresnel(glassFresnel, coat);
+#endif
             glassReflection = vec3(path.reflection);
             glassTransmission = path.internal ? vec3(0.0) : path.transmission;
             glassScreenReflection = path.internal ? path.transmission * (1.0 - translucent.a) : vec3(0.0);
@@ -482,7 +491,11 @@ void main() {
 #endif
         vec3 face = backFace ? -faceRef : faceRef;
         float behindDist = d1 < 1.0 ? length(screenToPlayer(vec3(texcoord, d1))) - dist : WATER_SKY_PATH;
+#ifdef RAY_GLASS_COAT_ACTIVE
+        GlassRefraction glassRay = glassRefraction(surfPlayer, -V, N, face, surfaceId, behindDist, coat);
+#else
         GlassRefraction glassRay = glassRefraction(surfPlayer, -V, N, face, surfaceId, behindDist);
+#endif
         float projectedInternal = 0.0;
         bool tir = maxOf(glassRay.internalReflection) > 0.0;
 #ifdef GLASS_PATH_DEBUG
@@ -711,6 +724,9 @@ void main() {
     }
     float eta = below ? 1.0 / WATER_IOR : WATER_IOR;
     float F;
+#ifdef RAY_GLASS_COAT_ACTIVE
+    float glassDielectricF;
+#endif
     vec3 waterRefrDir;
     if (water) {
         waterRefrDir = refract(-V, N, 1.0 / eta);
@@ -737,7 +753,14 @@ void main() {
             F = glassFresnel;
         } else
 #endif
+#ifdef RAY_GLASS_COAT_ACTIVE
+        {
+            glassDielectricF = fresnelDielectric(NoV, eta);
+            F = glassCoatFresnel(glassDielectricF, coat);
+        }
+#else
         F = fresnelDielectric(NoV, eta);
+#endif
 #if WATER_REFRACTION >= 1 && TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if ((matT == MAT_ICE || matT == MAT_SLIME_HONEY
     #if TRANSLUCENT_BLOCK_MATERIAL == 2 || (TRANSLUCENT_BLOCK_MATERIAL > 0 && (TRANSLUCENT_BLOCK_CAUSTIC_MODE >= 2 || REFLECTOR_GLASS_CAUSTIC_MODE >= 2))
@@ -1008,6 +1031,9 @@ void main() {
             transmit *= glassTransmission;
             reflectionWeight = glassReflection;
             specF0 = glassOpticalF0(eta);
+    #ifdef RAY_GLASS_COAT_ACTIVE
+            specF0 = glassCoatFresnel(specF0, coat);
+    #endif
     #if TRANSLUCENT_BLOCK_MATERIAL > 0
             legacyTint = false;
     #endif
@@ -1023,13 +1049,24 @@ void main() {
             if (backId != BLOCK_AIR) ti *= glassCellTransmittance(backId);
             // 吸収の距離は入射角ではなくガラス内の屈折角で伸びる
             vec3 slabTransmission;
+#ifdef RAY_GLASS_COAT_ACTIVE
+            glassSlabFresnel2(F, glassDielectricF, glassAbsorption(ti, NoV, eta, glassThickness(surfaceId, faceRef.y)), reflectionWeight, slabTransmission);
+#else
             glassSlabFresnel(F, glassAbsorption(ti, NoV, eta, glassThickness(surfaceId, faceRef.y)), reflectionWeight, slabTransmission);
+#endif
 #else
             vec3 slabTransmission;
+#ifdef RAY_GLASS_COAT_ACTIVE
+            glassSlabFresnel2(F, glassDielectricF, ti, reflectionWeight, slabTransmission);
+#else
             glassSlabFresnel(F, ti, reflectionWeight, slabTransmission);
+#endif
 #endif
             transmit *= slabTransmission;
             specF0 = glassOpticalF0(eta);
+#ifdef RAY_GLASS_COAT_ACTIVE
+            specF0 = glassCoatFresnel(specF0, coat);
+#endif
             legacyTint = false;
         } else
 #endif
