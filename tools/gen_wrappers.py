@@ -55,6 +55,8 @@ BODIES: dict[str, str] = {
     "deferred_c.csh": "surface/reflector_caustic.csh",
     "deferred1.csh": "light/block_light_trace.csh",
     "deferred2.fsh": "light/block_light_denoise.fsh",
+    "deferred7.csh": "surface/puddle_reflect_candidates.csh",
+    "deferred7_a.csh": "surface/puddle_reflect.csh",
     "deferred8.csh": "surface/glass_caustic.csh",
     "deferred9.csh": "surface/water_reflect_candidates.csh",
     "deferred9_a.csh": "surface/water_reflect.csh",
@@ -180,6 +182,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "deferred1": ["csh"],
     "deferred2": fullscreen("fsh"),
     # Iris は無効な接尾辞で読み込みを打ち切るので、ガラスの透過と水面は反射体と独立した番号に置く
+    "deferred7": ["csh", "csh_a"],
     "deferred8": ["csh"],
     "deferred9": {"csh": None, "csh_a": None, "csh_b": ("surface/water_reflect.csh", ("WATER_TRANSMIT_PASS",))},
     # deferred10_a は反射光を GI の生値に足す (GI と 1 本にするとリンクが超線形に伸びる)
@@ -303,14 +306,15 @@ DISABLED: list[Disable] = [
     Disable(("deferred_c",), "#if !defined REFLECTOR_LIGHT || (GI_MODE == 0 && AO_MODE == 0)"
             " || (REFLECTOR_GLASS_CAUSTIC_MODE == 0 && (REFLECTOR_PATTERN_MODE != 1 || (!defined REFLECTOR_GEM_PATTERN && !defined REFLECTOR_METAL_PATTERN)))"
             " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0", ("world-1",)),
+    Disable(("deferred7", "deferred7_a"), f"#if {WATER_CAUSTIC_OFF} || {PUDDLE_OFF}"
+            f" || (!defined REFLECTOR_SUN && ({WATER_POINT_OFF}))", ("world0",)),
+    Disable(("deferred7", "deferred7_a"), worlds=("world-1", "world1")),
     Disable(("deferred8",), "#if (TRANSLUCENT_BLOCK_REFRACTION_MODE == 0 && TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0) || (!defined TRANSLUCENT_BLOCK_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)", CELESTIAL_WORLDS),
     Disable(("deferred8",), "#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0 || REFLECTOR_CAUSTIC_LIGHTS == 0 || (!defined TRANSLUCENT_BLOCK_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)",
             ("world-1",), "Only local lights contribute in the Nether"),
     # 透過は候補と _a (空でも可) を残し、Iris の連番を切らない
     Disable(("deferred9", "deferred9_a"), f"#if {WATER_CAUSTIC_OFF} || (({WATER_TRANSMIT_OFF} || {WATER_POINT_OFF})"
-            f" && ((({PUDDLE_OFF}) && !defined WATER_REFLECT_LIGHT) || (!defined REFLECTOR_SUN && ({WATER_POINT_OFF}))))", ("world0",)),
-    Disable(("deferred9", "deferred9_a"), f"#if {WATER_CAUSTIC_OFF} || (({WATER_TRANSMIT_OFF} || {WATER_POINT_OFF})"
-            f" && (!defined WATER_REFLECT_LIGHT || (!defined REFLECTOR_SUN && ({WATER_POINT_OFF}))))", ("world1",)),
+            f" && (!defined WATER_REFLECT_LIGHT || (!defined REFLECTOR_SUN && ({WATER_POINT_OFF}))))", CELESTIAL_WORLDS),
     Disable(("deferred9", "deferred9_a"), f"#if {WATER_CAUSTIC_OFF} || {WATER_POINT_OFF}"
             f" || (!defined WATER_REFLECT_LIGHT && ({WATER_TRANSMIT_OFF}))", ("world-1",), "For water placed by commands or mods"),
     Disable(("deferred9_b",), f"#if {WATER_CAUSTIC_OFF} || {WATER_POINT_OFF} || {WATER_TRANSMIT_OFF}"),

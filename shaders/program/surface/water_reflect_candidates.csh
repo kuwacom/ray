@@ -6,7 +6,6 @@
 //@include "/lib/light/trace.glsl"
 //@include "/lib/surface/reflector_light.glsl"
 //@include "/lib/surface/water_reflect_source.glsl"
-//@include "/lib/surface/puddle_reflect_source.glsl"
 //@include "/lib/surface/water_self.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/common/frame_offset.glsl"
@@ -93,49 +92,24 @@
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/reflector_caustic.glsl"
 #include "/lib/surface/water_reflect_source.glsl"
-#include "/lib/surface/puddle.glsl"
-#include "/lib/surface/puddle_reflect_source.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
-#ifdef PUDDLE_REFLECT
-// 水面の 1152 語と水たまりの 432 語。Iris の dispatch は式で書けない
-const ivec3 workGroups = ivec3(1584, 1, 1);
-#else
 const ivec3 workGroups = ivec3(1152, 1, 1);
-#endif
 
 #ifdef WATER_REFLECT
 const int WATER_REFLECT_NO_RECEIVER = 0;
 const int WATER_REFLECT_PARTIAL_RECEIVER = 1;
 const int WATER_REFLECT_PRIMARY_RECEIVER = 2;
 // 平らな鏡の近くを広げて調べ、光を受ける地形の無い沖の水面でセル予算を埋めない
-#ifdef PUDDLE_REFLECT
-int waterReflectReceiver(ivec3 cell, float height, bool directional, bool transmission, vec3 lightDir, vec4 pointRange, bool puddle) {
-#else
 int waterReflectReceiver(ivec3 cell, float height, bool directional, bool transmission, vec3 lightDir, vec4 pointRange) {
-#endif
     const float PROBE_SPREAD = 0.3;
     int receiver = WATER_REFLECT_NO_RECEIVER;
-#ifdef PUDDLE_REFLECT
-    const float PUDDLE_PROBE_SPREAD = 0.04;
-    float reach = float(WATER_REFLECT_DISTANCE);
-    float threshold = 0.0;
-    if (puddle) {
-        reach = PUDDLE_REFLECT_DISTANCE;
-        float growth = smoothstep(PUDDLE_GROWTH.x, PUDDLE_GROWTH.y, rainWetness);
-        threshold = puddleThreshold(PUDDLE_AMOUNT * growth) - 0.5 * PUDDLE_EDGE;
-    }
-#endif
     for (int i = 0; i < 5; i++) {
         vec2 corner = i == 0 ? vec2(0.0) : vec2((i & 1) == 0 ? -1.0 : 1.0, i < 3 ? -1.0 : 1.0);
         vec3 q = vec3(float(cell.x) + 0.5 + 0.45 * corner.x, height, float(cell.z) + 0.5 + 0.45 * corner.y);
         vec3 L = lightDir;
-    #ifdef PUDDLE_REFLECT
-        float maxPath = reach;
-    #else
         float maxPath = float(WATER_REFLECT_DISTANCE);
-    #endif
         if (!directional) {
             vec3 delta = pointRange.xyz - q;
             float d = length(delta);
@@ -150,17 +124,10 @@ int waterReflectReceiver(ivec3 cell, float height, bool directional, bool transm
             if (ray.y <= REFLECTOR_MIN_COS) continue;
         }
 #endif
-    #ifdef PUDDLE_REFLECT
-        ray.xz += corner * (puddle ? PUDDLE_PROBE_SPREAD : PROBE_SPREAD);
-    #else
         ray.xz += corner * PROBE_SPREAD;
-    #endif
         vec3 hit, normal;
         int id;
         if (!traceVoxelRay(q, ray, maxPath, hit, normal, id)) continue;
-#ifdef PUDDLE_REFLECT
-        if (puddle && puddleNoise(voxelToPlayer(q).xz + cameraPosition.xz) <= threshold) continue;
-#endif
         if (reflectorCausticFullBlock(id)) return WATER_REFLECT_PRIMARY_RECEIVER;
 #if defined WATER_REFLECT_SUN || defined WATER_REFLECT_LAMPS
         if (!transmission && waterCausticPartial(id)) receiver = WATER_REFLECT_PARTIAL_RECEIVER;
@@ -211,42 +178,20 @@ int waterTransmitSlots(ivec3 cell, float height, out LightInstance lamps[WATER_R
 }
 #endif
 
-#ifdef PUDDLE_REFLECT
-void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive, bool puddle) {
-#else
 void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
-#endif
     int ring = int(reflectorCausticSourceDistance(cell));
-#ifdef PUDDLE_REFLECT
-    float surfaceOffset = WATER_SELF_SURFACE;
-    if (puddle) {
-        if (ring >= PUDDLE_REFLECT_RANGE || fetchVoxelHasWaterSurface(cell) || fetchVoxelHasWaterSurface(cell + ivec3(0, 1, 0))) return;
-        surfaceOffset = 1.0 + REFLECTOR_FACE_OFFSET;
-    } else
-#endif
     if (ring >= WATER_REFLECT_RANGE_END || !waterReflectSurface(cell, fetchVoxelBlockId(cell))) return;
-#if defined PUDDLE_REFLECT && !defined WATER_REFLECT_LIGHT
-    sunActive = sunActive && puddle;
-#endif
 
     uint sources = 0u;
     uint extraSources = 0u;
     uint cellCode = uint(cell.x) | (uint(cell.y) << 9u) | (uint(cell.z) << 18u);
     int modes = 1;
 #ifdef WATER_TRANSMIT_LAMPS
-    #ifdef PUDDLE_REFLECT
-    if (!puddle && ring < WATER_REFLECT_RANGE) modes++;
-    #else
     if (ring < WATER_REFLECT_RANGE) modes++;
-    #endif
 #endif
     for (int mode = 0; mode < modes; mode++) {
         bool transmission = mode != 0;
-    #ifdef PUDDLE_REFLECT
-        float height = float(cell.y) + surfaceOffset;
-    #else
         float height = float(cell.y) + WATER_SELF_SURFACE;
-    #endif
         int count = 0;
 #if defined WATER_REFLECT_LAMPS || defined WATER_TRANSMIT_LAMPS
         LightInstance lamps[WATER_REFLECT_LAMP_SLOTS];
@@ -262,16 +207,7 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
         }
 #endif
 #ifdef WATER_REFLECT_LAMPS
-    #ifdef PUDDLE_REFLECT
-        #ifdef WATER_REFLECT_LIGHT
-        if (!transmission) count = waterReflectLamps(cell, surfaceOffset, lamps, hands);
-        #else
-        if (puddle) count = waterReflectLamps(cell, surfaceOffset, lamps, hands);
-        #endif
-        if (puddle) count = min(count, 1);
-    #else
         if (!transmission) count = waterReflectLamps(cell, lamps, hands);
-    #endif
 #endif
         for (int s = sunActive && !transmission ? -1 : 0; s < count; s++) {
             bool directional = s < 0;
@@ -279,11 +215,7 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
 #if defined WATER_REFLECT_LAMPS || defined WATER_TRANSMIT_LAMPS
             if (!directional) pointRange = lamps[s].posRadius;
 #endif
-        #ifdef PUDDLE_REFLECT
-            int receiver = waterReflectReceiver(cell, height, directional, transmission, sunDir, pointRange, puddle);
-        #else
             int receiver = waterReflectReceiver(cell, height, directional, transmission, sunDir, pointRange);
-        #endif
             if (receiver == WATER_REFLECT_NO_RECEIVER) continue;
 #ifdef WATER_TRANSMIT_LAMPS
             if (transmission) {
@@ -298,12 +230,6 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
             }
 #endif
             uint source = directional ? WATER_REFLECT_SOURCE_SUN : WATER_REFLECT_SOURCE_LAMPS;
-        #ifdef PUDDLE_REFLECT
-            if (puddle) {
-                sources |= source;
-                continue;
-            }
-        #endif
             if (receiver == WATER_REFLECT_PARTIAL_RECEIVER) {
                 extraSources |= source;
                 continue;
@@ -313,17 +239,6 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
         }
     }
     if ((sources | extraSources) == 0u) return;
-#ifdef PUDDLE_REFLECT
-    if (puddle) {
-        atomicAdd(PUDDLE_REFLECT_ENTRY(PUDDLE_REFLECT_COUNT), 1u);
-        uint slot = atomicAdd(PUDDLE_REFLECT_ENTRY(PUDDLE_REFLECT_RING_START + ring), 1u);
-        if (slot < uint(PUDDLE_REFLECT_CELLS)) {
-            int start = PUDDLE_REFLECT_LIST_START + ring * PUDDLE_REFLECT_CELLS;
-            PUDDLE_REFLECT_ENTRY(uint(start) + slot) = cellCode | sources | PUDDLE_REFLECT_SOURCE | WATER_REFLECT_SOURCE_PRIMARY;
-        }
-        return;
-    }
-#endif
     bool primary = sources != 0u;
     int countSlot = WATER_REFLECT_COUNT;
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
@@ -344,14 +259,7 @@ void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
 void main() {
 #ifdef WATER_REFLECT
     uint word = gl_WorkGroupID.x;
-#ifdef PUDDLE_REFLECT
-    bool puddle = word >= uint(WATER_REFLECT_MASK_WORDS);
-    if (puddle && !puddleReflectWet()) return;
-    uint mask = puddle ? PUDDLE_REFLECT_ENTRY(uint(PUDDLE_REFLECT_MASK_START) + word - uint(WATER_REFLECT_MASK_WORDS))
-                       : lightBins.waterReflectList[uint(WATER_REFLECT_MASK_START) + word];
-#else
     uint mask = lightBins.waterReflectList[uint(WATER_REFLECT_MASK_START) + word];
-#endif
     if (mask == 0u) return;
     vec3 sunDir = vec3(0.0);
     bool sunActive = false;
@@ -360,32 +268,14 @@ void main() {
     sunActive = sunDir.y > REFLECTOR_MIN_COS && REFLECTOR_SUN_STRENGTH > 0.0 && maxOf(frameData.shadowLightIrradiance.rgb) > 0.0;
 #endif
     for (; mask != 0u; mask &= mask - 1u) {
-    #ifdef PUDDLE_REFLECT
-        ivec3 cell;
-        int rows = WATER_REFLECT_GROUP_SIDE;
-        if (puddle) {
-            uint lane = gl_LocalInvocationIndex;
-            if (lane >= 32u || (mask & (1u << lane)) == 0u) return;
-            cell = puddleReflectCell(((word - uint(WATER_REFLECT_MASK_WORDS)) << 5u) + lane);
-            rows = 1;
-            mask = 1u;
-        } else {
-    #endif
         int rank = int(word << 5u) + findLSB(mask);
         int width = WATER_REFLECT_GROUP_GRID.x;
         int height = WATER_REFLECT_GROUP_GRID.y;
         ivec3 group = ivec3(rank % width, rank / width % height, rank / (width * height));
         // 水面の水平な列を同じワープに寄せ、空の列でレイを展開しない
-    #ifdef PUDDLE_REFLECT
-            cell = group * WATER_REFLECT_GROUP_SIDE + ivec3(gl_LocalInvocationID.x, 0, gl_LocalInvocationID.y);
-        }
-        for (int y = 0; y < rows; y++, cell.y++) {
-            registerWaterReflectCandidate(cell, sunDir, sunActive, puddle);
-    #else
         ivec3 cell = group * WATER_REFLECT_GROUP_SIDE + ivec3(gl_LocalInvocationID.x, 0, gl_LocalInvocationID.y);
         for (int y = 0; y < WATER_REFLECT_GROUP_SIDE; y++, cell.y++) {
             registerWaterReflectCandidate(cell, sunDir, sunActive);
-    #endif
         }
     }
 #endif

@@ -13,6 +13,7 @@
 #define SSBO_GLOBAL_LIGHTS_WRITE
 #define SSBO_LIGHT_BINS_WRITE
 #define SSBO_LIGHT_BINS_TILES
+#define PUDDLE_REFLECT_CLEAR
 #define SSBO_ENTITY_TRIS_WRITE
 #define SSBO_FIREWORK_LIGHT_WRITE
 #define WATER_VOXEL_FACE_WRITE
@@ -213,15 +214,17 @@ void main() {
 #ifdef REFLECTOR_CAUSTIC
     if (i < uint(REFLECTOR_CAUSTIC_LIST_START)) lightBins.causticList[i] = 0u;
 #endif
-#ifdef WATER_REFLECT
+#ifdef WATER_REFLECT_BUFFER
     if (i < uint(WATER_REFLECT_LIST_START)) lightBins.waterReflectList[i] = 0u;
+#endif
+#ifdef WATER_REFLECT
     // 前フレームの優先ビットが今フレームの追加候補を追い出さないよう、両端で共有する枠を消す
     for (uint k = uint(WATER_REFLECT_LIST_START) + i; k < uint(WATER_REFLECT_MASK_START); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) lightBins.waterReflectList[k] = 0u;
     if (i < uint(WATER_REFLECT_MASK_WORDS)) lightBins.waterReflectList[uint(WATER_REFLECT_MASK_START) + i] = 0u;
+#endif
 #ifdef PUDDLE_REFLECT
     if (i < uint(PUDDLE_REFLECT_LIST_START)) PUDDLE_REFLECT_ENTRY(i) = 0u;
     if (i < uint(PUDDLE_REFLECT_MASK_WORDS)) PUDDLE_REFLECT_ENTRY(uint(PUDDLE_REFLECT_MASK_START) + i) = 0u;
-#endif
 #endif
 #ifdef WATER_TRANSMIT_LAMPS
     if (i < uint(WATER_TRANSMIT_LIST_START)) lightBins.waterTransmitList[i] = 0u;

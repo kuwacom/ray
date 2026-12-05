@@ -515,7 +515,7 @@ void main() {
     // 光源のビンはここでは未完成なので、水面がある 8³ グループだけを後の選別へ渡す
     if (voxelHasWaterSurface(voxelData, voxelId)) {
         float distance = reflectorCausticSourceDistance(cell);
-    #if defined WATER_REFLECT_LIGHT && (defined WATER_REFLECT_SUN || defined WATER_REFLECT_LAMPS)
+    #if defined WATER_REFLECT_SUN || defined WATER_REFLECT_LAMPS
         bool candidate = WATER_REFLECT_LIGHT_STRENGTH > 0.0 && distance < float(WATER_REFLECT_RANGE_END);
     #else
         bool candidate = false;

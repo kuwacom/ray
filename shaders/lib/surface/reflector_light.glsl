@@ -69,6 +69,9 @@ const float REFLECTOR_EDGE_MIN = 0.04;
 const float REFLECTOR_EDGE_MAX = 0.5;
 // 面から光を受ける側へ浮かせる量 (ブロック)。トレースの終点を面の手前のセルに置く
 const float REFLECTOR_FACE_OFFSET = 0.03;
+#ifdef PUDDLE_REFLECT_PASS
+const float PUDDLE_REFLECT_HEIGHT = 1.0 + REFLECTOR_FACE_OFFSET;
+#endif
 // 鉄格子の遮蔽は中央に箱を持つため、実際の薄面からその箱の外まで浮かせて自分を遮らないようにする
 float reflectorFaceTraceOffset(int shape, int axis) {
     return REFLECTOR_FACE_OFFSET + (shape == REFLECTOR_SHAPE_BARS && axis != 1 ? REFLECTOR_BAR_HALF : 0.0);
@@ -750,7 +753,7 @@ LightInstance reflectorCandidate(int bin, int slot) {
 }
 #endif
 
-#if (defined REFLECTOR_CAUSTIC_LAMPS && !defined REFLECTOR_LIGHT_LITE) || (defined GLASS_CAUSTIC_LAMPS && defined GLASS_CAUSTIC_LAMP_WRITER) || (defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS)
+#if (defined REFLECTOR_CAUSTIC_LAMPS && !defined REFLECTOR_LIGHT_LITE) || (defined GLASS_CAUSTIC_LAMPS && defined GLASS_CAUSTIC_LAMP_WRITER) || (defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS) || (defined PUDDLE_REFLECT_LAMPS && defined PUDDLE_REFLECT_PASS)
 // 光子を出す設置光源を選ぶ時に見るビンの先頭の枠の数
 const int REFLECTOR_CAUSTIC_LAMP_CANDIDATES = 8;
 
@@ -760,11 +763,7 @@ const int REFLECTOR_CAUSTIC_LAMP_CANDIDATES = 8;
  * ビンの順はビン全体 (8 ブロック) から見た重要度なので、先頭をそのまま使うと、数が 1 の時に隣の反射体のそばの光源を取りうる。
  * 反射は光子 (deferred_c) と平面 (reflectorCausticLamp) が同じ関数で選ぶので、二重にも抜けにもならない。透過・水面の光子にも使う
  */
-#if defined PUDDLE_REFLECT && defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
-void reflectorCausticLampSlots(ivec3 cell, float height, out int bin, out int slots[REFLECTOR_CAUSTIC_LIGHTS]) {
-#else
 void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_CAUSTIC_LIGHTS]) {
-#endif
     bin = lightBinIndex(cell);
     float weights[REFLECTOR_CAUSTIC_LIGHTS];
     for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
@@ -772,18 +771,16 @@ void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_
         weights[j] = 0.0;
     }
     vec3 center = vec3(cell) + 0.5;
-#if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
+#if defined PUDDLE_REFLECT_LAMPS && defined PUDDLE_REFLECT_PASS
+    center.y = float(cell.y) + PUDDLE_REFLECT_HEIGHT;
+#elif defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
     // 水平方向の受光面より下にある光源に上位枠を使わない
-    #ifdef PUDDLE_REFLECT
-    center.y = float(cell.y) + height;
-    #else
     center.y = float(cell.y) + WATER_SELF_SURFACE;
-    #endif
 #endif
     uint n = min(lightBinCount(bin), uint(REFLECTOR_CAUSTIC_LAMP_CANDIDATES));
     for (uint k = 0u; k < n; k++) {
         LightInstance L = lightBinLight(bin, k);
-#if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
+#if (defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS) || (defined PUDDLE_REFLECT_LAMPS && defined PUDDLE_REFLECT_PASS)
         if (L.posRadius.y <= center.y) continue;
 #endif
         float w = luminance(L.colorSize.rgb) * lightFalloff(distance(L.posRadius.xyz, center), L.posRadius.w);
@@ -800,12 +797,6 @@ void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_
         }
     }
 }
-
-#if defined PUDDLE_REFLECT && defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
-void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_CAUSTIC_LIGHTS]) {
-    reflectorCausticLampSlots(cell, WATER_SELF_SURFACE, bin, slots);
-}
-#endif
 #endif
 
 #if (defined WATER_REFLECT_LAMPS || defined WATER_TRANSMIT_LAMPS) && defined WATER_REFLECT_SELECT_LAMPS
@@ -813,29 +804,17 @@ const int WATER_REFLECT_LAMP_SLOTS = REFLECTOR_CAUSTIC_LIGHTS + REFLECTOR_HANDS;
 #endif
 
 #if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
-#ifdef PUDDLE_REFLECT
-int waterReflectLamps(ivec3 cell, float height, out LightInstance lamps[WATER_REFLECT_LAMP_SLOTS], out uint hands) {
-#else
 int waterReflectLamps(ivec3 cell, out LightInstance lamps[WATER_REFLECT_LAMP_SLOTS], out uint hands) {
-#endif
     hands = 0u;
     if (REFLECTOR_BLOCKLIGHT_STRENGTH <= 0.0) return 0;
     int bin;
     int slots[REFLECTOR_CAUSTIC_LIGHTS];
-#ifdef PUDDLE_REFLECT
-    reflectorCausticLampSlots(cell, height, bin, slots);
-#else
     reflectorCausticLampSlots(cell, bin, slots);
-#endif
     int count = 0;
     for (int j = 0; j < REFLECTOR_CAUSTIC_LIGHTS; j++) {
         if (slots[j] >= 0) lamps[count++] = lightBinLight(bin, uint(slots[j]));
     }
-#ifdef PUDDLE_REFLECT
-    vec3 center = vec3(cell) + vec3(0.5, height, 0.5);
-#else
     vec3 center = vec3(cell) + vec3(0.5, WATER_SELF_SURFACE, 0.5);
-#endif
     for (int j = 0; j < REFLECTOR_HANDS; j++) {
         LightInstance lamp = reflectorHandLight(j == 0);
         if (maxOf(lamp.colorSize.rgb) <= 0.0 || distance(lamp.posRadius.xyz, center) >= lamp.posRadius.w) continue;

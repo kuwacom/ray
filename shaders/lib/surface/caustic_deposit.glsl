@@ -9,7 +9,7 @@
 //@include "/lib/surface/reflector_caustic.glsl"
 //@include "/lib/surface/reflector_light.glsl"
 
-#if defined CAUSTIC_TILE_BUFFER && (!defined CAUSTIC_WATER_WRITER || defined WATER_REFLECT)
+#if defined CAUSTIC_TILE_BUFFER && (!defined CAUSTIC_WATER_WRITER || defined WATER_REFLECT_BUFFER)
 #if defined CAUSTIC_REFLECTOR_WRITER && (REFLECTOR_METAL_PATTERN_BLUR != 100 || REFLECTOR_GEM_PATTERN_BLUR != 100)
 #define CAUSTIC_MATERIAL_BLUR
 #define CAUSTIC_BLUR_PARAM , float materialBlur
@@ -98,7 +98,7 @@ int causticClaim(ivec3 cell, int axis, bool positive CAUSTIC_WATER_PLANE_PARAM) 
     return -1;
 }
 
-#ifdef REFLECTOR_CAUSTIC_PAGES
+#if defined REFLECTOR_CAUSTIC_PAGES && !defined CAUSTIC_PUDDLE_WRITER
 int causticClaimPage(uint key) {
     for (int i = 0; i < REFLECTOR_CAUSTIC_PAGE_PROBES; i++) {
         uint slot = reflectorCausticPageSlot(key, i);
@@ -130,7 +130,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis CAUSTIC_WATER_PLANE_PARAM, vec3 x
 #endif
     float width = maxOf(footprint.width);
     bool coarse = width * 16.0 > CAUSTIC_FINE_MAX;
-#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
+#if REFLECTOR_CAUSTIC_LOD_LEVELS > 0 && !defined CAUSTIC_PUDDLE_WRITER
     int maxSize = REFLECTOR_CAUSTIC_TOP_PAGES * REFLECTOR_CAUSTIC_PAGE_SIDE;
     #ifdef CAUSTIC_WATER_WRITER
     maxSize = min(maxSize, 64);
@@ -140,7 +140,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis CAUSTIC_WATER_PLANE_PARAM, vec3 x
 #endif
     int size = coarse ? 4 : 16;
     int offset = coarse ? REFLECTOR_CAUSTIC_COARSE : REFLECTOR_CAUSTIC_HEAD;
-#ifdef REFLECTOR_CAUSTIC_PAGES
+#if defined REFLECTOR_CAUSTIC_PAGES && !defined CAUSTIC_PUDDLE_WRITER
     for (int pages = REFLECTOR_CAUSTIC_TOP_PAGES; pages > 1; pages /= 4) {
         int level = pages * REFLECTOR_CAUSTIC_PAGE_SIDE;
 #if REFLECTOR_CAUSTIC_LOD_LEVELS > 0
@@ -175,7 +175,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis CAUSTIC_WATER_PLANE_PARAM, vec3 x
     ivec2 t0 = ivec2(floor(vec2(i0) / float(size)));
     ivec2 t1 = ivec2(floor(vec2(i1) / float(size)));
     uvec2 oct = uvec2(octEncode(toLight) * 255.0 + 0.5);
-#ifdef CAUSTIC_WATER_WRITER
+#if defined CAUSTIC_WATER_WRITER && !defined CAUSTIC_PUDDLE_WRITER
     // 水面は二重ループを残す。平坦化するとゲームのプールの描画が遅くなった
     for (int ty = t0.y; ty <= t1.y; ty++) {
         for (int tx = t0.x; tx <= t1.x; tx++) {
@@ -186,7 +186,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis CAUSTIC_WATER_PLANE_PARAM, vec3 x
          tile = tile.x < t1.x ? tile + ivec2(1, 0) : ivec2(t0.x, tile.y + 1)) {
 #endif
         ivec3 tc = cell;
-#ifdef CAUSTIC_WATER_WRITER
+#if defined CAUSTIC_WATER_WRITER && !defined CAUSTIC_PUDDLE_WRITER
         tc[ua] += tx;
         tc[va] += ty;
 #else
@@ -222,7 +222,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis CAUSTIC_WATER_PLANE_PARAM, vec3 x
         CausticRaster localRaster = raster;
         localRaster.center -= vec2(start);
         vec3 amount = add;
-#ifdef REFLECTOR_CAUSTIC_PAGES
+#if defined REFLECTOR_CAUSTIC_PAGES && !defined CAUSTIC_PUDDLE_WRITER
         ivec4 pages = ivec4(-1);
         ivec2 page0 = ivec2(al) / REFLECTOR_CAUSTIC_PAGE_SIDE;
         if (size > REFLECTOR_CAUSTIC_PAGE_SIDE) {
@@ -262,7 +262,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis CAUSTIC_WATER_PLANE_PARAM, vec3 x
                 uvec3 v = next - prev;
                 prev = next;
                 int idx = base + offset + (j * tileSize + i) * 3;
-#ifdef REFLECTOR_CAUSTIC_PAGES
+#if defined REFLECTOR_CAUSTIC_PAGES && !defined CAUSTIC_PUDDLE_WRITER
                 if (tileSize > REFLECTOR_CAUSTIC_PAGE_SIDE) {
                     ivec2 t = ivec2(i, j);
                     ivec2 p = t / REFLECTOR_CAUSTIC_PAGE_SIDE - page0;
@@ -275,7 +275,7 @@ void causticDeposit(vec3 hv, vec3 hn, int axis CAUSTIC_WATER_PLANE_PARAM, vec3 x
                 if (v.b > 0u) atomicAdd(lightBinsTiles.causticTiles[idx + 2], v.b);
             }
         }
-#ifdef CAUSTIC_WATER_WRITER
+#if defined CAUSTIC_WATER_WRITER && !defined CAUSTIC_PUDDLE_WRITER
         }
 #endif
     }
