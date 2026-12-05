@@ -99,7 +99,7 @@ uint entitySubcellBit(vec3 voxelPos) {
  * 呼ぶプログラムは IMG_VOXEL_BLOCK を定義する (lib/buffers/images.glsl)
  * vertexUv / midUv: 頂点の UV と面のスプライトの中心 (mc_midTexCoord)、tint: 頂点色 (草・葉・水のバイオームの色)、up: 上向きの面か
  */
-#ifdef IMG_VOXEL_BLOCK
+#if defined IMG_VOXEL_BLOCK && defined WATER_VOXEL_FACE_VERTEX
 #if RAY_WATER_SHAPE_FACES
 void voxelizeWaterQuad(ivec3 cell, int emission) {
     if (!isInVoxelVolume(cell)) return;
@@ -148,6 +148,10 @@ void voxelizeTerrainVertex(ivec3 cell, int blockId, float emissionLevel, vec2 ve
     if (!isInVoxelVolume(cell)) return;
     int voxelId = blockIdToVoxelId(blockId);
     uint v = packVoxelBlock(voxelId, int(emissionLevel + 0.5));
+#if !RAY_WATER_SHAPE_FACES
+    // 書き手だけが方式を選べば、照明と水面を読むパスは屈折方式を変えても再リンクしなくてよい
+    if (voxelCanMarkWaterlogged(voxelId)) v &= ~VOXEL_WATERLOGGED;
+#endif
 #ifdef GI_BOUNCE_TEXTURE
     vec4 face = sampleTerrainFaceAlbedo(vertexUv, midUv, tint);
     // 色の付いた固体の反射率 (ALBEDO_*_STRENGTH) を G バッファと同じく掛ける (テラコッタは表の平均の最大成分で同じ倍率)

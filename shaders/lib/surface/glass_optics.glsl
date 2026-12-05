@@ -107,7 +107,7 @@ vec3 glassDirectTransmission(int id, vec3 cellTint, float cosine, float thicknes
 }
 #endif
 
-#if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0 || RAY_WATER_SHAPE_FACES
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0 || (RAY_WATER_SHAPE_FACES && defined WATER_REFRACTION_RESOLVE)
 // 1 ブロックを 1 m とみなす。氷の緑とスライムの値は近似、ハチミツは 1 ブロックの透過色から換算
 const float ICE_ABSORPTION_SCALE = 1.0;
 vec3 glassVolumeAbsorption(int id) {

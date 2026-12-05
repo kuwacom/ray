@@ -1,6 +1,7 @@
 // composite2_d: 水底の経路長が決まった後、画面外のエンティティを 2×2 画素に 1 本のレイで補う
 #define IMG_COLORIMG7
 #define IMG_BLOCKLIGHT_RAW
+#define SSBO_ENTITY_TRIS_REFRACT_READ
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/pre_exposure.glsl"

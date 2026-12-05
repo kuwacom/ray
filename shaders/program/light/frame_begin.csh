@@ -15,6 +15,7 @@
 #define SSBO_LIGHT_BINS_TILES
 #define PUDDLE_REFLECT_CLEAR
 #define SSBO_ENTITY_TRIS_WRITE
+#define SSBO_ENTITY_TRIS_REFRACT_CLEAR
 #define SSBO_FIREWORK_LIGHT_WRITE
 #define WATER_VOXEL_FACE_WRITE
 //@include "/lib/common/common.glsl"

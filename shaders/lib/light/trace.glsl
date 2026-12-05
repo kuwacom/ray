@@ -388,7 +388,7 @@ bool giEntityBlocksTo(vec3 hitPlayer) {
  * traceVisibilityNear は細かい窓のボクセルだけで辿る (窓の外の分岐を持たない。展開ごとに分岐の両側が付き、リンクが伸びるため。反射光が使う)
  * 画素ごとに決まる skipWaterTint を flags に混ぜると、エンティティなど無効な分岐まで展開される
  */
-#if RAY_WATER_SHAPE_FACES && !defined WATER_LAMP_REFLECTION_HIT_LITE
+#ifndef WATER_LAMP_REFLECTION_HIT_LITE
 // ボクセル反射の当たりは軽い照明に留め、二次レイの水の判定で NVIDIA の最適化の上限を越えないようにする
 #define TRACE_WATERLOGGED_TINT
 #endif

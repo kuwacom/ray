@@ -105,7 +105,6 @@
 #include "/lib/buffers/formats.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/surface/gi.glsl"
-#include "/lib/buffers/surface_scratch.glsl"
 #include "/lib/buffers/analog_smear.glsl"
 #include "/lib/post/analog_presets.glsl"
 #include "/lib/post/analog_formats.glsl"
