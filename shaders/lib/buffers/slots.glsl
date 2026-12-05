@@ -36,7 +36,7 @@
 #define TEX_GI_AUX        colortex10  // deferred11 (永続) -> deferred10 (GI_EXTRA_RAYS、前フレームの値)
 #define TEX_SURFACE_MIRROR giRawSampler         // composite1 -> composite2 (水か不透明面の鏡面 SSR、P 倍。image は TEX_GI_RAW と共用)
 #define TEX_EARLY_MIRROR   blockLightAuxSampler // composite1 -> composite1 (compute から fragment へ。ガラスの鏡面 SSR と水面のビーコンの像、P 倍)
-#define TEX_WATER_SUNVIS  blockLightRawSampler  // composite1 -> composite2 (rgb = 水・ガラスの太陽の可視率、a = 水の白飛びまたは隣のガラス ID。image は TEX_BLOCKLIGHT_RAW と共用)
+#define TEX_WATER_SUNVIS  blockLightRawSampler  // composite1 -> composite2 (rgb = 水・ガラスの太陽の可視率、a = 水の白飛びまたはガラスのコートの強さ/隣の ID。image は TEX_BLOCKLIGHT_RAW と共用)
 #define TEX_GI_RAW        giRawSampler          // deferred10 -> deferred11
 #define TEX_BLOCKLIGHT_RAW blockLightRawSampler // deferred1 -> deferred2
 #define TEX_BLOCKLIGHT_AUX blockLightAuxSampler // deferred1 -> deferred2

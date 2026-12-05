@@ -20,6 +20,8 @@
 #define WATER_LAMP_COMPOSITE_REUSE
 #define IMG_GLASS_PATH_DEBUG
 #define SSBO_WATER_BEHIND_GLASS
+// 灯りの鏡面のレイには鏡の遮りだけを残し、各呼び出しへ反射コートの透過率を展開しない
+#define TRACE_GLASS_COAT_MIRRORS_ONLY
 //@include "/lib/common/common.glsl"
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     //@include "/lib/buffers/water_behind_glass.glsl"
@@ -406,11 +408,9 @@ void main() {
         glass = glass || isOpticalGlassBlock(surfaceId);
         if (glass) faceRef = glassFaceAxis(nT);
 #ifdef RAY_GLASS_COAT_ACTIVE
+        if (glass && !water) coat = texelFetch(TEX_WATER_SUNVIS, texel, 0).a;
     #ifdef RAY_GLASS_ANY_MIRROR
-        mirrorGlass = !water && glass && isMirrorGlass(surfaceId);
-        if (glass) coat = mirrorGlass ? 1.0 : glassCoatStrength(surfaceId);
-    #else
-        if (glass) coat = glassCoatStrength(surfaceId);
+        mirrorGlass = coat == 1.0;
     #endif
 #endif
 #endif
@@ -1099,12 +1099,14 @@ void main() {
 #endif
 #if TRANSLUCENT_BLOCK_MATERIAL > 0
         if (glass) {
-#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0 && !defined RAY_GLASS_COAT_ACTIVE
             int backId = int(sunAndBack.a);
 #endif
             vec3 ti = glassCellTransmittance(surfaceId);
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
+    #ifndef RAY_GLASS_COAT_ACTIVE
             if (backId != BLOCK_AIR) ti *= glassCellTransmittance(backId);
+    #endif
             // 吸収の距離は入射角ではなくガラス内の屈折角で伸びる
             vec3 slabTransmission;
 #ifdef RAY_GLASS_COAT_ACTIVE

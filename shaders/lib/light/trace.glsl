@@ -208,6 +208,17 @@ bool shapeIntersect(int voxelId, vec3 ro, vec3 rdInv, float tEnter, float tLeave
 }
 #endif
 
+#if defined RAY_GLASS_COAT_ACTIVE && (!defined TRACE_GLASS_COAT_MIRRORS_ONLY || defined RAY_GLASS_ANY_MIRROR)
+    #define TRACE_GLASS_COAT 1
+float traceGlassCoatThrough(float alpha) {
+#ifdef TRACE_GLASS_COAT_MIRRORS_ONLY
+    return float(alpha != -GLASS_TINT_COAT_TAG);
+#else
+    return glassTintCoatThrough(alpha);
+#endif
+}
+#endif
+
 /*
  * ブロックボクセル 1 セルの透過率 (rgb)。lightT は光が進む向きの始点で、DDA の始点とは限らない
  */
@@ -226,8 +237,8 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
             if (t.a < 0.0) {
                 // 光がかすめたセルや板の腕では、セル数ではなく実体の中を通った長さだけ吸収させる
                 float path = isGlassPaneBlock(id) ? glassPaneRayLength(cell, origin, rdInv, tEnter, tLeave) : tLeave - tEnter;
-#ifdef RAY_GLASS_COAT_ACTIVE
-                return pow(t.rgb, vec3(path)) * (path > 0.0 ? glassTintCoatThrough(t.a) : 1.0);
+#ifdef TRACE_GLASS_COAT
+                return pow(t.rgb, vec3(path)) * (path > 0.0 ? traceGlassCoatThrough(t.a) : 1.0);
 #else
                 return pow(t.rgb, vec3(path));
 #endif
@@ -247,16 +258,16 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
               * 境目を受け面へ写した線) で明るさが 16% ずつ段になり、水の中の床や壁にブロックの境目の線が出る。従来のガラスは 1 回のまま
              */
             if (id == BLOCK_WATER) return pow(cellT, vec3(max(tLeave - tEnter, 0.0)));
-#ifdef RAY_GLASS_COAT_ACTIVE
-            return cellT * glassTintCoatThrough(t.a);
+#ifdef TRACE_GLASS_COAT
+            return cellT * traceGlassCoatThrough(t.a);
 #else
             return cellT;
 #endif
         }
         // 色付けしない時も遮光ガラスだけは光を止める (バニラでも光を通さない)
-#ifdef RAY_GLASS_COAT_ACTIVE
+#ifdef TRACE_GLASS_COAT
         if (id != BLOCK_TINTED_GLASS && tLeave > tEnter) {
-            float through = glassTintCoatThrough(getTint(getTintIndex(id)).a);
+            float through = traceGlassCoatThrough(getTint(getTintIndex(id)).a);
             if (through != 1.0 && (!isGlassPaneBlock(id) || glassPaneRayEntry(cell, origin, rdInv, tEnter, tLeave, lightT))) return vec3(through);
         }
 #endif
