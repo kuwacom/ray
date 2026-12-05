@@ -15,6 +15,7 @@
 // 反射のテクスチャでは切り抜きの段も記録する。shadow_cutout と shadow_water は同じ本文のまま (本文が分かれるとリンクが 1 本増える)
 #define WATER_VOXEL_FACE_WRITE
 #define WATER_VOXEL_FACE_VERTEX
+#define PUDDLE_REFLECT_MARK
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/glass_atlas.glsl"
 //@include "/lib/common/constants.glsl"
@@ -28,6 +29,7 @@
 //@include "/lib/common/water_refract.glsl"
 //@include "/lib/surface/waving.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
+//@include "/lib/surface/puddle_reflect_source.glsl"
 #if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     //@include "/lib/common/glass_transfer.glsl"
     //@include "/lib/surface/brdf.glsl"
@@ -83,6 +85,8 @@
 #include "/lib/surface/waving.glsl"
 #include "/lib/buffers/surface_scratch.glsl"
 #include "/lib/surface/water_voxel_face.glsl"
+#include "/lib/surface/puddle.glsl"
+#include "/lib/surface/puddle_reflect_source.glsl"
 #if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     #include "/lib/common/glass_transfer.glsl"
     #include "/lib/common/encoding.glsl"
@@ -212,6 +216,14 @@ void main() {
 #endif
         vec3 midOffset = at_midBlock.xyz / 64.0;
         ivec3 terrainCell = playerToVoxelCell(playerPos + midOffset);
+    #ifdef PUDDLE_REFLECT
+        // 影の頂点にあるライトマップで露天の上面だけを記録し、画面外の水たまりも光を返せるようにする
+        if (puddleReflectWet() && (gl_VertexID & 3) == 0 && normalPlayer.y > 0.95 && skyLight >= PUDDLE_SKYLIGHT.y
+            && renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT && blockId != BLOCK_LEAVES
+            && midOffset.y < -0.49 && all(greaterThan(abs(midOffset.xz), vec2(0.49)))) {
+            markPuddleReflectCell(terrainCell);
+        }
+    #endif
     #if RAY_WATER_SHAPE_FACES
         if (blockId == BLOCK_WATER) {
             if (!waterloggedLight && (gl_VertexID & 3) == 0) voxelizeWaterQuad(terrainCell, int(emission + 0.5));

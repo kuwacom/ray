@@ -69,6 +69,9 @@ const float REFLECTOR_EDGE_MIN = 0.04;
 const float REFLECTOR_EDGE_MAX = 0.5;
 // 面から光を受ける側へ浮かせる量 (ブロック)。トレースの終点を面の手前のセルに置く
 const float REFLECTOR_FACE_OFFSET = 0.03;
+#ifdef PUDDLE_REFLECT_PASS
+const float PUDDLE_REFLECT_HEIGHT = 1.0 + REFLECTOR_FACE_OFFSET;
+#endif
 // 鉄格子の遮蔽は中央に箱を持つため、実際の薄面からその箱の外まで浮かせて自分を遮らないようにする
 float reflectorFaceTraceOffset(int shape, int axis) {
     return REFLECTOR_FACE_OFFSET + (shape == REFLECTOR_SHAPE_BARS && axis != 1 ? REFLECTOR_BAR_HALF : 0.0);
@@ -750,7 +753,7 @@ LightInstance reflectorCandidate(int bin, int slot) {
 }
 #endif
 
-#if (defined REFLECTOR_CAUSTIC_LAMPS && !defined REFLECTOR_LIGHT_LITE) || (defined GLASS_CAUSTIC_LAMPS && defined GLASS_CAUSTIC_LAMP_WRITER) || (defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS)
+#if (defined REFLECTOR_CAUSTIC_LAMPS && !defined REFLECTOR_LIGHT_LITE) || (defined GLASS_CAUSTIC_LAMPS && defined GLASS_CAUSTIC_LAMP_WRITER) || (defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS) || (defined PUDDLE_REFLECT_LAMPS && defined PUDDLE_REFLECT_PASS)
 // 光子を出す設置光源を選ぶ時に見るビンの先頭の枠の数
 const int REFLECTOR_CAUSTIC_LAMP_CANDIDATES = 8;
 
@@ -768,14 +771,16 @@ void reflectorCausticLampSlots(ivec3 cell, out int bin, out int slots[REFLECTOR_
         weights[j] = 0.0;
     }
     vec3 center = vec3(cell) + 0.5;
-#if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
+#if defined PUDDLE_REFLECT_LAMPS && defined PUDDLE_REFLECT_PASS
+    center.y = float(cell.y) + PUDDLE_REFLECT_HEIGHT;
+#elif defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
     // 水平方向の受光面より下にある光源に上位枠を使わない
     center.y = float(cell.y) + WATER_SELF_SURFACE;
 #endif
     uint n = min(lightBinCount(bin), uint(REFLECTOR_CAUSTIC_LAMP_CANDIDATES));
     for (uint k = 0u; k < n; k++) {
         LightInstance L = lightBinLight(bin, k);
-#if defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS
+#if (defined WATER_REFLECT_LAMPS && defined WATER_REFLECT_SELECT_LAMPS) || (defined PUDDLE_REFLECT_LAMPS && defined PUDDLE_REFLECT_PASS)
         if (L.posRadius.y <= center.y) continue;
 #endif
         float w = luminance(L.colorSize.rgb) * lightFalloff(distance(L.posRadius.xyz, center), L.posRadius.w);

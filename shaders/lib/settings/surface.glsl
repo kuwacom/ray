@@ -185,6 +185,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define WAVING_PLANTS
 #define WAVING_LEAVES
 #define RAIN_PUDDLES // 雨の水たまり
+//#define PUDDLE_CAUSTICS // 水たまりが壁や天井へ返す揺れる光
 #define PUDDLE_AMOUNT 0.3 // [0.0 0.05 0.1 0.15 0.2 0.25 0.3 0.35 0.4 0.5 0.6 0.7 0.8 1.0] 雨が降りきった時に水たまりが覆う地面の割合 (Nostalgia は 0.37 相当)
 #define PUDDLE_SIZE 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0 4.0] 水たまりの大きさの倍率 (1.0 で 1 つが 2-10 ブロック程度)
 #define RAIN_WETNESS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0] 雨に濡れた地面の暗さ・つやの強さ

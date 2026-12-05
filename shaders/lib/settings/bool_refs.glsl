@@ -160,6 +160,8 @@
 #endif
 #ifdef RAIN_PUDDLES
 #endif
+#ifdef PUDDLE_CAUSTICS
+#endif
 #ifdef EMISSION_GLARE
 #endif
 #ifdef EMISSION_BEACON_SCATTER

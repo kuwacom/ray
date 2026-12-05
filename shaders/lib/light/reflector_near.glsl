@@ -137,7 +137,7 @@ bool reflectorCausticAvailable() {
 }
 #endif
 
-#if defined REFLECTOR_CAUSTIC || defined WATER_REFLECT
+#if defined REFLECTOR_CAUSTIC || defined WATER_REFLECT_BUFFER
 #define CAUSTIC_TILE_BUFFER
 bool causticTilesReadable() {
     // 枠を取らなかったフレームは補間範囲の印が空なので、ここでは平面へ戻す条件だけを見る

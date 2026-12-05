@@ -114,6 +114,8 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 14b | deferred_c.csh | surface | 反射光のコースティクス: floodfill の一覧を近い距離帯から選び、光の当たる面ごとに天体は `REFLECTOR_CAUSTIC_PHOTONS`² 本、セルから見て明るい `REFLECTOR_CAUSTIC_LIGHTS` 個 (ビンの先頭 8 個から) の設置光源と手持ち光源は一辺を区画単位で半分にした光子を面の局所法線で反射させ、受ける面のタイルに照度 x 露出で積む (`program/surface/reflector_caustic.csh`、`lib/surface/reflector_caustic.glsl`) | voxel, shadowtex1, SSBO1 (金属・鉱物の凹凸), SSBO3 (一覧、ガラスの凹凸) | SSBO3 causticTiles, causticList の有効範囲 | local 16², (16 / 64 / 256,3,64) | REFLECTOR_CAUSTIC (金属・鉱物のリアルな模様またはガラスの反射模様、天体または点光源)。ネザーは点光源だけ |
 | 15 | deferred1.csh | light | LIGHT_TRACE_COUNT 光源 (上位 N-1 個 + 残りから確率的に 1 個。動くエンティティは確率的な 1 個の代わりに残りで一番明るい 1 個) の DDA トレース (直接光) | SSBO3, voxel*, G バッファ | blockLightRawImg (影あり S), blockLightAuxImg (影なし U) (左上 1/RES) | local 8², workGroupsRender = 1/LIGHT_TRACE_RES | LIGHT_SHADOWS |
 | 16 | deferred2.vsh/fsh | light | 可視率 S/U の時空間デノイズ + フル解像度の影なし照度に掛ける。可視率の fp16 履歴は確率的に丸める | blockLightRaw/Aux, colortex7 | colortex6, colortex7 | 画面 | LIGHT_SHADOWS |
+| 16e | deferred7.csh | surface | 影パスが記録した露天の上面から、光を返せる水たまりと光源を距離帯ごとに選ぶ | voxel, SSBO3 (上面の印・光源のビン) | SSBO3 (水たまりの一覧) | local 32, (432,1,1) | PUDDLE_CAUSTICS、world0 |
+| 16f | deferred7_a.csh | surface | 波の法線で光を反射し、フルブロックの受け面に光子を積む。水面の反射・透過と一緒にするとリンク時間が伸びるため別のパスで実行する | voxel, shadowtex1, waterWaveTex, SSBO3 (水たまりの一覧・光源のビン) | SSBO3 causticTiles | local 16², (1,1,24) | PUDDLE_CAUSTICS、world0 |
 | 16a | deferred8.csh | surface | ガラス透過のコースティクス: 曲げた光と直進光の受け面照度の差を積む。屈折 ON では材質ごとの屈折率と凹凸から入口・出口の光を曲げ、離れた受け面では天体の円盤の幅で模様がぼける。天体光は影マップとエンティティの遮りを使い、点光源は入口から光源へレイを辿る。板は接続した実形状を使い、段差のある面にも積む。平面の光子はガラス8²、氷4²。模様を指定した場合は近くの解析モードで 32²、遠方で 16²、テクスチャは一辺が 2 倍。点光源ごとに天体の 1/4 | voxel, shadowtex1, SSBO2/3 (光源、一覧、ガラスの凹凸) | SSBO3 (符号付き受光タイル) | 平面は local 8², (1,3,64)、他は 16², (4,3,64)、テクスチャは (16,3,64) | 天体光 (world0 / world1) は TRANSLUCENT_BLOCK_REFRACTION_MODE 1 以上でガラス、2 以上で氷にも有効。TRANSLUCENT_BLOCK_CAUSTIC_MODE 1 以上で従来の模様と点光源も有効 |
 | 16b | deferred9.csh | surface | 光源のビンが完成してから、受け面に光を返せる水面のセルだけを距離帯ごとに選ぶ。沖の水面は出射の予算を消費しない | voxel, SSBO3 (光源のビン・水面のグループの印) | SSBO3 (水面の一覧) | local 8², (1152,1,1) | 波と反射・出水のいずれかのコースティクス |
 | 16c | deferred9_a.csh | surface | 波の局所法線で天体と点光源の光を反射し、光子を受け面の共有タイルに積む。点光源は面から見た上位と手持ちを選び、光子ごとに入射方向を求める | voxel, shadowtex1, waterWaveTex, SSBO3 (水面の一覧・光源のビン) | SSBO3 causticTiles | local 16², (1 / 4,1,64) | WATER_REFLECT_LIGHT、波と天体または点光源の反射光。ネザーは点光源だけ |
@@ -304,6 +306,8 @@ SSBO 0 の `handReflection[2]` は `deferred_a` が手のアイテムの像の�
 SSBO 3 の反射光は、824 語/面の基礎タイル (見出しと 16×16 / 4×4 の RGB。既定 512 面で 1.61 MiB) に加え、細かい段用に 4096 枚の 16×16 RGB ページとキーを確保する (+12,599,296 B、解像度を上げても同じ)。ページは受け面の枠・段・ページの座標で引く。細かい段の使われたページだけ次の begin で消す。枠不足ならその光子を同じ面の 16×16 へ積む。受け面の枠 `REFLECTOR_CAUSTIC_TILES` は独立で、増やしてもページ数は増えない
 
 水面の反射光は同じ受け面の枠を使い、新たに取る枠の上限は半分。`waterReflectList` には水面の一覧と 8³ ブロックごとの印を別に持つ (最大 136,724 B)。`begin` で一覧と印を消し、`deferred` で水面のある範囲を記録し、`deferred9` でビンから光源を選んで水面の一覧を書く。フルブロックに届く近景・遠景を従来どおり先に選び、部分形状・葉にだけ届く水面は残りのセル予算を使う。二つの候補は距離帯ごとに同じ配列の両端に入れ、重なればフルブロック向けを残す。部分形状の受光キーはセル・面の向き・1/8 ブロック刻みの位置で区別し、フルブロックには追加分を積まない。凪の度合いはセルと近傍 4 列の屋根の有無で近似し、同じ波テクスチャを使って反射方向を毎フレーム求める。反射体と水面の距離 LOD は高精細の範囲、2 倍、4 倍の位置で段を下げ、境目の 4 ブロックは面積で正規化した二つの光子格子を混ぜる。受光枠もページも増やさない
+
+水たまりの出射面の印と距離帯一覧 (2,932 B) は `binLights[]` の細かいビン末尾の未使用領域を使う。`begin` で消し、影パスで上面を記録して `deferred7` で選ぶ。`deferred7_a` は水面と同じ受光タイルと枠の上限を使い、水たまりの光子は粗い段と 16×16 の段に積む
 
 `WATER_LAMP_CAUSTICS` は近景の水面だけに適用し、水の列の高さ・スカイライトを参照する。流水は隣の列との高低差から水面の傾きを求める。水中の点光源から、水面の波で屈折する光を足し、平らな水面で屈折する光を同じ符号付きタイルから引く。水面の反射と屈折は距離帯ごとのセル予算を別に持つ。屈折の一覧は水面の座標・手持ちフラグと、ビンから選んだ光源の枠を各 1 語に持つ (最大 49,252 B)。受光キーと点光源 RGB の 16×16 / 4×4 段はガラスの透過で使う枠と共用する。キーの上位 2 bit は積み込み済みの段で、受光側は空の段を読まない。水だけの構成では天体用 RGB を持たず、キー 1024 語と RGB 1024×816 語を使う。補正は不透明なブロックの面の拡散光に適用する
 
@@ -724,6 +728,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | ENTITY_SSS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
 | ENTITY_SSS_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 | RAIN_PUDDLES | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| PUDDLE_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** |
 | WATER_GLITTER | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | WATER_PARALLAX | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | WATER_REFRACTION | 1 | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** | **2** |
