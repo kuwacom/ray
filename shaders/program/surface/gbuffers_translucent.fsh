@@ -160,6 +160,7 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -182,7 +183,6 @@
 #include "/lib/surface/generated_normal.glsl"
 #if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/light/glass_sprite.glsl"
-    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/surface/translucent_volume.glsl"
 #endif

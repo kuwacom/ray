@@ -24,6 +24,7 @@
 //@include "/lib/light/entity_tri.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/light/glass_pane.glsl"
+//@include "/lib/light/glass_coat.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_lod.glsl"
 //@include "/lib/light/voxel_far.glsl"
@@ -225,6 +226,9 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
             if (t.a < 0.0) {
                 // 光がかすめたセルや板の腕では、セル数ではなく実体の中を通った長さだけ吸収させる
                 float path = isGlassPaneBlock(id) ? glassPaneRayLength(cell, origin, rdInv, tEnter, tLeave) : tLeave - tEnter;
+#ifdef RAY_GLASS_COAT_ACTIVE
+                if (path > 0.0) return glassCoatTransmittance(id) * pow(t.rgb, vec3(path));
+#endif
                 return pow(t.rgb, vec3(path));
             }
 #else
@@ -242,9 +246,19 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
               * 境目を受け面へ写した線) で明るさが 16% ずつ段になり、水の中の床や壁にブロックの境目の線が出る。従来のガラスは 1 回のまま
              */
             if (id == BLOCK_WATER) return pow(cellT, vec3(max(tLeave - tEnter, 0.0)));
+#ifdef RAY_GLASS_COAT_ACTIVE
+            return cellT * glassCoatTransmittance(id);
+#else
             return cellT;
+#endif
         }
         // 色付けしない時も遮光ガラスだけは光を止める (バニラでも光を通さない)
+#ifdef RAY_GLASS_COAT_ACTIVE
+        if (id != BLOCK_TINTED_GLASS && tLeave > tEnter) {
+            float through = glassCoatTransmittance(id);
+            if (through != 1.0 && (!isGlassPaneBlock(id) || glassPaneRayEntry(cell, origin, rdInv, tEnter, tLeave, lightT))) return vec3(through);
+        }
+#endif
         return id == BLOCK_TINTED_GLASS ? vec3(0.0) : vec3(1.0);
     }
     if (isShapeBlock(id)) {

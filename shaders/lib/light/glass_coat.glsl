@@ -23,6 +23,8 @@ float glassCoatStrength(int id) {
     return index >= 0 ? fetchGlassCoat(index) : 0.0;
 }
 
+float glassCoatTransmittance(int id) { return 1.0 - glassCoatStrength(id); }
+
 float glassCoatFresnel(float fd, float coat) {
     // 水中などでは素のフレネルが空気中の F0 を下回るため、反射防止コートの下限を守る
     return max(0.0, coat + (1.0 - coat) * fd);

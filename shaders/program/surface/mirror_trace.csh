@@ -114,6 +114,7 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -136,7 +137,6 @@
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/surface/reflection.glsl"
-#include "/lib/light/glass_coat.glsl"
 #ifdef RAY_GLASS_COAT_ACTIVE
     #include "/lib/common/glass_depth.glsl"
 #endif

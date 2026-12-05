@@ -72,6 +72,7 @@
 #include "/lib/common/transforms.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -97,10 +98,8 @@
     #include "/lib/common/gbuffer.glsl"
     #include "/lib/surface/material.glsl"
     #include "/lib/surface/brdf.glsl"
-    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
 #endif
-#include "/lib/light/glass_coat.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 256) in;

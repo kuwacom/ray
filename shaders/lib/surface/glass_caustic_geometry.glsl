@@ -3,6 +3,7 @@
 
 //@include "/lib/settings.glsl"
 //@include "/lib/light/glass_pane.glsl"
+//@include "/lib/light/glass_coat.glsl"
 //@include "/lib/light/reflector_near.glsl"
 //@include "/lib/light/voxel.glsl"
 
@@ -34,7 +35,15 @@ bool glassPaneExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segmentT
         GlassPaneRaySpan exitSpan = a;
         if (!inA || (b.nearT <= a.farT + EPS && b.farT > a.farT)) exitSpan = b;
 #if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
+#ifdef RAY_GLASS_COAT_ACTIVE
+        if (tint) {
+            int id = fetchVoxelBlockId(nextCell);
+            if (i > 0) segmentTint *= glassCoatTransmittance(id);
+            segmentTint *= pow(floodCellTransmittance(id), vec3(exitSpan.farT - t));
+        }
+#else
         if (tint) segmentTint *= pow(floodCellTransmittance(fetchVoxelBlockId(nextCell)), vec3(exitSpan.farT - t));
+#endif
 #endif
         t = exitSpan.farT;
         if (t > maxPath) return false;

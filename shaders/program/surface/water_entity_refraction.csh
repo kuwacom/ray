@@ -75,6 +75,7 @@
 #include "/lib/light/light_bins.glsl"
 #include "/lib/light/far_lights.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"

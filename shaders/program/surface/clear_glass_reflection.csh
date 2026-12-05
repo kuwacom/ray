@@ -85,6 +85,7 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -129,13 +130,11 @@
 #include "/lib/sky/beacon_beam.glsl"
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     #include "/lib/common/glass_depth.glsl"
-    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/surface/glass_refraction.glsl"
     #include "/lib/surface/glass_trace.glsl"
 #endif
 #if defined RAY_GLASS_COAT_ACTIVE && RAY_BLOCK_REFLECTIONS >= 2
-    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
 #endif
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
