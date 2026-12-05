@@ -289,24 +289,30 @@ float lightMaskEnergy(LightFaceMask f) {
     return f.ratio * (f.rect.z - f.rect.x) * (f.rect.w - f.rect.y);
 }
 
-// ガラスを照らす炎の見かけの半幅 (テクセル)。隅の枠より小さく、枠の真後ろには本影が残る
-const float LANTERN_FLAME_HALF_WIDTH = 0.6;
+const float LANTERN_FRAME_TRANSITION = 0.24; // 正規化した方向での枠の半影の幅
+const vec2 LANTERN_FRAME_FADE = vec2(0.4, 2.4); // 炎から受光点までの距離 (ブロック)
+const float LANTERN_GRAZING_GLOW = 0.06;
 
-float lanternWindowGate(vec3 d) {
+float lanternWindowGate(vec3 d, float dist) {
+#ifdef WATER_REFRACTION_RESOLVE
+    // 画面外の屈折先は照明の近似なので、窓の細部を展開せず散乱した光だけを使う
+    float y = d.y / max(dist, EPS);
+    return 1.0 - (1.0 - LANTERN_GRAZING_GLOW) * y * y;
+#else
     // 3 種とも同じ枠の中に窓がある。銅自体も明るいので、窓の寸法は通常のランタンの側面マスクから取る
-    const vec2 body = LANTERN_BODY_MAX.xy - LANTERN_BODY_MIN.xy;
-    const vec2 windowHalf = LANTERN_WINDOW_UV_SIZE * (0.5 * body);
-    vec3 a = abs(d);
-    float face = max(max(a.x, a.z), EPS);
-    // まず当たる側面に投影し、炎が窓からはみ出す分を引く。天井・床の向きと四隅の対角は窓を外れる
-    vec2 offset = vec2(min(a.x, a.z), a.y) * (0.5 * body.x / face);
-    vec2 vis = clamp(0.5 + (windowHalf - offset) * (0.5 / LANTERN_FLAME_HALF_WIDTH), 0.0, 1.0);
-    return vis.x * vis.y;
+    vec3 a = abs(d) / max(dist, EPS);
+    float edge = min(a.x, a.z) - max(a.x, a.z) * LANTERN_WINDOW_UV_SIZE.x;
+    float frame = saturate(0.5 + edge / LANTERN_FRAME_TRANSITION);
+    // 炎と窓全体から来る光が重なるほど半影が広がり、遠くで枠の模様が残らない
+    float detail = saturate((LANTERN_FRAME_FADE.y - dist) / (LANTERN_FRAME_FADE.y - LANTERN_FRAME_FADE.x));
+    // ガラスで散乱した光は蓋・台座の方向にも少し届く。方位によらない広い分布で窓の角を写さない
+    return (1.0 - frame * detail * detail * detail) * (1.0 - (1.0 - LANTERN_GRAZING_GLOW) * a.y * a.y);
+#endif
 }
 
 float lightEmissionGate(LightInstance L, vec3 d, float dist) {
     if (L.colorSize.a >= 0.0) return 1.0;
-    if (L.colorSize.a == -LANTERN_SOURCE_RADIUS) return lanternWindowGate(d);
+    if (L.colorSize.a == -LANTERN_SOURCE_RADIUS) return lanternWindowGate(d, dist);
     vec3 f = fract(L.posRadius.xyz) - 0.5;
     vec3 front = abs(f.x) > abs(f.z) ? vec3(sign(f.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(f.z));
     return clamp(dot(front, d) / max(dist, 1e-4), 0.0, 1.0);
