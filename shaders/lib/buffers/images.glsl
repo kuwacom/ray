@@ -112,6 +112,9 @@ layout(rgba16f) uniform image2D colorimg6;
 #ifdef IMG_COLORIMG7
 layout(rgba16f) uniform image2D colorimg7;
 #endif
+#ifdef IMG_COLORIMG14
+layout(rgba16f) uniform image2D colorimg14;
+#endif
 #ifdef IMG_COLORIMG12
 layout(rgba16f) uniform image2D colorimg12;
 #endif
