@@ -34,6 +34,7 @@
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/buffers/clear_glass.glsl"
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     #include "/lib/common/encoding.glsl"

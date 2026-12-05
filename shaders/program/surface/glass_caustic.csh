@@ -13,6 +13,7 @@
 //@include "/lib/common/water_refract.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/glass_sprite.glsl"
+//@include "/lib/light/glass_coat.glsl"
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/trace.glsl"
@@ -58,8 +59,9 @@
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
-#include "/lib/buffers/images.glsl"
 #include "/lib/buffers/block_data.glsl"
+#include "/lib/light/glass_coat.glsl"
+#include "/lib/buffers/images.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
@@ -230,7 +232,14 @@ bool glassBlockExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segment
         float t = minOf(tMax);
         if (t > maxPath) return false;
 #if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
+#ifdef RAY_GLASS_COAT_ACTIVE
+        if (tint && t > entryT) {
+            if (i > 0) segmentTint *= glassCoatTransmittance(currentId);
+            segmentTint *= pow(floodCellTransmittance(currentId), vec3(t - entryT));
+        }
+#else
         if (tint && t > entryT) segmentTint *= pow(floodCellTransmittance(currentId), vec3(t - entryT));
+#endif
 #endif
         axis = t == tMax.x ? 0 : (t == tMax.y ? 1 : 2);
         ivec3 nextCell = cell;
@@ -442,6 +451,9 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         maxPath = min(maxPath, lamp.posRadius.w - lampDist);
         discRadius = lightSourceSize(lamp) / lampNear;
         incident = lamp.colorSize.rgb * (lightEmissionGate(lamp, p) * getExposure());
+#ifdef RAY_GLASS_COAT_ACTIVE
+        incident *= glassCoatTransmittance(id);
+#endif
         if (maxOf(incident) <= 0.0) return;
 #if TRANSLUCENT_BLOCK_MATERIAL == 0
         if (tint) segmentTint = floodCellTransmittance(id);

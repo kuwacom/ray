@@ -80,6 +80,7 @@
 #include "/lib/common/transforms.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -171,7 +172,11 @@ void main() {
         if (candidate != 0u) {
             int cube = getTintIndex(BLOCK_STAINED_GLASS) + int(i);
             int pane = getTintIndex(BLOCK_STAINED_GLASS_PANE) + int(i);
+#ifdef RAY_GLASS_COAT_ACTIVE
+            vec4 tint = vec4(stainedGlassTransmittance(unpackUnorm4x8(candidate).rgb), tintStatic(cube).a);
+#else
             vec4 tint = vec4(stainedGlassTransmittance(unpackUnorm4x8(candidate).rgb), -blockData.tints[cube].a);
+#endif
             vec3 cellTint = opticalGlassCellTint(tint, GLASS_STAINED_DENSITY);
             blockData.tints[cube].rgb = cellTint;
             blockData.tints[pane].rgb = cellTint;

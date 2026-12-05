@@ -14,6 +14,7 @@
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
 //@include "/lib/light/glass_pane.glsl"
+//@include "/lib/light/glass_coat.glsl"
 //@include "/lib/light/trace.glsl"
 
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
@@ -292,6 +293,10 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
         direction = refract(incident, face, frontIor / ior);
     }
     float f = fresnelDielectric(dot(-incident, normal), ior / frontIor);
+#ifdef RAY_GLASS_COAT_ACTIVE
+    float fd = f;
+    f = glassCoatFresnel(fd, glassCoatStrength(medium));
+#endif
     vec3 origin = playerToVoxel(player);
     float coordinate = dot(origin, face);
     float snapped = isGlassPaneBlock(medium) ? round(coordinate * 16.0) / 16.0 : round(coordinate);
@@ -463,10 +468,17 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
                     }
                     if (interfaces == 1 && bounces == 0 && nextIor == frontIor && outward == -face) {
                         vec3 reflected;
+#ifdef RAY_GLASS_COAT_ACTIVE
+                        glassSlabFresnel2(f, fd, exp2(logTint), reflected, hit.transmission);
+#else
                         glassSlabFresnel(f, exp2(logTint), reflected, hit.transmission);
+#endif
                         hit.reflection = luminance(reflected);
                         logTint = vec3(0.0);
                     } else {
+#ifdef RAY_GLASS_COAT_ACTIVE
+                        if (medium == BLOCK_AIR || medium == BLOCK_WATER) hit.transmission *= 1.0 - glassCoatStrength(nextMedium);
+#endif
                         hit.transmission *= 1.0 - glassTraceInterfaceFresnel(dot(direction, outward), dot(refracted, outward), ior, nextIor);
                     }
                     hit.waterExit = hit.waterExit || (medium == BLOCK_WATER && nextMedium != BLOCK_WATER);
@@ -577,6 +589,9 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
         int tintIndex = translucentTintIndex(flags);
         int candidate = material == MAT_ICE ? BLOCK_ICE : tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
         if (!isGlassOrIceCube(candidate) && !isGlassPaneBlock(candidate)) continue;
+#ifdef RAY_GLASS_ANY_MIRROR
+        if (isMirrorGlass(candidate)) continue;
+#endif
         depth = texelFetch(depthtex0, anchor, 0).r;
         if (isHandDepth(depth) || depth >= texelFetch(depthtex1, anchor, 0).r) continue;
         block = candidate;

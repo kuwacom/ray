@@ -7,6 +7,8 @@
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/trace.glsl"
+//@include "/lib/light/glass_coat.glsl"
+//@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/light/voxel_read.glsl"
 
@@ -35,6 +37,13 @@ float tracePuddleSegment(vec3 origin, vec3 ray, float limit, bool toLamp, uint f
         }
         float leave = min(minOf(edge), limit);
         if (leave <= t) continue;
+#ifdef RAY_GLASS_COAT_ACTIVE
+        float coat = glassCoatTransmittance(id);
+        if (coat != 1.0 && (!isGlassPaneBlock(id) || glassPaneRayEntry(cell, origin, vec3(stepDir) * delta, t, leave, toLamp ? limit : 0.0))) {
+            through *= coat;
+            if (maxOf(through) < TRACE_MIN_TRANSMITTANCE) return t;
+        }
+#endif
         if ((flags & TRACE_TINT) != 0u && isTintBlock(id)) {
             if (id == BLOCK_TINTED_GLASS) return t;
             if (isGlassOrIceCube(id)) {

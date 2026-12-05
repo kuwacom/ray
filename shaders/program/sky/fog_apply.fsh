@@ -8,6 +8,9 @@
  */
 #define SSBO_CLEAR_GLASS
 //@include "/lib/buffers/clear_glass.glsl"
+#if defined RAY_GLASS_COAT_ACTIVE && RAY_BLOCK_REFLECTIONS >= 2
+    //@include "/lib/surface/glass_optics.glsl"
+#endif
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/front_depth.glsl"
 //@include "/lib/common/exposure.glsl"
@@ -58,7 +61,22 @@
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/buffers/clear_glass.glsl"
+#if defined RAY_GLASS_COAT_ACTIVE && RAY_BLOCK_REFLECTIONS >= 2
+    #include "/lib/common/noise.glsl"
+    #include "/lib/light/block_data.glsl"
+    #include "/lib/common/voxel_space.glsl"
+    #include "/lib/buffers/images.glsl"
+    #include "/lib/light/voxel_read.glsl"
+    #include "/lib/light/voxel_color.glsl"
+    #include "/lib/light/voxel.glsl"
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/gbuffer.glsl"
+    #include "/lib/surface/material.glsl"
+    #include "/lib/surface/brdf.glsl"
+    #include "/lib/surface/glass_optics.glsl"
+#endif
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/front_depth.glsl"
 #include "/lib/buffers/frame_data.glsl"
@@ -244,6 +262,13 @@ void main() {
     // 水・ガラスの重い合成 (composite2) に重ねる分を入れると Iris の本文でリンクが長くなる
     uint glassData = surfaceLayers.pixels[clearGlassIndex(texel)];
     if (glassData != 0u && clearGlassDepth(glassData) < depth) {
+#ifdef RAY_GLASS_COAT_ACTIVE
+        vec3 glassPos = screenToPlayer(vec3(texcoord, clearGlassDepth(glassData)));
+        // (1 - F_c) / (1 - F_d) は 1 - k。浅い角度で 0/0 になる比を作らない
+        float through = 1.0 - clearGlassCoatStrength(glassPos, clearGlassNormal(glassData));
+        color *= through;
+        sparkle *= through;
+#endif
         vec4 clearSpec = hdrFromStore(texelFetch(TEX_CLEAR_GLASS_SPECULAR, texel / 2, 0));
         float z = linearizeDepth(clearGlassDepth(glassData));
         // 同じ面の反射だけを重ね、2x2 の中で奥行きが違う窓に像を持ち移らないようにする
@@ -251,6 +276,9 @@ void main() {
             color += clearSpec.rgb;
             if (!lavaGlow) sparkle += luminance(sparkleExcess(clearSpec.rgb, getExposure()));
         }
+#ifdef RAY_GLASS_ANY_MIRROR
+        if (through == 0.0) depth = clearGlassDepth(glassData);
+#endif
     }
 #endif
 #if TRANSLUCENT_BLOCK_MATERIAL > 0

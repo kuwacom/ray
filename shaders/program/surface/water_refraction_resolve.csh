@@ -29,6 +29,7 @@
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/trace.glsl"
+//@include "/lib/light/glass_coat.glsl"
 //@include "/lib/light/voxel.glsl"
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/surface/glass_optics.glsl"
@@ -98,6 +99,7 @@
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -189,8 +191,14 @@ bool resolveOffscreenGlass(TranslucentSpan span, vec3 surfPlayer, vec3 dir, floa
     float thickness = min(span.leave, pathLen) - span.enter;
     vec3 tint = floodCellTransmittance(span.id);
     tint = span.id == BLOCK_ICE ? exp(-glassVolumeAbsorption(span.id) * thickness) : pow(tint, vec3(thickness));
+#ifdef RAY_GLASS_COAT_ACTIVE
+    float coat = glassCoatTransmittance(span.id);
+    behind *= tint * coat;
+    excess *= luminance(tint) * coat;
+#else
     behind *= tint;
     excess *= luminance(tint);
+#endif
     pathLen -= thickness;
 
     vec3 voxel = playerToVoxel(point);

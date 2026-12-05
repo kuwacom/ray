@@ -64,6 +64,7 @@
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/glass_pane.glsl"
 #include "/lib/buffers/block_data.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"

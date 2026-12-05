@@ -50,6 +50,9 @@
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/surface/lighting.glsl"
+#ifdef RAY_GLASS_COAT_ACTIVE
+    //@include "/lib/light/glass_coat.glsl"
+#endif
 //@include "/lib/sky/beacon_beam_shape.glsl"
 #if REFLECTIONS > 0 && defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     //@include "/lib/surface/firework_reflection.glsl"
@@ -141,6 +144,7 @@
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -175,6 +179,8 @@
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/water_refraction_trace.glsl"
 #include "/lib/surface/water_underside.glsl"
+#ifdef RAY_GLASS_COAT_ACTIVE
+#endif
 #include "/lib/sky/beacon_beam_shape.glsl"
 #if REFLECTIONS > 0 && defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     #include "/lib/buffers/firework_light.glsl"
@@ -216,7 +222,13 @@ void main() {
     outTranslucent = translucent;
     bool hasSurface = d0 < d1 && !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
+#ifdef RAY_GLASS_ANY_MIRROR
+    int tint = translucentTintIndex(surfaceFlags);
+    int id = tint > 0 ? BLOCK_WATER + tint - 1 : BLOCK_GLASS;
+    bool behindGlass = hasSurface && !(isGlassMaterial(matT) && isMirrorGlass(id)) && readWaterBehindGlass(texel, d1, d0, nT, lmT, matT);
+#else
     bool behindGlass = hasSurface && readWaterBehindGlass(texel, d1, d0, nT, lmT, matT);
+#endif
 #endif
     bool water = hasSurface && matT == MAT_WATER;
     outRefraction = vec4(0.0);
@@ -246,7 +258,17 @@ void main() {
         sunVis = surfaceSunVisibility(surfPlayer, water ? vec3(0.0, 1.0, 0.0) : N, lmT.y, dither);
     }
     if (!water) {
-#if TRANSLUCENT_BLOCK_MATERIAL > 0
+#ifdef RAY_GLASS_COAT_ACTIVE
+        // 屈折の合成で ID から表を引き直さないよう、光の可視率と一緒に渡す
+        int tintIndex = translucentTintIndex(surfaceFlags);
+        int id = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : isGlassMaterial(matT) ? BLOCK_GLASS : BLOCK_AIR;
+    #ifdef RAY_GLASS_ANY_MIRROR
+        float coat = isMirrorGlass(id) ? 1.0 : glassCoatStrength(id);
+    #else
+        float coat = glassCoatStrength(id);
+    #endif
+        imageStore(STORE_WATER_SUNVIS, texel, vec4(sunVis, coat));
+#elif TRANSLUCENT_BLOCK_MATERIAL > 0
         int backId = BLOCK_AIR;
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if (isGlassMaterial(matT)) {

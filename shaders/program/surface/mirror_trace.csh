@@ -19,6 +19,10 @@
 //@include "/lib/common/front_depth.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/light/trace.glsl"
+//@include "/lib/light/glass_coat.glsl"
+#ifdef RAY_GLASS_COAT_ACTIVE
+    //@include "/lib/common/glass_depth.glsl"
+#endif
 //@include "/lib/surface/lighting.glsl"
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     //@include "/lib/surface/firework_reflection.glsl"
@@ -110,6 +114,7 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -132,6 +137,9 @@
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/screen_trace.glsl"
 #include "/lib/surface/reflection.glsl"
+#ifdef RAY_GLASS_COAT_ACTIVE
+    #include "/lib/common/glass_depth.glsl"
+#endif
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
@@ -149,7 +157,11 @@ const vec2 workGroupsRender = vec2(1.0, 1.0);
  * 鏡面の物の映り込みはフル解像度で辿り直す。composite.csh の半分の解像度を 2x2 で伸ばすと輪郭がぼけて角張る
  * 氷は粗さが MIRROR_ROUGHNESS 以上なので対象外。空・画面外・ボクセルの当たりは合成が半分の解像度から引く
  */
+#ifdef RAY_GLASS_COAT_ACTIVE
+vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec3 normal, vec3 geoNormal, float blockLm, bool puddle, float coat) {
+#else
 vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec3 normal, vec3 geoNormal, float blockLm, bool puddle) {
+#endif
     vec3 viewPos = screenToView(vec3(uv, depth));
     vec3 playerPos = viewToPlayer(viewPos);
     float dist = length(playerPos);
@@ -205,7 +217,12 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
     #endif
             if (placed || dynamicLight) {
                 // composite.csh が光源のローブを像へ渡す面・距離とそろえないと、重ねた SSR の像だけ暗くなる
+#ifdef RAY_GLASS_COAT_ACTIVE
+                float fd = fresnelDielectric(saturate(dot(N, V)), glass ? GLASS_IOR : WATER_IOR);
+                float gain = emissiveImageGain(glassCoatFresnel(fd, coat));
+#else
                 float gain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), glass ? GLASS_IOR : WATER_IOR));
+#endif
                 radiance *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), gain, len, placed, dynamicLight);
             }
         }
@@ -221,7 +238,12 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
     if (beam) mirror.rgb += evalBeaconReflection(playerPos, R, len, dist);
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     if (firework) {
+#ifdef RAY_GLASS_COAT_ACTIVE
+        float fd = fresnelDielectric(saturate(dot(N, V)), glass ? GLASS_IOR : WATER_IOR);
+        float gain = glass || puddle ? fireworkImageGain(glassCoatFresnel(fd, coat)) : 1.0;
+#else
         float gain = glass || puddle ? fireworkImageGain(fresnelDielectric(saturate(dot(N, V)), glass ? GLASS_IOR : WATER_IOR)) : 1.0;
+#endif
         mirror.rgb += fireworkSparksBefore(playerPos, R, len) * gain;
     }
 #endif
@@ -255,8 +277,11 @@ void main() {
     const bool water = false;
 #endif
     if (water && !hasBeaconBeams()) return;
+#ifdef RAY_GLASS_COAT_ACTIVE
+    float coat = 0.0;
+#endif
 #if RAY_BLOCK_REFLECTIONS > 0
-#if TRANSLUCENT_BLOCK_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2 || defined RAY_GLASS_COAT_ACTIVE
     int surfaceFlags = decodeId8(unpack2x8(data.a).y);
 #else
     const int surfaceFlags = 0;
@@ -267,6 +292,13 @@ void main() {
 #else
     bool glass = front && mat != MAT_WATER && translucentRoughness(mat, surfaceFlags) < MIRROR_ROUGHNESS;
     bool opaque = !(front && mat == MAT_WATER) && d1 < 1.0 && !isHandDepth(d1);
+#endif
+#ifdef RAY_GLASS_COAT_ACTIVE
+    if (glass) {
+        int tintIndex = translucentTintIndex(surfaceFlags);
+        int id = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : isGlassMaterial(mat) ? BLOCK_GLASS : BLOCK_AIR;
+        coat = glassCoatStrength(id);
+    }
 #endif
 #else
     const bool glass = false;
@@ -293,7 +325,11 @@ void main() {
             puddle = wetness >= 0.5;
     #endif
         }
+#ifdef RAY_GLASS_COAT_ACTIVE
+        vec4 mirror = hdrToStore(traceMirror(uv, layer == 0 ? d0 : d1, dither, layer == 0 && glass, water, n, ng, blockLm, puddle, layer == 0 ? coat : 0.0));
+#else
         vec4 mirror = hdrToStore(traceMirror(uv, layer == 0 ? d0 : d1, dither, layer == 0 && glass, water, n, ng, blockLm, puddle));
+#endif
         if (layer == 0) imageStore(STORE_EARLY_MIRROR, texel, mirror);
         else imageStore(STORE_SURFACE_MIRROR, texel, mirror);
     }

@@ -26,6 +26,7 @@
 //@include "/lib/surface/reflector_caustic.glsl"
 //@include "/lib/surface/water_reflect_source.glsl"
 //@include "/lib/light/glass_sprite.glsl"
+//@include "/lib/light/glass_coat.glsl"
 //@include "/lib/light/emissive_reflection_shape.glsl"
 //@include "/lib/light/light_def.glsl"
 //@include "/lib/surface/visible_emission.glsl"
@@ -73,6 +74,7 @@
 #include "/lib/common/transforms.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -583,7 +585,11 @@ void main() {
 
 #ifdef FLOODFILL
     vec3 light = vec3(0.0);
+#ifdef RAY_GLASS_ANY_MIRROR
+    if (!isVoxelOpaque(voxelId) && !isMirrorGlass(voxelId)) {
+#else
     if (!isVoxelOpaque(voxelId)) {
+#endif
         vec3 nb[6];
         for (int i = 0; i < 6; i++) {
             ivec3 n = cell;
@@ -607,7 +613,20 @@ void main() {
             }
         }
         if (FLOOD_BOUNCE_STRENGTH > 0.0) light += floodBounce(cell);
+#ifdef RAY_GLASS_COAT_ACTIVE
+        bool wet = voxelHasWaterSurface(voxelData, voxelId);
+        vec3 through;
+        if (isTintBlock(voxelId)) {
+            // コートと透過色を一度に読み、広い空気セルではガラスの種類を判定しない
+            vec4 tint = getTint(getTintIndex(voxelId));
+            through = (wet && voxelId != BLOCK_WATER ? floodCellTransmittance(BLOCK_WATER) : tint.rgb) * glassTintCoatThrough(tint.a);
+        } else {
+            through = floodCellTransmittance(wet ? BLOCK_WATER : voxelId);
+        }
+        light *= (FLOOD_DECAY / 6.0) * through;
+#else
         light *= (FLOOD_DECAY / 6.0) * floodCellTransmittance(voxelHasWaterSurface(voxelData, voxelId) ? BLOCK_WATER : voxelId);
+#endif
     }
     light = max(light, emission);
 

@@ -6,6 +6,7 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/ids/block_ids.glsl"
+//@include "/lib/light/glass_coat.glsl"
 //@include "/lib/light/voxel.glsl"
 
 #if TRANSLUCENT_BLOCK_MATERIAL == 2 || defined GLASS_CAUSTIC || defined REFLECTOR_GLASS_CAUSTIC
@@ -22,6 +23,9 @@ int glassCausticSpriteIndex(int id) {
 
 #ifdef GLASS_CAUSTIC
 bool glassCausticTarget(int id) {
+#ifdef RAY_GLASS_ANY_MIRROR
+    if (isMirrorGlass(id)) return false;
+#endif
 #ifndef GLASS_CAUSTIC_PANES
     if (glassCausticPane(id)) return false;
 #endif

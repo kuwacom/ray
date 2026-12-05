@@ -154,7 +154,7 @@ void reprojectGiHistory(ivec2 texel, float depth, float linZ, ivec2 screen, out 
     if (reprojectionInside(prevUv) && screenHistoryValid()) {
         // 動くもの (速度ベクトルあり) は距離がほぼ変わらないとみなし、静止物は前フレームのカメラで距離を求める
         float expected = linZ;
-        if (texelFetch(colortex15, texel, 0).a < 0.5) {
+        if (texelFetch(TEX_VELOCITY, texel, 0).a < 0.5) {
             vec3 prevPlayer = screenToPlayer(vec3(texcoord, depth)) + (cameraPosition - previousCameraPosition);
             expected = -(gbufferPreviousModelView * vec4(prevPlayer, 1.0)).z;
         }
@@ -278,7 +278,7 @@ void main() {
     if (reprojectionInside(prevUv) && screenHistoryValid()) {
         // 動くもの (速度ベクトルあり) は距離がほぼ変わらないとみなし、静止物は前フレームのカメラで距離を求める
         float expected = linZ;
-        if (texelFetch(colortex15, texel, 0).a < 0.5) {
+        if (texelFetch(TEX_VELOCITY, texel, 0).a < 0.5) {
             vec3 prevPlayer = screenToPlayer(vec3(texcoord, depth)) + (cameraPosition - previousCameraPosition);
             expected = -(gbufferPreviousModelView * vec4(prevPlayer, 1.0)).z;
         }

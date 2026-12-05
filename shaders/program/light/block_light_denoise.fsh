@@ -69,6 +69,7 @@
 #include "/lib/common/transforms.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -260,7 +261,7 @@ void main() {
     if (reprojectionInside(prevUv) && screenHistoryValid()) {
         // 動くもの (速度ベクトルあり) は距離がほぼ変わらないとみなし、静止物は前フレームのカメラで距離を求める
         float expected = viewDist;
-        if (texture(colortex15, texcoord).a < 0.5) {
+        if (texture(TEX_VELOCITY, texcoord).a < 0.5) {
             vec3 prevPlayer = playerPos + (cameraPosition - previousCameraPosition);
             expected = -(gbufferPreviousModelView * vec4(prevPlayer, 1.0)).z;
         }

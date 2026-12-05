@@ -75,6 +75,7 @@
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/light_bins.glsl"
 #include "/lib/light/far_lights.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/water_columns.glsl"

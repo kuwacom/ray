@@ -32,6 +32,7 @@
 //@include "/lib/ids/reflector_ids.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/glass_pane.glsl"
+//@include "/lib/light/glass_coat.glsl"
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/light/water_lamp.glsl"
@@ -128,7 +129,11 @@ vec3 reflectorReflectance(int kind, int id, ivec3 cell, float cosI) {
 #else
     vec3 tr = t.rgb * (1.0 - t.a);
 #endif
+#ifdef RAY_GLASS_COAT_ACTIVE
+    return max(vec3(0.0), mix(vec3(1.0), f * (vec3(1.0) + tr * tr) * REFLECTOR_GLASS_STRENGTH, glassTintCoatThrough(t.a)));
+#else
     return f * (vec3(1.0) + tr * tr) * REFLECTOR_GLASS_STRENGTH;
+#endif
 }
 
 // 範囲の外は空気 (面の隣のセルを引く所は、体積の端で範囲の外へ出うる)

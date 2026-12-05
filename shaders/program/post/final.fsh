@@ -56,14 +56,15 @@
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
-#include "/lib/buffers/images.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
-#include "/lib/common/noise.glsl"
 #include "/lib/buffers/block_data.glsl"
+#include "/lib/light/glass_coat.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/common/noise.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
@@ -74,6 +75,7 @@
 #include "/lib/common/exposure.glsl"
 #include "/lib/common/encoding.glsl"
 #include "/lib/common/gbuffer.glsl"
+#include "/lib/buffers/slots.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/post/velocity.glsl"
@@ -87,7 +89,6 @@
 #include "/lib/post/camera_exposure.glsl"
 #include "/lib/post/camera.glsl"
 #include "/lib/post/grading.glsl"
-#include "/lib/buffers/slots.glsl"
 #include "/lib/common/pre_exposure.glsl"
 #include "/lib/post/bloom.glsl"
 #include "/lib/post/lens_optics.glsl"
@@ -178,7 +179,7 @@ vec3 debugView(ivec2 texel, vec3 color) {
 #elif DEBUG_VIEW == 11
     // 最終的に TAA・モーションブラーが使う速度 (ピクセル単位, 1 px で 0.25)。b は colortex15 (エンティティ・手) の有効フラグ
     vec2 vel = (getPreviousUv(texcoord, texelFetch(depthtex0, texel, 0).r) - texcoord) * viewSize();
-    return vec3(abs(vel) * 0.25, texelFetch(colortex15, texel, 0).a * 0.5);
+    return vec3(abs(vel) * 0.25, texelFetch(TEX_VELOCITY, texel, 0).a * 0.5);
 #elif DEBUG_VIEW == 12
     return texelFetch(debugSampler, texel, 0).rgb;
 #elif DEBUG_VIEW == 13 && VOXEL_FAR_RANGE > 0
