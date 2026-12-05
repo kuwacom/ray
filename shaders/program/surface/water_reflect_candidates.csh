@@ -181,7 +181,7 @@ int waterTransmitSlots(ivec3 cell, float height, out LightInstance lamps[WATER_R
 
 void registerWaterReflectCandidate(ivec3 cell, vec3 sunDir, bool sunActive) {
     int ring = int(reflectorCausticSourceDistance(cell));
-    if (ring >= WATER_REFLECT_RANGE_END || !waterReflectSurface(cell, fetchVoxelBlockId(cell))) return;
+    if (ring >= WATER_REFLECT_RANGE_END || !waterReflectSurface(cell, fetchVoxelBlockData(cell))) return;
 
     uint sources = 0u;
     uint extraSources = 0u;

@@ -59,12 +59,8 @@ float waterTransmitLampWeight(LightInstance lamp, vec3 center) {
 }
 #endif
 
-bool waterReflectSurface(ivec3 cell, int id) {
-#if RAY_WATER_SHAPE_FACES
-    if (id != BLOCK_WATER && !fetchVoxelHasWaterSurface(cell)) return false;
-#else
-    if (id != BLOCK_WATER) return false;
-#endif
+bool waterReflectSurface(ivec3 cell, uint data) {
+    if (!voxelHasWaterSurface(data, unpackVoxelBlockId(data))) return false;
     uint above = cell.y + 1 < VOXEL_SIZE.y ? fetchVoxelBlockData(cell + ivec3(0, 1, 0)) : 0u;
     int aboveId = unpackVoxelBlockId(above);
     return !voxelHasWaterSurface(above, aboveId) && !reflectorCausticFullBlock(aboveId);

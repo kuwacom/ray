@@ -11,7 +11,7 @@
 
 // 水のセルの発光の欄 (上位 4bit) の印: 上面が水源より低い流れる水
 const uint VOXEL_WATER_FLOWING = 1u;
-// 発光を参照しない地形 ID だけで、発光欄の上位 bit を水の同居に使う
+// 発光を参照しない地形 ID だけで、発光欄の上位 bit を水の同居に使う。方式 D 以外では書き込み側でこの bit を空ける
 const uint VOXEL_WATERLOGGED = 1u << 15u;
 
 int unpackVoxelBlockId(uint v) { return int(v & 0xFFFu); }
@@ -20,11 +20,7 @@ bool voxelCanMarkWaterlogged(int id) { return id >= 100 && id < BLOCK_LIGHT_BASE
 
 // 流体面を描いたセルだけ。水面の候補や色の減衰は、囲まれて面のないセルまで広げない
 bool voxelHasWaterSurface(uint data, int id) {
-#if RAY_WATER_SHAPE_FACES
     return id == BLOCK_WATER || ((data & VOXEL_WATERLOGGED) != 0u && voxelCanMarkWaterlogged(id));
-#else
-    return id == BLOCK_WATER;
-#endif
 }
 
 bool voxelIsWaterMedium(uint data, int id) {

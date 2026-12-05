@@ -525,7 +525,7 @@ void main() {
     #ifdef WATER_TRANSMIT_LAMPS
         candidate = candidate || distance < float(WATER_REFLECT_RANGE);
     #endif
-        if (candidate && waterReflectSurface(cell, voxelId)) {
+        if (candidate && waterReflectSurface(cell, voxelData)) {
             ivec3 group = cell / WATER_REFLECT_GROUP_SIDE;
             int rank = group.x + WATER_REFLECT_GROUP_GRID.x * (group.y + WATER_REFLECT_GROUP_GRID.y * group.z);
             atomicOr(lightBins.waterReflectList[WATER_REFLECT_MASK_START + (rank >> 5)], 1u << uint(rank & 31));

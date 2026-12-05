@@ -15,7 +15,7 @@
  * 近くの単位面のアトラスの UV (影パスの地形の頂点が記録し、compute とフラグメントが customTexture のアトラスで読む)
  * 水の屈折の方式 D の水底と、ボクセルで辿った反射の当たり (REFLECTION_VOXEL_TEXTURE) が使う
  */
-#if RAY_VOXEL_FACE_TABLE && (defined WATER_VOXEL_FACE_WRITE || defined WATER_VOXEL_FACE_READ || defined REFLECTION_VOXEL_FACE_READ)
+#if RAY_VOXEL_FACE_TABLE && (defined WATER_VOXEL_FACE_WRITE || defined WATER_VOXEL_FACE_READ || defined RAY_REFLECTION_VOXEL_FACE_READ)
 #if RAY_REFLECTION_VOXEL_TEXTURE > 0
 // 反射の当たりはカメラの周りのどの向きにもあるので、水平に ±R、縦に ±R/2 のセルの 6 面 (天井の下の面も映る)
 const ivec3 WATER_FACE_SIZE = ivec3(2, 1, 2) * RAY_REFLECTION_VOXEL_TEXTURE;
@@ -37,7 +37,7 @@ const uint WATER_FACE_PLAIN = 0x80000000u;
 // UV は u 16 bit、v 15 bit (最上位は印)
 const vec2 WATER_FACE_UV_LEVELS = vec2(65535.0, 32767.0);
 const float WATER_FACE_SKY_LEVELS = 127.0;
-#if RAY_WATER_SHAPE_FACES
+#if RAY_WATER_SHAPE_FACES && (defined WATER_VOXEL_FACE_VERTEX || defined WATER_VOXEL_FACE_READ)
 // 形のある面は 3 頂点の位置 (面内の半ブロック格子) と UV を同じ語に入れる
 const uint WATER_SHAPE_UV_MASK = 8191u;
 const uint WATER_SHAPE_VERTEX_T_MASK = 15u;
@@ -170,7 +170,7 @@ void storeWaterPlantFace(int i, int blockId, vec3 normal, vec2 uv, vec2 midUv, v
 #endif
 #endif
 
-#if defined WATER_VOXEL_FACE_READ || defined REFLECTION_VOXEL_FACE_READ
+#if defined WATER_VOXEL_FACE_READ || (defined REFLECTION_VOXEL_FACE_READ && RAY_REFLECTION_VOXEL_TEXTURE > 0)
 uniform sampler2D waterTerrainAtlas;
 
 vec2 unpackWaterFaceUv(uint w) {
@@ -280,7 +280,7 @@ bool readWaterGlassFace(ivec3 cell, vec3 voxel, vec3 normal, out vec4 rgba, out 
 #endif
 #endif
 
-#ifdef REFLECTION_VOXEL_FACE_READ
+#if defined REFLECTION_VOXEL_FACE_READ && RAY_REFLECTION_VOXEL_TEXTURE > 0
 // 模様の比の分母の下限 (真っ黒なスプライトで割らない)
 const float VOXEL_FACE_MEAN_FLOOR = 0.02;
 

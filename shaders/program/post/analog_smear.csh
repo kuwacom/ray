@@ -38,7 +38,6 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/transforms.glsl"
-#include "/lib/buffers/surface_scratch.glsl"
 #include "/lib/buffers/analog_smear.glsl"
 #include "/lib/post/sampling.glsl"
 #include "/lib/buffers/frame_data.glsl"

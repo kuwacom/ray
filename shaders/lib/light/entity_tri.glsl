@@ -208,7 +208,7 @@ void clearEntityTriangles(uint i) {
     if (i < uint(ENTITY_TRI_MAX_CLUSTERS * 6)) entityTris.clusterBounds[i] = (i % 6u) < 3u ? 0xFFFFFFFFu : 0u;
     if (i < uint(ENTITY_TRI_MAX_GROUPS * 6)) entityTris.groupBounds[i] = (i % 6u) < 3u ? 0xFFFFFFFFu : 0u;
     if (i < 4u) entityTris.counts[i] = 0u;
-#ifdef RAY_WATER_ENTITY_REFRACTION
+#if defined RAY_WATER_ENTITY_REFRACTION && defined SSBO_ENTITY_TRIS_REFRACT_CLEAR
     if (i < uint(WATER_ENTITY_GRID_COLS)) entityTris.refractColumns[i] = uvec2(0u);
 #endif
 #ifdef GI_ENTITY_OCCLUSION_ACTIVE
