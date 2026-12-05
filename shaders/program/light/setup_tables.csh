@@ -105,6 +105,22 @@
 layout(local_size_x = 256) in;
 const ivec3 workGroups = ivec3(1, 1, 1);
 
+#ifdef RAY_GLASS_COAT_ACTIVE
+// 種類ごとに異なる添字で引くため、各パスの定数配列にせず起動時に共有表へ移す
+const int GLASS_REFLECTANCE_TABLE[GLASS_COAT_TYPES] = int[](
+    RAY_GLASS_R_CLEAR, RAY_GLASS_R_WHITE, RAY_GLASS_R_ORANGE, RAY_GLASS_R_MAGENTA,
+    RAY_GLASS_R_LIGHT_BLUE, RAY_GLASS_R_YELLOW, RAY_GLASS_R_LIME, RAY_GLASS_R_PINK,
+    RAY_GLASS_R_GRAY, RAY_GLASS_R_LIGHT_GRAY, RAY_GLASS_R_CYAN, RAY_GLASS_R_PURPLE,
+    RAY_GLASS_R_BLUE, RAY_GLASS_R_BROWN, RAY_GLASS_R_GREEN, RAY_GLASS_R_RED,
+    RAY_GLASS_R_BLACK, RAY_GLASS_R_TINTED
+);
+
+float glassCoatStaticStrength(int index) {
+    // 素のガラスを差し引き、4% と 100% は正確に 0 と 1 にする
+    return (float(GLASS_REFLECTANCE_TABLE[index]) - 4.0) / 96.0;
+}
+#endif
+
 #if TRANSLUCENT_BLOCK_MATERIAL > 0
 vec4 opticalGlassStaticTint(int index) {
     vec4 tint = tintStatic(index);
@@ -128,19 +144,12 @@ vec4 opticalGlassStaticTint(int index) {
     }
     // 負の a は散乱と彩度を適用済みの印。レイのループ内で ID の範囲を判定し直さない
     tint.a = -tint.a;
+#ifdef RAY_GLASS_COAT_ACTIVE
+    int coatIndex = glassCoatIndex(id);
+    if (coatIndex >= 0) tint.a = -(GLASS_TINT_COAT_TAG + (1.0 - glassCoatStaticStrength(coatIndex)));
+#endif
     return tint;
 }
-#endif
-
-#ifdef RAY_GLASS_COAT_ACTIVE
-// 種類ごとに異なる添字で引くため、各パスの定数配列にせず起動時に共有表へ移す
-const int GLASS_REFLECTANCE_TABLE[GLASS_COAT_TYPES] = int[](
-    RAY_GLASS_R_CLEAR, RAY_GLASS_R_WHITE, RAY_GLASS_R_ORANGE, RAY_GLASS_R_MAGENTA,
-    RAY_GLASS_R_LIGHT_BLUE, RAY_GLASS_R_YELLOW, RAY_GLASS_R_LIME, RAY_GLASS_R_PINK,
-    RAY_GLASS_R_GRAY, RAY_GLASS_R_LIGHT_GRAY, RAY_GLASS_R_CYAN, RAY_GLASS_R_PURPLE,
-    RAY_GLASS_R_BLUE, RAY_GLASS_R_BROWN, RAY_GLASS_R_GREEN, RAY_GLASS_R_RED,
-    RAY_GLASS_R_BLACK, RAY_GLASS_R_TINTED
-);
 #endif
 
 void main() {
@@ -164,9 +173,7 @@ void main() {
 #ifdef RAY_GLASS_COAT_ACTIVE
     if (i < GLASS_COAT_TINT_BASE) blockData.tints[i] = opticalGlassStaticTint(i);
     else if (i < GLASS_COAT_TINT_BASE + GLASS_COAT_TYPES) {
-        float r = float(GLASS_REFLECTANCE_TABLE[i - GLASS_COAT_TINT_BASE]);
-        // 素のガラスを差し引き、4% と 100% は正確に 0 と 1 にする
-        blockData.tints[i] = vec4((r - 4.0) / 96.0, 0.0, 0.0, 0.0);
+        blockData.tints[i] = vec4(glassCoatStaticStrength(i - GLASS_COAT_TINT_BASE), 0.0, 0.0, 0.0);
     }
 #elif TRANSLUCENT_BLOCK_MATERIAL > 0
     if (i < TINT_TABLE_SIZE) blockData.tints[i] = opticalGlassStaticTint(i);

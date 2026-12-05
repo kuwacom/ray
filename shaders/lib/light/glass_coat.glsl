@@ -8,6 +8,7 @@
 #ifdef RAY_GLASS_COAT_ACTIVE
 const int GLASS_COAT_TINT_BASE = 100;
 const int GLASS_COAT_TYPES = 18;
+const float GLASS_TINT_COAT_TAG = 2.0;
 
 int glassCoatIndex(int id) {
     if (id == BLOCK_GLASS || id == BLOCK_GLASS_PANE) return 0;
@@ -30,6 +31,11 @@ float glassCoatStrength(int id) {
 }
 
 float glassCoatTransmittance(int id) { return 1.0 - glassCoatStrength(id); }
+
+// 遮りのレイは透過色を読むので、同じ vec4 に透過倍率も持たせてセルごとの共有表の読みを増やさない
+float glassTintCoatThrough(float alpha) {
+    return alpha <= -GLASS_TINT_COAT_TAG ? -alpha - GLASS_TINT_COAT_TAG : 1.0;
+}
 
 float glassCoatFresnel(float fd, float coat) {
     // 水中などでは素のフレネルが空気中の F0 を下回るため、反射防止コートの下限を守る

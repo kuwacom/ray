@@ -227,9 +227,10 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
                 // 光がかすめたセルや板の腕では、セル数ではなく実体の中を通った長さだけ吸収させる
                 float path = isGlassPaneBlock(id) ? glassPaneRayLength(cell, origin, rdInv, tEnter, tLeave) : tLeave - tEnter;
 #ifdef RAY_GLASS_COAT_ACTIVE
-                if (path > 0.0) return glassCoatTransmittance(id) * pow(t.rgb, vec3(path));
-#endif
+                return pow(t.rgb, vec3(path)) * (path > 0.0 ? glassTintCoatThrough(t.a) : 1.0);
+#else
                 return pow(t.rgb, vec3(path));
+#endif
             }
 #else
             // 辺や角に触れただけのセル、板の実体へ光が入らない区間では色付けしない
@@ -247,7 +248,7 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
              */
             if (id == BLOCK_WATER) return pow(cellT, vec3(max(tLeave - tEnter, 0.0)));
 #ifdef RAY_GLASS_COAT_ACTIVE
-            return cellT * glassCoatTransmittance(id);
+            return cellT * glassTintCoatThrough(t.a);
 #else
             return cellT;
 #endif
@@ -255,7 +256,7 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
         // 色付けしない時も遮光ガラスだけは光を止める (バニラでも光を通さない)
 #ifdef RAY_GLASS_COAT_ACTIVE
         if (id != BLOCK_TINTED_GLASS && tLeave > tEnter) {
-            float through = glassCoatTransmittance(id);
+            float through = glassTintCoatThrough(getTint(getTintIndex(id)).a);
             if (through != 1.0 && (!isGlassPaneBlock(id) || glassPaneRayEntry(cell, origin, rdInv, tEnter, tLeave, lightT))) return vec3(through);
         }
 #endif

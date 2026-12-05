@@ -51,6 +51,7 @@ layout(std430, binding = 1) SSBO_BLOCK_DATA_ACCESS buffer BlockDataBuffer {
     LightDef lightDefs[LIGHT_TABLE_SIZE];
     uvec4 shapes[SHAPE_TABLE_SIZE]; // AABB 最大 4 個: 1/16 刻みの min xyz, max xyz を 5bit ずつ、使わない欄は末尾に詰める
     vec4 tints[TINT_TABLE_SIZE];    // 0-99: rgb = 透過色 (線形), a = 不透明度。負なら rgb は散乱と彩度を適用済み
+                                   // a <= -2 のガラスは元の不透明度の代わりに反射コートの透過倍率を持つ
                                    // 100-117 の x: ガラスの反射コートの強さ (有効時のみ)
     /*
      * 遮蔽形状が面全体をふさぐ向き (bit i: 軸 i >> 1、i が偶数で +、奇数で -。floodfill の 6 近傍の順)

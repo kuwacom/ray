@@ -130,7 +130,7 @@ vec3 reflectorReflectance(int kind, int id, ivec3 cell, float cosI) {
     vec3 tr = t.rgb * (1.0 - t.a);
 #endif
 #ifdef RAY_GLASS_COAT_ACTIVE
-    return max(vec3(0.0), mix(f * (vec3(1.0) + tr * tr) * REFLECTOR_GLASS_STRENGTH, vec3(1.0), glassCoatStrength(id)));
+    return max(vec3(0.0), mix(vec3(1.0), f * (vec3(1.0) + tr * tr) * REFLECTOR_GLASS_STRENGTH, glassTintCoatThrough(t.a)));
 #else
     return f * (vec3(1.0) + tr * tr) * REFLECTOR_GLASS_STRENGTH;
 #endif
