@@ -16,7 +16,13 @@ int glassCoatIndex(int id) {
     return color >= 0 ? color + 1 : -1;
 }
 
-float fetchGlassCoat(int index) { return blockData.tints[GLASS_COAT_TINT_BASE + index].x; }
+float fetchGlassCoat(int index) {
+#ifdef RAY_GLASS_ALL_MIRROR
+    return 1.0;
+#else
+    return blockData.tints[GLASS_COAT_TINT_BASE + index].x;
+#endif
+}
 
 float glassCoatStrength(int id) {
     int index = glassCoatIndex(id);
@@ -29,5 +35,35 @@ float glassCoatFresnel(float fd, float coat) {
     // 水中などでは素のフレネルが空気中の F0 を下回るため、反射防止コートの下限を守る
     return max(0.0, coat + (1.0 - coat) * fd);
 }
+
+#ifdef CAMERA_PL
+float glassCoatPolarization(float dielectric, float fd, float f) {
+    // コートが増やす反射は非偏光。反射防止のときは素のガラスより偏光度を高めない
+    return mix(1.0, dielectric, min(fd / max(f, 1e-8), 1.0));
+}
+#endif
+
+#ifdef RAY_GLASS_ANY_MIRROR
+// 動的に引く定数配列はスレッドごとのローカルメモリになるため 1 語に収める
+const uint GLASS_MIRROR_MASK = uint(RAY_GLASS_R_CLEAR == 100)
+    | (uint(RAY_GLASS_R_WHITE == 100) << 1u) | (uint(RAY_GLASS_R_ORANGE == 100) << 2u)
+    | (uint(RAY_GLASS_R_MAGENTA == 100) << 3u) | (uint(RAY_GLASS_R_LIGHT_BLUE == 100) << 4u)
+    | (uint(RAY_GLASS_R_YELLOW == 100) << 5u) | (uint(RAY_GLASS_R_LIME == 100) << 6u)
+    | (uint(RAY_GLASS_R_PINK == 100) << 7u) | (uint(RAY_GLASS_R_GRAY == 100) << 8u)
+    | (uint(RAY_GLASS_R_LIGHT_GRAY == 100) << 9u) | (uint(RAY_GLASS_R_CYAN == 100) << 10u)
+    | (uint(RAY_GLASS_R_PURPLE == 100) << 11u) | (uint(RAY_GLASS_R_BLUE == 100) << 12u)
+    | (uint(RAY_GLASS_R_BROWN == 100) << 13u) | (uint(RAY_GLASS_R_GREEN == 100) << 14u)
+    | (uint(RAY_GLASS_R_RED == 100) << 15u) | (uint(RAY_GLASS_R_BLACK == 100) << 16u)
+    | (uint(RAY_GLASS_R_TINTED == 100) << 17u);
+
+bool isMirrorGlass(int id) {
+    int index = glassCoatIndex(id);
+#ifdef RAY_GLASS_ALL_MIRROR
+    return index >= 0;
+#else
+    return index >= 0 && ((GLASS_MIRROR_MASK >> uint(index)) & 1u) != 0u;
+#endif
+}
+#endif
 #endif
 #endif

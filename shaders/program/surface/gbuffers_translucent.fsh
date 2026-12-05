@@ -51,6 +51,7 @@
 //@include "/lib/surface/generated_normal.glsl"
 //@include "/lib/light/hand_pose.glsl"
 //@include "/lib/light/glass_pane.glsl"
+//@include "/lib/light/glass_coat.glsl"
 #if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     //@include "/lib/surface/translucent_volume.glsl"
 #endif
@@ -86,6 +87,7 @@
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/buffers/clear_glass.glsl"
 #if defined GBUF_WATER && TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     #include "/lib/common/encoding.glsl"
@@ -125,7 +127,6 @@
     #include "/lib/light/block_data.glsl"
     #include "/lib/light/voxel_color.glsl"
     #include "/lib/light/voxel.glsl"
-    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/light/glass_sprite.glsl"
     #include "/lib/surface/glass_tilt.glsl"
@@ -160,7 +161,6 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/glass_pane.glsl"
-#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -521,6 +521,15 @@ void main() {
         }
     #endif
         if (clearGlass && albedo.a < 0.01) {
+#ifdef RAY_GLASS_ANY_MIRROR
+            // 鏡は水を透かさないので、不透明の奥行きを持たない透明な画素にも回さない
+            if (isMirrorGlass(blockId)) {
+                keepGlassFace = true;
+    #if TRANSLUCENT_BLOCK_MATERIAL == 2
+                clearCore = true;
+    #endif
+            } else {
+#endif
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
             // 像を曲げない透明な芯は水に深度を譲り、窓の反射だけを別に記録する
             keepGlassFace = false;
@@ -536,6 +545,9 @@ void main() {
     #if TRANSLUCENT_BLOCK_MATERIAL == 2
             clearCore = keepGlassFace;
     #endif
+#endif
+#ifdef RAY_GLASS_ANY_MIRROR
+            }
 #endif
         }
     }

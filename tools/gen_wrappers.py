@@ -282,6 +282,15 @@ PUDDLE_OFF = "!defined PUDDLE_CAUSTICS || !defined RAIN_PUDDLES"
 WATER_OFFSCREEN_GI_OFF = "!defined WATER_OFFSCREEN_GI || GI_MODE != 3 || WATER_REFRACTION < 1 || WATER_REFRACTION_MODE != 2"
 WATER_REFRACTION_D_OFF = "WATER_REFRACTION < 1 || WATER_REFRACTION_MODE != 2"
 GLASS_REFLECTION_OFF = "BLOCK_REFLECTIONS < 2 && (BLOCK_REFLECTIONS >= 0 || REFLECTIONS < 2)"
+# lib/settings/internal.glsl の RAY_GLASS_CAUSTIC_ALL_MIRROR と同じ条件
+GLASS_CAUSTIC_ALL_MIRROR = (
+    "TRANSLUCENT_BLOCK_MATERIAL > 0 && (TRANSLUCENT_BLOCK_REFRACTION_MODE < 2 || !defined TRANSLUCENT_BLOCK_CAUSTIC_CLEAR)"
+    " && (GLASS_REFLECTANCE_PRESET == 4 || (GLASS_REFLECTANCE_PRESET == 0 && "
+    + " && ".join(f"GLASS_REFLECTANCE_C_{kind} == 100" for kind in (
+        "CLEAR", "WHITE", "ORANGE", "MAGENTA", "LIGHT_BLUE", "YELLOW", "LIME", "PINK", "GRAY", "LIGHT_GRAY",
+        "CYAN", "PURPLE", "BLUE", "BROWN", "GREEN", "RED", "BLACK",
+    )) + "))"
+)
 CELESTIAL_WORLDS = ("world0", "world1")
 DISABLED: list[Disable] = [
     Disable(("prepare3",), f"#if ({GLASS_REFLECTION_OFF}) && TRANSLUCENT_BLOCK_REFRACTION_MODE > 0"),
@@ -310,8 +319,10 @@ DISABLED: list[Disable] = [
     Disable(("deferred7", "deferred7_a"), f"#if {WATER_CAUSTIC_OFF} || {PUDDLE_OFF}"
             f" || (!defined REFLECTOR_SUN && ({WATER_POINT_OFF}))", ("world0",)),
     Disable(("deferred7", "deferred7_a"), worlds=("world-1", "world1")),
-    Disable(("deferred8",), "#if (TRANSLUCENT_BLOCK_REFRACTION_MODE == 0 && TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0) || (!defined TRANSLUCENT_BLOCK_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)", CELESTIAL_WORLDS),
-    Disable(("deferred8",), "#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0 || REFLECTOR_CAUSTIC_LIGHTS == 0 || (!defined TRANSLUCENT_BLOCK_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)",
+    Disable(("deferred8",), "#if (TRANSLUCENT_BLOCK_REFRACTION_MODE == 0 && TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0) || (!defined TRANSLUCENT_BLOCK_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)"
+            f" || ({GLASS_CAUSTIC_ALL_MIRROR})", CELESTIAL_WORLDS),
+    Disable(("deferred8",), "#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0 || REFLECTOR_CAUSTIC_LIGHTS == 0 || (!defined TRANSLUCENT_BLOCK_CAUSTIC_CLEAR && !defined GLASS_CAUSTIC_STAINED)"
+            f" || ({GLASS_CAUSTIC_ALL_MIRROR})",
             ("world-1",), "Only local lights contribute in the Nether"),
     # 透過は候補と _a (空でも可) を残し、Iris の連番を切らない
     Disable(("deferred9", "deferred9_a"), f"#if {WATER_CAUSTIC_OFF} || (({WATER_TRANSMIT_OFF} || {WATER_POINT_OFF})"

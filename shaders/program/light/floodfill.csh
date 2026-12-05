@@ -585,7 +585,11 @@ void main() {
 
 #ifdef FLOODFILL
     vec3 light = vec3(0.0);
+#ifdef RAY_GLASS_ANY_MIRROR
+    if (!isVoxelOpaque(voxelId) && !isMirrorGlass(voxelId)) {
+#else
     if (!isVoxelOpaque(voxelId)) {
+#endif
         vec3 nb[6];
         for (int i = 0; i < 6; i++) {
             ivec3 n = cell;

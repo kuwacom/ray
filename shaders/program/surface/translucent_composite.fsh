@@ -333,8 +333,10 @@ bool debugGlassWaterAhead(vec3 player, vec3 direction) {
 
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
+#ifndef RAY_GLASS_ANY_MIRROR
     vec4 sceneIn = hdrFromStore(texelFetch(colortex0, texel, 0));
     vec3 scene = sceneIn.rgb;
+#endif
     vec4 translucent = texelFetch(TEX_TRANSLUCENT, texel, 0);
     outTranslucentTransmission = vec4(1.0 - translucent.a);
     float d0 = texelFetch(depthtex0, texel, 0).r;
@@ -357,7 +359,13 @@ void main() {
         armor = matT == MAT_METAL_ARMOR && !isHandDepth(d0);
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
         glassMaterial = matT;
+#ifdef RAY_GLASS_ANY_MIRROR
+        int tint = translucentTintIndex(decodeId8(unpack2x8(data.a).y));
+        int id = tint > 0 ? BLOCK_WATER + tint - 1 : BLOCK_GLASS;
+        behindGlass = hasSurface && !(isGlassMaterial(matT) && isMirrorGlass(id)) && readWaterBehindGlass(texel, d1, d0, nT, lmT, matT);
+#else
         behindGlass = hasSurface && readWaterBehindGlass(texel, d1, d0, nT, lmT, matT);
+#endif
 #endif
     }
     bool water = hasSurface && matT == MAT_WATER;
@@ -381,6 +389,9 @@ void main() {
 #ifdef RAY_GLASS_COAT_ACTIVE
     float coat = 0.0;
 #endif
+#ifdef RAY_GLASS_ANY_MIRROR
+    bool mirrorGlass = false;
+#endif
 #if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     bool glass = false;
     int surfaceId;
@@ -395,12 +406,21 @@ void main() {
         glass = glass || isOpticalGlassBlock(surfaceId);
         if (glass) faceRef = glassFaceAxis(nT);
 #ifdef RAY_GLASS_COAT_ACTIVE
+    #ifdef RAY_GLASS_ANY_MIRROR
+        mirrorGlass = !water && glass && isMirrorGlass(surfaceId);
+        if (glass) coat = mirrorGlass ? 1.0 : glassCoatStrength(surfaceId);
+    #else
         if (glass) coat = glassCoatStrength(surfaceId);
+    #endif
 #endif
 #endif
         backFace = dot(faceRef, V) < 0.0;
         N = backFace ? -nT : nT;
     }
+#ifdef RAY_GLASS_ANY_MIRROR
+    vec4 sceneIn = mirrorGlass ? vec4(0.0) : hdrFromStore(texelFetch(colortex0, texel, 0));
+    vec3 scene = sceneIn.rgb;
+#endif
     vec2 refrUv = texcoord;
     ivec2 backgroundTexel = texel;
     float backgroundDepth = d1;
@@ -430,7 +450,11 @@ void main() {
     #endif
 #endif
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
+#ifdef RAY_GLASS_ANY_MIRROR
+    bool traceGlass = hasSurface && glass && !mirrorGlass;
+#else
     bool traceGlass = hasSurface && glass;
+#endif
     float glassEta, glassFresnel;
     vec3 glassTransmission, glassReflection, glassScreenReflection;
     float glassWaterPath = 0.0;
@@ -607,7 +631,11 @@ void main() {
     #endif
 #endif
     // 不透明面とガラスの奥は同じ関数で鏡面を引く。呼び出しごとに展開されるため分岐の前で 1 回だけ呼ぶ (水は使わない)
+#ifdef RAY_GLASS_ANY_MIRROR
+    vec3 env = backgroundDepth < 1.0 && !water && !mirrorGlass ? opaqueEnvSpecular(backgroundTexel, refrUv, backgroundDepth) : vec3(0.0);
+#else
     vec3 env = backgroundDepth < 1.0 && !water ? opaqueEnvSpecular(backgroundTexel, refrUv, backgroundDepth) : vec3(0.0);
+#endif
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     env *= glassScreenWeight;
 #endif
@@ -752,6 +780,10 @@ void main() {
 #else
         eta = matT == MAT_ICE ? ICE_IOR : GLASS_IOR;
 #endif
+#ifdef RAY_GLASS_ANY_MIRROR
+        if (mirrorGlass) F = 1.0;
+        else
+#endif
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if (traceGlass) {
             eta = glassEta;
@@ -767,6 +799,9 @@ void main() {
         F = fresnelDielectric(NoV, eta);
 #endif
 #if WATER_REFRACTION >= 1 && TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
+#ifdef RAY_GLASS_ANY_MIRROR
+        if (!mirrorGlass)
+#endif
         if ((matT == MAT_ICE || matT == MAT_SLIME_HONEY
     #if TRANSLUCENT_BLOCK_MATERIAL == 2 || (TRANSLUCENT_BLOCK_MATERIAL > 0 && (TRANSLUCENT_BLOCK_CAUSTIC_MODE >= 2 || REFLECTOR_GLASS_CAUSTIC_MODE >= 2))
                 || glass
@@ -792,6 +827,9 @@ void main() {
             if (validRefraction(texcoord + offset, d0)) refrUv = texcoord + offset;
     #endif
         }
+#endif
+#ifdef RAY_GLASS_ANY_MIRROR
+        if (!mirrorGlass) {
 #endif
         vec4 behindRaw = refrUv == texcoord ? sceneIn : hdrFromStore(textureLod(colortex0, refrUv, 0.0));
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
@@ -841,6 +879,9 @@ void main() {
             vec4 backFog = cloudInteriorFog(backgroundDir, dist, backgroundDepth >= 1.0 ? CLOUD_RAY_FAR : length(behindPlayer));
             behind = behind * backFog.a + backFog.rgb;
             behindExcess *= backFog.a;
+        }
+#endif
+#ifdef RAY_GLASS_ANY_MIRROR
         }
 #endif
     }
@@ -1031,6 +1072,13 @@ void main() {
         vec3 reflectionWeight = vec3(F);
         specF0 = GLASS_F0;
         bool legacyTint = true;
+#ifdef RAY_GLASS_ANY_MIRROR
+        if (mirrorGlass) {
+            transmit = vec3(0.0);
+            specF0 = 1.0;
+            legacyTint = false;
+        } else
+#endif
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if (traceGlass) {
             transmit *= glassTransmission;
@@ -1081,7 +1129,11 @@ void main() {
             transmit *= mix(vec3(1.0), tint.rgb, tint.a * GLASS_TINT_STRENGTH);
         }
         outTranslucentTransmission.rgb = transmit;
+#ifdef RAY_GLASS_ANY_MIRROR
+        if (mirrorGlass || isGlassMaterial(matT)) outTranslucentTransmission.a = -1.0;
+#else
         if (isGlassMaterial(matT)) outTranslucentTransmission.a = -1.0;
+#endif
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         // 内部全反射の像はレンズへ直進した光に含めない
         if (traceGlass) transmit += glassScreenReflection;
@@ -1094,7 +1146,11 @@ void main() {
         }
 #endif
 #ifdef CAMERA_PL
+#ifdef RAY_GLASS_COAT_ACTIVE
+        refl *= glassCoatPolarization(polarizerReflection(V, N, eta), fresnelDielectric(NoV, eta), F);
+#else
         refl *= polarizerReflection(V, N, eta);
+#endif
 #endif
         sunSpecVis = sunAndBack.rgb * getCloudSunDiscVisibility();
         lightAlpha = max(roughness * roughness, MIN_ROUGHNESS);

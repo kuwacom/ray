@@ -589,6 +589,9 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
         int tintIndex = translucentTintIndex(flags);
         int candidate = material == MAT_ICE ? BLOCK_ICE : tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
         if (!isGlassOrIceCube(candidate) && !isGlassPaneBlock(candidate)) continue;
+#ifdef RAY_GLASS_ANY_MIRROR
+        if (isMirrorGlass(candidate)) continue;
+#endif
         depth = texelFetch(depthtex0, anchor, 0).r;
         if (isHandDepth(depth) || depth >= texelFetch(depthtex1, anchor, 0).r) continue;
         block = candidate;

@@ -61,6 +61,7 @@
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/buffers/clear_glass.glsl"
 #if defined RAY_GLASS_COAT_ACTIVE && RAY_BLOCK_REFLECTIONS >= 2
     #include "/lib/common/noise.glsl"
@@ -74,7 +75,6 @@
     #include "/lib/common/gbuffer.glsl"
     #include "/lib/surface/material.glsl"
     #include "/lib/surface/brdf.glsl"
-    #include "/lib/light/glass_coat.glsl"
     #include "/lib/surface/glass_optics.glsl"
 #endif
 #include "/lib/common/encoding.glsl"
@@ -130,7 +130,6 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/glass_pane.glsl"
-#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -277,6 +276,9 @@ void main() {
             color += clearSpec.rgb;
             if (!lavaGlow) sparkle += luminance(sparkleExcess(clearSpec.rgb, getExposure()));
         }
+#ifdef RAY_GLASS_ANY_MIRROR
+        if (through == 0.0) depth = clearGlassDepth(glassData);
+#endif
     }
 #endif
 #if TRANSLUCENT_BLOCK_MATERIAL > 0

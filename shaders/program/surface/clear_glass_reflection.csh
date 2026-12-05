@@ -12,6 +12,7 @@
 //@include "/lib/common/polarizer.glsl"
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/reflection.glsl"
+//@include "/lib/surface/lighting.glsl"
 //@include "/lib/sky/fog.glsl"
 //@include "/lib/sky/beacon_beam.glsl"
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
@@ -54,6 +55,7 @@
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/light/glass_coat.glsl"
 #include "/lib/buffers/clear_glass.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/slots.glsl"
@@ -85,7 +87,6 @@
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
 #include "/lib/light/glass_pane.glsl"
-#include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
@@ -189,6 +190,17 @@ void main() {
     vec3 N = clearGlassNormal(data);
     vec3 R = reflect(-V, N);
     float sky = float((data >> 4u) & 15u) / 15.0;
+#ifdef RAY_GLASS_COAT_ACTIVE
+    float coat = clearGlassCoatStrength(p, N);
+#endif
+#ifdef RAY_GLASS_ANY_MIRROR
+    bool mirror = coat == 1.0;
+    if (mirror && dist >= REFLECT_LIGHT_RECEIVER_RANGE) {
+        // 透明な画素経路でも、鏡を遠景で消さない。レイの範囲外は空だけを映す
+        imageStore(STORE_CLEAR_GLASS_SPECULAR, low, vec4(hdrToStore(skyReflectionFallback(R, sky, 0.0)), -viewPos.z));
+        return;
+    }
+#endif
 #if RAY_BLOCK_REFLECTIONS != 4
     float noise = interleavedGradientNoise(vec2(texel) + 0.5, frameCounter);
 
@@ -200,7 +212,9 @@ void main() {
     bool dynamicLit = dist < REFLECT_LIGHT_RECEIVER_RANGE && dynamicReflectionAvailable();
     float F = fresnelDielectric(dot(N, V), GLASS_IOR);
 #ifdef RAY_GLASS_COAT_ACTIVE
-    float coat = clearGlassCoatStrength(p, N);
+    #ifdef CAMERA_PL
+    float fd = F;
+    #endif
     F = glassCoatFresnel(F, coat);
 #endif
     float imageGain = emissiveImageGain(F);
@@ -209,8 +223,14 @@ void main() {
     bool hitEmissive;
     vec4 voxel = traceVoxelRadiance(voxelRayOrigin(p, N), R, mirrorTraceDistance(), sky, true, true, lit, dynamicLit, true, imageGain, rayLen, hitEmissive);
     vec3 refl = voxel.rgb * voxel.a;
+#ifdef RAY_GLASS_ANY_MIRROR
+    float coverage = voxel.a;
+#endif
 #else
     vec3 refl = hit.z > 0.0 ? reflectionHitRadiance(hit.xy) * hit.z : vec3(0.0);
+#ifdef RAY_GLASS_ANY_MIRROR
+    float coverage = hit.z;
+#endif
     if ((lit || dynamicLit) && hit.z > 0.0) refl *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), imageGain, screenLen, lit, dynamicLit);
     float rayLen = screenLen;
     if (lit || dynamicLit) {
@@ -228,10 +248,16 @@ void main() {
             if (voxelLen <= screenLen + REFLECT_LIGHT_SSR_TOLERANCE) {
                 if (!found || voxelLen + REFLECT_LIGHT_SSR_TOLERANCE < screenLen) {
                     refl = mix(refl, v.rgb, v.a);
+#ifdef RAY_GLASS_ANY_MIRROR
+                    coverage = mix(coverage, 1.0, v.a);
+#endif
                     rayLen = voxelLen;
                 } else {
                     // 同じ面を画面とボクセルの両方で拾った時は、画面端で欠けた分だけ埋める
                     refl += v.rgb * (v.a * (1.0 - hit.z));
+#ifdef RAY_GLASS_ANY_MIRROR
+                    coverage += v.a * (1.0 - hit.z);
+#endif
                 }
             }
         }
@@ -240,8 +266,15 @@ void main() {
     if (any(greaterThan(refl, vec3(0.0)))) {
         if (isEyeInWater == 0) refl = applyReflectionFog(refl, p, R, dist, rayLen);
         const float CLEAR_GLASS_FADE_START = 20.0;
+#ifdef RAY_GLASS_ANY_MIRROR
+        if (!mirror) refl *= 1.0 - smoothstep(CLEAR_GLASS_FADE_START, REFLECT_LIGHT_RECEIVER_RANGE, dist);
+#else
         refl *= 1.0 - smoothstep(CLEAR_GLASS_FADE_START, REFLECT_LIGHT_RECEIVER_RANGE, dist);
+#endif
     }
+#ifdef RAY_GLASS_ANY_MIRROR
+    if (mirror) refl += skyReflectionFallback(R, sky, 0.0) * (1.0 - coverage);
+#endif
     if (hasBeaconBeams()) refl += evalBeaconReflection(p, R, rayLen, dist);
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     if (hasFireworkLight() && fireworkLight.sparkDraw.x != 0u) refl += fireworkSparksBefore(p, R, rayLen) * fireworkImageGain(F);
@@ -251,7 +284,11 @@ void main() {
         return;
     }
 #ifdef CAMERA_PL
+#ifdef RAY_GLASS_COAT_ACTIVE
+    refl *= glassCoatPolarization(polarizerReflection(V, N, GLASS_IOR), fd, F);
+#else
     refl *= polarizerReflection(V, N, GLASS_IOR);
+#endif
 #endif
     refl *= F;
     imageStore(STORE_CLEAR_GLASS_SPECULAR, low, vec4(hdrToStore(refl), -viewPos.z));
