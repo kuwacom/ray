@@ -51,6 +51,7 @@
 #define STORE_SURFACE_MIRROR giRawImg
 #define STORE_TRANSLUCENT    colorimg4
 #define STORE_WATER_REFR     colorimg7
+#define STORE_WATER_REFR_UNSPLIT colorimg14
 #define STORE_EARLY_MIRROR   blockLightAuxImg
 #define STORE_WATER_SUNVIS   blockLightRawImg
 #define STORE_GI_RAW         giRawImg

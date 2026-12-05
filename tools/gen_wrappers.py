@@ -97,6 +97,7 @@ BODIES: dict[str, str] = {
     "composite.csh": "surface/reflection_trace.csh",
     "composite_a.csh": "surface/reflection_filter.csh",
     "composite1.fsh": "surface/water_trace.fsh",
+    "composite2.csh": "surface/water_curtain.csh",
     "composite2_a.csh": "surface/water_barrier.csh",
     "composite2_b.csh": "surface/clear_glass_reflection.csh",
     "composite2_c.csh": "surface/water_refraction_resolve.csh",
@@ -202,7 +203,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     # 接尾辞付きの compute は途中が無効だと以降も読まれない。VL と独立な SSR は接尾辞なしに置く
     "composite1": fullscreen("fsh", "csh", "csh_a"),
     # composite2_a は composite1 の imageStore の後のバリアを Iris に出させる空の compute
-    "composite2": fullscreen("fsh", "csh_a", "csh_b", "csh_c", "csh_d"),
+    "composite2": fullscreen("fsh", "csh", "csh_a", "csh_b", "csh_c", "csh_d"),
     # 画面空間の光芒の 3 パス。ラッパーは #define 名前 しか書けないので、パスはマクロの有無で分ける
     "composite12": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_0",))},
     "composite13": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_1",))},
