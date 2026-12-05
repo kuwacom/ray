@@ -640,7 +640,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | LIGHT_TRACE_RES | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | **2** | **1** | **1** | **1** | **1** |
 | LIGHT_SHAPE_TRACE | ON | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | LIGHT_EMISSION_MASK_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **2** | **2** | **2** |
-| LIGHT_LANTERN_DIFFUSION_STRENGTH | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 |
+| LIGHT_LANTERN_DIFFUSION_STRENGTH | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 |
 | LIGHT_TRANSLUCENT_TINT | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | LIGHT_SPECULAR | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | LIGHT_SPECULAR_OCCLUSION | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
