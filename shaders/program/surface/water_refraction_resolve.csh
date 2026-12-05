@@ -12,7 +12,7 @@
 #define SECONDARY_HAND_SHADOWS
 #define SSBO_WATER_BEHIND_GLASS
 //@include "/lib/buffers/slots.glsl"
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     //@include "/lib/buffers/water_behind_glass.glsl"
 #endif
 //@include "/lib/common/color.glsl"
@@ -38,7 +38,7 @@
 //@include "/lib/surface/water_refraction_trace.glsl"
 //@include "/lib/surface/water_shading.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     //@include "/lib/surface/glass_trace.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -53,7 +53,7 @@
 #include "/lib/settings.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/buffers/slots.glsl"
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     #include "/lib/common/uniforms.glsl"
     #include "/lib/buffers/surface_layers.glsl"
     #include "/lib/common/constants.glsl"
@@ -156,7 +156,7 @@
 #include "/lib/surface/offscreen_gi.glsl"
 #include "/lib/surface/water_shading.glsl"
 #include "/lib/surface/water_refraction_trace.glsl"
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     #include "/lib/common/glass_depth.glsl"
     #include "/lib/surface/glass_refraction.glsl"
     #include "/lib/surface/glass_trace.glsl"
@@ -215,7 +215,7 @@ void main() {
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
     vec4 seed = imageLoad(STORE_WATER_REFR, texel);
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     ivec2 glassTag;
     vec4 glassSeed;
     int glassHitFlags;
@@ -227,7 +227,7 @@ void main() {
 
     vec2 uv = (vec2(texel) + 0.5) / viewSize();
     float d0 = texelFetch(depthtex0, texel, 0).r;
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     // ガラスでは屈折しない水底の像で明るさを補正しない
     float d1 = shadeGlass ? 1.0 : texelFetch(depthtex1, texel, 0).r;
 #else
@@ -237,12 +237,12 @@ void main() {
     vec2 lm;
     int mat;
     decodeTranslucentData(texelFetch(colortex5, texel, 0), N, lm, mat);
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     bool behindGlass = readWaterBehindGlass(texel, d1, d0, N, lm, mat);
 #endif
     vec3 surfView = screenToView(vec3(uv, d0));
     vec3 surfPlayer = viewToPlayer(surfView);
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     vec3 floorPlayer = shadeGlass ? surfPlayer : screenToPlayer(vec3(uv, d1));
 #else
     vec3 floorPlayer = screenToPlayer(vec3(uv, d1));
@@ -250,7 +250,7 @@ void main() {
     float dist = length(surfPlayer);
     vec3 V = -surfPlayer / max(dist, 1e-4);
     if (V.y * sign(N.y) < 0.0) N = -N;
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     vec3 refrDir = shadeGlass ? normalize(glassSeed.rgb) : refract(-V, N, 1.0 / WATER_IOR);
 #else
     vec3 refrDir = refract(-V, N, 1.0 / WATER_IOR);
@@ -263,7 +263,7 @@ void main() {
     WaterRefractHit voxelHit;
     TranslucentSpan glassSpan;
     float pathLen, behindExcess;
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     int status;
     if (shadeGlass) {
         int face = glassHitFlags & 7;
@@ -307,25 +307,25 @@ void main() {
     float selfT = -1.0;
     vec3 selfAlbedo = vec3(0.0);
 #ifdef WATER_SELF_REFRACTION
-    #if defined RAY_GLASS_REFRACTION_TRACE
+    #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     if (!shadeGlass) {
     #endif
     WaterRefractHit selfHit;
     selfT = traceWaterSelf(surfPlayer, refrDir, pathLen, false, false, selfHit, selfAlbedo);
     if (selfT >= 0.0) voxelHit = selfHit;
-    #if defined RAY_GLASS_REFRACTION_TRACE
+    #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     }
     #endif
 #endif
     // ボクセルの枝で同じ交点の画面色まで決めるので、異なる深さの色と距離は混ぜない
-#if defined RAY_GLASS_REFRACTION_TRACE && DEBUG_VIEW == 16
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && DEBUG_VIEW == 16
     bool averageFace = false;
 #endif
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     uint lightPart = shadeGlass ? uint(glassHitFlags >> GLASS_TRACE_LIGHT_PART_SHIFT) : REFLECT_LIGHT_NONE;
 #endif
     if (status == WATER_VOXEL_HIT || selfT >= 0.0) {
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
         bool throughWater = !shadeGlass || (glassHitFlags & GLASS_TRACE_HIT_IN_WATER) != 0;
         behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess, throughWater, lightPart != REFLECT_LIGHT_NONE
     #if DEBUG_VIEW == 16
@@ -336,7 +336,7 @@ void main() {
         behind = shadeWaterRefractHit(voxelHit, refrDir, surfPlayer, floorPlayer, d1, lm.y, selfT >= 0.0, selfAlbedo, texel, uv, behindExcess);
 #endif
     }
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     if (shadeGlass) {
         if (lightPart != REFLECT_LIGHT_NONE) {
             // 発光の枝を、屈折先を共通に照らすループと水の発光処理から分ける
@@ -365,7 +365,7 @@ void main() {
     vec4 translucent = imageLoad(STORE_TRANSLUCENT, texel);
     float layerPath = selfT >= 0.0 ? selfT : pathLen;
     vec4 layer;
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     bool glassResolved = !behindGlass && resolveOffscreenGlass(glassSpan, surfPlayer, refrDir, lm.y, behind, layerPath, behindExcess, layer);
     if (!behindGlass) {
         vec4 resolved = glassResolved
@@ -385,7 +385,7 @@ void main() {
     if (selfT >= 0.0) behindExcess = 0.0;
 #ifdef RAY_WATER_ENTITY_REFRACTION
     // ガラスを通った経路長と色はここで確定させ、後段は水だけの経路を補う
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     if (!behindGlass && !glassResolved) layerPath = -layerPath;
 #else
     if (!glassResolved) layerPath = -layerPath;

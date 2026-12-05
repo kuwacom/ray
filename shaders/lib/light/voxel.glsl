@@ -75,7 +75,7 @@ vec3 floodCellTransmittance(int voxelId) {
     if (voxelId == BLOCK_LEAVES) return vec3(FLOOD_LEAVES_TRANSMITTANCE);
     if (isTintBlock(voxelId)) {
         vec4 t = getTint(getTintIndex(voxelId));
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
         return t.rgb;
 #else
         return voxelTintTransmittance(voxelId, t.rgb * (1.0 - t.a));

@@ -183,7 +183,7 @@ vec4 tintStatic(int i) {
     return vec4(vec3(1.0), 0.0);
 }
 
-#if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 0
 vec3 stainedGlassSettingSrgb(int color) {
     const vec3 palette[16] = vec3[16](
         vec3(GLASS_DYE_WHITE_R, GLASS_DYE_WHITE_G, GLASS_DYE_WHITE_B),
@@ -207,7 +207,7 @@ vec3 stainedGlassSettingSrgb(int color) {
 }
 #endif
 
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
 vec3 opticalGlassCellTint(vec4 tint, float density) {
     vec3 base = min(applySaturation(tint.rgb * (1.0 - tint.a), LIGHT_TRANSLUCENT_TINT_SATURATION), 1.0);
     base = COLORED_SHADOW_TRANSMITTANCE(base);

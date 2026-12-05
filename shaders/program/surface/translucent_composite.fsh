@@ -21,22 +21,22 @@
 #define IMG_GLASS_PATH_DEBUG
 #define SSBO_WATER_BEHIND_GLASS
 //@include "/lib/common/common.glsl"
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     //@include "/lib/buffers/water_behind_glass.glsl"
 #endif
 //@include "/lib/common/joint_bilateral.glsl"
 //@include "/lib/common/water_normal.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/surface/material.glsl"
-#if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     //@include "/lib/surface/glass_optics.glsl"
 #endif
 //@include "/lib/common/glass_depth.glsl"
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     //@include "/lib/surface/glass_refraction.glsl"
     //@include "/lib/sky/underwater_fog.glsl"
 #endif
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     //@include "/lib/surface/glass_trace.glsl"
 #endif
 //@include "/lib/sky/sky.glsl"
@@ -74,7 +74,7 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     #include "/lib/buffers/surface_layers.glsl"
     #include "/lib/common/encoding.glsl"
     #include "/lib/common/transforms.glsl"
@@ -113,7 +113,7 @@
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
-#if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     #include "/lib/ids/entity_ids.glsl"
     #include "/lib/ids/reflector_ids.glsl"
     #include "/lib/ids/id_decode.glsl"
@@ -125,7 +125,7 @@
     #include "/lib/surface/glass_optics.glsl"
 #endif
 #include "/lib/common/glass_depth.glsl"
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     #include "/lib/ids/entity_ids.glsl"
     #include "/lib/ids/reflector_ids.glsl"
     #include "/lib/ids/id_decode.glsl"
@@ -148,7 +148,7 @@
     #include "/lib/sky/sky_color.glsl"
     #include "/lib/sky/underwater_fog.glsl"
 #endif
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     #include "/lib/common/pre_exposure.glsl"
     #include "/lib/ids/entity_ids.glsl"
     #include "/lib/ids/reflector_ids.glsl"
@@ -285,7 +285,7 @@ vec4 readWaterRefraction(ivec2 texel) {
 
 const float GLASS_F0 = 0.04;
 const float THICK_TRANSLUCENT_REFRACTION = 0.02; // 氷・スライムの屈折の UV オフセット
-#if GLASS_REFRACTION > 0 && !defined RAY_GLASS_REFRACTION_TRACE
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0 && !defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
 const float GLASS_REFLECT_MATCH = 0.08;
 const float GLASS_REFLECT_MATCH_REL = 0.02;
 #endif
@@ -340,7 +340,7 @@ void main() {
     int matT;
     bool hasSurface = false;
     bool armor = false;
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     bool behindGlass = false;
     float glassDepth = d0;
     int glassMaterial;
@@ -350,7 +350,7 @@ void main() {
         decodeTranslucentData(data, nT, lmT, matT);
         hasSurface = !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
         armor = matT == MAT_METAL_ARMOR && !isHandDepth(d0);
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
         glassMaterial = matT;
         behindGlass = hasSurface && readWaterBehindGlass(texel, d1, d0, nT, lmT, matT);
 #endif
@@ -373,7 +373,7 @@ void main() {
     int tintIndex;
     vec3 N, faceRef;
     bool backFace;
-#if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     bool glass = false;
     int surfaceId;
 #endif
@@ -381,7 +381,7 @@ void main() {
         tintIndex = translucentTintIndex(surfaceFlags);
         // 波の法線で表裏を決めると、かすめる角度で画素ごとに反射が水の上下へ入れ替わる
         faceRef = !water ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
-#if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         glass = isGlassMaterial(matT);
         surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : glass ? BLOCK_GLASS : BLOCK_AIR;
         glass = glass || isOpticalGlassBlock(surfaceId);
@@ -401,7 +401,7 @@ void main() {
     if (debugGlass) {
         debugWaterStart = surfPlayer;
         debugWaterDir = -V;
-        #if GLASS_MATERIAL > 0 || GLASS_REFRACTION > 0
+        #if TRANSLUCENT_BLOCK_MATERIAL > 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         // 反射用の裏の ID はガラスしか保持しないので、水は診断で直接確かめる
         vec3 face = backFace ? -faceRef : faceRef;
         ivec3 back = ivec3(floor(playerToVoxel(surfPlayer) - face * GLASS_FACE_INSET)) - ivec3(face);
@@ -410,7 +410,7 @@ void main() {
         if (matT == MAT_STAINED_GLASS) debugFlags |= 32;
         if (matT == MAT_ICE) debugFlags |= 64;
     }
-    #if GLASS_MATERIAL > 0
+    #if TRANSLUCENT_BLOCK_MATERIAL > 0
     if (water) {
         vec3 outward = dot(faceRef, V) < 0.0 ? -faceRef : faceRef;
         ivec3 frontCell = ivec3(floor(playerToVoxel(surfPlayer) - outward * GLASS_FACE_INSET)) + ivec3(outward);
@@ -418,13 +418,13 @@ void main() {
     }
     #endif
 #endif
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     bool traceGlass = hasSurface && glass;
     float glassEta, glassFresnel;
     vec3 glassTransmission, glassReflection, glassScreenReflection;
     float glassWaterPath = 0.0;
     float glassWaterMu = 0.0;
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     bool tracedGlass = false;
     bool tracedColor = false;
     vec3 glassColor;
@@ -475,7 +475,7 @@ void main() {
         #endif
     }
 #endif
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     if (traceGlass && !tracedGlass) {
 #else
     if (traceGlass) {
@@ -582,7 +582,7 @@ void main() {
     }
 #endif
 #ifdef GLASS_PATH_DEBUG
-    #if defined RAY_GLASS_REFRACTION_TRACE
+    #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     if (debugGlass && !tracedGlass && debugGlassWaterAhead(debugWaterStart, debugWaterDir)) debugFlags |= 4;
     #else
     if (debugGlass && debugGlassWaterAhead(debugWaterStart, debugWaterDir)) debugFlags |= 4;
@@ -590,12 +590,12 @@ void main() {
 #endif
     // 不透明面とガラスの奥は同じ関数で鏡面を引く。呼び出しごとに展開されるため分岐の前で 1 回だけ呼ぶ (水は使わない)
     vec3 env = backgroundDepth < 1.0 && !water ? opaqueEnvSpecular(backgroundTexel, refrUv, backgroundDepth) : vec3(0.0);
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     env *= glassScreenWeight;
 #endif
     // 装備とガラスは同じ反射バッファを読む。背景と分ける前にまとめ、空の反射やバッファの補間を重複して展開しない
     vec3 surfaceEnv = vec3(0.0);
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     if (armor || (hasSurface && (!water || behindGlass))) {
         vec3 glassNormal = behindGlass ? octDecode(data.rg) : nT;
         vec3 normal = dot(glassNormal, V) < 0.0 ? -glassNormal : glassNormal;
@@ -640,7 +640,7 @@ void main() {
     bool below = isEyeInWater == 1;
     bool side = water && abs(N.y) < 0.5;
     bool waterLighting = water && !below;
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     bool waterThroughGlass = glassWaterPath > 0.0;
     waterLighting = waterLighting || (waterThroughGlass && !below);
 #endif
@@ -680,7 +680,7 @@ void main() {
     SurfaceLights lights = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_NONE, 0u);
     if (matT != MAT_WATER || isEyeInWater != 1) lights = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_NONE, SL_HAND | SL_BLOCK_SPECULAR_TRACED | SL_EXTRA_TRACE);
     // 水の内散乱に使う floodfill は、ガラス越しに水があるときも同じ箇所で求める
-#ifdef RAY_GLASS_REFRACTION_TRACE
+#ifdef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     // 遠い海には窓の位置のブロック光を使えないので、窓の周囲の照度は調べない
     bool localWaterLighting = waterLighting && farWaterFresnel == 0.0;
     if (localWaterLighting) lights.block = gatherSurfaceLights(lp, SL_SUN_NONE, SL_BLOCK_FORWARD, 0u).block;
@@ -691,7 +691,7 @@ void main() {
     if (fireworkLit) {
         if (fireworkShadow == FIREWORK_SHADOW_BACK) firework = noLight();
         else firework.irradiance *= lights.extraVis;
-    #ifdef RAY_GLASS_REFRACTION_TRACE
+    #ifdef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
         if (localWaterLighting) lights.block += firework.irradiance * saturate(dot(lightN, firework.direction));
     #else
         if (waterLighting) lights.block += firework.irradiance * saturate(dot(lightN, firework.direction));
@@ -726,35 +726,35 @@ void main() {
         }
     } else {
         // ガラス・氷・スライム等
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
         eta = glass ? glassOpticalIor(surfaceId) : GLASS_IOR;
 #else
         eta = matT == MAT_ICE ? ICE_IOR : GLASS_IOR;
 #endif
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if (traceGlass) {
             eta = glassEta;
             F = glassFresnel;
         } else
 #endif
         F = fresnelDielectric(NoV, eta);
-#if WATER_REFRACTION >= 1 && GLASS_REFRACTION > 0
+#if WATER_REFRACTION >= 1 && TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if ((matT == MAT_ICE || matT == MAT_SLIME_HONEY
-    #if GLASS_MATERIAL == 2 || (GLASS_MATERIAL > 0 && (GLASS_CAUSTIC_MODE >= 2 || REFLECTOR_GLASS_CAUSTIC_MODE >= 2))
+    #if TRANSLUCENT_BLOCK_MATERIAL == 2 || (TRANSLUCENT_BLOCK_MATERIAL > 0 && (TRANSLUCENT_BLOCK_CAUSTIC_MODE >= 2 || REFLECTOR_GLASS_CAUSTIC_MODE >= 2))
                 || glass
     #endif
         )
-    #if GLASS_REFRACTION > 0
+    #if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
                 && !traceGlass
     #endif
         ) {
             vec3 bend = N;
-    #if GLASS_MATERIAL > 0
+    #if TRANSLUCENT_BLOCK_MATERIAL > 0
             // 厚みのない近似ではガラスの平行な面の光は直進し、面の傾きの分だけずれる
             if (isGlassMaterial(matT)) bend -= backFace ? -faceRef : faceRef;
     #endif
             vec2 offset = playerToViewDir(bend).xy * THICK_TRANSLUCENT_REFRACTION;
-    #if GLASS_MATERIAL == 2 && GLASS_DETAIL_QUALITY == 0
+    #if TRANSLUCENT_BLOCK_MATERIAL == 2 && TRANSLUCENT_BLOCK_DETAIL_QUALITY == 0
             // ガラスのずれが画素より十分小さければ深度を引き直す価値がない。氷とゲルの元の屈折は残す
             const float minGlassBendPx = 0.25;
             vec2 pixelOffset = offset * vec2(viewWidth, viewHeight);
@@ -766,7 +766,7 @@ void main() {
         }
 #endif
         vec4 behindRaw = refrUv == texcoord ? sceneIn : hdrFromStore(textureLod(colortex0, refrUv, 0.0));
-#if defined RAY_GLASS_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
         if (tracedColor) behindRaw = mix(vec4(glassColor, 1.0), behindRaw, glassScreenWeight);
 #endif
         behind = behindRaw.rgb;
@@ -787,7 +787,7 @@ void main() {
 #else
         const bool cloudFogBehind = false;
 #endif
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if (traceGlass) {
             if (refrUv != texcoord && (cloudLayerBehind || cloudFogBehind)) {
                 behindPlayer = screenToPlayer(vec3(refrUv, backgroundDepth));
@@ -819,7 +819,7 @@ void main() {
 
 #ifdef GLASS_PATH_DEBUG
     if (debugPath == GLASS_PATH_FLAT && refrUv != texcoord) debugPath = GLASS_PATH_OFFSET;
-    #if defined RAY_GLASS_REFRACTION_TRACE
+    #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     vec2 traceDiag = imageLoad(debugImg, texel).ba;
     #if DEBUG_VIEW == 16
     if (debugAverageFace) traceDiag.x += 128.0;
@@ -834,7 +834,7 @@ void main() {
     // 水面から入る場合とガラスの裏から入る場合で水の散乱の式を重複させない
     if (pathLen > 0.0) {
         vec3 T, inscatter;
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if (below) inscatter = underwaterFogSegment(pathLen, false, vec3(0.0), T);
         else
 #endif
@@ -845,7 +845,7 @@ void main() {
         behind = behind * T + inscatter;
         behindExcess *= luminance(T);
     }
-#ifdef RAY_GLASS_REFRACTION_TRACE
+#ifdef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     if (farWaterFresnel > 0.0) {
         behind = mix(behind, farWaterReflection, farWaterFresnel);
         behindExcess *= 1.0 - farWaterFresnel;
@@ -888,7 +888,7 @@ void main() {
         R = waterRoughReflectDir(R, roughVar);
         vec3 refl;
 #if REFLECTIONS > 0
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
         // 半解像度の反射は最前面のガラス用。奥の水は空と通常のフル解像度の鏡面を使う
         float skyWeight = 0.0;
         vec4 rs = behindGlass ? vec4(0.0) : sampleWaterReflection(texel, dist, skyWeight);
@@ -1003,23 +1003,23 @@ void main() {
         vec3 reflectionWeight = vec3(F);
         specF0 = GLASS_F0;
         bool legacyTint = true;
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if (traceGlass) {
             transmit *= glassTransmission;
             reflectionWeight = glassReflection;
             specF0 = glassOpticalF0(eta);
-    #if GLASS_MATERIAL > 0
+    #if TRANSLUCENT_BLOCK_MATERIAL > 0
             legacyTint = false;
     #endif
         } else
 #endif
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
         if (glass) {
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
             int backId = int(sunAndBack.a);
 #endif
             vec3 ti = glassCellTransmittance(surfaceId);
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
             if (backId != BLOCK_AIR) ti *= glassCellTransmittance(backId);
             // 吸収の距離は入射角ではなくガラス内の屈折角で伸びる
             vec3 slabTransmission;
@@ -1040,7 +1040,7 @@ void main() {
         }
         outTranslucentTransmission.rgb = transmit;
         if (isGlassMaterial(matT)) outTranslucentTransmission.a = -1.0;
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         // 内部全反射の像はレンズへ直進した光に含めない
         if (traceGlass) transmit += glassScreenReflection;
 #endif
@@ -1087,13 +1087,13 @@ void main() {
     sparkleLum *= 1.0 - foam;
 
     // 水の上に重なった物 (WATER_TEXTURE の水テクスチャ・パーティクル・雨) を重ねる
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     if (behindGlass) {
         // 水の色は解決済みなので、ガラスの透過色と手前の反射を同じ画素に重ねるだけでよい
         float glassNoV = abs(dot(octDecode(data.rg), V));
         vec3 tint = vec3(1.0);
         float glassIor = glassMaterial == MAT_ICE ? ICE_IOR : GLASS_IOR;
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
         int id = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
         glassIor = glassOpticalIor(id);
         tint = glassCellTransmittance(id);

@@ -85,10 +85,10 @@ bool reflectorCausticTarget(int kind, int id) {
 #ifdef REFLECTOR_GLASS_CAUSTIC
     if (kind == REFLECTOR_KIND_GLASS || kind == REFLECTOR_KIND_PANE) {
         int sprite = glassCausticSpriteIndex(id);
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
         if (id == BLOCK_TINTED_GLASS) sprite = glassSpriteIndex(id);
 #endif
-        if (sprite < 0 || GLASS_CAUSTIC_STRENGTH <= 0.0 || REFLECTOR_GLASS_STRENGTH <= 0.0) return false;
+        if (sprite < 0 || TRANSLUCENT_BLOCK_CAUSTIC_STRENGTH <= 0.0 || REFLECTOR_GLASS_STRENGTH <= 0.0) return false;
 #if REFLECTOR_GLASS_CAUSTIC_MODE == 1
         return lightBinsGlass.glassSpriteScale[sprite] != 0u;
 #else

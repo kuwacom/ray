@@ -11,7 +11,7 @@
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/surface/glass_optics.glsl"
 
-#if GLASS_MATERIAL == 2 || defined GLASS_CAUSTIC || defined REFLECTOR_GLASS_CAUSTIC
+#if TRANSLUCENT_BLOCK_MATERIAL == 2 || defined GLASS_CAUSTIC || defined REFLECTOR_GLASS_CAUSTIC
 const float GLASS_IOR_DELTA = 0.5;
 
 // 高さの勾配。正のふくらみの中心へ光を寄せるため、法線の接線成分とは符号が逆
@@ -19,14 +19,14 @@ vec2 glassSurfaceTilt(ivec3 worldCell, int face, vec2 uv, int sprite, const int 
 #ifdef GLASS_CAUSTIC_SPRITE
     if (mode == 1) return glassSpriteTilt(sprite, uv);
 #endif
-#if GLASS_CAUSTIC_MODE == 2 || GLASS_CAUSTIC_MODE == 3 || REFLECTOR_GLASS_CAUSTIC_MODE == 2 || REFLECTOR_GLASS_CAUSTIC_MODE == 3
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 2 || TRANSLUCENT_BLOCK_CAUSTIC_MODE == 3 || REFLECTOR_GLASS_CAUSTIC_MODE == 2 || REFLECTOR_GLASS_CAUSTIC_MODE == 3
     if (mode == 2 || mode == 3) {
-        const float height = 1.0 / (16.0 * GLASS_LENS_FOCUS * GLASS_IOR_DELTA);
+        const float height = 1.0 / (16.0 * TRANSLUCENT_BLOCK_CAUSTIC_LENS_FOCUS * GLASS_IOR_DELTA);
         float direction = mode == 2 ? -1.0 : 1.0;
         return direction * 8.0 * height * (uv - 0.5);
     }
 #endif
-#if GLASS_CAUSTIC_MODE == 4 || REFLECTOR_GLASS_CAUSTIC_MODE == 4
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 4 || REFLECTOR_GLASS_CAUSTIC_MODE == 4
     if (mode == 4) {
         vec2 tilt = vec2(0.0);
         uvec3 seed = uvec3(worldCell) + uvec3(401, 733, 1531) * uint(face);
@@ -44,13 +44,13 @@ vec2 glassSurfaceTilt(ivec3 worldCell, int face, vec2 uv, int sprite, const int 
         return tilt + (0.004 * frequency * cos(frequency * dot(uv, waveDir) + 2.0 * PI * wave.y)) * waveDir;
     }
 #endif
-#if GLASS_CAUSTIC_MODE == 5 || REFLECTOR_GLASS_CAUSTIC_MODE == 5
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 5 || REFLECTOR_GLASS_CAUSTIC_MODE == 5
     if (mode == 5) {
         const float frequency = 8.0 * PI;
         return vec2(-0.006 * frequency * sin(frequency * uv.x), 0.0);
     }
 #endif
-#if GLASS_CAUSTIC_MODE == 6 || REFLECTOR_GLASS_CAUSTIC_MODE == 6
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 6 || REFLECTOR_GLASS_CAUSTIC_MODE == 6
     if (mode == 6) {
         const float frequency = 8.0 * PI;
         vec2 p = frequency * uv;
@@ -66,7 +66,7 @@ bool glassPaneSpriteFlipped(vec3 U) {
     return U.x - U.z < 0.0;
 }
 
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
 const float GLASS_SURFACE_EDGE = 1.0 / float(GLASS_SPRITE_SIDE);
 
 bool glassContinues(ivec3 other, int id, vec3 N, bool pane, vec2 uv, vec3 U) {
@@ -136,7 +136,7 @@ vec2 glassRealTilt(ivec3 worldCell, int face, vec2 uv, int sprite, vec3 U, vec3 
 }
 #endif
 
-#if defined GBUF_WATER && (GLASS_MATERIAL == 2 || (GLASS_MATERIAL == 1 && ((defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE >= 2) || (defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE >= 2))))
+#if defined GBUF_WATER && (TRANSLUCENT_BLOCK_MATERIAL == 2 || (TRANSLUCENT_BLOCK_MATERIAL == 1 && ((defined GLASS_CAUSTIC && TRANSLUCENT_BLOCK_CAUSTIC_MODE >= 2) || (defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE >= 2))))
 #define GLASS_SURFACE_DETAIL
 vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool frosted) {
     frosted = false;
@@ -154,15 +154,15 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
     int face = axis * 2 + int(N[axis] < 0.0);
     ivec3 worldCell = getCameraBlock() - VOXEL_HALF + cell;
     // 透過と反射に異なる手続き模様を選んだ時は、面の大きな形を透過側に合わせる
-#if defined GLASS_CAUSTIC && GLASS_CAUSTIC_MODE >= 2
-    int mode = glassCausticTarget(id) ? GLASS_CAUSTIC_MODE : 0;
+#if defined GLASS_CAUSTIC && TRANSLUCENT_BLOCK_CAUSTIC_MODE >= 2
+    int mode = glassCausticTarget(id) ? TRANSLUCENT_BLOCK_CAUSTIC_MODE : 0;
 #else
     int mode = 0;
 #endif
 #if defined REFLECTOR_GLASS_CAUSTIC && REFLECTOR_GLASS_CAUSTIC_MODE >= 2
     if (mode == 0 && (isGlassBlock(id) || pane)) mode = REFLECTOR_GLASS_CAUSTIC_MODE;
 #endif
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     int sprite = glassSpriteIndex(id);
     bool flip = pane && glassPaneSpriteFlipped(U);
     vec2 spriteUv = vec2(pane ? 0.5 + (N.x == 0.0 ? rel.x : -rel.z) : uv.x, uv.y);
@@ -183,7 +183,7 @@ vec3 glassShadingNormal(int id, vec3 player, vec3 normal, float detail, out bool
 #endif
 
 vec2 glassPhotonTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, vec3 U, vec3 V, float seam, const int mode) {
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     bool flip = pane && glassPaneSpriteFlipped(U);
     vec2 spriteUv = vec2(flip ? 1.0 - uv.x : uv.x, uv.y);
     float trim = glassTextureFade(minOf(min(uv, 1.0 - uv)));
@@ -193,7 +193,7 @@ vec2 glassPhotonTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, 
 #else
 #ifdef GLASS_CAUSTIC_SPRITE
     if (pane && mode == 1) {
-#if GLASS_MATERIAL == 1
+#if TRANSLUCENT_BLOCK_MATERIAL == 1
         return vec2(0.0);
 #else
         bool flip = glassPaneSpriteFlipped(U);
@@ -204,7 +204,7 @@ vec2 glassPhotonTilt(ivec3 worldCell, int face, vec2 uv, int sprite, bool pane, 
 #endif
     }
 #endif
-#if GLASS_MATERIAL == 1
+#if TRANSLUCENT_BLOCK_MATERIAL == 1
     if (mode == 1) return vec2(0.0);
 #endif
     return glassSurfaceTilt(worldCell, face, uv, sprite, mode);

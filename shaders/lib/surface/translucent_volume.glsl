@@ -12,11 +12,11 @@
 //@include "/lib/surface/glass_optics.glsl"
 //@include "/lib/surface/surface_lights.glsl"
 
-#if defined GBUF_WATER && GLASS_MATERIAL > 0
+#if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
 const float GLASS_VOLUME_MAX_PATH = 3.0;
 const int GLASS_VOLUME_NEIGHBORS = 3;
 const float GLASS_VOLUME_SUN_G = 0.7;
-#if GLASS_DETAIL_QUALITY == 1
+#if TRANSLUCENT_BLOCK_DETAIL_QUALITY == 1
 const int GLASS_VOLUME_LAYERS = 3;
 #else
 const int GLASS_VOLUME_LAYERS = 2;
@@ -89,7 +89,7 @@ vec4 shadeGlassVolume(int id, vec3 position, vec3 voxel, vec3 face, vec3 normal,
     vec3 viewAbsorption = exp(-sigmaA * (0.5 * layerSize));
     vec3 absorptionStep = viewAbsorption * viewAbsorption;
     vec3 radiance = vec3(0.0);
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     const float bubbleTexel = 1.0 / float(GLASS_SPRITE_SIDE);
     const float bubbleScatter = 0.55;
     float bubbleDetail = id == BLOCK_ICE ? 1.0 - smoothstep(sqr(0.4 * bubbleTexel), sqr(bubbleTexel), footprint2) : 0.0;
@@ -102,7 +102,7 @@ vec4 shadeGlassVolume(int id, vec3 position, vec3 voxel, vec3 face, vec3 normal,
     for (int layer = 0; layer < GLASS_VOLUME_LAYERS; ++layer) {
         float distance = (float(layer) + 0.5) * layerSize;
         float sigmaS = baseScatter;
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
         if (bubbleDetail > 0.0) {
             vec2 p = uv + uvRay * distance;
             if (layer == 0) p += vec2(0.14, 0.29);

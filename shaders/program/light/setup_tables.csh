@@ -20,7 +20,7 @@
 //@include "/lib/light/reflector_map_data.glsl"
 //@include "/lib/ids/reflector_ids.glsl"
 //@include "/lib/ids/block_albedo.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     //@include "/lib/ids/id_decode.glsl"
     //@include "/lib/light/light_table.glsl"
     //@include "/lib/surface/glass_optics.glsl"
@@ -91,7 +91,7 @@
 #include "/lib/light/light_mask_data.glsl"
 #include "/lib/light/reflector_map_data.glsl"
 #include "/lib/ids/block_albedo.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/common/encoding.glsl"
     #include "/lib/common/gbuffer.glsl"
     #include "/lib/surface/material.glsl"
@@ -103,7 +103,7 @@
 layout(local_size_x = 256) in;
 const ivec3 workGroups = ivec3(1, 1, 1);
 
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
 vec4 opticalGlassStaticTint(int index) {
     vec4 tint = tintStatic(index);
     int id = index + BLOCK_WATER;
@@ -148,12 +148,12 @@ void main() {
         blockData.shapes[i] = shapeStatic(i, faces);
         blockData.shapeFaces[i] = faces;
     }
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     if (i < TINT_TABLE_SIZE) blockData.tints[i] = opticalGlassStaticTint(i);
 #else
     if (i < TINT_TABLE_SIZE) blockData.tints[i] = tintStatic(i);
 #endif
-#if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1
     if (i < 16) glassAtlas.candidate[i] = 0u;
 #endif
     for (int j = i; j < ALBEDO_TABLE_SIZE; j += 256) {
@@ -202,7 +202,7 @@ void main() {
 #ifdef GLASS_CAUSTIC_SPRITE
     // 未登録の印は確保直後の内容に頼らない。0 でなければ影パスが書けず、未初期化の傾きが残る
     if (i < GLASS_SPRITE_TYPES) lightBinsGlass.glassSpriteScale[i] = 0u;
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     // まだ見つかっていないスプライトも、面が 1 回の読みで平らと分かるようにする
     for (int j = i; j < GLASS_SPRITE_TYPES * GLASS_SPRITE_AREA; j += 256) lightBinsGlass.glassSprite[j] = 0u;
 #endif

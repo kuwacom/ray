@@ -14,7 +14,7 @@
 #endif
 #ifdef FLOODFILL
 #endif
-#ifdef GLASS_CAUSTIC_CLEAR
+#ifdef TRANSLUCENT_BLOCK_CAUSTIC_CLEAR
 #endif
 #ifdef GLASS_CAUSTIC_STAINED
 #endif
@@ -92,7 +92,7 @@
 #endif
 #ifdef GLASS_REAL_HIGHLIGHTS
 #endif
-#ifdef GLASS_REFRACTION_TRACE
+#ifdef TRANSLUCENT_BLOCK_REFRACTION_TRACE
 #endif
 #ifdef ENTITY_SHADOWS
 #endif

@@ -19,7 +19,7 @@
 float shadowDepthPerBlock() { return abs(shadowProjection[2][2]) * SHADOW_DEPTH_SCALE * 0.5; }
 
 #ifdef SHADOW_COLORED
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
 vec3 shadowTransmittanceColor(vec2 uv, float kind) {
     vec4 c = texture(shadowcolor0, uv);
     vec3 linear = srgbToLinear(c.rgb);
@@ -66,7 +66,7 @@ vec3 shadowTranslucentTint(vec2 uv, float z, vec3 receiverPlayer, bool caustics,
         return caustics ? t * waterCaustics(receiverPlayer + cameraPosition, depthBelow, L, Lw, waterDepth, waveFootprint) : t;
 #endif
     }
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     return shadowTransmittanceColor(uv, kind.a);
 #else
     return shadowTransmittanceColor(uv);

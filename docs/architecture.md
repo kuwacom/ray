@@ -106,7 +106,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 9 | prepare.csh | sky | SkyView LUT | transmittance, multiScatter | skyViewImg 192x108 | local 8x4, (24,27,1) | ATMOSPHERE_MODE=1, world0 |
 | 10 | prepare1.csh | sky | 太陽・月の直達照度、空の SH (全モジュールが使う光の色)、遠景フォグ用のカメラ周囲の開け具合。SH は同じフレームの SkyView LUT から (前のフレームの LUT を読むと pre-exposure の P が変わるフレームで 1 段跳ぶ) | skyView / 解析式、voxelBlockImg | SSBO0 sun/moon/shadowLight/skySH/skyParams | (1,1,1)、world0 は local 16 | 常時 |
 | 11 | prepare2.csh | sky | 雲の天気マップ (バニラの形は柱の表) と雲影マップ、カメラの位置の雲の中の霧と雨の空の置き換え (FrameData) | - | cloudWeatherImg, cloudShadowImg 512² | local 16², (32,32,1) | CLOUDS>=2, world0 |
-| 11a | prepare3.csh | surface | cutout と半透明の描画より先にガラスの反射とガラスの奥に隠れる水の記録をクリア | - | SSBO8 の一時領域 | local 8², 画面 | RAY_BLOCK_REFLECTIONS>=2 または GLASS_REFRACTION=0 |
+| 11a | prepare3.csh | surface | cutout と半透明の描画より先にガラスの反射とガラスの奥に隠れる水の記録をクリア | - | SSBO8 の一時領域 | local 8², 画面 | RAY_BLOCK_REFLECTIONS>=2 または TRANSLUCENT_BLOCK_REFRACTION_MODE=0 |
 | 12 | gbuffers_* (不透明) | surface (空/雲は sky) | G バッファ書き込み、TAA ジッター、エンティティ光源登録 (light の関数)。能力の無いローダーでは gbuffers が次も扱う: MC 26.1 未満の花火の火花 (不透明のパーティクルで来るので発光と花火の光をここで足す、`FX_SPARKS_IN_PARTICLES`)、Oculus の雷 (`FX_LIGHTNING_IN_ENTITIES`)、Iris 1.8 未満の自分の判定 (`FX_SELF_BY_DISTANCE`) | アトラス | colortex1,2,3,15 (手・エンティティ・ブロックエンティティ・パーティクルは深度テストを通った画素で colortex4,5 を空にして、先に描かれた半透明 (額縁の地図など) を消す。エンティティとブロックエンティティは a = 1 で消し (ブロックエンティティは renderStage がブロックエンティティの描画だけ。ピストンで動く半透明ブロックは消さない)、電気の渦の層 (deferred の後に描かれる帯電したクリーパー・ウィザーの防壁。テクスチャ行列が単位行列でないことで見分ける) だけ a = 0 で colortex4 へ加算する) / voxelEmitImg, SSBO2 | 画面 | 常時 |
 | 13 | deferred.csh | light | floodfill 1 ステップ伝搬 + ブロック光源・エンティティ光源をグローバルリストへ | voxelBlock/Emit, flood(前) | flood(今), SSBO2 | local 8³, VOXEL_SIZE/8 | 常時 |
 | 14 | deferred_a.csh | light | 光源をワールド空間ライトビン (8³ ブロック) に重要度の降順で振り分け (LIGHT_CULL_MODE)、次フレームの間引き距離を更新 | SSBO2 | SSBO3, SSBO2 cullDistance | local 64, (LIGHT_MAX_COUNT/64,1,1) | 常時 |
@@ -114,7 +114,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 14b | deferred_c.csh | surface | 反射光のコースティクス: floodfill の一覧を近い距離帯から選び、光の当たる面ごとに天体は `REFLECTOR_CAUSTIC_PHOTONS`² 本、セルから見て明るい `REFLECTOR_CAUSTIC_LIGHTS` 個 (ビンの先頭 8 個から) の設置光源と手持ち光源は一辺を区画単位で半分にした光子を面の局所法線で反射させ、受ける面のタイルに照度 x 露出で積む (`program/surface/reflector_caustic.csh`、`lib/surface/reflector_caustic.glsl`) | voxel, shadowtex1, SSBO1 (金属・鉱物の凹凸), SSBO3 (一覧、ガラスの凹凸) | SSBO3 causticTiles, causticList の有効範囲 | local 16², (16 / 64 / 256,3,64) | REFLECTOR_CAUSTIC (金属・鉱物のリアルな模様またはガラスの反射模様、天体または点光源)。ネザーは点光源だけ |
 | 15 | deferred1.csh | light | LIGHT_TRACE_COUNT 光源 (上位 N-1 個 + 残りから確率的に 1 個。動くエンティティは確率的な 1 個の代わりに残りで一番明るい 1 個) の DDA トレース (直接光) | SSBO3, voxel*, G バッファ | blockLightRawImg (影あり S), blockLightAuxImg (影なし U) (左上 1/RES) | local 8², workGroupsRender = 1/LIGHT_TRACE_RES | LIGHT_SHADOWS |
 | 16 | deferred2.vsh/fsh | light | 可視率 S/U の時空間デノイズ + フル解像度の影なし照度に掛ける。可視率の fp16 履歴は確率的に丸める | blockLightRaw/Aux, colortex7 | colortex6, colortex7 | 画面 | LIGHT_SHADOWS |
-| 16a | deferred8.csh | surface | ガラス透過のコースティクス: 曲げた光と直進光の受け面照度の差を積む。屈折 ON では材質ごとの屈折率と凹凸から入口・出口の光を曲げ、離れた受け面では天体の円盤の幅で模様がぼける。天体光は影マップとエンティティの遮りを使い、点光源は入口から光源へレイを辿る。板は接続した実形状を使い、段差のある面にも積む。平面の光子はガラス8²、氷4²。模様を指定した場合は近くの解析モードで 32²、遠方で 16²、テクスチャは一辺が 2 倍。点光源ごとに天体の 1/4 | voxel, shadowtex1, SSBO2/3 (光源、一覧、ガラスの凹凸) | SSBO3 (符号付き受光タイル) | 平面は local 8², (1,3,64)、他は 16², (4,3,64)、テクスチャは (16,3,64) | 天体光 (world0 / world1) は GLASS_REFRACTION 1 以上でガラス、2 以上で氷にも有効。GLASS_CAUSTIC_MODE 1 以上で従来の模様と点光源も有効 |
+| 16a | deferred8.csh | surface | ガラス透過のコースティクス: 曲げた光と直進光の受け面照度の差を積む。屈折 ON では材質ごとの屈折率と凹凸から入口・出口の光を曲げ、離れた受け面では天体の円盤の幅で模様がぼける。天体光は影マップとエンティティの遮りを使い、点光源は入口から光源へレイを辿る。板は接続した実形状を使い、段差のある面にも積む。平面の光子はガラス8²、氷4²。模様を指定した場合は近くの解析モードで 32²、遠方で 16²、テクスチャは一辺が 2 倍。点光源ごとに天体の 1/4 | voxel, shadowtex1, SSBO2/3 (光源、一覧、ガラスの凹凸) | SSBO3 (符号付き受光タイル) | 平面は local 8², (1,3,64)、他は 16², (4,3,64)、テクスチャは (16,3,64) | 天体光 (world0 / world1) は TRANSLUCENT_BLOCK_REFRACTION_MODE 1 以上でガラス、2 以上で氷にも有効。TRANSLUCENT_BLOCK_CAUSTIC_MODE 1 以上で従来の模様と点光源も有効 |
 | 16b | deferred9.csh | surface | 光源のビンが完成してから、受け面に光を返せる水面のセルだけを距離帯ごとに選ぶ。沖の水面は出射の予算を消費しない | voxel, SSBO3 (光源のビン・水面のグループの印) | SSBO3 (水面の一覧) | local 8², (1152,1,1) | 波と反射・出水のいずれかのコースティクス |
 | 16c | deferred9_a.csh | surface | 波の局所法線で天体と点光源の光を反射し、光子を受け面の共有タイルに積む。点光源は面から見た上位と手持ちを選び、光子ごとに入射方向を求める | voxel, shadowtex1, waterWaveTex, SSBO3 (水面の一覧・光源のビン) | SSBO3 causticTiles | local 16², (1 / 4,1,64) | WATER_REFLECT_LIGHT、波と天体または点光源の反射光。ネザーは点光源だけ |
 | 16d | deferred9_b.csh | surface | 屈折用の水面一覧から、波ありと平面の屈折光の差を透過タイルに積む。トレースと積み込みはリンクが長くならないよう反射のパスと分ける | voxel, waterWaveTex, SSBO3 (屈折用の水面一覧・光源のビン・水の列) | SSBO3 causticTiles | local 8² / 16², (1,1,64) | WATER_LAMP_CAUSTICS、水面の波と反射体の点光源 |
@@ -136,7 +136,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 24a | composite1_a.csh | sky | VL / 高さフォグのレイマーチ (影マップ空間 + floodfill + 雲影)。反射光の光芒は composite_b の値を足す | 影マップ, flood, cloudShadow, colorimg12 / fogHistoryImg (composite_b) | colorimg12 (左上 1/VL_RES), fogHistoryImg | local 8², 1/VL_RES | VL |
 | 25 | composite1.vsh/fsh | surface | 水面の光線を辿る部分: 屈折先の色と水の中の経路長 (画面、側面の水の厚み)、水・ガラスの太陽の可視率 (PCSS + 雲影)、凪の水面のフル解像度の SSR。水の奥の半透明の層 (colortex14 の TEX_WATER_BEHIND) を屈折した位置から読み直して colortex4 を書き直す (他の画素は写すだけ)。方式 D で画面の端・外を指した画素は屈折の枠に印を書き、光線を辿る処理を分ける | colortex0/2–5/14, depthtex0/1, voxel, 影マップ, blockLightAuxImg | colortex14 / 7 (水の屈折かガラスの鏡面), colortex4, blockLightRawImg (太陽の可視率), giRawImg (水面の鏡面) | 画面 | 常時 |
 | 26 | composite2_a.csh | surface | 何もしない compute。Iris が compute の後に出す glMemoryBarrier で、composite1 の fragment の imageStore を composite2 の sampler の読みより前に終わらせる | - | - | (1,1,1) | 常時 |
-| 26a | composite2_b.csh | surface | ガラスの透明な画素の映り込み。`gbuffers_terrain` / `gbuffers_water` は透明な画素の色と深度を捨てる前に反射専用の面を SSBO8 に記録する。実際に描いた面より手前の窓だけを辿るため、水の屈折と DoF が読む深度は変わらない。ガラスの光路追跡は、同じ 2×2 の解像度で表面から光路を辿り、画面に見える交点と空を合成へ渡す | SSBO6/8, depthtex0/1, colortex0/2/5, voxel | blockLightAuxImg (左上: 反射、残り: 光路追跡) | local 8², 0.5 | RAY_BLOCK_REFLECTIONS>=2 / GLASS_REFRACTION_TRACE |
+| 26a | composite2_b.csh | surface | ガラスの透明な画素の映り込み。`gbuffers_terrain` / `gbuffers_water` は透明な画素の色と深度を捨てる前に反射専用の面を SSBO8 に記録する。実際に描いた面より手前の窓だけを辿るため、水の屈折と DoF が読む深度は変わらない。ガラスの光路追跡は、同じ 2×2 の解像度で表面から光路を辿り、画面に見える交点と空を合成へ渡す | SSBO6/8, depthtex0/1, colortex0/2/5, voxel | blockLightAuxImg (左上: 反射、残り: 光路追跡) | local 8², 0.5 | RAY_BLOCK_REFLECTIONS>=2 / TRANSLUCENT_BLOCK_REFRACTION_TRACE |
 | 26b | composite2_c.csh | surface | 印のある水の画素だけ屈折先をボクセルで辿って照らす。自分の三角形・奥の半透明の層・外れた場合の画面への戻りも同じ画素で解決する。ガラスの光路が画面の端や外で当たった面も、2×2 の代表画素だけ同じ照明で着色する | colortex0/4/5/7/14, depthtex0/1, voxel, SSBO4/6, 影マップ, blockLightAuxImg | colortex7 (屈折先、rgb P 倍、a 経路長), colortex4 (奥の半透明), blockLightRawImg (白飛び分), blockLightAuxImg (ガラスの交点の色、P 倍) | local 8², 1.0 | 水の屈折 ON、方式 D |
 | 27 | composite2.vsh/fsh | surface | 半透明合成 (水中吸収・反射・太陽の鏡面・泡、ガラスの透過) | colortex0/4/5/14, blockLightRaw/giRaw (水), reflectionImg | colortex0, colortex14 (半透明の透過率、光芒・ビーコン・火花・フォグが読む) | 画面 | 常時 |
 | 28 | composite12.vsh/fsh | sky | 画面空間の光芒 1/3: 空のマスク (深度 x 雲とガラスの透過率 x 光源からの角度) をタップごとに求め、光源へ向かう最短のスパンでぼかす | depthtex2, colortex11/14 | colortex4 (左上) | 画面 (1/GODRAYS_RES、\scale.*\) | GODRAYS, world0 |
@@ -293,7 +293,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | 6 | WaterVoxelFaceBuffer (`waterVoxelFace`) | `surface_scratch.glsl` | 655360 (屈折 ON かつ方式 D)。ボクセルの反射のテクスチャ (`REFLECTION_VOXEL_TEXTURE` R、反射 3 以上) では 2R x R x 2R セル x 6 面 (R 16 で 1572864、32 で 12582912)。反射のテクスチャなしでガラスの光路追跡が有効な場合は R 16 と同サイズ | `uvec4 faces[]`。方式 D 単独ではカメラの下の 32 x 8 x 32 セル (上面・四側面)、反射またはガラスの光路追跡ではカメラを中心とした窓に、3 頂点のアトラス UV と色・スカイライトを持つ (各語の最上位 bit は頂点色の無い四角形の印。草ブロックの側面の地と色を掛ける重ねのうち地を選ぶ)。`begin` でクリアし、`shadow` の不透明地形 (反射またはガラスの光路追跡では切り抜きも) で記録、`composite2_c` で水とガラスの屈折先のテクスチャを読む。反射のテクスチャでは水中にいると窓を R/4 下げる (サイズ不変)。`composite` / `composite2_b` が画面外のボクセルの当たりの模様を読む (窓の外・単位面でない面は面の平均の色)。残りのパスでは不要なので CCD の縦スミアと共用 | `begin`, `shadow` |
 | 6 | 面の間接光 (`waterVoxelFace` の末尾) | `offscreen_gi.glsl` | 面の表の直後に有効時だけ追加。軽量 294912、標準 98304 | 4096 バケツ。世界座標・面の向き・更新の進み具合とフレーム・既存の環境光からの線形照度差 (符号付き RGB と共通指数、露出倍率なし) を 1 件 16 B、次の更新要求と 16 回分を集める途中の平均を各 4 B で持つ。軽量だけその後にバケツあたり 3 行 48 B の補間用の値を置く。UV の表のクリアと CCD の書き込みの範囲外 | `composite1` が要求・読取、`deferred10_b` が消費・更新、`deferred14` が補間用の行を更新 |
 | 7 | ShutterAccumBuffer (`shutterAccum`) | `shutter.glsl` | 画面比 16 バイト/画素 (`16 true 1.0 1.0`、1080p で 33.2 MB。SHUTTER の時だけ確保) | `vec4 accum[]` (画素ごと、添字 y x int(viewWidth) + x。rgb = 溜めた平均の色 (露出前の線形、fp32)、a = colortex0.a の平均)。宣言は opt-in (`SSBO_SHUTTER_USE`) | `SHUTTER`: composite21 |
-| 8 | ShutterShownBuffer (`shutterShown`) / SurfaceLayersBuffer (`surfaceLayers`) | `shutter.glsl` / `surface_layers.glsl` | 画面比 8 バイト/画素 (SHUTTER かつ SHUTTER_MODE=1) + 4 バイト/画素 (RAY_BLOCK_REFLECTIONS>=2) + 4 バイト/画素 (FIREWORK_GLOW) + 4 バイト/画素 (GLASS_REFRACTION=0) | 露光完了画像、透明な窓の深度・軸法線・ライトマップ、火花の深度・発光 RGB、ガラスの奥に隠れる水の深度・法線・スカイライトの順。設定で無効な領域は詰める。Iris 1.7 と Oculus の `bufferObject` の添字は 8 まで (最新の Iris は 12 まで) | composite21 (露光)、prepare3 / gbuffers_terrain / gbuffers_water (窓)、gbuffers_particles_translucent / composite20_a (火花)、prepare3 / gbuffers_water / composite1 / composite2_c / composite2 (水) |
+| 8 | ShutterShownBuffer (`shutterShown`) / SurfaceLayersBuffer (`surfaceLayers`) | `shutter.glsl` / `surface_layers.glsl` | 画面比 8 バイト/画素 (SHUTTER かつ SHUTTER_MODE=1) + 4 バイト/画素 (RAY_BLOCK_REFLECTIONS>=2) + 4 バイト/画素 (FIREWORK_GLOW) + 4 バイト/画素 (TRANSLUCENT_BLOCK_REFRACTION_MODE=0) | 露光完了画像、透明な窓の深度・軸法線・ライトマップ、火花の深度・発光 RGB、ガラスの奥に隠れる水の深度・法線・スカイライトの順。設定で無効な領域は詰める。Iris 1.7 と Oculus の `bufferObject` の添字は 8 まで (最新の Iris は 12 まで) | composite21 (露光)、prepare3 / gbuffers_terrain / gbuffers_water (窓)、gbuffers_particles_translucent / composite20_a (火花)、prepare3 / gbuffers_water / composite1 / composite2_c / composite2 (水) |
 
 方式 D の影パスは同じ面の枠を使い、海草・コンブ・サンゴ・シーピクルスではセルあたり 1 枠に UV 矩形と色・スカイライト、ハーフ・階段では向きごとに 1 枠に面内の頂点位置と UV を記録する。部分形状でも完全に塞ぐ面は単位面の形式のまま保持する。追加した形式は単位面の読者が無視するので、既存の枠数・確保量・クリア範囲は同じ。
 
@@ -309,9 +309,9 @@ SSBO 3 の反射光は、824 語/面の基礎タイル (見出しと 16×16 / 4�
 
 `WATER_LAMP_IN_CAUSTICS` は水の外から来る直接光だけに適用する。灯りの平面屈折の交点の周囲で波の傾きを 3 回読み、光束の面積変化を一次まで求める。設置・エンティティの光は `deferred1`、手持ちは `deferred30` の不透明面で評価する。手持ちは全画素で評価するため、曲率の小さい長い波の帯を省く。光子タイルは使わない。水の列は屈折・水中への集光・水中からの出射が共用し、どれかが有効なときに作る。灯りの屈折が無効なら、直進光の向き・吸収・遮蔽はそのままで波による強弱だけを掛ける
 
-ガラスの反射光 (`REFLECTOR_GLASS_CAUSTIC_MODE`) は既定の 0 なら平面。ほかのモードでは透過と同じ高さの勾配から反射法線を求め、金属・鉱物と同じ一覧・光子パス・受け面に合流する。テクスチャを選ぶと透過と共通の傾きの表 (17,476 B) を影頂点で作る。表がまだない材質、遮光ガラス、光子の範囲外は平面を保つ。板は柱・接続する腕の実形状の縦面を使う。透過の `GLASS_CAUSTIC_MODE` とモードは独立で、凹凸の倍率・レンズの曲率は共通
+ガラスの反射光 (`REFLECTOR_GLASS_CAUSTIC_MODE`) は既定の 0 なら平面。ほかのモードでは透過と同じ高さの勾配から反射法線を求め、金属・鉱物と同じ一覧・光子パス・受け面に合流する。テクスチャを選ぶと透過と共通の傾きの表 (17,476 B) を影頂点で作る。表がまだない材質、遮光ガラス、光子の範囲外は平面を保つ。板は柱・接続する腕の実形状の縦面を使う。透過の `TRANSLUCENT_BLOCK_CAUSTIC_MODE` とモードは独立で、凹凸の倍率・レンズの曲率は共通
 
-ガラス透過の点光源も、対象セルから見て明るい `REFLECTOR_CAUSTIC_LIGHTS` 個の設置光源と、別枠の両手の光源を使う。天体と点光源は受け面のキーを共有するが、可視率と露出込みの符号付き面照度は別の RGB に積む (点光源の RGB に最大 +835,584 B)。点光源の補正は不透明面の拡散光に加え、近距離でも元の直接光と同じ減衰になるよう光子格子の投影の広がりを補正する。`REFLECTOR_CAUSTIC_LIGHTS=0` なら天体光だけ、`GLASS_CAUSTIC_MODE=0` なら光路は直進のまま
+ガラス透過の点光源も、対象セルから見て明るい `REFLECTOR_CAUSTIC_LIGHTS` 個の設置光源と、別枠の両手の光源を使う。天体と点光源は受け面のキーを共有するが、可視率と露出込みの符号付き面照度は別の RGB に積む (点光源の RGB に最大 +835,584 B)。点光源の補正は不透明面の拡散光に加え、近距離でも元の直接光と同じ減衰になるよう光子格子の投影の広がりを補正する。`REFLECTOR_CAUSTIC_LIGHTS=0` なら天体光だけ、`TRANSLUCENT_BLOCK_CAUSTIC_MODE=0` なら光路は直進のまま
 
 SSBO の宣言は `//@include` の依存と設定で決まる。花火は照明を切っても火花の合成が有効なら SSBO 5 の間接 dispatch 引数を使う。SSBO 8 の火花層は照明ではなく `FIREWORK_GLOW` で確保する
 
@@ -620,10 +620,10 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | VOXEL_FAR_RANGE | 128 | **0** | **0** | **0** | 128 | 128 | 128 | 128 | 128 | 128 | **256** | **256** | **256** | **512** | **512** |
 | VOXEL_RAY_LOD_MODE | 1 | **0** | **0** | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
 | FLOODFILL | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
-| GLASS_CAUSTIC_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| GLASS_CAUSTIC_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
-| GLASS_LENS_FOCUS | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 |
-| GLASS_CAUSTIC_CLEAR | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| TRANSLUCENT_BLOCK_CAUSTIC_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| TRANSLUCENT_BLOCK_CAUSTIC_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| TRANSLUCENT_BLOCK_CAUSTIC_LENS_FOCUS | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 | 3.0 |
+| TRANSLUCENT_BLOCK_CAUSTIC_CLEAR | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | GLASS_CAUSTIC_STAINED | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | GLASS_CAUSTIC_PANES | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | LIGHT_RANGE_MAJOR_MIN | 12.0 | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | **7.0** | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 | 12.0 |
@@ -663,11 +663,11 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | SHADOW_FILTER | 2 | **1** | **1** | **1** | **1** | **1** | **1** | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | SHADOW_SAMPLES | 12 | **4** | **4** | **8** | **8** | **8** | **8** | **8** | 12 | 12 | **24** | **24** | **24** | **32** | **32** |
 | SHADOW_COLORED | ON | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
-| GLASS_MATERIAL | 2 | **0** | **0** | **0** | **0** | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| GLASS_DETAIL_QUALITY | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **1** | **1** | **1** |
+| TRANSLUCENT_BLOCK_MATERIAL | 2 | **0** | **0** | **0** | **0** | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| TRANSLUCENT_BLOCK_DETAIL_QUALITY | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **1** | **1** | **1** |
 | GLASS_REAL_HIGHLIGHTS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
-| GLASS_REFRACTION | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **2** | **2** | **2** |
-| GLASS_REFRACTION_TRACE | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** | **ON** |
+| TRANSLUCENT_BLOCK_REFRACTION_MODE | 1 | **0** | **0** | **0** | **0** | **0** | **0** | **0** | **0** | 1 | 1 | 1 | **2** | **2** | **2** |
+| TRANSLUCENT_BLOCK_REFRACTION_TRACE | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON |
 | GLASS_SMOOTH_FRAME | false | false | false | false | false | false | false | false | false | false | false | false | false | false | false |
 | GLASS_STAINED_DENSITY | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 | 0.67 |
 | GLASS_STAINED_COLOR_SOURCE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |

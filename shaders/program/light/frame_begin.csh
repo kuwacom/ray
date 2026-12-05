@@ -160,7 +160,7 @@ void clearGlassTiles() {
 
 void main() {
     uint i = gl_GlobalInvocationID.x;
-#if GLASS_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && GLASS_STAINED_COLOR_SOURCE == 1
     if (i < 16u) {
         // 影の途中で表を更新すると、視線と影で別の色を使う。前フレームに採取した色を影より前に確定する
         uint candidate = glassAtlas.candidate[i];
@@ -174,7 +174,7 @@ void main() {
         }
     }
 #endif
-#if RAY_REFLECTION_VOXEL_TEXTURE > 0 || defined RAY_GLASS_REFRACTION_TRACE
+#if RAY_REFLECTION_VOXEL_TEXTURE > 0 || defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     // 反射とガラスの窓はスレッドの数より多いので飛ばしながら消す
     for (uint k = i; k < uint(WATER_FACE_COUNT); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) waterVoxelFace.faces[k] = uvec4(0u);
 #elif RAY_VOXEL_FACE_TABLE

@@ -14,7 +14,7 @@
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/ids/material_ids.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     //@include "/lib/common/glass_depth.glsl"
 #endif
 //@include "/lib/post/post_internal.glsl"
@@ -40,7 +40,7 @@
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/ids/material_ids.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/common/glass_depth.glsl"
 #endif
 #include "/lib/common/jitter.glsl"
@@ -111,7 +111,7 @@ float dofDistance(float depth) {
  * ガラスに焦点を合わせた時だけガラス越しの奥までピントが合って見える
  */
 float dofDepth(ivec2 sourceTexel, float depth0) {
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     float encoded = texelFetch(colortex5, sourceTexel, 0).a;
     if (glassUsesBackgroundDepth(encoded)) return texelFetch(depthtex1, sourceTexel, 0).r;
     int mat = decodeId8(unpack2x8(encoded).x);

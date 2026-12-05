@@ -11,7 +11,7 @@
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/block_data.glsl"
-#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     //@include "/lib/common/glass_transfer.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -42,7 +42,7 @@
 #include "/lib/common/noise.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
-#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     #include "/lib/common/glass_transfer.glsl"
 #endif
 // END GENERATED includes
@@ -65,12 +65,12 @@ void main() {
 #else
     vec4 albedo = texture(gtexture, texcoord) * vec4(glcolor.rgb, 1.0);
 #endif
-#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     bool glass = isOpticalGlassBlock(blockId);
 #endif
 #ifndef PROGRAM_SHADOW_SOLID
     // 不透明の段 (shadow_solid) はバニラもアルファを見ずに描くので抜かない。discard の無い本文は深度を早く書けて、後ろの面のフラグメントが走らない
-#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     if (!glass && albedo.a < 0.1) discard;
 #else
     if (albedo.a < 0.1) discard;
@@ -82,7 +82,7 @@ void main() {
         kind = 1.0;
         albedo = vec4(albedo.rgb, 0.3);
     } else if (isTintBlock(blockId)) {
-#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
         kind = glass ? GLASS_SHADOW_KIND : 0.5;
 #else
         kind = 0.5;
@@ -91,7 +91,7 @@ void main() {
          * テクスチャの不透明度 (色ガラスで 0.3-0.5 程度) で白と混ぜると透過色がほぼ白になり、
          * 半透明のブレンドでさらに薄まって色ガラスの日だまりが白かった。透過色の表の値を不透明で書く
          */
-#if GLASS_MATERIAL > 0 && defined SHADOW_COLORED
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
         // 視線では前方の層が散乱分を引くので、影に残す直達光からも同じ割合を引く
         bool clearGlass = blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE;
         float scatter = glass ? glassCoreScatter(clearGlass) : 0.0;

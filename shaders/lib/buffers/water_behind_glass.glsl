@@ -6,7 +6,7 @@
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/ids/material_ids.glsl"
 
-#if defined SSBO_WATER_BEHIND_GLASS && GLASS_REFRACTION == 0
+#if defined SSBO_WATER_BEHIND_GLASS && TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
 int waterBehindGlassIndex(ivec2 texel) {
     int layer = 0;
     #if RAY_BLOCK_REFLECTIONS >= 2

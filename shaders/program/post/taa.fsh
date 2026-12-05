@@ -8,7 +8,7 @@
  */
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     //@include "/lib/common/glass_depth.glsl"
 #endif
 //@include "/lib/common/temporal.glsl"
@@ -35,7 +35,7 @@
 #include "/lib/common/common.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/exposure.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/common/encoding.glsl"
     #include "/lib/common/color.glsl"
     #include "/lib/common/gbuffer.glsl"
@@ -297,7 +297,7 @@ TaaNeighborhood taaNeighborhood(ivec2 center, ivec2 maxTexel, float exposure, fl
             nb.boxMax = max(nb.boxMax, c);
             float d = texelFetch(depthtex0, p, 0).r;
             if (d < nb.closestDepth) {
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
                 // 奥の深度は半透明の面より近くならないので、手前の候補だけを読み替える
                 d = glassBackgroundDepth(p, d);
                 if (d >= nb.closestDepth) continue;
@@ -354,7 +354,7 @@ void taaWarped() {
     vec4 nearRaw = hdrFromStore(texelFetch(colortex0, nearest, 0));
     vec3 nearColor = sanitizeColor(nearRaw.rgb) * (1.0 - sparkleShare(nearRaw.a));
     float centerDepth = texelFetch(depthtex0, nearest, 0).r;
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     centerDepth = glassBackgroundDepth(nearest, centerDepth);
 #endif
 
@@ -423,7 +423,7 @@ void main() {
     vec3 centerSparkle = centerColor * sparkleShare(centerRaw.a);
     centerColor -= centerSparkle;
     float centerDepth = texelFetch(depthtex0, texel, 0).r;
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     centerDepth = glassBackgroundDepth(texel, centerDepth);
 #endif
 

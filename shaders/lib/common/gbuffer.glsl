@@ -104,16 +104,16 @@ const int STAINED_GLASS_DOF_BEHIND = 0x80;
 const int TRANSLUCENT_FROSTED = 0x40;
 
 int translucentTintIndex(int flags) {
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     flags &= ~TRANSLUCENT_FROSTED;
 #endif
-#if defined DOF || GLASS_MATERIAL > 0
+#if defined DOF || TRANSLUCENT_BLOCK_MATERIAL > 0
     flags &= ~STAINED_GLASS_DOF_BEHIND;
 #endif
     return flags;
 }
 
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
 bool translucentHasBackgroundDepth(uint data) {
     return (data & (uint(STAINED_GLASS_DOF_BEHIND) << 8u)) != 0u;
 }

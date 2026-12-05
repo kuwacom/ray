@@ -45,7 +45,7 @@ bool hasEntityReflectionShape(int light, uint flags) {
         && light != LIGHT_ENTITY_LIGHTNING);
 }
 
-#if defined TRACE_EMISSIVE_REFLECTION || (defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE)
+#if defined TRACE_EMISSIVE_REFLECTION || (defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_SHADE)
 // 全身を照らす球の半径とは異なる。寸法はバニラの end_rod / template_torch のモデル座標
 const float REFLECT_MODEL_UNIT = 1.0 / 16.0;
 const vec3 ROD_CORE_MIN = vec3(7, 1, 7);
@@ -130,7 +130,7 @@ uint emissiveShapeHit(int id, int light, vec3 ro, vec3 dir, float tEnter, float 
     n = basis * n;
     return part;
 }
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
 // バニラの各 candle モデルの蝋の箱を、本数ごとに x・高さ・z で並べる
 const ivec3 GLASS_CANDLE_BOXES[10] = ivec3[10](ivec3(7, 6, 7), ivec3(5, 5, 7), ivec3(9, 6, 6),
     ivec3(7, 3, 9), ivec3(5, 5, 7), ivec3(8, 6, 6), ivec3(6, 3, 8), ivec3(9, 5, 8), ivec3(5, 5, 5), ivec3(8, 6, 5));
@@ -156,7 +156,7 @@ uint emissiveCandleHit(int count, vec3 ro, vec3 invDir, float tEnter, float tLea
 #endif
 #endif
 
-#if defined RAY_GLASS_REFRACTION_TRACE && (defined GLASS_TRACE_SHADE || defined GLASS_TRACE_RESOLVE)
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && (defined GLASS_TRACE_SHADE || defined GLASS_TRACE_RESOLVE)
 bool isCandleLight(int light) { return uint(light - LIGHT_CANDLE) <= uint(LIGHT_CANDLE_COLORED + 15 - LIGHT_CANDLE); }
 #endif
 

@@ -25,7 +25,7 @@
 #define SSBO_WATER_BEHIND_GLASS
 #define WATER_VOXEL_FACE_READ
 //@include "/lib/common/common.glsl"
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     //@include "/lib/buffers/water_behind_glass.glsl"
 #endif
 //@include "/lib/surface/surface.glsl"
@@ -34,7 +34,7 @@
 //@include "/lib/common/water_normal.glsl"
 //@include "/lib/surface/screen_trace.glsl"
 //@include "/lib/surface/reflection.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     //@include "/lib/surface/glass_optics.glsl"
     //@include "/lib/common/glass_depth.glsl"
     //@include "/lib/sky/sky_color.glsl"
@@ -70,7 +70,7 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     #include "/lib/buffers/surface_layers.glsl"
     #include "/lib/common/encoding.glsl"
     #include "/lib/common/transforms.glsl"
@@ -163,7 +163,7 @@
 #include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/lighting.glsl"
 #include "/lib/surface/reflection.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/common/glass_depth.glsl"
 #endif
@@ -204,7 +204,7 @@ void main() {
     vec3 nT;
     vec2 lmT;
     int matT;
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     vec4 surface = texelFetch(colortex5, texel, 0);
     decodeTranslucentData(surface, nT, lmT, matT);
     int surfaceFlags = decodeId8(unpack2x8(surface.a).y);
@@ -215,7 +215,7 @@ void main() {
     vec4 translucent = texelFetch(TEX_TRANSLUCENT, texel, 0);
     outTranslucent = translucent;
     bool hasSurface = d0 < d1 && !isFrontHandDepth(d0, matT) && isReflectiveTranslucent(matT);
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     bool behindGlass = hasSurface && readWaterBehindGlass(texel, d1, d0, nT, lmT, matT);
 #endif
     bool water = hasSurface && matT == MAT_WATER;
@@ -228,7 +228,7 @@ void main() {
     vec3 V = -surfPlayer / max(dist, 1e-4);
     // 表裏は合成 (composite2) と同じく面の向きで決める
     vec3 faceRef = !water ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     if (isGlassMaterial(matT)) faceRef = glassFaceAxis(nT);
 #endif
     vec3 N = dot(faceRef, V) < 0.0 ? -nT : nT;
@@ -236,7 +236,7 @@ void main() {
     bool side = abs(N.y) < 0.5;
     // ガラスの PCSS もここで求め、composite2 に影マップのトレースを展開させない
     vec3 sunVis = vec3(0.0);
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     // ガラスは鏡面にだけ可視率を使うので、光が裏から来て鏡面が 0 の画素は影を読まない
     bool receivesSun = water ? !below && !side : !isGlassMaterial(matT) || dot(N, getCelestialLight().direction) > 0.0;
     if (receivesSun) {
@@ -246,9 +246,9 @@ void main() {
         sunVis = surfaceSunVisibility(surfPlayer, water ? vec3(0.0, 1.0, 0.0) : N, lmT.y, dither);
     }
     if (!water) {
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
         int backId = BLOCK_AIR;
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if (isGlassMaterial(matT)) {
             int tintIndex = translucentTintIndex(surfaceFlags);
             int surfaceId = tintIndex > 0 ? BLOCK_WATER + tintIndex - 1 : BLOCK_GLASS;
@@ -373,7 +373,7 @@ void main() {
         applyWaterChromaticAberration(texcoord, screenUv, surfView, V, refrDir, flatN, eta, d0, pathLen, below, behind);
     }
 #endif
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     // 手前のガラスの色は水の奥へずらさず、元の画素に残して最後に重ねる
     if (!pending && !behindGlass) {
 #else
@@ -474,7 +474,7 @@ void main() {
     #endif
     }
 #endif
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     if (!behindGlass && hasBeaconBeams()) outMirror.rgb += hdrFromStore(texelFetch(TEX_EARLY_MIRROR, texel, 0).rgb);
 #else
     if (hasBeaconBeams()) outMirror.rgb += hdrFromStore(texelFetch(TEX_EARLY_MIRROR, texel, 0).rgb);

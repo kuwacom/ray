@@ -56,7 +56,7 @@ const float TRACE_ENTITY_SKIP_END = 0.75;
 const float TRACE_STEPS_PER_BLOCK = 1.8;
 const int TRACE_STEPS_CAP = 512;
 
-#if (RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE) || GLASS_REFRACTION == 2
+#if (RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE) || TRANSLUCENT_BLOCK_REFRACTION_MODE == 2
 struct TranslucentSpan {
     float enter;
     float leave;
@@ -219,7 +219,7 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
         if (id == BLOCK_WATER && skipWaterTint) return vec3(1.0);
 #endif
         if ((flags & TRACE_TINT) != 0u) {
-#if GLASS_MATERIAL > 0 && defined TRACE_GLASS_PATH_LENGTH
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined TRACE_GLASS_PATH_LENGTH
             if (tLeave <= tEnter) return vec3(1.0);
             vec4 t = getTint(getTintIndex(id));
             if (t.a < 0.0) {
@@ -232,7 +232,7 @@ vec3 voxelCellTransmittance(int id, ivec3 cell, vec3 origin, vec3 rdInv, float t
             if (tLeave <= tEnter || (isGlassPaneBlock(id) && !glassPaneRayEntry(cell, origin, rdInv, tEnter, tLeave, lightT))) return vec3(1.0);
             vec4 t = getTint(getTintIndex(id));
 #endif
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
             vec3 cellT = t.rgb;
 #else
             vec3 cellT = voxelTintTransmittance(id, t.rgb * (1.0 - t.a));
@@ -455,7 +455,7 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
 #else
             int tintId = id;
 #endif
-#if GLASS_MATERIAL > 0 && defined TRACE_GLASS_PATH_LENGTH
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined TRACE_GLASS_PATH_LENGTH
             bool receiverTint = firstCell && (tintId == BLOCK_WATER || (!lastCell && isOpticalGlassBlock(id)));
 #else
             bool receiverTint = firstCell && (tintId == BLOCK_WATER || (!lastCell && isGlassOrIceCube(id)));

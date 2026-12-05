@@ -39,7 +39,7 @@ bool isReflectiveTranslucent(int mat) {
 // 半透明の知覚的ラフネス (半透明は labPBR を読まないので材質ごとの固定値)
 float translucentRoughness(int mat, int flags) {
     if (mat == MAT_WATER) return 0.0;
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     const float frostedRoughness = 0.25;
     const float gelRoughness = 0.05;
     if ((flags & TRANSLUCENT_FROSTED) != 0) return frostedRoughness;
@@ -49,7 +49,7 @@ float translucentRoughness(int mat, int flags) {
     if (mat == MAT_ICE) return 0.1;
     if (mat == MAT_SLIME_HONEY) return 0.35;
     if (mat == MAT_TRANSLUCENT) return 0.15;
-#if GLASS_MATERIAL == 1
+#if TRANSLUCENT_BLOCK_MATERIAL == 1
     if (mat == MAT_GLASS || mat == MAT_STAINED_GLASS) return 0.0;
 #endif
     return 0.03;

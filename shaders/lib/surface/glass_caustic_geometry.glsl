@@ -27,13 +27,13 @@ bool glassPaneExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segmentT
         bool inA = a.nearT <= t + EPS && a.farT > t + EPS;
         bool inB = b.nearT <= t + EPS && b.farT > t + EPS;
         if (!inA && !inB) return i > 0;
-#if defined GLASS_CAUSTIC_LAMPS && GLASS_MATERIAL == 0
+#if defined GLASS_CAUSTIC_LAMPS && TRANSLUCENT_BLOCK_MATERIAL == 0
         if (tint && i > 0) segmentTint *= floodCellTransmittance(fetchVoxelBlockId(nextCell));
 #endif
         // 境界を越えた先で腕がつながっていなければ、前のセルの出口をそのまま使う
         GlassPaneRaySpan exitSpan = a;
         if (!inA || (b.nearT <= a.farT + EPS && b.farT > a.farT)) exitSpan = b;
-#if GLASS_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
         if (tint) segmentTint *= pow(floodCellTransmittance(fetchVoxelBlockId(nextCell)), vec3(exitSpan.farT - t));
 #endif
         t = exitSpan.farT;

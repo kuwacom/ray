@@ -2,7 +2,7 @@
 #define SSBO_WATER_BEHIND_GLASS
 #define SSBO_SURFACE_LAYERS_WRITE
 //@include "/lib/buffers/clear_glass.glsl"
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     //@include "/lib/buffers/water_behind_glass.glsl"
 #endif
 //@include "/lib/common/transforms.glsl"
@@ -35,7 +35,7 @@
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/buffers/clear_glass.glsl"
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     #include "/lib/common/encoding.glsl"
     #include "/lib/buffers/water_behind_glass.glsl"
 #endif
@@ -49,7 +49,7 @@ void main() {
 #if RAY_BLOCK_REFLECTIONS >= 2
     if (all(lessThan(texel, ivec2(viewSize())))) surfaceLayers.pixels[clearGlassIndex(texel)] = 0u;
 #endif
-#if GLASS_REFRACTION == 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
     if (all(lessThan(texel, ivec2(viewSize())))) surfaceLayers.pixels[waterBehindGlassIndex(texel)] = 0u;
 #endif
 }

@@ -24,7 +24,7 @@
 //@include "/lib/surface/glass_optics.glsl"
 //@include "/lib/surface/glass_tilt.glsl"
 //@include "/lib/surface/reflector_light.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
     //@include "/lib/common/glass_transfer.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -119,18 +119,18 @@
 #include "/lib/surface/reflector_shape.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
-#if GLASS_MATERIAL > 0
+#if TRANSLUCENT_BLOCK_MATERIAL > 0
 #endif
 // END GENERATED includes
 
 // x: 面の 16x16 の区画、y: 光の当たる面、z: 対象セル
-#if GLASS_CAUSTIC_MODE == 0
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0
 // 既定の天体光は、全ての窓に使える密度に抑える
 layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(1, 3, 64);
 #else
 layout(local_size_x = 16, local_size_y = 16) in;
-#if GLASS_CAUSTIC_MODE == 1
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 1
 const ivec3 workGroups = ivec3(16, 3, 64);
 #else
 const ivec3 workGroups = ivec3(4, 3, 64);
@@ -141,12 +141,12 @@ const ivec3 workGroups = ivec3(4, 3, 64);
 const float GLASS_CAUSTIC_PATH = 16.0;
 const float GLASS_CAUSTIC_FADE = 4.0;
 const float GLASS_CAUSTIC_RAY_INSET = 0.001;
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
 // 水の集光と同じ実寸の視直径。空に描く円盤の倍率で集光の強さを変えない
 const float GLASS_CAUSTIC_CELESTIAL_DIAMETER = radians(0.53);
 #endif
 const uint GLASS_PHOTON_GROUP_SIDE = gl_WorkGroupSize.x;
-#if GLASS_CAUSTIC_MODE == 0
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0
 // 広く連続する氷の水底では、同じ面模様の細かい積み込みを全セルで繰り返さない
 const uint ICE_CAUSTIC_PHOTON_SIDE_BITS = 2u;
 #endif
@@ -155,7 +155,7 @@ shared int glassSourceCutoff;
 #ifdef GLASS_CAUSTIC_LAMPS
 const float GLASS_CAUSTIC_LAMP_NEAR = 0.05;
 const int GLASS_CAUSTIC_LAMP_SLOTS = REFLECTOR_CAUSTIC_LIGHTS + REFLECTOR_HANDS;
-#if GLASS_CAUSTIC_MODE == 1
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 1
 const uint GLASS_LAMP_MAX_GROUPS = 4u;
 #else
 const uint GLASS_LAMP_MAX_GROUPS = 1u;
@@ -208,7 +208,7 @@ void selectGlassSource(uint index) {
 }
 
 bool glassPhotonCube(int id) {
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     // 遮光ガラスは同じ塊に連結せず、出口の後の遮蔽物として扱う
     return id == BLOCK_ICE || (isGlassBlock(id) && id != BLOCK_TINTED_GLASS);
 #else
@@ -222,14 +222,14 @@ bool glassBlockExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segment
     vec3 tDelta = 1.0 / max(abs(d), vec3(1e-7));
     vec3 edge = vec3(cell + max(stepDir, ivec3(0)));
     vec3 tMax = (edge - p) * vec3(stepDir) * tDelta;
-#if GLASS_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
     int currentId = tint ? fetchVoxelBlockId(cell) : BLOCK_AIR;
     float entryT = 0.0;
 #endif
     for (int i = 0; i < 3 * GLASS_CAUSTIC_RANGE; i++) {
         float t = minOf(tMax);
         if (t > maxPath) return false;
-#if GLASS_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
+#if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined GLASS_CAUSTIC_LAMPS
         if (tint && t > entryT) segmentTint *= pow(floodCellTransmittance(currentId), vec3(t - entryT));
 #endif
         axis = t == tMax.x ? 0 : (t == tMax.y ? 1 : 2);
@@ -245,7 +245,7 @@ bool glassBlockExit(vec3 p, vec3 d, float maxPath, bool tint, inout vec3 segment
         tMax[axis] += tDelta[axis];
         cell = nextCell;
 #ifdef GLASS_CAUSTIC_LAMPS
-    #if GLASS_MATERIAL > 0
+    #if TRANSLUCENT_BLOCK_MATERIAL > 0
         currentId = id;
         entryT = t;
     #else
@@ -267,41 +267,41 @@ struct GlassPhotonFace {
     int face;
     vec3 U;
     vec3 V;
-#if GLASS_MATERIAL == 2 && GLASS_CAUSTIC_MODE >= 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2 && TRANSLUCENT_BLOCK_CAUSTIC_MODE >= 2
     GlassSeam seam;
 #endif
 };
 
 vec3 glassFaceSlope(GlassPhotonFace f, vec2 uv, bool pane) {
-#if GLASS_REFRACTION > 0 && GLASS_MATERIAL != 2 && GLASS_CAUSTIC_MODE == 1
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0 && TRANSLUCENT_BLOCK_MATERIAL != 2 && TRANSLUCENT_BLOCK_CAUSTIC_MODE == 1
     if (f.sprite < 0) return vec3(0.0);
 #endif
-#if GLASS_MATERIAL == 2 && GLASS_CAUSTIC_MODE >= 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2 && TRANSLUCENT_BLOCK_CAUSTIC_MODE >= 2
     float seam = glassSeamDistance(f.seam, uv);
 #else
     const float seam = 0.0;
 #endif
-    vec2 tilt = glassPhotonTilt(f.worldCell, f.face, uv, f.sprite, pane, f.U, f.V, seam, GLASS_CAUSTIC_MODE);
+    vec2 tilt = glassPhotonTilt(f.worldCell, f.face, uv, f.sprite, pane, f.U, f.V, seam, TRANSLUCENT_BLOCK_CAUSTIC_MODE);
     return tilt.x * f.U + tilt.y * f.V;
 }
 
-#if GLASS_REFRACTION > 0 && GLASS_CAUSTIC_MODE == 2
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0 && TRANSLUCENT_BLOCK_CAUSTIC_MODE == 2
 float glassConvexPower(GlassPhotonFace f, vec2 uv) {
     // 凸レンズの公称焦点は厚さ 1 のガラスの出口から測る。厚い塊では同じ曲率のまま焦点が動く
     const float halfOpticalThickness = 0.5 / GLASS_IOR;
-    const float focus = GLASS_LENS_FOCUS;
+    const float focus = TRANSLUCENT_BLOCK_CAUSTIC_LENS_FOCUS;
     const float lensScale = 2.0 * focus / (focus + halfOpticalThickness
         + sqrt(focus * focus + halfOpticalThickness * halfOpticalThickness));
     float strength = lensScale / (2.0 * focus * GLASS_IOR_DELTA);
-#if GLASS_MATERIAL == 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
     strength *= smoothstep(GLASS_SURFACE_EDGE, GLASS_SEAM_BAND, glassSeamDistance(f.seam, uv));
 #endif
     return strength;
 }
 #endif
 
-#if GLASS_REFRACTION > 0
-#if GLASS_CAUSTIC_MODE == 2
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 2
 mat3 glassPhotonSlopes(GlassPhotonFace face, vec2 uv, vec2 uvU, vec2 uvV, bool pane) {
     // 見た目の細かな凹凸で光束全体を曲げ、足跡の変形は凸レンズの曲率で求める
     vec2 detail = glassPhotonTilt(face.worldCell, face.face, uv, face.sprite, pane, face.U, face.V, 0.0, 0);
@@ -312,10 +312,10 @@ mat3 glassPhotonSlopes(GlassPhotonFace face, vec2 uv, vec2 uvU, vec2 uvV, bool p
 }
 
 vec3 glassPhotonRefract(vec3 d, vec3 N, float eta, vec3 slope, const bool leaving) {
-    vec3 bumped = normalize(N - GLASS_CAUSTIC_STRENGTH * slope);
+    vec3 bumped = normalize(N - TRANSLUCENT_BLOCK_CAUSTIC_STRENGTH * slope);
 #else
 vec3 glassPhotonRefract(vec3 d, vec3 N, float eta, GlassPhotonFace face, vec2 uv, bool pane, const bool leaving) {
-    vec3 bumped = normalize(N - GLASS_CAUSTIC_STRENGTH * glassFaceSlope(face, uv, pane));
+    vec3 bumped = normalize(N - TRANSLUCENT_BLOCK_CAUSTIC_STRENGTH * glassFaceSlope(face, uv, pane));
 #endif
     // refract は入射側を向く法線を取る。かすめた側が凹凸で反転したら幾何の面を使う
     if (leaving) {
@@ -326,7 +326,7 @@ vec3 glassPhotonRefract(vec3 d, vec3 N, float eta, GlassPhotonFace face, vec2 uv
 }
 #else
 vec3 glassBentDirection(vec3 d, bool pane, GlassPhotonFace entry, vec2 uv, GlassPhotonFace exit, vec2 exitUv) {
-    vec3 dev = GLASS_CAUSTIC_STRENGTH * GLASS_IOR_DELTA * (glassFaceSlope(entry, uv, pane) + glassFaceSlope(exit, exitUv, pane));
+    vec3 dev = TRANSLUCENT_BLOCK_CAUSTIC_STRENGTH * GLASS_IOR_DELTA * (glassFaceSlope(entry, uv, pane) + glassFaceSlope(exit, exitUv, pane));
     // レイのトレースで正規化するので、ここでは平らな場合は d と厳密に同じままにする
     return d + (dev - dot(dev, d) * d);
 }
@@ -334,7 +334,7 @@ vec3 glassBentDirection(vec3 d, bool pane, GlassPhotonFace entry, vec2 uv, Glass
 
 void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weight, LightSample sun, int s) {
     bool directional = s == 0;
-#if GLASS_CAUSTIC_MODE == 0
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0
     uint sideBits = id == BLOCK_ICE ? ICE_CAUSTIC_PHOTON_SIDE_BITS : uint(findMSB(GLASS_PHOTON_GROUP_SIDE));
     uint side = 1u << sideBits;
     uint lane = gl_LocalInvocationIndex;
@@ -408,7 +408,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     glassCausticFaceBasis(axis, N[axis], U, V);
     if (N.y < 0.0) V = -V;
     float du = 1.0 / float(side);
-#if GLASS_CAUSTIC_MODE == 0
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0
     vec2 uv = (vec2(lane & (side - 1u), lane >> sideBits) + 0.5) * du;
 #else
     vec2 uv = causticPhotonUv(groups, du);
@@ -420,7 +420,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     vec3 pu = p + U * (du * span);
     vec3 pv = p + V * du;
     vec3 d = -sun.direction;
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     if (directional && front == BLOCK_WATER && d.y < 0.0) d = -waterRefractLightDir(sun.direction);
 #endif
     vec3 dU = d;
@@ -443,7 +443,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         discRadius = lightSourceSize(lamp) / lampNear;
         incident = lamp.colorSize.rgb * (lightEmissionGate(lamp, p) * getExposure());
         if (maxOf(incident) <= 0.0) return;
-#if GLASS_MATERIAL == 0
+#if TRANSLUCENT_BLOCK_MATERIAL == 0
         if (tint) segmentTint = floodCellTransmittance(id);
 #endif
     }
@@ -452,12 +452,12 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         float vis = causticIncidentVisibility(p);
         if (vis <= 0.0) return;
         incident *= vis;
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if (front == BLOCK_WATER && sun.direction.y > 0.0) incident *= sun.direction.y / -d.y;
 #endif
 #ifdef SHADOW_COLORED
         // 影マップは入射面 1 層の透過率を持つので、同じ色を差し引いて曲げた先へ移す
-    #if GLASS_MATERIAL > 0
+    #if TRANSLUCENT_BLOCK_MATERIAL > 0
         bool clearGlass = id == BLOCK_GLASS || id == BLOCK_GLASS_PANE;
         incident *= (1.0 - glassCoreScatter(clearGlass)) * glassDirectTransmission(id, floodCellTransmittance(id), saturate(dot(N, -d)), glassThickness(id, N.y));
     #else
@@ -479,13 +479,13 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     vec2 entryStep = vec2(du * span, du);
     vec2 uvU = uv + vec2(entryStep.x, 0.0);
     vec2 uvV = uv + vec2(0.0, entryStep.y);
-#if GLASS_MATERIAL == 2 && GLASS_CAUSTIC_MODE >= 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2 && TRANSLUCENT_BLOCK_CAUSTIC_MODE >= 2
     GlassSeam entrySeam = glassSeamConnections(cell, id, uv, pane, U, V, entryStep);
     GlassPhotonFace entry = GlassPhotonFace(worldCell, sprite, entryFace, U, V, entrySeam);
 #else
     GlassPhotonFace entry = GlassPhotonFace(worldCell, sprite, entryFace, U, V);
 #endif
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     float ior = glassOpticalIor(id);
     float etaIn = (front == BLOCK_WATER ? WATER_IOR : 1.0) / ior;
 #endif
@@ -494,10 +494,10 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
     for (int k = 0; k < 2; k++) {
         bool straight = k == 0;
         vec3 ray = d, rayU = dU, rayV = dV;
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         float outsideIor = 1.0;
         if (!straight) {
-#if GLASS_CAUSTIC_MODE == 2
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 2
             mat3 slopes = glassPhotonSlopes(entry, uv, uvU, uvV, pane);
             ray = glassPhotonRefract(d, N, etaIn, slopes[0], false);
             if (dot(ray, N) >= 0.0) continue;
@@ -525,7 +525,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         // 隣の光子も同じ出口の面で微分し、面の切り替わりを足跡の幅に混ぜない
         vec3 qu = causticOnPlane(pu, rayU, exitAxis, q[exitAxis]);
         vec3 qv = causticOnPlane(pv, rayV, exitAxis, q[exitAxis]);
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         if (!straight)
 #endif
         {
@@ -539,7 +539,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
             int exitSprite = exitCell == cell ? sprite : glassSpriteIndex(exitId);
             ivec3 exitWorld = voxelOrigin + exitCell;
             int exitFace = exitAxis * 2 + (exitN[exitAxis] < 0.0 ? 1 : 0);
-#if GLASS_MATERIAL == 2 && GLASS_CAUSTIC_MODE >= 2
+#if TRANSLUCENT_BLOCK_MATERIAL == 2 && TRANSLUCENT_BLOCK_CAUSTIC_MODE >= 2
             // 着地の足跡は同じ面で測るので、隣の光子ごとにボクセルの接続を引き直さない
             vec2 exitReach = max(abs(exitUvU - exitUv), abs(exitUvV - exitUv));
             GlassSeam exitSeam = glassSeamConnections(exitCell, exitId, exitUv, pane, exitU, exitV, exitReach);
@@ -547,12 +547,12 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
 #else
             GlassPhotonFace exit = GlassPhotonFace(exitWorld, exitSprite, exitFace, exitU, exitV);
 #endif
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
             int outside = pane ? BLOCK_AIR : causticBlockId(exitCell + ivec3(exitN));
             outsideIor = outside == BLOCK_WATER ? WATER_IOR : 1.0;
             float etaOut = ior / outsideIor;
             // 出口では法線の向きだけ逆にし、凹凸は同じ面から求める
-#if GLASS_CAUSTIC_MODE == 2
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 2
             mat3 slopes = glassPhotonSlopes(exit, exitUv, exitUvU, exitUvV, pane);
             ray = glassPhotonRefract(ray, exitN, etaOut, slopes[0], true);
             rayU = glassPhotonRefract(rayU, exitN, etaOut, slopes[1], true);
@@ -563,13 +563,13 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
             rayV = glassPhotonRefract(rayV, exitN, etaOut, exit, exitUvV, pane, true);
 #endif
 #else
-#if GLASS_CAUSTIC_MODE == 1
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 1
             if (lightBinsGlass.glassSpriteScale[exitSprite] == 0u) return;
 #endif
             vec3 r = glassBentDirection(d, pane, entry, uv, exit, exitUv);
             vec3 ru = glassBentDirection(dU, pane, entry, uvU, exit, exitUvU);
             vec3 rv = glassBentDirection(dV, pane, entry, uvV, exit, exitUvV);
-#if GLASS_CAUSTIC_MODE == 1
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 1
             if (r == d && ru == dU && rv == dV) return;
 #endif
             if (!straight) {
@@ -594,7 +594,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         if (a < 0 || (!reflectorCausticFullBlock(hb) && !isShapeBlock(hb))) continue;
         vec3 xu = causticOnPlane(qu, rayU, a, hv[a]);
         vec3 xv = causticOnPlane(qv, rayV, a, hv[a]);
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         float path = throughGlass + length(hv - q);
 #else
         float path = length(hv - p);
@@ -608,7 +608,7 @@ void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weigh
         }
 #endif
         float discWidth = 2.0 * discRadius * path;
-#if GLASS_REFRACTION > 0
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
         // 媒体内の円盤の角度は屈折率で狭まる。ガラスの内側と出た先の広がりを足す
         if (directional) discWidth = GLASS_CAUSTIC_CELESTIAL_DIAMETER * (throughGlass / ior + (path - throughGlass) / outsideIor);
 #endif
@@ -629,14 +629,14 @@ void main() {
     ivec3 cell = glassSourceCell(glassSourceCode - 1u);
     int id = fetchVoxelBlockId(cell);
     int sprite = glassSpriteIndex(id);
-#if GLASS_CAUSTIC_MODE == 1
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 1
     if (sprite >= 0 && lightBinsGlass.glassSpriteScale[sprite] == 0u) return;
 #endif
     float distance = reflectorCausticSourceDistance(cell);
-#if GLASS_CAUSTIC_MODE == 0
+#if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0
     const uint groups = 1u;
 #else
-    uint groups = glassCausticPhotonSide(distance, GLASS_CAUSTIC_MODE) / GLASS_PHOTON_GROUP_SIDE;
+    uint groups = glassCausticPhotonSide(distance, TRANSLUCENT_BLOCK_CAUSTIC_MODE) / GLASS_PHOTON_GROUP_SIDE;
 #endif
     if (gl_WorkGroupID.x >= groups * groups) return;
     float cutoff = float(glassSourceCutoff);

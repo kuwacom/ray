@@ -229,7 +229,7 @@ vec3 waterRefractEmission(int block, vec3 normal, int light, uint flags, vec3 al
 }
 
 // 地形と水に入った自分は同じ照明を使い、重い影・網目の本文を別々に展開しない
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
 vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
                           bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess, bool throughWater, bool lightModel
     #if DEBUG_VIEW == 16
@@ -240,7 +240,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
 vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 floorPlayer, float d1, float skyLm,
                           bool self, vec3 selfAlbedo, ivec2 texel, vec2 uv, inout float excess) {
 #endif
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE && DEBUG_VIEW == 16
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_SHADE && DEBUG_VIEW == 16
     averageFace = false;
 #endif
     if (!self && hit.screenWeight >= 1.0) return hit.screenColor;
@@ -274,7 +274,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
     vec3 q;
     ivec2 qt;
     // 未登録のブロックはすべて BLOCK_SOLID なので、ID だけでは同じ模様か分からない
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
     bool found = !self && !lightModel && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, throughWater, q, qt);
 #else
     bool found = !self && !textured && !indexedLight && hit.block != BLOCK_SOLID && findVoxelBorrowPoint(hit.player, hit.normal, hit.block, true, q, qt);
@@ -300,7 +300,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
         }
         // 水底の基準 (3) は 5 タップの平均でコースティクスの模様がならされているので、基準の側もコースティクス抜きで照らす
         float floodScale = self || i < 2 ? 1.0 : GI_HIT_FLOOD_SCALE;
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
         vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2 && throughWater, floodScale);
 #else
         vec3 E = shadeSecondaryHit(P, N, vec3(1.0), sky, i == 2, floodScale);
@@ -353,7 +353,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             voxelColor *= tone;
         }
     }
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
     if (!lightModel && (indexedLight || hit.block == BLOCK_SOLID)) {
 #else
     if (indexedLight || hit.block == BLOCK_SOLID) {
@@ -369,7 +369,7 @@ vec3 shadeWaterRefractHit(WaterRefractHit hit, vec3 dir, vec3 surfPlayer, vec3 f
             excess += visibleEmissionExcess(glow) * (1.0 - hit.screenWeight);
         }
     }
-#if defined RAY_GLASS_REFRACTION_TRACE && defined GLASS_TRACE_SHADE && DEBUG_VIEW == 16
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_SHADE && DEBUG_VIEW == 16
     averageFace = !textured && !hasRef;
 #endif
     return mix(voxelColor, hit.screenColor, hit.screenWeight);
