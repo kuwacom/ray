@@ -170,6 +170,8 @@ const float SSR_SELF_PLANE_COS = 0.99;       // ヒット面と始点の幾何�
 const float REFLECT_MIN_NOV = 0.05;          // 反射に使うテクスチャ法線と視線の内積の下限
 const float REFLECT_MIN_ELEVATION = 0.02;    // 不透明面の反射の幾何面からの最低限の仰角 (cos)
 const float WATER_REFLECT_HIT_EPS = 0.15;    // 水面の反射が水面よりこれ以上下の物に当たったら誤検出 (ブロック)
+// 負の深度は空。色も負なら、このパスでは空を読まずフル解像度で求める
+const float WATER_REFLECTION_SKY_EXACT = -1.0;
 
 // 鏡面の SSR を辿る最大距離。遠くの島や岸も映るよう描画距離まで辿る。ステップは画面上で刻むので遠くでも密度は落ちにくい
 float mirrorTraceDistance() { return max(SSR_MAX_DISTANCE, far * 1.5); }

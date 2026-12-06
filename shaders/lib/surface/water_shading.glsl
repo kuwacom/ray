@@ -424,10 +424,10 @@ bool waterRefractionCandidate(vec2 uv, float surfaceDepth, float surfaceY, float
 /*
  * 水面の反射の 2x2 アップサンプル (lib/surface/reflection.glsl の sampleReflection と同じ重み)。水でない近傍は混ぜない
  * 岸のブロックの側面は水際の水面と同じ距離にあるので、距離の重みだけでは壁の (粗い面の) 反射が水際に明るい線になって入る
- * 空へ抜けた近傍 (距離が負) は色を混ぜず重みだけ skyWeight に返す。呼び出し側がこの画素の反射方向で空を引き直す
- * 戻り値 rgb = 物に当たった近傍の加重和 (重みで割っていない), a = 重みの合計 (空の分を含む)
+ * 空へ抜けた近傍 (距離が負) は、鏡の分の重みを skyWeight に返す。呼び出し側がこの画素の反射方向で空を引き直す
+ * 戻り値 rgb = 物と粗い水の空の色の加重和 (重みで割っていない), a = 重みの合計 (空の分を含む)
  */
-vec4 sampleWaterReflection(ivec2 texel, float dist, out float skyWeight) {
+vec4 sampleWaterReflection(ivec2 texel, float dist, float mirror, out float skyWeight) {
     ivec2 lowSize = reflectionLowResSize();
     ivec2 region = reflectionFilteredRegion();
     ivec2 offset = lowResOffset(frameCounter);
@@ -450,8 +450,10 @@ vec4 sampleWaterReflection(ivec2 texel, float dist, out float skyWeight) {
             if (mat != MAT_WATER) continue;
             vec2 delta = abs(vec2(src - texel)) * 0.5;
             float w = max(1.0 - delta.x, REFLECTION_UPSAMPLE_MIN_WEIGHT) * max(1.0 - delta.y, REFLECTION_UPSAMPLE_MIN_WEIGHT) * bilateralDepthWeight(r.a, dist, dist * REFLECTION_UPSAMPLE_DEPTH_REL + REFLECTION_UPSAMPLE_DEPTH_ABS);
-            if (sky) skyWeight += w;
-            else sum += r.rgb * w;
+            // 粗さのしきい値で空の色とフォグが丸ごと切り替わると、かすめ角でカメラを中心とする弧になる
+            float exact = !sky ? 0.0 : r.r == WATER_REFLECTION_SKY_EXACT ? 1.0 : mirror;
+            skyWeight += w * exact;
+            sum += r.rgb * (w * (1.0 - exact));
             wsum += w;
         }
     }

@@ -406,8 +406,9 @@ void main() {
         // 雲の映り込みが無かった
         if (!found && !underside && mirror && R.y > 0.0) {
             // 鏡の水面は composite2 が自分の画素の反射方向で空を引き直す (半分の解像度の隣の画素の空では、波の法線と
-            // ずれた 2x2 のモザイクになり、中景の水面が白い砂目のつやの無い面に見えた)。空へ抜けた印に距離を負で書く
-            if (s.materialId == MAT_WATER && !waterRough) skyMiss = true;
+            // ずれた 2x2 のモザイクになり、中景の水面が白い砂目のつやの無い面に見えた)。粗い水も空の印を残して、鏡との境で合成できるようにする
+            skyMiss = s.materialId == MAT_WATER;
+            if (skyMiss && !waterRough) radiance = vec3(WATER_REFLECTION_SKY_EXACT);
 #if RAY_HAS_VOXEL_ONLY_REFLECTIONS
             else if (!voxelOnly) radiance = skyPixelReflection(skyDir, s.skyLm, radiance);
 #else
@@ -417,7 +418,7 @@ void main() {
     }
 
     // 反射に映る景色にも、反射面から反射の先までのフォグを掛ける (辿った反射だけ。水中の全反射と、composite2 が空を引き直す鏡の水面は除く)
-    if (traced && !underside && !skyMiss && isEyeInWater == 0) radiance = applyReflectionFog(radiance, playerPos, R, dist, reflLen);
+    if (traced && !underside && (!skyMiss || waterRough) && isEyeInWater == 0) radiance = applyReflectionFog(radiance, playerPos, R, dist, reflLen);
     // 水面の裏の全反射は、水面から当たりまでの水を通す (外れは描画距離の水で水の色になる)
     if (underside) radiance = waterUndersideReflection(radiance, R, reflLen, s.skyLm, 1.0);
 
@@ -443,7 +444,9 @@ void main() {
             ivec2 pl = clamp(ivec2(prevUv * vec2(lowSize)), ivec2(0), lowSize - 1);
             vec4 h = imageLoad(reflectionImg, pl + prevRegion);
             float expected = length(playerPos + cameraPosition - previousCameraPosition);
-            if (h.a > 0.0 && abs(h.a - expected) < expected * 0.04 + 0.1) {
+            // 粗い水が空へ抜けた時は色を持つので履歴に使う。鏡の空はフル解像度で引き直す
+            bool hasHistory = h.a > 0.0 || (waterRough && h.a < 0.0 && h.r != WATER_REFLECTION_SKY_EXACT);
+            if (hasHistory && abs(abs(h.a) - expected) < expected * 0.04 + 0.1) {
                 // 明るい側の重みを 1/(1+L) で下げて混ぜる。たまたま灯りを引いた 1 本が履歴に数フレーム居座って点に見えていた
                 // 引き換えに混合は暗い側へ偏り (調和平均寄り)、暗い履歴の上に明るい反射が現れるのは遅れる。重みの下限は 1/(1+上限の明るさ) で遅れは有限
                 if (emissive || dynamicEmissive) {
