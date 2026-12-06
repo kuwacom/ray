@@ -48,6 +48,37 @@ int glassCausticProbe(uint key, int stepIndex) {
 
 int glassCausticBase(int slot) { return GLASS_CAUSTIC_DATA + slot * GLASS_CAUSTIC_STRIDE; }
 
+#ifdef GLASS_CAUSTIC_PAGES
+const int GLASS_CAUSTIC_PAGE_PROBES = 8;
+
+uint glassCausticPageKey(int slot, int level, ivec2 page) {
+    // 面の枠 10 bit、解像度の段 3 bit、面内のページ座標は各 6 bit (1024 / 16)
+    return 1u + (uint(slot) * 32768u + uint(level) * 4096u + uint(page.y) * 64u + uint(page.x));
+}
+
+int glassCausticPageSlot(uint key, int probe) {
+    uint h = ((key ^ (key >> 16u)) * 2654435761u) >> 21u;
+    return int((h + uint(probe)) & uint(GLASS_CAUSTIC_PAGE_COUNT - 1));
+}
+
+float glassCausticPageScale(int size) {
+    // 高解像度で集光しても符号付き 32 bit の加算が飽和しないよう刻みを広げる
+    float ratio = max(float(size) / 64.0, 1.0);
+    return ratio * ratio;
+}
+
+int glassCausticFindPage(uint key) {
+    int keys = glassCausticPageKeys();
+    for (int probe = 0; probe < GLASS_CAUSTIC_PAGE_PROBES; probe++) {
+        int slot = glassCausticPageSlot(key, probe);
+        uint found = lightBinsTiles.causticTiles[keys + slot];
+        if (found == key) return glassCausticPageData(slot);
+        if (found == 0u) break;
+    }
+    return -1;
+}
+#endif
+
 uint glassCausticFind(ivec3 cell, int axis, bool positive, int plane) {
     if (!isInVoxelVolume(cell)) return 0u;
     uint key = glassCausticKey(cell, axis, positive, plane);
@@ -70,9 +101,29 @@ vec3 glassCausticLevel(uint tiles[4], ivec2 o0, int offset, vec2 uv, int size, u
         ivec2 t = t0 + corner;
         ivec2 o = ivec2(floor(vec2(t) / float(size)));
         uint tile = tiles[(o.x == o0.x ? 0 : 1) + (o.y == o0.y ? 0 : 2)];
+#ifdef GLASS_CAUSTIC_PAGES
+        if (tile == 0u) continue;
+        t -= o * size;
+        int slot = int(tile & GLASS_CAUSTIC_KEY_MASK) - 1;
+        int i;
+        int lampOffset = GLASS_CAUSTIC_RGB_WORDS;
+        if (offset < 0) {
+            int pageLevel = -offset - 1;
+            if ((lightBinsTiles.causticTiles[glassCausticPageMask(slot)] & level) == 0u) continue;
+            int base = glassCausticFindPage(glassCausticPageKey(slot, pageLevel, t / GLASS_CAUSTIC_PAGE_SIDE));
+            if (base < 0) continue;
+            ivec2 p = t % GLASS_CAUSTIC_PAGE_SIDE;
+            i = base + (p.y * GLASS_CAUSTIC_PAGE_SIDE + p.x) * 3;
+            lampOffset = GLASS_CAUSTIC_PAGE_RGB;
+        } else {
+            if ((tile & level) == 0u) continue;
+            i = glassCausticBase(slot) + offset + (t.y * size + t.x) * 3;
+        }
+#else
         if ((tile & level) == 0u) continue;
         t -= o * size;
         int i = glassCausticBase(int(tile & GLASS_CAUSTIC_KEY_MASK) - 1) + offset + (t.y * size + t.x) * 3;
+#endif
         vec2 w = mix(1.0 - f, f, bvec2(corner));
 #ifdef GLASS_CAUSTIC
         ivec3 words = ivec3(lightBinsTiles.causticTiles[i], lightBinsTiles.causticTiles[i + 1], lightBinsTiles.causticTiles[i + 2]);
@@ -80,7 +131,11 @@ vec3 glassCausticLevel(uint tiles[4], ivec2 o0, int offset, vec2 uv, int size, u
 #endif
 #ifdef CAUSTIC_TRANSMISSION_LAMPS
 #ifdef GLASS_CAUSTIC
+#ifdef GLASS_CAUSTIC_PAGES
+        i += lampOffset;
+#else
         i += GLASS_CAUSTIC_RGB_WORDS;
+#endif
 #endif
         ivec3 lampWords = ivec3(lightBinsTiles.causticTiles[i], lightBinsTiles.causticTiles[i + 1], lightBinsTiles.causticTiles[i + 2]);
         lampDelta += vec3(lampWords) * (w.x * w.y);
@@ -126,6 +181,9 @@ vec3 glassCausticAt(vec3 xs, vec3 n, out vec3 lampDelta) {
     }
     uint tiles[4];
     uint levels = 0u;
+#ifdef GLASS_CAUSTIC_PAGES
+    uint pageLevels = 0u;
+#endif
     for (int k = 0; k < 4; k++) {
         ivec2 o = ivec2((k & 1) == 0 ? o0.x : o1.x, (k & 2) == 0 ? o0.y : o1.y);
         ivec3 c = cell;
@@ -133,10 +191,26 @@ vec3 glassCausticAt(vec3 xs, vec3 n, out vec3 lampDelta) {
         c[va] += o.y;
         tiles[k] = o == ivec2(0) ? tile : glassCausticFind(c, axis, positive, plane);
         levels |= tiles[k];
+#ifdef GLASS_CAUSTIC_PAGES
+        if (tiles[k] != 0u) pageLevels |= lightBinsTiles.causticTiles[glassCausticPageMask(int(tiles[k] & GLASS_CAUSTIC_KEY_MASK) - 1)];
+#endif
     }
     vec3 sunDelta = vec3(0.0);
     if ((levels & GLASS_CAUSTIC_FINE_BIT) != 0u) sunDelta = glassCausticLevel(tiles, o0, 0, uv, 16, GLASS_CAUSTIC_FINE_BIT, lampDelta);
     if ((levels & GLASS_CAUSTIC_COARSE_BIT) != 0u) sunDelta += glassCausticLevel(tiles, o0, GLASS_CAUSTIC_COARSE, uv, 4, GLASS_CAUSTIC_COARSE_BIT, lampDelta);
+#ifdef GLASS_CAUSTIC_PAGES
+    while (pageLevels != 0u) {
+        int level = findLSB(pageLevels);
+        uint bit = 1u << uint(level);
+        pageLevels ^= bit;
+        int size = TRANSLUCENT_BLOCK_CAUSTIC_RESOLUTION >> level;
+        vec3 lampPage = vec3(0.0);
+        vec3 sunPage = glassCausticLevel(tiles, o0, -1 - level, uv, size, bit, lampPage);
+        float scale = glassCausticPageScale(size);
+        sunDelta += sunPage * scale;
+        lampDelta += lampPage * scale;
+    }
+#endif
 #ifdef CAUSTIC_TRANSMISSION_LAMPS
     lampDelta *= 1.0 / (GLASS_CAUSTIC_FIXED * getExposure());
 #endif

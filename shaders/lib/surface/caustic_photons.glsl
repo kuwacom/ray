@@ -77,6 +77,18 @@ int claimTransmissionCausticTile(ivec3 cell, int axis, bool positive, int plane,
     return -1;
 }
 
+#if defined GLASS_CAUSTIC_PAGES && defined GLASS_CAUSTIC_LAMP_WRITER
+int glassCausticClaimPage(uint key) {
+    int keys = glassCausticPageKeys();
+    for (int probe = 0; probe < GLASS_CAUSTIC_PAGE_PROBES; probe++) {
+        int slot = glassCausticPageSlot(key, probe);
+        uint found = atomicCompSwap(lightBinsTiles.causticTiles[keys + slot], 0u, key);
+        if (found == 0u || found == key) return glassCausticPageData(slot);
+    }
+    return -1;
+}
+#endif
+
 int causticBlockId(ivec3 cell) { return isInVoxelVolume(cell) ? fetchVoxelBlockId(cell) : BLOCK_AIR; }
 
 void glassCausticAddRgb(int index, uvec3 delta) {
@@ -144,12 +156,26 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
     bool coarse = max(footprint.width.x, footprint.width.y) * 16.0 > CAUSTIC_FINE_MAX;
     int size = coarse ? 4 : 16;
     int offset = coarse ? GLASS_CAUSTIC_COARSE : 0;
+#if defined GLASS_CAUSTIC_PAGES && defined GLASS_CAUSTIC_LAMP_WRITER
+    float fixedScale = GLASS_CAUSTIC_FIXED;
+    int pageLevel = 0;
+    for (int fineSize = TRANSLUCENT_BLOCK_CAUSTIC_RESOLUTION; fineSize > 16; fineSize /= 2, pageLevel++) {
+        if (maxOf(footprint.width) * float(fineSize) > CAUSTIC_SPLAT_MAX) continue;
+        size = fineSize;
+        fixedScale /= glassCausticPageScale(size);
+        break;
+    }
+#endif
 #if defined CAUSTIC_TRANSMISSION_LAMPS && defined GLASS_CAUSTIC
     if (!directional) offset += GLASS_CAUSTIC_RGB_WORDS;
 #endif
     CausticRaster raster = causticRaster(footprint, hit - vec2(cell[ua], cell[va]), float(size));
-    // テクセルの面積 (細かい段 1/256、粗い段 1/16 ブロック^2) で割って照度に
+    // テクセルの面積 (1/size^2 ブロック^2) で割って照度に
+#if defined GLASS_CAUSTIC_PAGES && defined GLASS_CAUSTIC_LAMP_WRITER
+    vec3 add = e * (float(size * size) * fixedScale);
+#else
     vec3 add = e * (float(size * size) * GLASS_CAUSTIC_FIXED);
+#endif
     // どのテクセルも固定小数点で 0 に丸まる足跡に、タイルの枠を使わない
     if (maxOf(add) < 0.5) return;
     vec2 lo = raster.center - 0.5 * raster.width;
@@ -176,21 +202,82 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
             }
             if (!samePlane) continue;
             ivec2 start = tile * size;
+#if defined GLASS_CAUSTIC_PAGES && defined GLASS_CAUSTIC_LAMP_WRITER
+            uint level = size > 16 ? 0u : (coarse ? GLASS_CAUSTIC_COARSE_BIT : GLASS_CAUSTIC_FINE_BIT);
+            int base = claimTransmissionCausticTile(tc, axis, positive, plane, level);
+#else
             int base = claimTransmissionCausticTile(tc, axis, positive, plane, coarse ? GLASS_CAUSTIC_COARSE_BIT : GLASS_CAUSTIC_FINE_BIT);
+#endif
             if (base < 0) continue;
             ivec2 first = max(i0, start);
             ivec2 last = min(i1, start + size - 1);
+#if defined GLASS_CAUSTIC_PAGES && defined GLASS_CAUSTIC_LAMP_WRITER
+            int tileSize = size;
+            int tileOffset = offset;
+            vec3 amount = add;
+            CausticRaster localRaster = raster;
+            localRaster.center -= vec2(start);
+            first -= start;
+            last -= start;
+            ivec4 pages = ivec4(-1);
+            ivec2 page0 = first / GLASS_CAUSTIC_PAGE_SIDE;
+            if (size > 16) {
+                int slot = (base - GLASS_CAUSTIC_DATA) / GLASS_CAUSTIC_STRIDE;
+                ivec2 page1 = last / GLASS_CAUSTIC_PAGE_SIDE;
+                bool complete = true;
+                for (int p = 0; p < 4; p++) {
+                    ivec2 page = page0 + ivec2(p & 1, p >> 1);
+                    if (any(greaterThan(page, page1))) continue;
+                    pages[p] = glassCausticClaimPage(glassCausticPageKey(slot, pageLevel, page));
+                    complete = complete && pages[p] >= 0;
+                }
+                if (complete) {
+                    atomicOr(lightBinsTiles.causticTiles[glassCausticPageMask(slot)], 1u << uint(pageLevel));
+                    tileOffset = directional ? 0 : GLASS_CAUSTIC_PAGE_RGB;
+                } else {
+                    // ページ不足でも光の差を失わないよう、面の中の足跡全体を 16 マスの段へ移す
+                    tileSize = 16;
+                    tileOffset = directional ? 0 : GLASS_CAUSTIC_RGB_WORDS;
+                    float scale = 16.0 / float(size);
+                    localRaster.center *= scale;
+                    localRaster.width *= scale;
+                    localRaster.shear *= scale;
+                    localRaster.span *= scale;
+                    first = max(ivec2(floor(localRaster.center - 0.5 * localRaster.width)), ivec2(0));
+                    last = min(ivec2(ceil(localRaster.center + 0.5 * localRaster.width)) - 1, ivec2(15));
+                    amount = e * (256.0 * GLASS_CAUSTIC_FIXED);
+                    atomicOr(lightBinsTiles.causticTiles[GLASS_CAUSTIC_KEYS + slot], GLASS_CAUSTIC_FINE_BIT);
+                }
+            }
+#endif
+#if defined GLASS_CAUSTIC_PAGES && defined GLASS_CAUSTIC_LAMP_WRITER
+    #define GLASS_SPLAT_RASTER localRaster
+    #define GLASS_SPLAT_AMOUNT amount
+#else
+    #define GLASS_SPLAT_RASTER raster
+    #define GLASS_SPLAT_AMOUNT add
+#endif
             for (int j = first.y; j <= last.y; j++) {
-                CausticRow row = causticRow(raster, vec2(j, j + 1));
+                CausticRow row = causticRow(GLASS_SPLAT_RASTER, vec2(j, j + 1));
                 int left = max(first.x, int(floor(row.center - row.halfWidth)));
                 int right = min(last.x, int(ceil(row.center + row.halfWidth)) - 1);
-                uvec3 prev = causticPrefix(row, float(left), add, 0.5);
+                uvec3 prev = causticPrefix(row, float(left), GLASS_SPLAT_AMOUNT, 0.5);
                 for (int i = left; i <= right; i++) {
-                    uvec3 next = causticPrefix(row, float(i + 1), add, 0.5);
+                    uvec3 next = causticPrefix(row, float(i + 1), GLASS_SPLAT_AMOUNT, 0.5);
                     uvec3 v = next - prev;
                     prev = next;
+#if defined GLASS_CAUSTIC_PAGES && defined GLASS_CAUSTIC_LAMP_WRITER
+                    ivec2 t = ivec2(i, j);
+                    int idx = base + tileOffset + (t.y * tileSize + t.x) * 3;
+                    if (tileSize > 16) {
+                        ivec2 p = t / GLASS_CAUSTIC_PAGE_SIDE - page0;
+                        t %= GLASS_CAUSTIC_PAGE_SIDE;
+                        idx = pages[p.x + 2 * p.y] + tileOffset + (t.y * GLASS_CAUSTIC_PAGE_SIDE + t.x) * 3;
+                    }
+#else
                     ivec2 t = ivec2(i, j) - start;
                     int idx = base + offset + (t.y * size + t.x) * 3;
+#endif
                     uvec3 delta = subtract ? uvec3(0u) - v : v;
 #ifdef CAUSTIC_TRANSMISSION_LAMPS
                     if (!directional) glassCausticAddLamp(idx, delta);
@@ -201,6 +288,8 @@ void causticDeposit(vec3 hv, vec3 hn, int axis, vec3 xu, vec3 xv, vec3 e, vec3 t
             }
         }
     }
+#undef GLASS_SPLAT_RASTER
+#undef GLASS_SPLAT_AMOUNT
 }
 #endif
 

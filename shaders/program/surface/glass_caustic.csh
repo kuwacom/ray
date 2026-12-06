@@ -128,7 +128,11 @@
 // x: 面の 16x16 の区画、y: 光の当たる面、z: 対象セル
 #if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0
 // 既定の天体光は、全ての窓に使える密度に抑える
+#if TRANSLUCENT_BLOCK_CAUSTIC_RESOLUTION >= 64
+layout(local_size_x = 16, local_size_y = 16) in;
+#else
 layout(local_size_x = 8, local_size_y = 8) in;
+#endif
 const ivec3 workGroups = ivec3(1, 3, 64);
 #else
 layout(local_size_x = 16, local_size_y = 16) in;
@@ -344,7 +348,19 @@ vec3 glassBentDirection(vec3 d, bool pane, GlassPhotonFace entry, vec2 uv, Glass
 void emitGlassPhoton(ivec3 cell, int id, int sprite, uint sunGroups, float weight, LightSample sun, int s) {
     bool directional = s == 0;
 #if TRANSLUCENT_BLOCK_CAUSTIC_MODE == 0
+#if TRANSLUCENT_BLOCK_CAUSTIC_RESOLUTION > 16
+    uint sideBits = id == BLOCK_ICE ? ICE_CAUSTIC_PHOTON_SIDE_BITS : 3u;
+    // 近くの平面は光子の足跡自体も細くし、細かい受光マスに模様が残るようにする
+    if (reflectorCausticSourceDistance(cell) < 8.0) {
+#if TRANSLUCENT_BLOCK_CAUSTIC_RESOLUTION >= 64
+        sideBits++;
+#else
+        if (id == BLOCK_ICE) sideBits++;
+#endif
+    }
+#else
     uint sideBits = id == BLOCK_ICE ? ICE_CAUSTIC_PHOTON_SIDE_BITS : uint(findMSB(GLASS_PHOTON_GROUP_SIDE));
+#endif
     uint side = 1u << sideBits;
     uint lane = gl_LocalInvocationIndex;
     if (lane >= side * side) return;
