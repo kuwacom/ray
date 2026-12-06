@@ -8,7 +8,7 @@
 
 | 手法 | 出典 | 使用箇所 |
 |---|---|---|
-| 3D DDA (ボクセル走査) と、バニラの形の雲の空の区画・マスの飛ばし (xz の 2 軸の DDA) | Amanatides & Woo, "A Fast Voxel Traversal Algorithm for Ray Tracing", Eurographics 1987 | lib/light/trace.glsl, lib/sky/cloud_march.glsl |
+| 3D DDA (光源の遮蔽と透過ブロックの光路のボクセル走査) と、バニラの形の雲の空の区画・マスの飛ばし (xz の 2 軸の DDA) | Amanatides & Woo, "A Fast Voxel Traversal Algorithm for Ray Tracing", Eurographics 1987 | `lib/light/trace.glsl`、`lib/surface/glass_trace.glsl`、`lib/sky/cloud_march.glsl` |
 | カメラ中心で 1 段ごとに倍の大きさのセルを同じ数だけ重ねる格子 (窓の外のライトビンの段) | Tanner, Migdal & Jones, "The Clipmap: A Virtual Mipmap", SIGGRAPH 1998 | lib/light/far_lights.glsl, program/light/light_bins.csh |
 | void-and-cluster ブルーノイズ | Ulichney, "The void-and-cluster method for dither array generation", SPIE 1993 | tools/gen_blue_noise.py |
 | PCG ハッシュ | Jarzynski & Olano, "Hash Functions for GPU Rendering", JCGT 2020 | lib/common/noise.glsl |
@@ -29,6 +29,7 @@
 | 体積雲と霧の散乱 (多重散乱近似。霧の係数は一様な板のモンテカルロの参照解への当てはめ) | Wrenninge et al., "Oz: The Great and Volumetric", SIGGRAPH 2013 Talks | lib/sky/cloud_lighting.glsl, lib/sky/fog.glsl |
 | 積雲のこぶの陰影 (不透明な芯・光源方向の近くの光学的深さで多重散乱も落とす・塊の中は削らず境目だけ深く削る浸食) | Bliss Shaders (X0nk) の雲の見え方と考え方を参考に独自実装 (コードは不使用) | lib/sky/cloud_density.glsl, cloud_lighting.glsl |
 | バニラの形の雲 (雲の形 バニラの形) | Nostalgia (RRe36) の雲の見え方を参考に独自実装 (コードは不使用) | lib/sky/cloud_vanilla.glsl |
+| 雨の水たまりの模様 | Nostalgia (RRe36) の水たまりの見え方と規模を比較の基準にした (コードは不使用) | `lib/surface/puddle.glsl` |
 | 空中遠近 (消散と内散乱を組にし、遠景を地平線の空へ収束させる) | Koschmieder, "Theorie der horizontalen Sichtweite", Beiträge zur Physik der freien Atmosphäre, 1924 | lib/sky/fog.glsl |
 | 高さフォグの閉形式の光学的深さ | Quilez, "fog" (iquilezles.org) の指数の積分の考え方。上端のロジスティックの積分は独自に導出 | lib/sky/fog.glsl |
 | 遠方区間と画面空間の光芒 | Mitchell, "Volumetric Light Scattering as a Post-Process", GPU Gems 3, 2007 | lib/sky/volumetrics.glsl, lib/sky/godrays.glsl |
@@ -49,7 +50,8 @@
 | 反射体の面の縁を粗さの広がり (経路長 x ローブの半幅) でぼかす | 平面の仮想光源を面光源として扱う考え方 (Real-time indirect illumination by virtual planar area lights, Computers & Graphics 2021 を参考に独自実装) | lib/surface/reflector_light.glsl |
 | 金属・鉱物ブロックのキラキラ (法線分布の確率を、ワールドに固定した 1/16 ブロックのセルごとの微小面に置き換える) | Yan et al., "Rendering Glints on High-Resolution Normal-Mapped Specular Surfaces", ACM TOG 2014 / Zirr & Kaplanyan, "Real-time Rendering of Procedural Multiscale Materials", I3D 2016 の考え方を参考に独自実装 | lib/surface/reflector_glint.glsl |
 | 鉱物・金属ブロックの反射光の模様 (凹凸のある面が反射の向きをずらし、受ける点の光の密度が写像のヤコビアンの逆数になる。1 次近似でテクスチャの明るさのラプラシアンから求め、反射のぼけをミップの段で受ける) | Mitchell & Hanrahan, "Illumination from Curved Reflectors", SIGGRAPH 1992 の考え方を参考に独自実装 | lib/surface/reflector_light.glsl、tools/gen_reflector_maps.py |
-| 金属・鉱物・ガラス・水のコースティクス (光源側から光子を反射・屈折させ、受ける面に平行四辺形の足跡を積む。足跡は隣の光子との着地点の差で決め、大きい足跡は粗い段へ) | 光子を光源から追って集光の模様を積む photon map の caustic map (Jensen, "Global Illumination using Photon Maps", EGWR 1996) と、隣の光線との差で足跡を決める ray differentials (Igehy, "Tracing Ray Differentials", SIGGRAPH 1999) の考え方を参考に独自実装 | `program/surface/reflector_caustic.csh`、`program/surface/glass_caustic.csh`、`program/surface/water_reflect.csh`、`lib/surface/reflector_caustic.glsl`、`lib/surface/caustic_{deposit,footprint,lod,photons}.glsl`、`lib/surface/glass_caustic*.glsl`、`tools/gen_reflector_maps.py` |
+| 金属・鉱物・ガラス・氷・水のコースティクス (光源側から光子を反射・屈折させ、受ける面に平行四辺形の足跡を積む。足跡は隣の光子との着地点の差で決め、大きい足跡は粗い段へ) | 光子を光源から追って集光の模様を積む photon map の caustic map (Jensen, "Global Illumination using Photon Maps", EGWR 1996) と、隣の光線との差で足跡を決める ray differentials (Igehy, "Tracing Ray Differentials", SIGGRAPH 1999) の考え方を参考に独自実装 | `program/surface/reflector_caustic.csh`、`program/surface/glass_caustic.csh`、`program/surface/water_reflect.csh`、`program/surface/puddle_reflect.csh`、`lib/surface/reflector_caustic.glsl`、`lib/surface/caustic_{deposit,footprint,lod,photons}.glsl`、`lib/surface/glass_caustic*.glsl`、`tools/gen_reflector_maps.py` |
+| ガラスの入口・出口での屈折と、厚みによる透過色 | スネルの法則、誘電体のフレネル方程式、ベール・ランベルトの法則 | `lib/surface/glass_refraction.glsl`、`lib/surface/glass_trace.glsl`、`lib/surface/glass_optics.glsl` |
 | 水底のコースティクスのぼけ (太陽の見かけの大きさと水の散乱で、深い所の細い網目や分散の縁をならす) | [Guardado と Sánchez-Crespo, *Rendering Water Caustics*](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-2-rendering-water-caustics) の太陽の視直径と、[Hieronymi と Macke, *On the influence of wind and waves on underwater irradiance fluctuations*](https://doi.org/10.5194/os-8-455-2012) の水中の照度変動を参考に、円盤の投影をガウスで近似 | `lib/common/water_normal.glsl` |
 | 粗い誘電体の透過 | Walter et al., "Microfacet Models for Refraction through Rough Surfaces", EGSR 2007 | lib/surface/water_shading.glsl, program/surface/translucent_composite.fsh |
 | 純水の吸収係数 | Pope & Fry, "Absorption spectrum (380-700 nm) of pure water", Applied Optics 1997 | lib/common/water_waves.glsl |

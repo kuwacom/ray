@@ -85,7 +85,7 @@ uv run tools/gen_capabilities.py --check            # 能力と機能の生成�
 uv run tools/check_slots.py --intervals --all       # colortex の論理名の区間の外の使用
 ```
 
-ローダーは `capabilities.py` の `ENVS` の名前で選びます。`latest` は Iris 1.10.5 以降 (colortex 32 枚)、`mid` は Iris 1.8〜1.10.4、`1.7.6` は Iris 1.7.x と Oculus です。`validate_shaders.py` は `--env` を省くと 3 つとも検証し、`gl_compile_check.py` と `equiv_check.py` は省くと `latest` だけです
+ローダーは `capabilities.py` の `ENVS` の名前で選びます。`latest` は colortex 32 枚に対応するローダーの代表で、Minecraft 26.1.2 / Iris 1.11.0 のマクロを使います。Minecraft 26.2 以降と Iris 1.11.4 以降を組み合わせた reversed-Z の分岐は、この組には含まれません。`mid` は Iris 1.8〜1.10.4、`1.7.6` は Iris 1.7.x と Oculus です。`validate_shaders.py` は `--env` を省くと 3 つとも検証し、`gl_compile_check.py` と `equiv_check.py` は省くと `latest` だけです
 
 - 編集の途中: `validate_shaders.py`、`gl_compile_check.py`、`check_slots.py --intervals` に `--changed <基準>` を足すと、変更が届くプログラムだけ検証します。必要なら変更した設定で回し、打ち切りだけなら `--iris-print --cliff-only` を使います
 - 合流の前: 絞り込みなしで既定の構文・実機 GL を検証し、変更した設定・ディメンション・旧ローダーも見ます
@@ -101,13 +101,13 @@ uv run tools/check_slots.py --intervals --all       # colortex の論理名の�
 
 | オプション | 内容 |
 |---|---|
-| `--full` | 既定値を 3 ディメンションで、全プロファイルと検証用の組をオーバーワールドで検証します。検証用の組 (`validate_shaders.py` の `VALIDATION_SETS`) は、プロファイルに載せない機能 (アナログ) を ON にした設定で、利用者の画面には出ません |
-| `--profile NAME` | 1 つのプロファイルか検証用の組だけ検証します (`DEFAULT` で既定値) |
+| `--full` | 既定値を 3 ディメンションで、全プロファイルをオーバーワールドで検証します。`validate_shaders.py` ではアナログなどの検証用の組 (`VALIDATION_SETS`) もオーバーワールドで検証します |
+| `--profile NAME` | プロファイルか検証用の組を選びます (`DEFAULT` で既定値)。`gl_compile_check.py` はカンマ区切りで複数指定できます |
 | `--filter TEXT` | 名前に TEXT を含むものだけ検証します |
 | `--changed REF` | 現在の版を Git の REF と比較し、追加・削除・未コミット・未追跡 (無視指定を除く) の変更から該当プログラムを選びます |
 | `--no-cache` | キャッシュを使わずに全部検証します |
-| `--jobs N` | 並列数。`validate_shaders.py` と `check_slots.py` は glslang の同時の起動数とローダーの検査のプロセス数で、`validate_shaders.py` の既定は物理コア数まで (最大 8)。ゲームと並べるときは `--jobs 2`。`gl_compile_check.py` はドライバのコンパイルスレッドの既定が 4 で、重いプログラムのリンクを同時に多く走らせると 1 本ずつが極端に遅くなるため、ドライバ側は 4 (glslang は CPU 数) です |
-| `--shaders DIR` | このリポジトリの `shaders/` の代わりに DIR を検証します |
+| `--jobs N` | `validate_shaders.py` は glslang の同時起動数とローダー検査のプロセス数 (既定は物理コア数まで、最大 8)。`check_slots.py` は glslang の同時起動数。`gl_compile_check.py` の通常の検査では、既定は glslang が CPU 数、ドライバが 4 スレッドです |
+| `--shaders DIR` | `validate_shaders.py` と `gl_compile_check.py` で、このリポジトリの `shaders/` の代わりに DIR を検証します |
 | `--env NAME` | ローダーを指定します (`validate_shaders.py` はカンマ区切りで複数、`gl_compile_check.py` は 1 つ) |
 
 `gl_compile_check.py` だけにあるオプション
@@ -300,7 +300,7 @@ uv run --project . tools/rig.py cancel <ID>               # 次の tick を待�
 - `priority` は -2〜2 の整数 (既定 0、高い方が先、`verify` の子にも適用)。同じ優先度なら実行可能になった順です。`aging_minutes` (既定 30 分) 以上待ったジョブは優先度にかかわらず先に並び、必要な資源を空けて待ちます。この時、重さ 2 の検査は、短い検査に使用中か空きの 1 枠を残せるなら `reserve_short` の未使用分も借りられます。既に走っているジョブは追い越しのために止めません
 - `link_time` は `"args": ["--filter", "deferred10"]` のように、反復込みで 1〜4 本・1 プロファイル・1 ディメンションに分けます。GPU・版・ディメンション・設定が同じ少数のパスを一度の排他区間で測る場合は、`--filter` の代わりに検査へ `"filters": ["<名前の一部>", "<別の名前の一部>"]` を指定します。各版につき反復込みで合計 4 本までです。比較先は `against` に `tree` / `ref` を指定します。門の待ち時間はジョブの上限に含めません。停止を確認できなかった検査は `result.json` の `gate_warnings` に記録するので、計測結果を使う前に確認してください
 - `check_slots --intervals --all` は通常の検査枠を使います
-- `frame_ms`・再読み込み時間・リンク時間の計測中は検査を一時停止します。撮影だけの時間は止めません。`wait` は成功 0、失敗 1、`--timeout-min <分>` (例: `--timeout-min 3` は 180 秒) を超えた時は 2 を返します。この上限は `wait` 自体にだけ適用されます。画像・比較シート・検査ログは `tools/.rig/jobs/<ID>/` に集まります
+- `frame_ms`・再読み込み時間・リンク時間の計測中は、検査が起動した Java も含めて検査を一時停止します。撮影だけの時間は止めません。`wait` は成功 0、失敗 1、`--timeout-min <分>` (例: `--timeout-min 3` は 180 秒) を超えた時は 2 を返します。この上限は `wait` 自体にだけ適用されます。画像・比較シート・検査ログは `tools/.rig/jobs/<ID>/` に集まります
 - `status` は空きゲームごとに、実行可能な待ちと依存待ちを区別して表示します。空いていても対象ジョブが無ければ異常ではありません。空きについての通知は送りません
 
 本体の `tools/rig.py` を共通で使い、管理者は本体の直下で `uv run --project . tools/rig.py tick` をタスクスケジューラなどで 5 分ごとに実行します。消えた実行役を回収し、ゲームを戻せなければ `hold` にして次の操作を止めます。原因を取り除いたら `rig restore <ゲーム名>` で復元して確認します。設定ファイルは `RAY_RIG_CONFIG` で変更できます
