@@ -225,6 +225,9 @@ void main() {
 #ifdef GLASS_CAUSTIC
     // 受光タイルも確保直後の中身に頼らず、最初の begin で全部消す
     for (int j = i; j < GLASS_CAUSTIC_SLOTS; j += 256) lightBinsTiles.causticTiles[GLASS_CAUSTIC_KEYS + j] = ~0u;
+#ifdef GLASS_CAUSTIC_PAGES
+    for (int j = i; j < GLASS_CAUSTIC_PAGE_COUNT; j += 256) lightBinsTiles.causticTiles[glassCausticPageKeys() + j] = ~0u;
+#endif
 #endif
 #ifdef GLASS_CAUSTIC_SPRITE
     // 未登録の印は確保直後の内容に頼らない。0 でなければ影パスが書けず、未初期化の傾きが残る

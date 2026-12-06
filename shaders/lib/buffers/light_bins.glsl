@@ -262,6 +262,22 @@ const int LIGHT_BINS_TILES_OFFSET = 4 * (LIGHT_BINS_ALLOC + ENTITY_ACC_UINTS + R
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsTilesBuffer {
     layout(offset = LIGHT_BINS_TILES_OFFSET) uint causticTiles[];
 } lightBinsTiles;
+
+#if defined GLASS_CAUSTIC && TRANSLUCENT_BLOCK_CAUSTIC_RESOLUTION > 16
+#define GLASS_CAUSTIC_PAGES
+const int GLASS_CAUSTIC_PAGE_SIDE = 16;
+const int GLASS_CAUSTIC_PAGE_COUNT = 2048;
+const int GLASS_CAUSTIC_PAGE_RGB = GLASS_CAUSTIC_PAGE_SIDE * GLASS_CAUSTIC_PAGE_SIDE * 3;
+const int GLASS_CAUSTIC_PAGE_STRIDE = 2 * GLASS_CAUSTIC_PAGE_RGB;
+const int GLASS_CAUSTIC_PAGE_WORDS = GLASS_CAUSTIC_PAGE_COUNT * (1 + GLASS_CAUSTIC_PAGE_STRIDE) + 1024;
+
+// 確保した末尾を使い、解像度を変えても既存のライトビンや反射の番地を変えない
+int glassCausticPageKeys() { return lightBinsTiles.causticTiles.length() - GLASS_CAUSTIC_PAGE_WORDS; }
+int glassCausticPageMask(int slot) { return glassCausticPageKeys() + GLASS_CAUSTIC_PAGE_COUNT + slot; }
+int glassCausticPageData(int slot) {
+    return glassCausticPageKeys() + GLASS_CAUSTIC_PAGE_COUNT + 1024 + slot * GLASS_CAUSTIC_PAGE_STRIDE;
+}
+#endif
 #endif
 
 #endif

@@ -162,6 +162,29 @@ void clearGlassTiles() {
     uint base = uint(GLASS_CAUSTIC_DATA) + (first + tile) * uint(GLASS_CAUSTIC_STRIDE);
     for (uint k = lane % GLASS_CLEAR_LANES; k < uint(GLASS_CAUSTIC_STRIDE); k += GLASS_CLEAR_LANES) lightBinsTiles.causticTiles[base + k] = 0u;
 }
+
+#ifdef GLASS_CAUSTIC_PAGES
+const uint GLASS_CLEAR_PAGES_MAX = (uint(GLASS_CAUSTIC_PAGE_COUNT) + 159u) / 160u;
+shared uint glassPreviousPages[GLASS_CLEAR_PAGES_MAX];
+
+void clearGlassPages(uint index) {
+    if (index < uint(GLASS_CAUSTIC_SLOTS)) lightBinsTiles.causticTiles[glassCausticPageMask(int(index))] = 0u;
+    uint perGroup = (uint(GLASS_CAUSTIC_PAGE_COUNT) + gl_NumWorkGroups.x - 1u) / gl_NumWorkGroups.x;
+    uint first = gl_WorkGroupID.x * perGroup;
+    if (first >= uint(GLASS_CAUSTIC_PAGE_COUNT)) return;
+    uint count = min(perGroup, uint(GLASS_CAUSTIC_PAGE_COUNT) - first);
+    uint lane = gl_LocalInvocationIndex;
+    uint keys = uint(glassCausticPageKeys()) + first;
+    if (lane < count) glassPreviousPages[lane] = lightBinsTiles.causticTiles[keys + lane];
+    barrier();
+    if (lane < count) lightBinsTiles.causticTiles[keys + lane] = 0u;
+    for (uint page = lane / GLASS_CLEAR_LANES; page < count; page += GLASS_CLEAR_TILES) {
+        if (glassPreviousPages[page] == 0u) continue;
+        uint base = uint(glassCausticPageData(int(first + page)));
+        for (uint k = lane % GLASS_CLEAR_LANES; k < uint(GLASS_CAUSTIC_PAGE_STRIDE); k += GLASS_CLEAR_LANES) lightBinsTiles.causticTiles[base + k] = 0u;
+    }
+}
+#endif
 #endif
 
 void main() {
@@ -254,6 +277,9 @@ void main() {
 #ifdef CAUSTIC_TRANSMISSION
     if (i < uint(GLASS_CAUSTIC_LIST_START - GLASS_CAUSTIC_LIST_BASE)) lightBins.causticList[uint(GLASS_CAUSTIC_LIST_BASE) + i] = 0u;
     clearGlassTiles();
+#ifdef GLASS_CAUSTIC_PAGES
+    clearGlassPages(i);
+#endif
 #endif
     clearEntityTriangles(i);
 #if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && defined ENTITY_LIGHTS
