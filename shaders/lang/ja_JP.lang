@@ -875,10 +875,19 @@ option.SKY_BRIGHTNESS=空の明るさ
 option.SKY_AMBIENT_SATURATION=空の環境光の彩度
 option.SKY_AMBIENT_SATURATION.comment=日陰を照らす空の光の色の濃さ。上げると日陰が青み、日向の暖色との差が出る。0.3 = 控えめな色、1 = 空の色のまま (日陰の雪がかなり青くなる)。ルックのプリセットの値 (ナチュラルでは 1) に掛ける
 option.SUN_MOON_STYLE=太陽と月
-option.SUN_MOON_STYLE.comment=バニラ：ゲームの太陽と月のテクスチャ。丸：拡大した丸い円盤で、月は満ち欠けだけを描く。実寸：太陽・月とも視直径 0.53 度で、満ち欠けごとの NASA の画像を使う
+option.SUN_MOON_STYLE.comment=バニラ：ゲームの太陽と月のテクスチャ。丸：拡大した丸い円盤で、月は満ち欠けだけを描く。実寸：太陽は視直径 0.53 度で、月は満ち欠けごとの NASA の画像を使う
 value.SUN_MOON_STYLE.0=バニラ
 value.SUN_MOON_STYLE.1=丸
 value.SUN_MOON_STYLE.2=実寸
+option.MOON_SIZE=月の大きさ
+option.MOON_SIZE.comment=太陽と月が「実寸」のときの、月の見かけの直径の倍率。1.0 は実寸 (0.53 度)。広げると月面は暗くなり、月明かりの総量は変わらない
+value.MOON_SIZE.10=1.0 倍
+value.MOON_SIZE.15=1.5 倍
+value.MOON_SIZE.20=2.0 倍
+value.MOON_SIZE.25=2.5 倍
+value.MOON_SIZE.30=3.0 倍
+value.MOON_SIZE.40=4.0 倍
+value.MOON_SIZE.50=5.0 倍
 option.STARS=星
 option.TWILIGHT_STRETCH=薄明の長さ
 option.TWILIGHT_STRETCH.comment=日の出前と日没後の空の色を長く見せる。空の色にだけ、太陽が地平線の下へ沈む深さを縮めて使う。Minecraft の市民薄明は 20 秒ほどしかない。1 = 実際の長さ。太陽の円盤・日光・影は変わらない
