@@ -2,6 +2,7 @@
 #define SSBO_SPARK_SCREEN
 #define IMG_BLOCKLIGHT_AUX
 #define GLASS_TRACE_RESOLVE
+#define GLASS_FRAME_CLASSIFY
 #define TRACE_EMISSIVE_REFLECTION
 // SSR のある方式では画面外の非発光面を描かないので、水中を含む二次ヒットの照明をコンパイルにも入れない
 #define TRACE_EMISSIVE_REFLECTION_ONLY
@@ -18,6 +19,9 @@
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     //@include "/lib/sky/atmosphere.glsl"
     //@include "/lib/light/emissive_reflection_shape.glsl"
+    #ifdef RAY_GLASS_FRAME_SHARED
+        //@include "/lib/surface/glass_frame.glsl"
+    #endif
     //@include "/lib/surface/glass_trace.glsl"
 #endif
 #if defined RAY_GLASS_COAT_ACTIVE && RAY_BLOCK_REFLECTIONS >= 2
@@ -130,6 +134,9 @@
 #include "/lib/sky/beacon_beam_shape.glsl"
 #include "/lib/sky/beacon_beam.glsl"
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
+    #ifdef RAY_GLASS_FRAME_SHARED
+        #include "/lib/surface/glass_frame.glsl"
+    #endif
     #include "/lib/common/glass_depth.glsl"
     #include "/lib/surface/glass_optics.glsl"
     #include "/lib/surface/glass_refraction.glsl"
@@ -145,6 +152,20 @@
     #include "/lib/surface/firework_reflection.glsl"
 #endif
 // END GENERATED includes
+
+#ifdef RAY_GLASS_FRAME_SHARED
+bool glassTraceFrameCandidate(vec3 point, vec3 direction, vec3 outward, int medium, int nextMedium, int nextBlock) {
+    vec3 face;
+    int block = glassFrameInterface(outward, medium, nextMedium, isVoxelOpaque(nextBlock), face);
+    if (block == BLOCK_AIR) return false;
+
+    // 代表光線で細い枠を外しても、同じ 2×2 に届き得る幅を拾う。面をかすめる時は幅を広げる
+    float footprint = length(voxelToPlayer(point)) * 4.0
+        * max(abs(gbufferProjectionInverse[0].x) / viewWidth, abs(gbufferProjectionInverse[1].y) / viewHeight);
+    float width = GLASS_FRAME_WIDTH + footprint / max(abs(dot(direction, face)), 0.1);
+    return width >= 0.25 || hasOuterGlassFrameWithin(point, face, block, width);
+}
+#endif
 
 layout(local_size_x = 8, local_size_y = 8) in;
 #if RAY_BLOCK_REFLECTIONS >= 2 || defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE

@@ -124,6 +124,7 @@
 #include "/lib/sky/volumetrics.glsl"
 // END GENERATED includes
 
+#ifdef VL
 layout(local_size_x = 8, local_size_y = 8) in;
 #if VL_RES == 1
     const vec2 workGroupsRender = vec2(1.0, 1.0);
@@ -230,3 +231,9 @@ void main() {
     if (vlWritesColortex12()) imageStore(colorimg12, lowTexel, result);
     else imageStore(fogHistoryImg, lowTexel, result);
 }
+#else
+// VL を使わない場合も composite1_b の手前の接尾辞を欠かさない
+layout(local_size_x = 1) in;
+const ivec3 workGroups = ivec3(1, 1, 1);
+void main() {}
+#endif

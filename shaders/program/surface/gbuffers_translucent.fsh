@@ -233,7 +233,12 @@ const float ARMOR_GENERATED_NORMAL_SCALE = 0.5;
      * 水面の画素では水より先に描かれた奥の層だけが残り、composite1 が colortex4 からそれを外して屈折した向きで読み直す
      * (colortex4 だけでは水の奥の層と手前の層 (雨・パーティクル) を分けられず、奥のガラスが屈折せずに水の上へまっすぐ重なっていた)
      */
-    /* RENDERTARGETS: 4,5,14 */
+    #ifdef RAY_GLASS_FRAME_REFRACTION
+        /* RENDERTARGETS: 4,5,14,8 */
+        layout(location = 3) out vec4 outFrameFreeTerrain;
+    #else
+        /* RENDERTARGETS: 4,5,14 */
+    #endif
     layout(location = 0) out vec4 outColor;
     layout(location = 1) out vec4 outData;
     layout(location = 2) out vec4 outWaterBehind;
@@ -273,10 +278,6 @@ const float GLASS_BACKGROUND_ALPHA = 0.3;
 #if TRANSLUCENT_BLOCK_MATERIAL == 2
 const float FROSTED_GLASS_SCATTER = 0.12;
 #endif
-#if GLASS_SMOOTH_FRAME >= 2
-const vec4 GLASS_FRAME_COAT = vec4(0.8, 0.8, 0.8, 0.55);
-#endif
-
 #endif
 #endif
 
@@ -574,6 +575,9 @@ void main() {
         outColor = vec4(0.0);
     #endif
         outWaterBehind = outColor;
+    #ifdef RAY_GLASS_FRAME_REFRACTION
+        outFrameFreeTerrain = outColor;
+    #endif
         outData = encodeTranslucentDataTint(glassNormal, lmcoord, MAT_GLASS, flags);
         return;
     }
@@ -602,6 +606,9 @@ void main() {
     #endif
             gl_FragDepth = gl_FragCoord.z;
             outWaterBehind = outColor;
+    #ifdef RAY_GLASS_FRAME_REFRACTION
+            outFrameFreeTerrain = outColor;
+    #endif
             int volumeMaterial = blockId == BLOCK_ICE ? MAT_ICE : MAT_SLIME_HONEY;
             outData = encodeTranslucentDataTint(normal, lmcoord, volumeMaterial, flags);
             return;
@@ -722,6 +729,9 @@ void main() {
          * ここで加えると、描画順によって奥の水面の F まで colortex4 に残り、手前の水面の屈折先が消える
          */
         outWaterBehind = vec4(0.0);
+#ifdef RAY_GLASS_FRAME_REFRACTION
+        outFrameFreeTerrain = outWaterBehind;
+#endif
         return;
     }
 #endif
@@ -788,6 +798,11 @@ void main() {
     outColor = vec4(color, albedo.a);
 #ifdef GBUF_WATER
     outWaterBehind = outColor;
+    #ifdef RAY_GLASS_FRAME_REFRACTION
+    // この不透明度の透明ガラスは枠だけなので、照明の間も判定結果を保持する必要はない
+    bool frameCoat = (blockId == BLOCK_GLASS || blockId == BLOCK_GLASS_PANE) && albedo.a == GLASS_FRAME_COAT.a;
+    outFrameFreeTerrain = frameCoat ? vec4(0.0) : outColor;
+    #endif
 #endif
 #ifndef GBUF_PARTICLES_TRANSLUCENT
     #ifdef GLASS_SURFACE_DETAIL
