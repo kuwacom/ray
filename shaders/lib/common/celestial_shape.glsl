@@ -12,12 +12,21 @@
 
 // 従来の丸い円盤の半径 (rad)。実際の約 2 倍で、鏡面のローブやコースティクスのぼかしにも使う
 const float SUN_ANGULAR_RADIUS = 0.0093;
+#if SUN_MOON_STYLE == 2 && MOON_SIZE != 10 && !defined WORLD_NETHER && !defined WORLD_END
+// 鏡面ローブと円盤を同じ倍率にして、鏡面の上限に使う面積比は保つ
+const float MOON_ANGULAR_RADIUS = 0.0093 * (float(MOON_SIZE) / 10.0);
+#else
 const float MOON_ANGULAR_RADIUS = 0.0093;
+#endif
 // 従来の丸い月の見かけの大きさ (MOON_ANGULAR_RADIUS に対する倍率)
 const float MOON_DISK_SCALE = 2.5;
 #if SUN_MOON_STYLE == 2
 const float SUN_DISK_RADIUS = radians(0.265);
+#if MOON_SIZE != 10 && !defined WORLD_NETHER && !defined WORLD_END
+const float MOON_DISK_RADIUS = radians(0.265) * (float(MOON_SIZE) / 10.0);
+#else
 const float MOON_DISK_RADIUS = radians(0.265);
+#endif
 #else
 const float SUN_DISK_RADIUS = SUN_ANGULAR_RADIUS;
 const float MOON_DISK_RADIUS = MOON_ANGULAR_RADIUS * MOON_DISK_SCALE;

@@ -170,7 +170,15 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
 #endif
 
     // 段 1: ブロッカー探索 (PCSS の半影幅と SSS の厚み)
-    float searchRadius = SHADOW_MAX_BLOCKER_DISTANCE * SHADOW_SUN_ANGULAR_RADIUS * SHADOW_SOFTNESS + 2.0 * texelWorld;
+    #if defined HAS_SKY && SUN_MOON_STYLE == 2 && MOON_SIZE != 10 && SHADOW_FILTER == 2
+        float lightAngularRadius = SHADOW_SUN_ANGULAR_RADIUS;
+        if (dot(shadowLightPosition, sunPosition) <= 0.0) lightAngularRadius *= float(MOON_SIZE) / 10.0;
+        #define SHADOW_PCSS_ANGULAR_RADIUS lightAngularRadius
+    #else
+        // 等倍の本文を保ち、ドライバが既定のシェーダーのキャッシュを再利用できるようにする
+        #define SHADOW_PCSS_ANGULAR_RADIUS SHADOW_SUN_ANGULAR_RADIUS
+    #endif
+    float searchRadius = SHADOW_MAX_BLOCKER_DISTANCE * SHADOW_PCSS_ANGULAR_RADIUS * SHADOW_SOFTNESS + 2.0 * texelWorld;
     searchRadius = max(searchRadius, sss * SHADOW_SSS_SEARCH_RADIUS);
     float blockerSum = 0.0;
     float blockerCount = 0.0;
@@ -205,12 +213,13 @@ SunShadow evalSunShadow(vec3 playerPos, vec3 geoNormal, float sss, float dither)
             r.visibility *= step(0.0, NoL);
             return r;
         }
-        float radius = lod ? SHADOW_PCF_RADIUS_TEXELS * texelWorld : blockerDistance * SHADOW_SUN_ANGULAR_RADIUS * SHADOW_SOFTNESS + texelWorld;
+        float radius = lod ? SHADOW_PCF_RADIUS_TEXELS * texelWorld : blockerDistance * SHADOW_PCSS_ANGULAR_RADIUS * SHADOW_SOFTNESS + texelWorld;
     #elif SHADOW_FILTER == 2
-        float radius = lod ? SHADOW_PCF_RADIUS_TEXELS * texelWorld : blockerDistance * SHADOW_SUN_ANGULAR_RADIUS * SHADOW_SOFTNESS + texelWorld;
+        float radius = lod ? SHADOW_PCF_RADIUS_TEXELS * texelWorld : blockerDistance * SHADOW_PCSS_ANGULAR_RADIUS * SHADOW_SOFTNESS + texelWorld;
     #else
         float radius = SHADOW_PCF_RADIUS_TEXELS * texelWorld;
     #endif
+    #undef SHADOW_PCSS_ANGULAR_RADIUS
     radius += sss * SHADOW_SSS_FILTER_RADIUS;
 
     // 段 2: 可変半径 PCF

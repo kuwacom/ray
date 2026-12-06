@@ -875,10 +875,19 @@ option.SKY_BRIGHTNESS=Sky Brightness
 option.SKY_AMBIENT_SATURATION=Sky Ambient Saturation
 option.SKY_AMBIENT_SATURATION.comment=How colorful the sky light that fills the shade is. Higher values make shade bluer against the warm sunlight. 0.3 = a subtle tint, 1 = the full sky color (shaded snow turns quite blue). Multiplies the Look preset value (1 with Natural)
 option.SUN_MOON_STYLE=Sun & Moon
-option.SUN_MOON_STYLE.comment=Vanilla uses the game's textures. Round uses enlarged round discs and shows only the moon phase. Realistic uses a 0.53-degree sun and moon, with NASA imagery for each moon phase
+option.SUN_MOON_STYLE.comment=Vanilla uses the game's textures. Round uses enlarged round discs and shows only the moon phase. Realistic uses a 0.53-degree sun and NASA imagery for each moon phase
 value.SUN_MOON_STYLE.0=Vanilla
 value.SUN_MOON_STYLE.1=Round
 value.SUN_MOON_STYLE.2=Realistic
+option.MOON_SIZE=Moon Size
+option.MOON_SIZE.comment=Apparent diameter in Realistic mode only. 1.0 is the real size (0.53 degrees). A larger disc has lower surface brightness and gives the same total moonlight
+value.MOON_SIZE.10=1.0x
+value.MOON_SIZE.15=1.5x
+value.MOON_SIZE.20=2.0x
+value.MOON_SIZE.25=2.5x
+value.MOON_SIZE.30=3.0x
+value.MOON_SIZE.40=4.0x
+value.MOON_SIZE.50=5.0x
 option.STARS=Stars
 option.TWILIGHT_STRETCH=Twilight Length
 option.TWILIGHT_STRETCH.comment=Makes the colors of dawn and dusk last longer by compressing how far the sun sinks below the horizon, for the sky only. Civil twilight lasts about 20 seconds in Minecraft. 1 = real length. The sun disk, sunlight and shadows are unchanged
