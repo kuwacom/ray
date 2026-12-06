@@ -39,6 +39,7 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
     uvec4 lightStats;            // x = 前フレームの光源数, y = 溢れ数, z = エンティティ光源の登録締め切りフラグ (light), w = 前フレームに距離で間引いた数
 
     // surface の自由領域 ([0..2] は prepare1 が書く開けた水面の海の状態。lib/common/water_waves.glsl。[3] は prepare1 が書くきらめきのフレームの長さ。lib/common/water_glitter.glsl。
+    // [2].zw は写真の月の設定時、prepare1 が書く天体の鏡面の上限 (z = 円盤を基準、w = 水面用)。lib/surface/composite_specular.glsl
     // [4..5] は prepare1 が書く海・湖・川を混ぜた水の吸収・散乱・波頭の尖り・映り込みの散らし。lib/common/water_waves.glsl)
     vec4 surfaceParams[6];
 

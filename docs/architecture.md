@@ -931,7 +931,7 @@ post モジュールが提供 (`//@include "/lib/post/post.glsl"`):
 | floodImgA/B | 書く | 読む (関数経由) | 読む (関数経由) | 読む (debug) |
 | SSBO1 BlockData, SSBO2, SSBO3, SSBO4 | 書く | 読む | 読む | 読む |
 | SSBO5 FireworkLight | 書く (begin) | 読む (雲・フォグ) | acc と sparkDraw に書く (gbuffers_particles_translucent)、読む (照明・映り込み)、composite20_a の間接 dispatch | - |
-| SSBO0 FrameData | lightStats と handLights (手持ち光源)、screenState を書く | sun/moon/SH/skyParams[0..3] と surfaceParams[0..5] (開けた水面の海の状態、きらめきのフレームの長さ、海・湖・川を混ぜた水の性質) を書く (prepare2 が skyParams[4..7] を書く) | surfaceParams[0..5] を読む | exposure/focus/histogram/postParams と skyParams[3].z を書く |
+| SSBO0 FrameData | lightStats と handLights (手持ち光源)、screenState を書く | sun/moon/SH/skyParams[0..3] と surfaceParams[0..5] (開けた水面の海の状態、きらめきのフレームの長さ、海・湖・川を混ぜた水の性質、`[2].zw` に天体の鏡面の上限) を書く (prepare2 が skyParams[4..7] を書く) | surfaceParams[0..5] を読む | exposure/focus/histogram/postParams と skyParams[3].z を書く |
 | shadowtex / shadowcolor | 書く (shadow パス) | 読む | 読む | - |
 | colortex1/2/3/15 | 読む | 読む | 書く | 読む |
 | colortex4/5 | - | colortex4 に雨を書く | 書く | - |
@@ -952,7 +952,7 @@ post モジュールが提供 (`//@include "/lib/post/post.glsl"`):
 - 手の深度は `fixHandDepth()` で戻してから再構成する
 - 光の量は線形 HDR の相対値。基準は `lib/common/constants.glsl` の `SUN_ILLUMINANCE` (6.0) / `MOON_ILLUMINANCE` / `SKY_ILLUMINANCE` / `BLOCKLIGHT_ILLUMINANCE` (レベル 15 の光源から 1 ブロック) / `EMISSION_LUMINANCE` / `MIN_AMBIENT`。各モジュールが独自のスケールを作らない。最終的な明るさは自動露出が吸収する
 - 太陽と月の円盤: 実寸 (`SUN_MOON_STYLE=2`、既定) は視直径約 0.53°。太陽は周縁減光、月は位相ごとの画像と地球照を使う。月だけ `MOON_SIZE` で拡大でき、鏡面ローブ・雲影・PCSS の月の半影にも同じ倍率を掛ける。月面の放射は円盤の面積で割り、地上の月光の照度は変えない。実寸の月は夜の露出で模様が白飛びしないよう放射を抑え、昼は月光と太陽光の比を現実の比に合わせる。丸 (`SUN_MOON_STYLE=1`) は円盤を拡大し、月の放射には `MOON_NIGHT_BRIGHTNESS` x `MOON_DISK_NIGHT_GAIN`、地球照には `MOON_NIGHT_BRIGHTNESS` だけを掛ける
-- 夜の月: 地面の拡散と照り返しのローブは照度 `MOON_ILLUMINANCE` (太陽の 1/500、現実の光の比を掛ける前) と、照明用の角半径を使う。鏡像の上限は空の円盤の放射を基準にする。地上の不透明で金属でない面 (草・葉・土・石) だけは見た目のため照り返しのローブを `MOON_DIELECTRIC_SPECULAR_GAIN` 8 倍にし (上限は同じ倍率で割る)、月の方を見た草の先を白く光らせる。フレアの強さは `MOON_NIGHT_BRIGHTNESS` を基準にする
+- 夜の月: 地面の拡散と照り返しのローブは照度 `MOON_ILLUMINANCE` (太陽の 1/500、現実の光の比を掛ける前) と、照明用の角半径を使う。鏡像の上限は空の円盤の放射を基準にするが、写真の月を映す水面では月面の模様を残す減光を掛けず、実寸のときの照明用の角半径を基準にする。`MOON_SIZE` でローブを広げても、水面では円盤ときらめきの上限を面積比で補正して放射輝度の上限を保つ。地上の不透明で金属でない面 (草・葉・土・石) だけは見た目のため照り返しのローブを `MOON_DIELECTRIC_SPECULAR_GAIN` 8 倍にし (上限は同じ倍率で割る)、月の方を見た草の先を白く光らせる。フレアの強さは `MOON_NIGHT_BRIGHTNESS` を基準にする
 - アルベドは G バッファでは sRGB エンコード、シェーディングは線形
 
 ### コーディング規約
