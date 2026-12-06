@@ -5,8 +5,8 @@
  * - 順応は EV のまま指数補間。明るい場面へは EXPOSURE_SPEED_BRIGHT、暗い場面へは EXPOSURE_SPEED_DARK
  * - 適用 EV は完全補正にせず (EXPOSURE_CURVE)、EXPOSURE_MIN_EV .. MAX_EV で止める (夜と洞窟は暗いまま残る)
  *   屋外の夜だけは止めた後に、画面の暗い側の計測に応じて明るく写す (EXPOSURE_NIGHT_*。月が照らす夜は強め)
- * - フォーカス: 手を含まない深度 (depthtex2) の画面中央 9 点の中央値を log 空間で平滑化。水面・ガラス・氷は設定で焦点に入れ、照準にあるガラス・氷は優先する
- * DoF (composite22) はこのパスより前に走るので、1 フレーム前のフォーカスを使う
+ * - フォーカス: 手を含まない深度の画面中央 9 点の中央値を log 空間で平滑化。ガラス・氷を含める場合は composite25_a で求める
+ * DoF (composite22) はどちらのパスよりも前に走るので、1 フレーム前のフォーカスを使う
  * post モジュール (lib/post)
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
@@ -19,13 +19,10 @@
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/glass_depth.glsl"
 //@include "/lib/buffers/frame_data.glsl"
-//@include "/lib/ids/block_ids.glsl"
 //@include "/lib/ids/material_ids.glsl"
-//@include "/lib/common/voxel_space.glsl"
 //@include "/lib/common/shadow_space.glsl"
-//@include "/lib/light/voxel_read.glsl"
-#ifdef DOF_FOCUS_GLASS
-    //@include "/lib/light/glass_pane.glsl"
+#ifndef DOF_FOCUS_GLASS
+    //@include "/lib/post/autofocus.glsl"
 #endif
 //@include "/lib/post/post_internal.glsl"
 //@include "/lib/sky/sky_color.glsl"
@@ -72,16 +69,18 @@
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/common/glass_depth.glsl"
-#include "/lib/ids/block_ids.glsl"
-#include "/lib/common/voxel_space.glsl"
 #include "/lib/common/shadow_space.glsl"
-#include "/lib/light/voxel_read.glsl"
-#ifdef DOF_FOCUS_GLASS
+#ifndef DOF_FOCUS_GLASS
+    #include "/lib/common/jitter.glsl"
+    #include "/lib/common/voxel_space.glsl"
+    #include "/lib/ids/block_ids.glsl"
     #include "/lib/ids/entity_ids.glsl"
     #include "/lib/ids/light_ids.glsl"
     #include "/lib/ids/reflector_ids.glsl"
     #include "/lib/ids/id_decode.glsl"
+    #include "/lib/light/voxel_read.glsl"
     #include "/lib/light/glass_pane.glsl"
+    #include "/lib/post/autofocus.glsl"
 #endif
 #include "/lib/buffers/slots.glsl"
 #include "/lib/common/jitter.glsl"
@@ -122,7 +121,6 @@ float fogInsideEv() {
 const int METER_GRID = 64;
 const int METER_PER_THREAD = METER_GRID / 16;
 // フォーカス点の間隔 (画面高さ比)。草 1 本に引っ張られないよう少し広げる
-const float FOCUS_TAP_SPACING = 0.012;
 
 shared uint sharedHistogram[256];
 #if defined EXPOSURE_AUTO && defined HAS_SKYLIGHT
@@ -653,137 +651,6 @@ float applyEnvironmentExposure(float appliedEv, float ev, float darkEv, float li
 #endif
 }
 
-/*
- * 半透明の面は、見えている物の表面として焦点に入れる (depthtex2 は半透明を含まないので、入れないと奥に合う)
- * - 水面 (DOF_FOCUS_WATER): 海を見ると水底 (数十ブロック先) に合い、手前の水面と映り込みが前ボケになって
- *   つやの無いぼやけた面に見える。水中から見上げた水面は奥に合わせたいので、水の外にいる時に限る
- * - ガラス・氷など形のある物 (DOF_FOCUS_GLASS): 窓越しの景色はぼける
- * - 半透明の経路で描くエンティティ (プレイヤーのスキン・マネキン・旗等) は常に。三人称やフリーカメラで自分の体を見ると、
- *   奥の地面に合って体がぼけていた。光の柱・雷は透けて見えるので除く
- */
-bool isFocusTranslucent(int mat) {
-#ifdef DOF_FOCUS_WATER
-    if (mat == MAT_WATER) return isEyeInWater == 0;
-#endif
-    return isEntityMaterial(mat) && mat != MAT_BEACON_BEAM && mat != MAT_LIGHTNING;
-}
-
-#ifdef DOF_FOCUS_GLASS
-/*
- * 透明なガラス (cutout の BLOCK_GLASS・BLOCK_GLASS_PANE) は透明なテクセルが depthtex2 に入らず、枠の画素しか深度に残らない
- * ので、カメラから dir へ maxDist までのボクセルを辿って最初のガラスのセルまでの距離を返す (無ければ -1)
- * 板ガラスは接続した腕の形に当て、板の脇へ抜ける照準が手前に引かれないようにする
- */
-// 照準がガラスを向いている限り、奥の深度またはボクセル窓の端まで探せるようにする
-const int FOCUS_GLASS_MAX_STEPS = VOXEL_HALF.x + VOXEL_HALF.y + VOXEL_HALF.z;
-
-float focusClearGlassDistance(vec3 dir, float maxDist) {
-    vec3 origin = playerToVoxel(vec3(0.0));
-    ivec3 cell = ivec3(floor(origin));
-    ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
-    vec3 tDelta = 1.0 / max(abs(dir), vec3(1e-7));
-    vec3 fr = origin - vec3(cell);
-    vec3 tMax = mix(fr, 1.0 - fr, vec3(greaterThan(stepDir, ivec3(0)))) * tDelta;
-    for (int i = 0; i < FOCUS_GLASS_MAX_STEPS; i++) {
-        float tEnter = minOf(tMax);
-        if (tEnter >= maxDist) break;
-        if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; }
-        else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; }
-        else { cell.z += stepDir.z; tMax.z += tDelta.z; }
-        if (!isInVoxelVolume(cell)) break;
-        int id = fetchVoxelBlockId(cell);
-        float tExit = min(minOf(tMax), maxDist);
-        if (id == BLOCK_GLASS && tEnter < tExit) return tEnter;
-        if (id == BLOCK_GLASS_PANE) {
-            uint links = glassPaneLinks(cell);
-            vec3 local = origin - vec3(cell);
-            vec3 invRay = tDelta * vec3(stepDir);
-            GlassPaneRaySpan paneX = glassPaneRaySpan(local, invRay, glassPaneBounds(links, 0), GLASS_PANE_CENTER);
-            GlassPaneRaySpan paneZ = glassPaneRaySpan(local, invRay, GLASS_PANE_CENTER, glassPaneBounds(links, 2));
-            float hit = maxDist;
-            if (max(tEnter, paneX.nearT) < min(tExit, paneX.farT)) hit = max(tEnter, paneX.nearT);
-            if (max(tEnter, paneZ.nearT) < min(tExit, paneZ.farT)) hit = min(hit, max(tEnter, paneZ.nearT));
-            if (hit < maxDist) return hit;
-        }
-    }
-    return -1.0;
-}
-#endif
-
-float focusTapDistance(vec2 uv, out bool glassHit) {
-    glassHit = false;
-    ivec2 p = ivec2(uv * viewSize());
-    float d = texelFetch(depthtex2, p, 0).r;
-    float d0 = texelFetch(depthtex0, p, 0).r;
-    if (d0 < d && !isHandDepth(d0)) {
-        vec3 n;
-        vec2 lm;
-        int mat;
-        decodeTranslucentData(texelFetch(colortex5, p, 0), n, lm, mat);
-#ifdef DOF_FOCUS_GLASS
-        glassHit = mat == MAT_GLASS || mat == MAT_STAINED_GLASS || mat == MAT_ICE || mat == MAT_SLIME_HONEY;
-#endif
-        if (glassHit || isFocusTranslucent(mat)) d = d0;
-    }
-    float dist = d >= 1.0 ? far : linearizeDepth(d);
-#ifdef DOF_FOCUS_GLASS
-    // 視線の向きと、奥行き (線形深度) に対する視線方向の長さの比。どの深度でも向きは同じなので中間の深度で取る
-    vec2 rayUv = removeTaaJitter((vec2(p) + 0.5) * texelSize());
-    vec3 viewRay = screenToView(vec3(rayUv, 0.5));
-    float rayLength = length(viewRay);
-    vec3 dir = viewToPlayerDir(viewRay / rayLength);
-    float cosForward = -viewRay.z / rayLength;
-    float glass = focusClearGlassDistance(dir, dist / cosForward);
-    if (glass >= 0.0) {
-        dist = min(dist, glass * cosForward);
-        glassHit = true;
-    }
-#endif
-    return dist;
-}
-
-float updateFocus(float dt) {
-#if DOF_FOCUS_MODE == 1
-    frameData.postParams[1].x = optDofManualFocus;
-    return optDofManualFocus;
-#else
-    float taps[9];
-    bool centerGlass = false;
-    for (int i = 0; i < 9; i++) {
-        vec2 o = vec2(i % 3 - 1, i / 3 - 1) * FOCUS_TAP_SPACING * vec2(1.0 / aspectRatio, 1.0);
-        bool glassHit;
-        taps[i] = focusTapDistance(0.5 + o, glassHit);
-        if (i == 4) centerGlass = glassHit;
-    }
-    // 細いガラスや遠いガラスは中央にあっても 9 点の過半数を覆わない
-    if (!centerGlass) {
-        // 挿入ソートで中央値
-        for (int i = 1; i < 9; i++) {
-            float v = taps[i];
-            int j = i - 1;
-            while (j >= 0 && taps[j] > v) {
-                taps[j + 1] = taps[j];
-                j--;
-            }
-            taps[j + 1] = v;
-        }
-    }
-    float target = taps[4];
-    #if DOF_FOCUS_MODE == 2
-        // オート + オフセット: マニュアル距離 8 m を基準にした倍率でオートの距離をずらす (8 = オフセットなし)
-        target *= optDofManualFocus / 8.0;
-    #endif
-    target = clamp(target, 0.1, max(far, 1.0));
-    frameData.postParams[1].x = target;
-
-    float prev = frameData.focusDistance;
-    if (prev == 0.0) prev = optDofManualFocus;  // setup の初期値 (cameraFocusDistance と同じ)
-    else if (!(prev > 0.0) || isinf(prev)) prev = target;
-    float t = 1.0 - exp(-optDofFocusSpeed * dt);
-    return exp2(mix(log2(prev), log2(target), t));
-#endif
-}
-
 void main() {
     uint index = gl_LocalInvocationIndex;
     sharedHistogram[index] = 0u;
@@ -1034,7 +901,9 @@ void main() {
     frameData.averageLuminance = ev100ToLuminance(averageEv);
     frameData.postParams[0] = vec4(adaptedEv, measuredEv, EXPOSURE_INIT_MARKER, appliedEv);
 
+#ifndef DOF_FOCUS_GLASS
     frameData.focusDistance = updateFocus(dt);
+#endif
 
 #ifdef HAS_SKY
     float hiddenNow = float(sharedFarHidden) / float(VIS_SCALE * 256u);

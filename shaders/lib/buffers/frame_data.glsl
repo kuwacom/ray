@@ -2,7 +2,7 @@
  * SSBO binding 0: フレーム共有データ (永続)
  * 確保: 4096 バイト (shaders.properties の bufferObject.0)
  * レイアウトは使う全プログラムで同一でなければならない (Iris の仕様)。書き込むモジュールをフィールドごとに明記。それ以外は読むだけ
- * 既定は readonly。書くプログラム (setup・begin・prepare・prepare2・deferred・deferred_a・composite21_a・composite25) は include の前に SSBO_FRAME_DATA_WRITE を定義する
+ * 既定は readonly。書くプログラム (setup・begin・prepare・prepare2・deferred・deferred_a・composite21_a・composite25・composite25_a) は include の前に SSBO_FRAME_DATA_WRITE を定義する
  */
 #ifndef BUFFERS_FRAME_DATA_GLSL
 #define BUFFERS_FRAME_DATA_GLSL
@@ -23,7 +23,7 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
     float exposure;           // 線形の露出倍率。シーン色に掛けて使う
     float exposureTarget;     // 順応前の目標露出
     float averageLuminance;   // 計測した平均輝度 (露出前)
-    float focusDistance;      // オートフォーカス距離 (ブロック, 平滑化済み)
+    float focusDistance;      // オートフォーカス距離 (ブロック, 平滑化済み。composite25 または composite25_a)
 
     // 画面 (begin で書く): xy = 画面の大きさ (変わったフレームだけ負)。screenHistoryValid が読む
     vec4 screenState;
