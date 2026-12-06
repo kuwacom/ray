@@ -14,12 +14,15 @@
  *   [6] = (雨の日の雲の向こうの空を置き換える灰色の放射輝度, 置き換える割合) (prepare2 の cloud_weather.csh が書く。反射の空が使う)
  * surfaceParams[0..2] は開けた水面の海の状態 (lib/common/water_waves.glsl の waterSeaStoreOpen)、[3] は水面のきらめきの寿命に使うフレームの長さ
  * (lib/common/water_glitter.glsl の waterGlintFrameStore)、[4..5] は海・湖・川を混ぜた水の性質 (lib/common/water_waves.glsl の waterMediumStore)
+ * [2].zw の余りは写真の月の設定時に天体の鏡面の上限を合成へ渡す (lib/surface/composite_specular.glsl)
  * sky モジュール (lib/sky)
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_FRAME_DATA_WRITE
 #define SSBO_ENTITY_TRIS_REFRACT_WRITE
 //@include "/lib/common/common.glsl"
+//@include "/lib/common/celestial_shape.glsl"
+//@include "/lib/common/constants.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/shadow_space.glsl"
 //@include "/lib/common/water_refract.glsl"
@@ -32,6 +35,7 @@
 //@include "/lib/light/trace.glsl"
 //@include "/lib/light/entity_tri.glsl"
 //@include "/lib/sky/sky.glsl"
+//@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/water_entity_grid.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -49,12 +53,13 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
+#include "/lib/common/transforms.glsl"
+#include "/lib/common/celestial_shape.glsl"
 #include "/lib/common/shadow_space.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/noise.glsl"
-#include "/lib/common/transforms.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_refract.glsl"
@@ -90,7 +95,6 @@
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
-#include "/lib/common/celestial_shape.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/common/look_presets.glsl"
 #include "/lib/common/polarizer.glsl"
@@ -245,6 +249,19 @@ void main() {
     frameData.moonIrradiance = vec4(moon, moonDir.y);
     bool sunIsShadowLight = dot(getShadowLightDir(), sunDir) > 0.0;
     frameData.shadowLightIrradiance = vec4(sunIsShadowLight ? sun : moon, sunIsShadowLight ? 1.0 : 0.0);
+#if SUN_MOON_STYLE == 2
+    // 月面の模様を残すための減光は水面に掛けず、反射のローブの半径を基準にする。合成には画素共通の上限を渡す
+    vec2 disc = vec2(sqr(SUN_ANGULAR_RADIUS / SUN_DISK_RADIUS));
+    if (!sunIsShadowLight) {
+        float photoArea = sqr(MOON_ANGULAR_RADIUS / MOON_DISK_RADIUS) / SPECULAR_DISC_PEAK;
+        float photoNightDisc = MOON_PHOTO_NIGHT_SCALE * photoArea;
+        const float waterNightDisc = MOON_NIGHT_BRIGHTNESS * MOON_DISK_NIGHT_GAIN / SPECULAR_DISC_PEAK;
+        float dayDisc = min(1.0, exp2(MOON_PHOTO_DAY_STOPS) / PHYSICAL_MOON) * photoArea;
+        disc = mix(vec2(photoNightDisc, waterNightDisc), vec2(dayDisc), moonDayMix(sunDir.y));
+    }
+    float strength = sunIsShadowLight ? SPECULAR_SUN_STRENGTH : SPECULAR_MOON_STRENGTH;
+    frameData.surfaceParams[2].zw = disc / max(strength, 1.0);
+#endif
 
     // 雲の高度での光源。地上が日没後でも雲の上はまだ照らされる (夕焼け雲)
     #if CLOUDS == 3

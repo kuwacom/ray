@@ -7,6 +7,7 @@
 
 //@include "/lib/settings.glsl"
 //@include "/lib/common/color.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
@@ -16,6 +17,7 @@
 //@include "/lib/common/shading_types.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/surface/brdf.glsl"
 //@include "/lib/surface/gi.glsl"
@@ -127,7 +129,7 @@ vec3 dielectricSpecular(vec3 N, vec3 V, float f0, float roughness, LightSample L
 
 /*
  * gain: 画素より細かい波が光源を映す点の倍率 (WATER_GLITTER)。1 でローブのまま
- * 夜の月は空に描く円盤を暗くしてあり、滑らかな照り返しはその円盤の鏡像で頭打ちにする。点は実物の月の像なので、点に集めた分
+ * 夜の月は空に描く円盤を暗くしてあり、滑らかな照り返しは円盤の放射で頭打ちにする。水面では月面の模様を残す減光を切り離す。点は実物の月の像なので、点に集めた分
  * (gain 倍) だけ上限を実物の円盤まで上げる (上げないと点のエネルギーが頭打ちで消え、月の道が点の無い時より暗くなる)
  * 強さを掛けた後も実物の円盤を超えないよう、上限を強さで割る (celestialDiscScale を参照)
  * 円盤の上限を超える点は、像が画素より大きい (近い・曲率の小さい点) という意味なので、上限も gain 倍 (SPECULAR_POINT_SPREAD_MAX
@@ -143,7 +145,16 @@ vec3 sunSpecular(vec3 N, vec3 V, float f0, float roughness, vec3 sunVis, float g
     sun.irradiance *= sunVis;
     float strength = celestialSpecularStrength();
     float spread = clamp(gain, 1.0, SPECULAR_POINT_SPREAD_MAX);
-    float discScale = min(celestialDiscScale() * max(gain, 1.0), spread / max(strength, 1.0));
+    #if defined HAS_SKY && SUN_MOON_STYLE == 2
+        float disc = gaussian ? frameData.surfaceParams[2].w : frameData.surfaceParams[2].z;
+        float discScale = min(disc * max(gain, 1.0), spread / max(strength, 1.0));
+        #if MOON_SIZE != 10
+            // ローブの半径で割る前に面積分を戻す。きらめきの上限も適用した後で補正しないと、大きな月だけ暗くなる
+            if (gaussian && frameData.shadowLightIrradiance.a <= 0.5) discScale *= sqr(float(MOON_SIZE) / 10.0);
+        #endif
+    #else
+        float discScale = min(celestialDiscScale() * max(gain, 1.0), spread / max(strength, 1.0));
+    #endif
     return min(dielectricSpecular(N, V, f0, roughness, sun, discScale, gain, gaussian) * strength, vec3(SPECULAR_HDR_MAX));
 }
 
