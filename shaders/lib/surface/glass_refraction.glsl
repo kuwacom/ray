@@ -90,14 +90,19 @@ float glassWaterLength(vec3 pos, vec3 direction, ivec3 cell, float limit, out ve
     return wet ? limit : max(edge, 0.0);
 }
 
+bool glassMayContinueSide(ivec3 cell) {
+    // 記録の外で隣が空気だと仮定すると、つながった氷にもセルごとに側面ができる
+    return !isInVoxelVolume(cell) || glassPathCube(fetchVoxelBlockId(cell));
+}
+
 float glassSideDistance(ivec3 cell, ivec3 stepDir, float first, float stride, float limit) {
-    if (first >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + stepDir)))) return first;
+    if (first >= limit || !glassMayContinueSide(cell + stepDir)) return first;
     float second = first + stride;
-    if (second >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + 2 * stepDir)))) return second;
+    if (second >= limit || !glassMayContinueSide(cell + 2 * stepDir)) return second;
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE == 2
     float third = second + stride;
     // 見えている面の列が続くなら、奥行きの範囲で切る。セルごとの仮の側面で像がずれるのを防ぐ
-    return third >= limit || !glassPathCube(unpackVoxelBlockId(glassVoxel(cell + 3 * stepDir))) ? third : limit;
+    return third >= limit || !glassMayContinueSide(cell + 3 * stepDir) ? third : limit;
 #else
     return limit;
 #endif
@@ -153,7 +158,8 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
     uint backData;
     bool straightThroughCell = false;
 #endif
-    if (!pane) {
+    // セルの並びが不明なら、見えている面と材質の厚さから平行な裏面を使う
+    if (!pane && isInVoxelVolume(cell)) {
         ivec3 axis = ivec3(face);
         ivec3 back = cell - axis;
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE == 1
