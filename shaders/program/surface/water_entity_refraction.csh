@@ -121,10 +121,10 @@
 #include "/lib/surface/water_shading.glsl"
 // END GENERATED includes
 
+#ifdef RAY_WATER_ENTITY_REFRACTION
 layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(0.5, 0.5);
 
-#ifdef RAY_WATER_ENTITY_REFRACTION
 uint traceWaterEntityTriangles(vec3 surfPlayer, vec3 dir, inout float hitT) {
     vec3 origin = playerToVoxel(surfPlayer);
     vec3 invDir = sign(dir + 1e-20) / max(abs(dir), vec3(1e-7));
@@ -163,10 +163,7 @@ vec3 waterEntityColor(uint tri, vec3 hit, vec3 dir, float skyLm, out float exces
     excess = behindSparkle(screenColor) * weight;
     return mix(color, screenColor.rgb, weight);
 }
-#endif
-
 void main() {
-#ifdef RAY_WATER_ENTITY_REFRACTION
     ivec2 size = ivec2(viewSize());
     ivec2 first = 2 * ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(first, size))) return;
@@ -208,5 +205,10 @@ void main() {
             imageStore(STORE_WATER_SUNVIS, p, vec4(sunVis, excess));
         }
     }
-#endif
 }
+#else
+// 枠の合成を後ろに置く時は、エンティティが無効でも接尾辞の連番を保つ
+layout(local_size_x = 1) in;
+const ivec3 workGroups = ivec3(1, 1, 1);
+void main() {}
+#endif

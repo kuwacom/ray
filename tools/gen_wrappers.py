@@ -92,11 +92,13 @@ BODIES: dict[str, str] = {
     "deferred10_a.csh": "surface/reflector_gi.csh",
     "deferred10_b.csh": "surface/offscreen_gi_update.csh",
     "deferred14.csh": "surface/offscreen_gi_resolve.csh",
+    "deferred29.fsh": "surface/glass_frame_clear.fsh",
     "deferred11.fsh": "surface/gi_denoise.fsh",
     "deferred30.fsh": "surface/opaque_shading.fsh",
     "composite.csh": "surface/reflection_trace.csh",
     "composite_a.csh": "surface/reflection_filter.csh",
     "composite1.fsh": "surface/water_trace.fsh",
+    "composite1_b.csh": "surface/glass_frame_resolve.csh",
     "composite2.csh": "surface/water_curtain.csh",
     "composite2_a.csh": "surface/water_barrier.csh",
     "composite2_b.csh": "surface/clear_glass_reflection.csh",
@@ -196,15 +198,17 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "deferred14": ["csh"],
     "deferred20": fullscreen("fsh"),
     "deferred21": fullscreen("fsh"),
+    "deferred29": fullscreen("fsh"),
     "deferred30": fullscreen("fsh"),
     # composite
     # composite_a は composite の反射を空間でぼかす (Iris が compute の間にバリアを入れる)
     # composite_b は反射光の光芒を composite1_a の書き先の枠に置く (fog_march と 1 本にするとリンクが伸びる)
     "composite": ["csh", "csh_a", "csh_b"],
     # 接尾辞付きの compute は途中が無効だと以降も読まれない。VL と独立な SSR は接尾辞なしに置く
-    "composite1": fullscreen("fsh", "csh", "csh_a"),
+    "composite1": fullscreen("fsh", "csh", "csh_a", "csh_b"),
     # composite2_a は composite1 の imageStore の後のバリアを Iris に出させる空の compute
-    "composite2": fullscreen("fsh", "csh", "csh_a", "csh_b", "csh_c", "csh_d"),
+    "composite2": {**fullscreen("fsh", "csh", "csh_a", "csh_b", "csh_c", "csh_d"),
+                   "csh_e": ("surface/glass_frame_resolve.csh", ("GLASS_FRAME_SHARED_PASS",))},
     # 画面空間の光芒の 3 パス。ラッパーは #define 名前 しか書けないので、パスはマクロの有無で分ける
     "composite12": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_0",))},
     "composite13": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_1",))},
@@ -282,6 +286,9 @@ WATER_POINT_OFF = "!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 
 PUDDLE_OFF = "!defined PUDDLE_CAUSTICS || !defined RAIN_PUDDLES"
 WATER_OFFSCREEN_GI_OFF = "!defined WATER_OFFSCREEN_GI || GI_MODE != 3 || WATER_REFRACTION < 1 || WATER_REFRACTION_MODE != 2"
 WATER_REFRACTION_D_OFF = "WATER_REFRACTION < 1 || WATER_REFRACTION_MODE != 2"
+GLASS_FRAME_REFRACTION_OFF = "GLASS_SMOOTH_FRAME < 2 || TRANSLUCENT_BLOCK_MATERIAL == 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE == 0 || VOXEL_VOLUME == 0"
+GLASS_FRAME_SHARED_OFF = (f"({GLASS_FRAME_REFRACTION_OFF}) || !defined TRANSLUCENT_BLOCK_REFRACTION_TRACE"
+                          f" || TRANSLUCENT_BLOCK_MATERIAL != 2 || ({WATER_REFRACTION_D_OFF}) || DEBUG_VIEW == 16")
 GLASS_REFLECTION_OFF = "BLOCK_REFLECTIONS < 2 && (BLOCK_REFLECTIONS >= 0 || REFLECTIONS < 2)"
 # lib/settings/internal.glsl の RAY_GLASS_CAUSTIC_ALL_MIRROR と同じ条件
 GLASS_CAUSTIC_ALL_MIRROR = (
@@ -299,7 +306,8 @@ DISABLED: list[Disable] = [
     # Iris は欠けた接尾辞で読み込みを止めるので、方式 D が有効なら _b は空のパスを残す
     Disable(("composite2_b",), f"#if ({GLASS_REFLECTION_OFF}) && ({WATER_REFRACTION_D_OFF})"),
     Disable(("composite2_c",), f"#if {WATER_REFRACTION_D_OFF}"),
-    Disable(("composite2_d",), f"#if {WATER_REFRACTION_D_OFF} || !defined WATER_REFRACTION_ENTITIES || LIGHT_OCCLUSION_MODE != 1 || !defined LIGHT_ENTITY_OCCLUSION"),
+    Disable(("composite2_d",), f"#if ({WATER_REFRACTION_D_OFF} || !defined WATER_REFRACTION_ENTITIES || LIGHT_OCCLUSION_MODE != 1 || !defined LIGHT_ENTITY_OCCLUSION) && ({GLASS_FRAME_SHARED_OFF})"),
+    Disable(("composite2_e",), f"#if {GLASS_FRAME_SHARED_OFF}"),
     Disable(("composite20_a",), "#ifndef FIREWORK_GLOW"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
@@ -351,7 +359,9 @@ DISABLED: list[Disable] = [
             "Screen-space god rays need the sun"),
     Disable(("setup1", "setup2", "prepare"), "#if ATMOSPHERE_MODE == 0", ("world0",)),
     Disable(("composite", "composite_a"), "#if REFLECTIONS == 0 && BLOCK_REFLECTIONS <= 0"),
-    Disable(("composite1_a",), "#ifndef VL"),
+    Disable(("composite1_a",), f"#if !defined VL && (({GLASS_FRAME_REFRACTION_OFF}) || !({GLASS_FRAME_SHARED_OFF}))"),
+    Disable(("composite1_b",), f"#if ({GLASS_FRAME_REFRACTION_OFF}) || !({GLASS_FRAME_SHARED_OFF})"),
+    Disable(("deferred29",), f"#if {GLASS_FRAME_REFRACTION_OFF}"),
     # properties からは internal.glsl の #undef が見えないので親の REFLECTOR_LIGHT も条件に書く
     Disable(("composite_b",), "#if !defined VL || !defined REFLECTOR_LIGHT || (!defined REFLECTOR_FOG && !defined REFLECTOR_WATER_FOG)"),
     Disable(("composite20",), "#ifndef TAA"),

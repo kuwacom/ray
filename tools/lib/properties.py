@@ -63,7 +63,12 @@ def eval_pp_expr(expr: str, macros: dict[str, str]) -> bool:
     expr = expr.split("//")[0]
     expr = re.sub(r"\bdefined\s*\(\s*(\w+)\s*\)", lambda m: "1" if m.group(1) in macros else "0", expr)
     expr = re.sub(r"\bdefined\s+(\w+)", lambda m: "1" if m.group(1) in macros else "0", expr)
-    expr = re.sub(r"\b[A-Za-z_]\w*\b", lambda m: macros.get(m.group(0), "0") or "1", expr)
+    def expand_macro(match: re.Match[str]) -> str:
+        value = macros.get(match.group(0), "0") or "1"
+        # true/false と数値を併用する設定でも #if の数値比較を評価できるようにする
+        return {"true": "1", "false": "0"}.get(value, value)
+
+    expr = re.sub(r"\b[A-Za-z_]\w*\b", expand_macro, expr)
     expr = expr.replace("&&", " and ").replace("||", " or ")
     expr = re.sub(r"!(?!=)", " not ", expr)
     try:

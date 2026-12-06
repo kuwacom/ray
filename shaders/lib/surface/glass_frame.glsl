@@ -5,12 +5,16 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/ids/block_ids.glsl"
+//@include "/lib/ids/id_decode.glsl"
 //@include "/lib/light/glass_pane.glsl"
 //@include "/lib/light/voxel_read.glsl"
 
 #if TRANSLUCENT_BLOCK_MATERIAL > 0
 const float GLASS_FRAME_WIDTH = 1.0 / 16.0;
 const float GLASS_FRAME_PROBE = 1.0 / 128.0;
+#if GLASS_SMOOTH_FRAME >= 2
+const vec4 GLASS_FRAME_COAT = vec4(0.8, 0.8, 0.8, 0.55);
+#endif
 
 int clearGlassFrameId(ivec3 cell) {
     return isInVoxelVolume(cell) ? fetchVoxelBlockId(cell) : BLOCK_AIR;
@@ -33,14 +37,20 @@ float clearGlassFrameDistance(float p, bool panePlanes, out float boundary) {
     return abs(p - boundary);
 }
 
+#ifdef RAY_GLASS_FRAME_SHARED
+#define GLASS_FRAME_EDGE_WIDTH width
+bool hasOuterGlassFrameWithin(vec3 p, vec3 normal, int id, float width) {
+#else
+#define GLASS_FRAME_EDGE_WIDTH GLASS_FRAME_WIDTH
 bool hasOuterGlassFrame(vec3 p, vec3 normal, int id) {
+#endif
     ivec3 cell = ivec3(floor(p - normal * GLASS_FRAME_PROBE));
     int axis = abs(normal.x) > 0.5 ? 0 : abs(normal.y) > 0.5 ? 1 : 2;
     bool panePlanes = id == BLOCK_GLASS_PANE;
-    if (!panePlanes && abs(normal.y) < 0.5 && abs(fract(p[2 - axis]) - 0.5) < 2.0 * GLASS_FRAME_WIDTH) {
+    if (!panePlanes && abs(normal.y) < 0.5 && abs(fract(p[2 - axis]) - 0.5) < 2.0 * GLASS_FRAME_EDGE_WIDTH) {
         panePlanes = clearGlassFrameId(cell + ivec3(normal)) == BLOCK_GLASS_PANE;
     }
-    if (!panePlanes && axis == 1 && any(lessThan(abs(fract(p.xz) - 0.5), vec2(2.0 * GLASS_FRAME_WIDTH)))) {
+    if (!panePlanes && axis == 1 && any(lessThan(abs(fract(p.xz) - 0.5), vec2(2.0 * GLASS_FRAME_EDGE_WIDTH)))) {
         panePlanes = clearGlassFrameId(cell + ivec3(normal)) == BLOCK_GLASS_PANE;
     }
     vec3 corner = p;
@@ -48,7 +58,7 @@ bool hasOuterGlassFrame(vec3 p, vec3 normal, int id) {
     for (int offset = 1; offset <= 2; offset++) {
         int tangent = (axis + offset) % 3;
         float boundary;
-        if (clearGlassFrameDistance(p[tangent], panePlanes && tangent != 1, boundary) >= GLASS_FRAME_WIDTH) continue;
+        if (clearGlassFrameDistance(p[tangent], panePlanes && tangent != 1, boundary) >= GLASS_FRAME_EDGE_WIDTH) continue;
         outward[tangent] = p[tangent] <= boundary ? GLASS_FRAME_PROBE : -GLASS_FRAME_PROBE;
         vec3 otherSide = p;
         otherSide[tangent] = boundary + outward[tangent];
@@ -61,6 +71,28 @@ bool hasOuterGlassFrame(vec3 p, vec3 normal, int id) {
     return dot(outward, outward) > GLASS_FRAME_PROBE * GLASS_FRAME_PROBE
         && !clearGlassFrameContains(corner + outward - normal * GLASS_FRAME_PROBE, cell, id);
 }
+#undef GLASS_FRAME_EDGE_WIDTH
+
+#ifdef RAY_GLASS_FRAME_SHARED
+bool hasOuterGlassFrame(vec3 p, vec3 normal, int id) {
+    return hasOuterGlassFrameWithin(p, normal, id, GLASS_FRAME_WIDTH);
+}
+#endif
+
+#ifdef RAY_GLASS_FRAME_REFRACTION
+int glassFrameInterface(vec3 outward, int medium, int nextMedium, bool blocked, out vec3 frameNormal) {
+    bool enters = (nextMedium == BLOCK_GLASS || nextMedium == BLOCK_GLASS_PANE)
+        && !isGlassOrIceCube(medium) && !isGlassPaneBlock(medium);
+#if GLASS_SMOOTH_FRAME == 3
+    bool exits = (medium == BLOCK_GLASS || medium == BLOCK_GLASS_PANE)
+        && !isGlassOrIceCube(nextMedium) && !isGlassPaneBlock(nextMedium) && !blocked;
+#else
+    const bool exits = false;
+#endif
+    frameNormal = enters ? -outward : outward;
+    return enters ? nextMedium : exits ? medium : BLOCK_AIR;
+}
+#endif
 
 #if GLASS_SMOOTH_FRAME == 3
 bool hasFarGlassFrame(vec3 p, vec3 ray, float maxDistance) {

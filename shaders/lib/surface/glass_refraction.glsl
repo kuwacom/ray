@@ -25,6 +25,9 @@ struct GlassRefraction {
     float thickness;
     float waterLength;
     vec3 waterOutward;
+#if defined GLASS_FRAME_RESOLVE && !defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
+    vec3 exitFace;
+#endif
 };
 
 uint glassVoxel(ivec3 cell) {
@@ -133,7 +136,11 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
     float fd = f;
     f = glassCoatFresnel(fd, coat);
 #endif
+#if defined GLASS_FRAME_RESOLVE && !defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
+    GlassRefraction ray = GlassRefraction(vec3(0.0), incident, vec3(f), vec3(0.0), vec3(0.0), f, eta, 0.0, 0.0, vec3(0.0), vec3(0.0));
+#else
     GlassRefraction ray = GlassRefraction(vec3(0.0), incident, vec3(f), vec3(0.0), vec3(0.0), f, eta, 0.0, 0.0, vec3(0.0));
+#endif
     vec3 inside = refract(incident, normal, 1.0 / eta);
     if (dot(inside, inside) < 0.5) {
         ray.fresnel = 1.0;
@@ -221,6 +228,9 @@ GlassRefraction glassRefraction(vec3 player, vec3 incident, vec3 normal, vec3 fa
     const vec3 tint = vec3(1.0);
 #endif
     vec3 exitPos = pos + ray.offset;
+#if defined GLASS_FRAME_RESOLVE && !defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
+    ray.exitFace = outFace;
+#endif
     cell = ivec3(floor(exitPos + outFace * GLASS_FACE_INSET));
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE == 1
     uint next = straightThroughCell ? backData : glassVoxel(cell);

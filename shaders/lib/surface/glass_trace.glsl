@@ -17,7 +17,7 @@
 //@include "/lib/light/glass_coat.glsl"
 //@include "/lib/light/trace.glsl"
 
-#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
+#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE || defined GLASS_FRAME_RESOLVE
 const float GLASS_REFLECT_MATCH = 0.08;
 const float GLASS_REFLECT_MATCH_REL = 0.02;
 const int GLASS_TRACE_NONE = 0;
@@ -41,6 +41,10 @@ const int GLASS_TRACE_FAR_WATER = 512;
 const int GLASS_TRACE_OCEAN = 1024;
 const int GLASS_TRACE_WATER_EXIT = 8;
 const int GLASS_TRACE_AVERAGE_FACE = 1024;
+#if defined RAY_GLASS_FRAME_SHARED && (defined GLASS_FRAME_CLASSIFY || defined GLASS_FRAME_RESOLVE)
+// DEBUG_VIEW=16 以外では同じビットが空いている。他の欄を変えず枠がないタイルだけを知らせる
+const int GLASS_TRACE_NO_FRAME = 1024;
+#endif
 
 struct GlassTraceSample {
     vec3 transmission;
@@ -195,6 +199,13 @@ const int GLASS_TRACE_TIR_LIMIT = 4;
 const int GLASS_TRACE_BUDGET = 5;
 const int GLASS_TRACE_UNSUPPORTED = 6;
 const int GLASS_TRACE_STEP_LIMIT = 7;
+#ifdef GLASS_FRAME_RESOLVE
+const int GLASS_TRACE_FRAME = 8;
+bool glassTraceFrameHit(vec3 point, vec3 outward, int medium, int nextMedium, int nextBlock, out vec3 frameNormal);
+#endif
+#if defined GLASS_FRAME_CLASSIFY && defined RAY_GLASS_FRAME_SHARED
+bool glassTraceFrameCandidate(vec3 point, vec3 direction, vec3 outward, int medium, int nextMedium, int nextBlock);
+#endif
 const float GLASS_TRACE_PANE_EPS = 0.001;
 
 struct GlassTrace {
@@ -214,11 +225,16 @@ struct GlassTrace {
     bool inAir;
     bool inWater;
     uint lightPart;
+#if defined GLASS_FRAME_CLASSIFY && defined RAY_GLASS_FRAME_SHARED
+    bool frameCandidate;
+#endif
 };
 
 bool glassTraceHiddenGlass(ivec3 cell, ivec3 nextCell, vec3 outward, int medium) {
+#ifdef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     int boundary = isGlassOrIceCube(medium) ? glassVoxelBoundary(cell, outward) : -1;
     if (boundary >= 0) return boundary == 0;
+#endif
     if (unpackVoxelBlockId(glassVoxel(nextCell + ivec3(outward))) != medium) return false;
     ivec3 a = abs(outward.y) > 0.5 ? ivec3(1, 0, 0) : ivec3(0, 1, 0);
     ivec3 b = ivec3(1) - ivec3(abs(outward)) - a;
@@ -278,7 +294,11 @@ bool glassTracePaneBoundary(ivec3 cell, vec3 origin, vec3 invDir, float start, b
     return true;
 }
 
+#if defined GLASS_FRAME_RESOLVE && !defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
+GlassTrace glassTracePath(vec3 player, vec3 normal, int medium, float behindDistance) {
+#else
 GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
+#endif
     vec3 incident = normalize(player);
     vec3 face = glassFaceAxis(normal);
     if (dot(face, incident) > 0.0) {
@@ -302,19 +322,52 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
     float snapped = isGlassPaneBlock(medium) ? round(coordinate * 16.0) / 16.0 : round(coordinate);
     origin += face * (snapped - coordinate);
     ivec3 cell = ivec3(floor(origin - face * GLASS_FACE_INSET));
+#if defined GLASS_FRAME_CLASSIFY && defined RAY_GLASS_FRAME_SHARED
+    GlassTrace hit = GlassTrace(player, direction, vec3(1.0 - f), face, cell, medium, GLASS_TRACE_UNSUPPORTED, 0, f,
+                                0.0, 0.0, false, false, false, false, REFLECT_LIGHT_NONE, false);
+#else
     GlassTrace hit = GlassTrace(player, direction, vec3(1.0 - f), face, cell, medium, GLASS_TRACE_UNSUPPORTED, 0, f,
                                 0.0, 0.0, false, false, false, false, REFLECT_LIGHT_NONE);
+#endif
     if (!isInVoxelVolume(cell)) return hit;
 
     int block = medium;
     bool cellWet = isGlassPaneBlock(block) && fetchVoxelHasWaterSurface(cell);
+#if defined GLASS_FRAME_RESOLVE && !defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
+    // 光路追跡を使わない時は背景と同じ板の近似で出射点を決め、以降は枠との交差だけを調べる
+    #ifdef RAY_GLASS_COAT_ACTIVE
+    GlassRefraction slab = glassRefraction(player, incident, normal, face, medium, behindDistance, glassCoatStrength(medium));
+    #else
+    GlassRefraction slab = glassRefraction(player, incident, normal, face, medium, behindDistance);
+    #endif
+    if (maxOf(slab.transmission) == 0.0) return hit;
+    origin = (isGlassPaneBlock(medium) ? playerToVoxel(player) : origin) + slab.offset;
+    direction = slab.direction;
+    cell = ivec3(floor(origin + slab.exitFace * GLASS_FACE_INSET));
+    uint exitData = glassVoxel(cell);
+    block = unpackVoxelBlockId(exitData);
+    cellWet = glassVoxelWater(exitData);
+    int exitMedium = glassPathCube(block) ? block : cellWet ? BLOCK_WATER : BLOCK_AIR;
+    vec3 frameNormal;
+    if (glassTraceFrameHit(origin, slab.exitFace, medium, exitMedium, block, frameNormal)) {
+        hit.stop = GLASS_TRACE_FRAME;
+        hit.player = voxelToPlayer(origin);
+        hit.normal = frameNormal;
+        return hit;
+    }
+    medium = exitMedium;
+#endif
     int waterEntryAxes;
     int interfaces = 1;
     int bounces = 0;
     vec3 stepDir = glassRayStep(direction);
     vec3 delta = 1.0 / max(abs(direction), vec3(EPS));
     vec3 planes = glassBoxPlanes(origin, cell, stepDir, stepDir * delta);
+#if defined GLASS_FRAME_RESOLVE && !defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
+    vec3 entryNormal = -slab.exitFace;
+#else
     vec3 entryNormal = face;
+#endif
     vec3 absorption = glassAbsorptionLog(medium);
     vec3 logTint = vec3(0.0);
     float remaining = GLASS_TRACE_DISTANCE;
@@ -325,6 +378,22 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
     for (int i = 0; i < GLASS_TRACE_STEPS + GLASS_TRACE_INTERFACES + GLASS_TRACE_BOUNCES; ++i) {
         if (hit.steps == GLASS_TRACE_STEPS) break;
         float edge = minOf(planes);
+#ifdef GLASS_FRAME_RESOLVE
+        // 窓の間を空気だけで進む間は、板の形・光源・媒質の判定を繰り返さない
+        if (medium == BLOCK_AIR && block == BLOCK_AIR && edge < enter + remaining) {
+            vec3 crossed = glassRayCellStep(planes, edge, stepDir);
+            ivec3 nextCell = cell + ivec3(crossed);
+            if (isInVoxelVolume(nextCell) && fetchVoxelBlockData(nextCell) == 0u) {
+                remaining -= edge - enter;
+                enter = edge;
+                planes += abs(crossed) * delta;
+                cell = nextCell;
+                entryNormal = -glassFaceAxis(crossed);
+                ++hit.steps;
+                continue;
+            }
+        }
+#endif
         float leave = min(edge, enter + remaining);
         bool paneBoundary = false;
         vec3 paneOutward = vec3(0.0);
@@ -352,6 +421,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
             float nearest;
             solid = shapeIntersect(block, origin - vec3(cell), stepDir * delta, enter, leave, false, nearest, hitNormal);
             if (solid) leave = nearest;
+#ifdef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
         } else if (block > BLOCK_LIGHT_BASE && block <= BLOCK_LIGHT_MODEL_LAST) {
             int light = getBlockLightIndex(block);
             float t;
@@ -367,6 +437,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
                 leave = t;
                 hitNormal = normal;
             }
+#endif
         }
         // 水没した形の入口で固体に当たる光を曲げない。隙間へ入る時だけ水の界面を解く
         bool waterBoundary = cellWet && shape && medium != BLOCK_WATER && (!solid || leave > enter + GLASS_TRACE_PANE_EPS);
@@ -437,7 +508,20 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
         enter = edge;
         planes += abs(crossed) * delta;
         if (nextMedium != medium) {
+#if defined GLASS_FRAME_CLASSIFY && defined RAY_GLASS_FRAME_SHARED
+            if (!hit.frameCandidate) hit.frameCandidate = glassTraceFrameCandidate(point, direction, outward, medium, nextMedium, nextBlock);
+#endif
+#ifdef GLASS_FRAME_RESOLVE
+            // 光路の交点で枠を判定する。ガラス同士の接面はラスタと同じく枠にしない
+            vec3 frameNormal;
+            if (glassTraceFrameHit(point, outward, medium, nextMedium, nextBlock, frameNormal)) {
+                hit.stop = GLASS_TRACE_FRAME;
+                hit.normal = frameNormal;
+                break;
+            }
+#endif
             float nextIor = nextMedium == BLOCK_AIR ? 1.0 : nextMedium == BLOCK_WATER ? WATER_IOR : glassOpticalIor(nextMedium);
+#if !defined GLASS_FRAME_RESOLVE || defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
             if (ior != nextIor) {
                 vec3 refracted = refract(direction, -outward, ior / nextIor);
                 if (dot(refracted, refracted) < 0.5) {
@@ -491,6 +575,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
                 delta = 1.0 / max(abs(direction), vec3(EPS));
                 planes = glassBoxPlanes(origin, nextCell, stepDir, stepDir * delta);
             }
+#endif
             medium = nextMedium;
             ior = nextIor;
             absorption = glassPathCube(medium) || isGlassPaneBlock(medium) ? glassAbsorptionLog(medium) : vec3(0.0);
@@ -509,6 +594,7 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
     return hit;
 }
 
+#ifndef GLASS_FRAME_RESOLVE
 bool glassTraceScreenHit(GlassTrace hit, out vec2 pixel) {
     ivec2 texel;
     vec3 scenePlayer;
@@ -658,6 +744,10 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
         steps = ray.steps;
         if (kind != GLASS_TRACE_NONE) {
             int code = kind | (lane << 3) | (int(round(ray.waterMu * 31.0)) << 5);
+#if defined GLASS_FRAME_CLASSIFY && defined RAY_GLASS_FRAME_SHARED
+            bool complete = ray.stop == GLASS_TRACE_HIT || ray.stop == GLASS_TRACE_MISS || ray.stop == GLASS_TRACE_OUTSIDE;
+            if (complete && !ray.frameCandidate && !ray.internal && ray.waterLength == 0.0 && !ray.waterExit) code |= GLASS_TRACE_NO_FRAME;
+#endif
             imageStore(STORE_GLASS_TRACE, tag, vec4(payload, float(code)));
             imageStore(STORE_GLASS_TRACE, tile + ivec2(0, atlas.y), vec4(ray.transmission, ray.waterLength));
             imageStore(STORE_GLASS_TRACE, tile + atlas, vec4(pixel - anchorPixel, ray.reflection, float(hitFlags)));
@@ -674,6 +764,7 @@ void storeGlassTrace(ivec2 tile, ivec2 atlas, ivec2 screen) {
     }
 #endif
 }
+#endif
 #endif
 #endif
 

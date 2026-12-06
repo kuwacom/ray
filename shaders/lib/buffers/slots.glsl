@@ -24,10 +24,11 @@
 #define TEX_BLOOM         colortex14  // composite23 -> final
 #define TEX_GODRAYS       colortex4   // composite12 -> composite19 (左上 1/GODRAYS_RES、scale.composite12-14)
 #define TEX_SPARKLE_HIST  colortex8   // composite20 (永続) -> final
+#define TEX_FRAME_FREE_TERRAIN TEX_SPARKLE_HIST // deferred29 -> composite1_b / composite2_e (白飛びの履歴の反対側。ガラスの輪郭を除いた半透明の地形、絶対値)
 #define TEX_VELOCITY      colortex15  // gbuffers -> final (速度と装備の環境鏡面)
 #define TEX_WATER_GLINT_ALPHA TEX_SPARKLE_HIST // composite2_a -> composite2 (a のみ、白飛びの履歴 rgb は維持)
 #define TEX_WATER_GLINT_GAIN  TEX_VELOCITY // composite2_a -> composite2 (水の画素の b のみ、速度 rg/a と装備の画素は維持)
-#define TEX_WATER_BEHIND  colortex14  // deferred30 -> composite2_c (水より先に描かれた半透明の地形の色。deferred30 が 0 にし、gbuffers_water が colortex4 と同じブレンドで重ね、屈折した向きで読む。方式 D 以外は composite1 まで)
+#define TEX_WATER_BEHIND  colortex14  // deferred30 -> composite2_c / composite2_e (水より先に描かれた半透明の地形の色。deferred30 が 0 にし、gbuffers_water が colortex4 と同じブレンドで重ね、屈折した向きで読む。方式 D 以外は composite1 まで)
 #define TEX_WATER_REFR    TEX_WATER_BEHIND // composite1 -> composite2 (方式 D 以外。composite1 で奥の層から屈折先に切り替わる)
 #define TEX_GLASS_MIRROR  TEX_WATER_REFR // composite1 -> composite2 (水の屈折と排他、P 倍)
 #define TEX_BLOCKLIGHT_HIST colortex7 // deferred2 (永続) -> deferred30
