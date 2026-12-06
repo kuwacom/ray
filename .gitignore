@@ -16,6 +16,18 @@ Desktop.ini
 *.spv
 *.log
 
+# ローカルの環境変数とゲームの設定・出力
+.env
+.env.*
+/Ray.txt
+/options.txt
+/config/iris.properties
+/config/sodium-options.json
+/perf-reference/
+screenshots/
+logs/
+crash-reports/
+
 # zip
 /dist/
 *.zip

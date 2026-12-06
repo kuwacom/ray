@@ -33,8 +33,12 @@ Not only blocks but also players and mobs block light, so when you walk with a t
 Held light sources, dropped torches, burning mobs, and light arrows or fireballs are treated as light sources in the same way  
 With voxel LOD enabled, distant lights can cast shadows beyond the fine voxel volume, up to the render distance
 
+Placed lanterns shine through their side windows, and you can adjust how soft the frame shadows look
+
 The water surface sparkles with reflections, and the scene below it is refracted  
-Seas, lakes, and rivers have different water colors. Waves form underwater light shafts and moving caustics on the bottom
+Seas, lakes, and rivers have different water colors. Waves form underwater light shafts and moving caustics on the bottom. Rain puddles can cast moving patterns of reflected light onto nearby walls and ceilings
+
+Glass and ice refract light through their thickness. Ray tracing can show water behind them and objects outside the screen. You can set reflectance by glass type to make anything from clear windows to reflective glazing and mirrors. Light passing through glass and ice can cast caustics onto nearby surfaces
 
 Instead of just adding bokeh and bloom, the post-processing runs a physical lens simulation that reproduces how real lenses render  
 Presets range from old lenses such as the Helios 44-2 and Sonnar, to ultra-wide Hologon and Flektogon lenses, and fisheyes  
@@ -105,7 +109,7 @@ The usage guides are written in Japanese only. Start from [docs/guides/README.md
 | [Presets and Looks](docs/guides/profiles.md) | Preset comparison, looks and LUTs, making your own LUT |
 | [Block Light](docs/guides/block-light.md) | Torch and lantern light and shadows, handheld lights, how the light is computed |
 | [Shadows and GI](docs/guides/shadows-gi.md) | Sun shadows, AO, GI |
-| [Materials](docs/guides/materials.md) | labPBR, normals, POM, subsurface scattering |
+| [Materials](docs/guides/materials.md) | labPBR, glass materials and refraction, normals, POM, subsurface scattering |
 | [Water and Reflections](docs/guides/water-reflections.md) | Waves, refraction, caustics, reflections |
 | [Sky, Clouds, and Fog](docs/guides/sky-clouds-fog.md) | Atmosphere, cloud shapes, fog, volumetric light |
 | [Camera](docs/guides/camera.md) | Exposure, depth of field, shutter, metering |
@@ -130,12 +134,12 @@ The relative cost is an estimate with "High" as 100, built from benchmarks of th
 | Minimal RT | ~46 | Ray traced block light shadows (1 light, 1/4 resolution, partial blocks and entities), handheld light rays |
 | Lite RT | ~56 | Voxel ray traced GI (1/2 resolution, 1 sample), GTAO |
 | Lite+ RT | ~65 | 2 traced lights, light shafts, far volumetric light, depth of field |
-| Medium | ~75 | Atmosphere LUT, finer clouds, PCSS, rough reflections |
-| Medium+ | ~87 | Entity and contact shadows, light specular and tint, weather fog, cloud shadows, motion blur, puddles, water glitter, parallax, and chromatic aberration |
-| High (default) | 100 | Light reflected from water, underwater caustics, reflector blocks, 4 traced lights, voxel GI with 2 samples |
-| High+ | ~118 | Finer light tracing, ray traced water refraction, more water reflection cells, clouds at 1/2, voxel LOD 256, shadow distance 256 |
+| Medium | ~75 | Atmosphere LUT, finer clouds, PCSS, rough reflections, realistic translucent materials |
+| Medium+ | ~87 | Entity and contact shadows, light specular and tint, weather fog, cloud shadows, motion blur, puddles, water glitter, parallax, chromatic aberration, and voxel fallback for water refraction |
+| High (default) | 100 | Thickness-aware translucent block refraction with ray tracing, light reflected from water and reflector blocks, underwater caustics, 4 traced lights, voxel GI with 2 samples |
+| High+ | ~118 | Finer light tracing, more detailed glass surfaces, ray traced water refraction, more water reflection cells, clouds at 1/2, more cloud and fog scattering terms, voxel LOD 256, shadow distance 256 |
 | High++ | ~135 | Full resolution light tracing, GI with 4 samples, POM, more cloud and fog samples, colored volumetric light |
-| Extreme | ~150 | Voxel fill-in for reflections, light and shadow refraction through water, lamp caustics in and out of water |
+| Extreme | ~150 | Voxel fill-in for reflections, refraction through the sides of thick translucent blocks, light and shadow refraction through water, lamp caustics in and out of water, puddle caustics |
 | Extreme+ | ~185 | The largest ranges (voxels 256x256x256, voxel LOD 512, shadows 8192 / 512) and the most samples |
 | Extreme++ | ~400 | For screenshots: 16 traced lights, GI and clouds at full resolution. Looks almost the same as Extreme+ |
 

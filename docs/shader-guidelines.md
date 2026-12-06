@@ -42,6 +42,7 @@ Ray のシェーダーを書くときに、読み込み (Iris の前処理とド
 - NVIDIA のリンクでは、同じ重い関数を別々の地点から呼ぶと中のトレースまで重複して展開されうる。意味を変えずに、呼び出しを 1 か所に寄せるか結果を共有する
 - 重い本文を含む二重ループは、生成コードがほぼ同じでもリンクに 2〜3 倍掛かった例がある。走査や加算の順を保てるなら 1 本にまとめ、リンクと描画の両方を測る
 - 大きな固定長 SSBO 配列は使わない宣言だけでもリンクを重くする。不要なパスには宣言せず、共有レイアウトは `layout(offset)` で維持する。大きな配列を実際に読むなら末尾の長さなし配列も比較する
+- 起動時に SSBO に写す大きな定数表は、`reflector_map_data.glsl` のように小分けした配列を分岐で引く形も比較する。設定や記録用の配列長は実際に読むパスの本文だけに残す (水の屈折の面の表など)
 - リンクの時間は命令の量に比例せず、ある大きさを超えると急に伸びる。GTX 1070 での例 (約 15 演算と 1 回の読みの関数を K 回 inline): K = 480 で 0.3 秒、720 で 0.8〜3.6 秒、1320 で 2.4〜14 秒。さらに大きくなる (K = 1440) とドライバは最適化を省き、リンクは 0.5 秒に縮むが描画は 1.6〜3 倍遅くなった。composite2 (半透明の合成。測った時は composite1 だった) のような大きなプログラムに機能を足すと、リンクが何倍にもなりうる。足す前後で `uv run tools/gl_compile_check.py --gpu 1070 --time` を見る
 - `#pragma optionNV(...)` は Iris の前処理で消えるため、パックの読み込み短縮には使えない。NVIDIA ドライバへ直接渡した試験でも、`unroll all` は composite2 (測った時は composite1) のリンクを約 9 秒から 26〜44 秒にし、`inline none` は Ray のコード (関数の引数で成分の番号を渡す所) をリンクできなくした
 - ループの展開はドライバの既定に任せる。`[[unroll]]` と `GL_EXT_control_flow_attributes` は glslang を通るが NVIDIA では構文エラーになる。展開を強めても描画は速くならなかった
@@ -108,7 +109,7 @@ Ray のシェーダーを書くときに、読み込み (Iris の前処理とド
 | image (1 ステージ、1 プログラム) | 8 (NVIDIA。GL の最小保証も 8) | opt-in で 8 以下に抑える ([architecture.md](architecture.md) の「image の宣言は opt-in」) | 同上 |
 | カスタム image (`image.*`) | 16 (Iris) | 16 (空きなし) | `shaders.properties` |
 | colortex | 32 (Iris 1.10.5 から)。Iris 1.10.4 以前と Oculus は 16 | 16 (0〜15。時間で分け合う枠は `lib/buffers/slots.glsl`) | `lib/buffers/formats.glsl`、`validate_shaders.py` (colortex16 以上は失敗) |
-| SSBO (`bufferObject.N`) | 番号 0〜12 (最新の Iris)。Iris 1.7 と Oculus は 0〜8。1 ステージ 16 ブロック (NVIDIA) | 0〜8 (6 は水の屈折先の面とアナログの縦スミアで共用。7 は長時間露光、8 は露光完了画像・透明な窓・火花の層で共用。各用途を有効にしたときだけ確保)。空き番号がないので同時に使わない用途は既存の番号で共用し、同時に使うデータは既存の番号内で領域を分ける | `shaders.properties`、`lib/buffers/`、`validate_shaders.py` |
+| SSBO (`bufferObject.N`) | 番号 0〜12 (最新の Iris)。Iris 1.7 と Oculus は 0〜8。1 ステージ 16 ブロック (NVIDIA) | 0〜8 (6 は屈折・反射用の面の記録とアナログの縦スミアで共用。7 は長時間露光、8 は露光完了画像・透明な窓・火花の層・ガラスの奥の水で共用。各用途を有効にしたときだけ確保)。空き番号がないので同時に使わない用途は既存の番号で共用し、同時に使うデータは既存の番号内で領域を分ける | `shaders.properties`、`lib/buffers/`、`validate_shaders.py` |
 | UBO の大きさ | 64 KB (NVIDIA)。GL の最小保証は 16 KB | 使っていない | - |
 | compute のスレッド (1 グループ) | 1024 (NVIDIA) | - | `gl_compile_check.py` が検査する |
 | shared memory (1 グループ) | 48 KB (NVIDIA)。32 KB の GPU もある | - | 同上 |
@@ -121,6 +122,7 @@ Ray のシェーダーを書くときに、読み込み (Iris の前処理とド
 ## 移植性
 
 - glslang が通しても NVIDIA で落ちるもの、NVIDIA が通しても仕様では誤りのものがある。両方を通す (validate_shaders.py と gl_compile_check.py)
+- Minecraft 26.2 以降と Iris 1.11.4 以降の組み合わせでは、Iris がパックの射影と深度を反転する (reversed-Z)。水面の `layout(depth_less)` は従来の深度でだけ成り立つので、`FX_WATER_CONSERVATIVE_DEPTH` があるときだけ宣言する
 - NVIDIA だけが通す書き方 (AMD・Intel・Mesa では落ちうる)
   - グローバルの `const` を uniform で初期化する (`const float K = someUniform;`)。関数の中の `const` なら仕様上も正しい
   - グローバルの `const int` を uniform から作って配列の大きさに使う
