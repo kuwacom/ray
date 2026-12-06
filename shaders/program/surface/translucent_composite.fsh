@@ -960,10 +960,10 @@ void main() {
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
         // 半解像度の反射は最前面のガラス用。奥の水は空と通常のフル解像度の鏡面を使う
         float skyWeight = 0.0;
-        vec4 rs = behindGlass ? vec4(0.0) : sampleWaterReflection(texel, dist, skyWeight);
+        vec4 rs = behindGlass ? vec4(0.0) : sampleWaterReflection(texel, dist, lod.mirror, skyWeight);
 #else
         float skyWeight;
-        vec4 rs = sampleWaterReflection(texel, dist, skyWeight);
+        vec4 rs = sampleWaterReflection(texel, dist, lod.mirror, skyWeight);
 #endif
         vec3 fallback = below ? vec3(0.0) : skyReflectionFallback(R, lmT.y, 0.0);
         // 空の映り込みにも描画距離までのフォグを掛ける (物の映り込みは composite / composite1 が当たりまでの距離で掛けた)
