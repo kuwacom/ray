@@ -155,7 +155,8 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 35 | composite22.vsh/fsh | post | DoF (MIP-Bokeh, colortex0 ミップ) | colortex0, SSBO0 focus | colortex0 | 画面 | DOF |
 | 36 | composite23.vsh/fsh | post | ブルーム縮小タイル、局所トーンマップの log2 輝度のタイル | colortex0 ミップ | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 |
 | 37 | composite24.vsh/fsh | post | ブルームぼかし | colortex14 | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 |
-| 38 | composite25.csh | post | 自動露出 (ヒストグラム。屋外の夜の持ち上げは画面の暗い側の計測で決める) + オートフォーカス | colortex0, centerDepthSmooth | SSBO0 exposure/focus/histogram | local 16², (1,1,1) | 常時 |
+| 38 | composite25.csh | post | 自動露出 (ヒストグラム。屋外の夜の持ち上げは画面の暗い側の計測で決める)。ガラスを除く設定ではオートフォーカスも行う | colortex0, centerDepthSmooth | SSBO0 exposure/focus/histogram | local 16², (1,1,1) | 常時 |
+| 38a | composite25_a.csh | post | ガラスを対象にするオートフォーカス。透過画素のボクセル探索と露出のリンクを分ける | depthtex0/2, colortex5, voxel | SSBO0 focus | local 1, (1,1,1) | DOF_FOCUS_GLASS |
 | 39 | composite26.csh | post | アナログの縦スミア: colortex0 (露出前の線形、DoF・MB の後) の列ごとの平均 (1 列を 1 グループで閉じて求める) | colortex0 | SSBO6 columns | local 8x32, (1024,1,1) | ANALOG かつ ANALOG_SMEAR |
 | 40 | composite27.vsh/fsh | post | アナログの現像: final の本体 (`post/final.fsh` + `FINAL_DEVELOP_PASS`) の現像まで (ブルーミング (縦のタップで colortex0 を読む) と縦スミアの加算、ニーが ON ならトーンマップの代わりのニーを含む) を表示値で書く。グレイン・デバッグ表示・ディザはしない | colortex0/8/13/14, SSBO0, SSBO6 | colortex0 (表示値) | 画面 | ANALOG |
 | 41 | final.vsh/fsh | post | 歪曲と魚眼の再投影・ブルーム合成・点像の芯と裾・フレア・露出・局所トーンマップ・AgX・色調整・CAS・ディザ・デバッグ表示。ANALOG の時は記録の段 (インターレース (速度で 1 フィールド前の位置を読む) -> センサーのノイズ (ショット・暗部・FPN・ホットピクセル、タップごと、自動ゲインは適用 EV から) -> 解像 -> 輪郭強調 -> ブロックとモスキート (8x8 の仮想の画素、区画の平均はミップ) -> 色差の間引きと色ノイズ。ドロップアウトで隠したブロックは速度で 1 フレーム前の位置を読む。colortex0 のミップ) -> グレイン (センサーのノイズが OFF の時だけ) -> デバッグ表示 -> ディザだけ (本体は composite27) | colortex0/8/13/14/15, depthtex0, SSBO0 | 画面 | 画面 | 常時 |
@@ -183,7 +184,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 2 | RGBA16 | G: rg テクスチャ法線 (oct), b 幾何法線 (oct 8+8), a ライトマップ (8+8) | surface | 全 | 毎フレーム |
 | 3 | RGBA16 | G: r smoothness+f0, g sss+emission, b ao+wetness, a 予備 | surface | 全 | 毎フレーム |
 | 4 | RGBA16F | 半透明の色 (乗算済みアルファ, 既定ブレンドで自然にそうなる)。composite2 の後は sky: 画面空間の光芒 (rgb、左上 1/GODRAYS_RES を `scale.composite12`〜`14` の viewport で使う)。composite12 -> 13 -> 14 でピンポンして読み書きし、composite19 が足す (読みは低解像度の範囲の端に clamp) | surface, sky(雨), sky | surface (composite2), sky | 毎フレーム |
-| 5 | RGBA16 | 半透明のデータ: rg 法線, b ライトマップ, a マテリアル ID + 予備 8bit (下位 6bit はガラスの透過色の index、0x40 はリアルのすりガラス・霜、0x80 は DoF・TAA・空中のフォグで奥の深度を使う透過部分の印。テクスチャモードでは色付きガラスの DoF のみ。金属の防具は滑らかさ) | surface | surface, sky, post | 毎フレーム |
+| 5 | RGBA16 | 半透明のデータ: rg 法線, b ライトマップ, a マテリアル ID + 予備 8bit (下位 6bit はガラスの透過色の index、0x40 はリアルのすりガラス・霜、0x80 は DoF・TAA・空中のフォグで奥の深度を使う透過部分の印。DoF はすりガラス・霜の模様を面の深度でぼかす。テクスチャモードでは色付きガラスの DoF のみ。金属の防具は滑らかさ) | surface | surface, sky, post | 毎フレーム |
 | 6 | RGBA16F | light: ブロックライト直接光 (拡散照度, デノイズ済み) | light (deferred2) | surface (light の関数経由) | 毎フレーム |
 | 7 | RGBA16F | light: ブロックライト履歴。方式 D のとき、履歴の反対側に composite1 が水の屈折先とガラスの鏡面 (rgb P 倍) を置き、水の画素を composite2 の compute で更新する。composite2 後に履歴の側へ切り替える | light, surface | light, surface | 履歴のみ永続 |
 | 8 | RGBA16F | post: 鏡面の白飛び分の履歴 (rgb = 露出前の線形)。SPECULAR_SPARKLE の時だけ composite20 が読み書きし、final がミップで読んで点像の芯と裾を作る (LENS_POINT_SPREAD_STRENGTH)。a は水面のきらめきの一時値にも使う | post, surface | post, surface | 履歴のみ永続 |

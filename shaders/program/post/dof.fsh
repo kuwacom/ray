@@ -7,7 +7,7 @@
  * - 手は除外 (ぼかさず、周りへも滲ませない)。TAA より後なのでサンプル配置は固定 (時間ノイズを出さない)
  * - レンズの収差 (プリセット lib/post/lens_presets.glsl): 口径食 (猫目), 非点収差 (ぐるぐるボケ), 像面湾曲,
  *   軸上色収差 (チャンネルごとのボケ半径), アナモルフィックの楕円ボケ, 縁の明るいボケ (球面収差), 縁の溶けるボケ (アポダイゼーション)
- * フォーカス距離は FrameData.focusDistance (composite25 が前フレームに平滑化して書いた値)
+ * フォーカス距離は FrameData.focusDistance (composite25 または composite25_a が前フレームに平滑化して書いた値)
  * post モジュール (lib/post)
  */
 //@include "/lib/common/common.glsl"
@@ -106,15 +106,23 @@ float dofDistance(float depth) {
 /*
  * ボケの計算に使う深度。水中から見た水面は水の外の景色を映す窓なので、面そのもの (数ブロック先) の深度で数えると
  * 水の外の遠景が手前の物としてすべてぼける。面の向こうの深度 (depthtex2) で数える
- * オートフォーカス (exposure_autofocus.csh) も水中では水面を焦点に入れず、同じ深度を見る
- * 色付きガラスは枠と模様に表面の深度を使うが、透過部分は奥の深度でぼかす。面の深度で揃えると、
+ * オートフォーカス (lib/post/autofocus.glsl) も水中では水面を焦点に入れず、同じ深度を見る
+ * ガラスの枠とすりガラスの模様は、透過の印があっても表面の深度でぼかす。透過する芯は奥の深度でぼかす。面の深度で揃えると、
  * ガラスに焦点を合わせた時だけガラス越しの奥までピントが合って見える
  */
 float dofDepth(ivec2 sourceTexel, float depth0) {
 #if TRANSLUCENT_BLOCK_MATERIAL > 0
-    float encoded = texelFetch(colortex5, sourceTexel, 0).a;
-    if (glassUsesBackgroundDepth(encoded)) return texelFetch(depthtex1, sourceTexel, 0).r;
-    int mat = decodeId8(unpack2x8(encoded).x);
+    uint data = uint(round(texelFetch(colortex5, sourceTexel, 0).a * UNORM16_MAX));
+    int mat = int(data & 255u);
+    #if TRANSLUCENT_BLOCK_MATERIAL == 2
+    // 霜の散乱は弱くても、模様の深度は透過像ではなくガラス面にある
+    const uint background = uint(STAINED_GLASS_DOF_BEHIND) << 8u;
+    const uint focusFlags = uint(STAINED_GLASS_DOF_BEHIND | TRANSLUCENT_FROSTED) << 8u;
+    bool useBackground = (data & focusFlags) == background;
+    #else
+    bool useBackground = translucentHasBackgroundDepth(data);
+    #endif
+    if (isGlassMaterial(mat) && useBackground) return texelFetch(depthtex1, sourceTexel, 0).r;
     return mat == MAT_WATER && isEyeInWater != 0 ? texelFetch(depthtex2, sourceTexel, 0).r : depth0;
 #else
     vec2 data = unpack2x8(texelFetch(colortex5, sourceTexel, 0).a);
