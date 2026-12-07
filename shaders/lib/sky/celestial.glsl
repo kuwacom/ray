@@ -45,8 +45,14 @@ const float STAR_DENSITY = 0.055;       // 星があるセルの割合
 const float STAR_RADIANCE = 0.03 * PHYSICAL_NIGHT_SKY;       // 最も明るい星の中心の放射
 const float MILKY_WAY_RADIANCE = 4e-4 * PHYSICAL_NIGHT_SKY;
 const float AIRGLOW_RADIANCE = 6e-5 * PHYSICAL_NIGHT_SKY;
+#ifdef STAR_CATALOG
+// 実在の星では天の川も J2000 の赤道座標に置く。銀河の北極 (192.85948, +27.12825) と中心 (266.40500, -28.93617) (ERFA icrs2g)
+const vec3 MILKY_WAY_POLE = vec3(-0.86767, -0.19806, 0.45598);
+const vec3 MILKY_WAY_CORE = vec3(-0.05487, -0.87344, -0.48389);
+#else
 const vec3 MILKY_WAY_POLE = vec3(0.3302, 0.5503, 0.7670); // 天球座標での銀河面の法線 (正規化済み)
 const vec3 MILKY_WAY_CORE = vec3(0.9184, -0.0, -0.3954);   // 銀河中心の方向 (銀河面上)
+#endif
 
 const vec3 END_NEBULA_COLOR = vec3(0.30, 0.18, 0.55);
 const vec3 END_NEBULA_COLOR_COOL = vec3(0.10, 0.20, 0.50); // 星雲の寒色側 (紫一色だと平板なので色相に幅を持たせる)
@@ -180,13 +186,213 @@ vec3 skyAirglow(vec3 dir) {
     return vec3(0.40, 1.0, 0.55) * glow * AIRGLOW_RADIANCE;
 }
 
+/*
+ * 実在の星 (STAR_CATALOG、実験的。sky モジュール)
+ * 表 (shaders/textures/star_catalog.dat、tools/gen_star_catalog.py) の星を J2000 の赤道座標に置き、恒星時で回す
+ * 星は点光源: 大気の外の照度 J_V = 2.54e-6 lx * 10^(-0.4 V) (Crumey 2014) を、星の画面上の位置の B スプラインで画素に配り、
+ * 画素の立体角で割って放射にする。重みの和は 1 なので、サブピクセルの位置・ズームで総光量が変わらない
+ * 空は TAA のジッターを掛けずに描くので、星は毎フレーム同じ画素に同じ重みで載り、履歴の平均でも消えない
+ */
+#ifdef STAR_CATALOG
+uniform sampler2D starCatalogTex;
+// 表の並び (tools/gen_star_catalog.py の WIDTH・FACE_CELLS と揃える)
+const int STAR_CATALOG_WIDTH = 256;
+const int STAR_CATALOG_FACE_CELLS = 8;
+
+/*
+ * V 等級 0 の星の照度をシーンの照度にする倍率。Ray の照度 1 は約 8192 lx (constants.glsl)。
+ * 現実の光の比の既定 (夜空 -8 段) で絶対の明るさになり、ゲーム向けの露出では夜空のほかの光と同じ 2^8 倍で持ち上がる
+ */
+const float STAR_ZERO_MAG_ILLUMINANCE = 2.54e-6 / 8192.0;
+const float STAR_NIGHT_SKY_REFERENCE = 1.0 / 256.0;
+// ワールドの 0 日目の 0 時 (worldTime 0 = 6 時) を 2026-01-01 にする。J2000.0 (2000-01-01 12 時) からの日数
+const float STAR_EPOCH_DAYS = 9496.5;
+// 星を探す範囲 (画素の見込み角の倍数)。tent の支持域 (対角 1.41 画素) と大気の像の揺れを含める
+const float STAR_SEARCH_PIXELS = 2.5;
+
+/*
+ * またたき (シンチレーション)。強さの分散は小口径で (cos z)^(-11/6) に比例する (Osborn et al. 2015 Eq. 6)。
+ * 天頂の標準偏差と、地平近くで飽和する上限。目が積分した後の数 Hz の揺れとして時間の値ノイズで作る
+ */
+const float STAR_SCINT_ZENITH = 0.08;
+const float STAR_SCINT_MAX = 0.9;
+const float STAR_SCINT_RATE = 7.0;
+// 地平近くでは大気の分散で色ごとに揺れがずれる (秒、エアマス 1 あたり)
+const float STAR_SCINT_COLOR_LAG = 0.004;
+// シーイングによる像の揺れ (天頂の標準偏差 rad、約 0.5 秒角)。エアマスの 0.6 乗で大きくなる
+const float STAR_SEEING_JITTER = 2.4e-6;
+const float STAR_SEEING_RATE = 3.0;
+
+// 赤道座標 (J2000) の軸を player 空間で表したもの
+struct StarFrame {
+    vec3 x;
+    vec3 y;
+    vec3 z;
+};
+
+/*
+ * 太陽の赤経 (rad)。USNO の低精度の式 (0.01 度) で、ワールドの日数を暦の日に読む
+ * 1 日で約 0.986 度進むので、同じ時刻の星が日ごとに西へずれ、365 日で季節が一巡する
+ */
+float starSunRightAscension() {
+    float n = STAR_EPOCH_DAYS + float(worldDay) + float(worldTime) / 24000.0 + 0.25;
+    float meanLongitude = radians(mod(280.460 + 0.9856474 * n, 360.0));
+    float anomaly = radians(mod(357.528 + 0.9856003 * n, 360.0));
+    float lambda = meanLongitude + radians(1.915) * sin(anomaly) + radians(0.020) * sin(2.0 * anomaly);
+    const float obliquity = radians(23.439);
+    return atan(cos(obliquity) * sin(lambda), cos(lambda));
+}
+
+/*
+ * 局所恒星時 = 太陽の赤経 + 太陽の時角。時角は画面の太陽 (Iris の補間された向き) から取るので、星は太陽と滑らかに回る
+ * 緯度は太陽の通り道の傾き (sunPathRotation) と同じにする (-30 は北緯 30 度)。天の北極は celestialPole の逆向き
+ */
+StarFrame starFrame() {
+    vec3 pole = -celestialPole();
+    float a = radians(sunPathRotation);
+    vec3 meridian = vec3(0.0, cos(a), -sin(a)); // 天の赤道が子午線を横切る上側の点 (時角 0)
+    const vec3 west = vec3(-1.0, 0.0, 0.0);     // 時角 90 度
+    vec3 sunDir = getSunDir();
+    float sunHourAngle = atan(dot(sunDir, west), dot(sunDir, meridian));
+    float sidereal = starSunRightAscension() + sunHourAngle;
+    StarFrame f;
+    f.x = cos(sidereal) * meridian + sin(sidereal) * west;
+    f.y = sin(sidereal) * meridian - cos(sidereal) * west;
+    f.z = pole;
+    return f;
+}
+
+vec3 starToEquatorial(StarFrame f, vec3 dir) { return vec3(dot(dir, f.x), dot(dir, f.y), dot(dir, f.z)); }
+
+/*
+ * 画素に配る重み (2 次の B スプライン、3x3 画素)。整数ずらしの和が厳密に 1 で、星が画素の中心から角へ動いても
+ * 最も明るい画素の変化が 2x2 の tent (4 倍) より小さい (2.25 倍)。空が回って星が画素をまたぐ時の明滅を抑える
+ */
+vec2 starSplineWeight(vec2 d) {
+    vec2 outer = 0.5 * sqr(max(1.5 - d, 0.0));
+    return mix(outer, 0.75 - d * d, lessThan(d, vec2(0.5)));
+}
+
+vec4 starCatalogTexel(int i) { return texelFetch(starCatalogTex, ivec2(i % STAR_CATALOG_WIDTH, i / STAR_CATALOG_WIDTH), 0); }
+
+// 立方体の面のセル (tools/gen_star_catalog.py の cell_of と同じ式)
+int starCatalogCell(vec3 q) {
+    vec3 a = abs(q);
+    int face;
+    vec2 uv;
+    if (a.x >= a.y && a.x >= a.z) {
+        face = q.x > 0.0 ? 0 : 1;
+        uv = q.yz / a.x;
+    } else if (a.y >= a.z) {
+        face = q.y > 0.0 ? 2 : 3;
+        uv = q.xz / a.y;
+    } else {
+        face = q.z > 0.0 ? 4 : 5;
+        uv = q.xy / a.z;
+    }
+    ivec2 c = clamp(ivec2((uv * 0.5 + 0.5) * float(STAR_CATALOG_FACE_CELLS)), ivec2(0), ivec2(STAR_CATALOG_FACE_CELLS - 1));
+    return (face * STAR_CATALOG_FACE_CELLS + c.y) * STAR_CATALOG_FACE_CELLS + c.x;
+}
+
+// 平均 0・分散約 1 の滑らかな時間のノイズ。var は今の時刻での分散 (線形補間で谷が浅くなる分)
+float starTimeNoise(float t, uint seed, out float var) {
+    float i = floor(t);
+    float w = smoothstep(0.0, 1.0, t - i);
+    uint k = uint(int(i)) * 747796405u + seed;
+    // 一様乱数 3 つの和で正規分布に近づける (Irwin-Hall、分散 1/4 を 2 倍して 1)
+    float a = (hash1(k) + hash1(k + 1u * 2891336453u) + hash1(k + 2u * 2891336453u) - 1.5) * 2.0;
+    k += 747796405u;
+    float b = (hash1(k) + hash1(k + 1u * 2891336453u) + hash1(k + 2u * 2891336453u) - 1.5) * 2.0;
+    var = sqr(1.0 - w) + sqr(w);
+    return mix(a, b, w);
+}
+
+/*
+ * 1 星のまたたきの倍率 (RGB)。対数正規 I = exp(s g - s^2 var / 2) で、時間の平均は 1 (平均の光と消散は OFF と同じ)
+ * airmass: Kasten & Young (1989)
+ */
+vec3 starScintillation(float seed, float altitudeSin) {
+    float z = acos(clamp(altitudeSin, 0.0, 1.0));
+    float airmass = 1.0 / (cos(z) + 0.50572 * pow(max(96.07995 - degrees(z), 1e-3), -1.6364));
+    float sigma = min(STAR_SCINT_ZENITH * pow(airmass, 11.0 / 12.0), STAR_SCINT_MAX);
+    float s2 = log(1.0 + sigma * sigma);
+    float s = sqrt(s2);
+    uint id = uint(seed * 16777216.0);
+    float t = frameTimeCounter * STAR_SCINT_RATE + seed * 997.0;
+    float lag = STAR_SCINT_COLOR_LAG * STAR_SCINT_RATE * (airmass - 1.0);
+    vec3 result;
+    float var;
+    result.r = exp(s * starTimeNoise(t - lag, id, var) - 0.5 * s2 * var);
+    result.g = exp(s * starTimeNoise(t, id, var) - 0.5 * s2 * var);
+    result.b = exp(s * starTimeNoise(t + lag, id, var) - 0.5 * s2 * var);
+    return result;
+}
+
+/*
+ * 画素 dir に届く実在の星の放射 (大気の外。消散・夜の度合いは呼ぶ側が掛ける)
+ * 星を探すのは画素の向きのセルだけ。生成側が星を STAR_CATALOG_MARGIN の範囲のセルすべてに入れてある
+ */
+vec3 starCatalogRadiance(StarFrame f, vec3 dir) {
+    vec3 q = starToEquatorial(f, dir);
+    vec4 head = starCatalogTexel(starCatalogCell(q));
+    int count = int(head.y);
+    if (count == 0) return vec3(0.0);
+
+    vec3 view = mat3(gbufferModelView) * dir;
+    vec2 pixelUv = projectAndDivide(gbufferProjection, view).xy * 0.5 + 0.5;
+    vec2 viewSize = vec2(viewWidth, viewHeight);
+    // 直線投影の画素の立体角: 接平面の刻み / (1 + x^2 + y^2)^(3/2)
+    vec2 tangent = view.xy / -view.z;
+    float pixelSolidAngle = 4.0 / (viewWidth * gbufferProjection[0][0] * viewHeight * gbufferProjection[1][1])
+                          * pow(1.0 + dot(tangent, tangent), -1.5);
+    float cosSearch = cos(STAR_SEARCH_PIXELS * 2.0 / (viewHeight * gbufferProjection[1][1]));
+    float scale = STAR_ZERO_MAG_ILLUMINANCE * (PHYSICAL_NIGHT_SKY / STAR_NIGHT_SKY_REFERENCE) / pixelSolidAngle;
+
+    vec3 sum = vec3(0.0);
+    int base = int(head.x);
+    for (int i = 0; i < count; i++) {
+        vec4 star = starCatalogTexel(base + 2 * i);
+        if (dot(star.xyz, q) < cosSearch) continue;
+        vec4 tint = starCatalogTexel(base + 2 * i + 1);
+        vec3 starDir = f.x * star.x + f.y * star.y + f.z * star.z;
+    #ifdef STAR_TURBULENCE
+        // シーイングの像の揺れ (傾きだけ。大口径の望遠でなければ画素より小さい)
+        float jitterAmp = STAR_SEEING_JITTER * pow(1.0 / max(starDir.y, 0.05), 0.6);
+        float tj = frameTimeCounter * STAR_SEEING_RATE + tint.w * 613.0;
+        float varUnused;
+        uint jid = uint(tint.w * 16777216.0) ^ 0x9e3779b9u;
+        vec3 side = normalize(cross(starDir, vec3(0.0, 1.0, 0.0001)));
+        starDir = normalize(starDir + jitterAmp * (side * starTimeNoise(tj, jid, varUnused) + cross(side, starDir) * starTimeNoise(tj, jid + 17u, varUnused)));
+    #endif
+        vec2 starUv = projectAndDivide(gbufferProjection, mat3(gbufferModelView) * starDir).xy * 0.5 + 0.5;
+        vec2 d = abs(starUv - pixelUv) * viewSize;
+        vec2 w = starSplineWeight(d);
+        float weight = w.x * w.y;
+        if (weight <= 0.0) continue;
+        vec3 light = tint.rgb * (star.w * weight);
+    #ifdef STAR_TURBULENCE
+        light *= starScintillation(tint.w, starDir.y);
+    #endif
+        sum += light;
+    }
+    return sum * scale;
+}
+#endif
+
 // 夜空 (星 + 天の川 + 大気光)。viewT で地平線の減光
 vec3 skyNightSky(vec3 dir, vec3 viewT) {
     float night = skyNightFactor();
     if (night <= 0.0) return vec3(0.0);
+#ifdef STAR_CATALOG
+    StarFrame frame = starFrame();
+    vec3 c = starToEquatorial(frame, dir);
+#else
     vec3 c = toCelestial(dir);
+#endif
     vec3 result = vec3(0.0);
-#ifdef STARS
+#if defined STARS && defined STAR_CATALOG
+    result += starCatalogRadiance(frame, dir) + skyMilkyWay(c);
+#elif defined STARS
     result += skyStarField(c, dir) + skyMilkyWay(c);
 #endif
     result += skyAirglow(dir);

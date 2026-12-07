@@ -891,6 +891,10 @@ value.MOON_SIZE.30=3.0x
 value.MOON_SIZE.40=4.0x
 value.MOON_SIZE.50=5.0x
 option.STARS=Stars
+option.STAR_CATALOG=Real Stars (Experimental)
+option.STAR_CATALOG.comment=Replaces the random stars of the Overworld with about 300 real bright stars at their true positions, brightness and colors, so the constellations are the real ones. The sky turns with sidereal time: the same stars rise about 4 minutes earlier each day and the seasons go round in 365 days (day 0 of the world is January 1). The latitude follows the sun path rotation (-30 = 30 degrees north). Each star is a point light that keeps its total light at any zoom. The Milky Way band is moved to its real place
+option.STAR_TURBULENCE=Twinkling
+option.STAR_TURBULENCE.comment=Real Stars only. Twinkling (scintillation) that grows toward the horizon, with a slight color flicker near it, and the small image motion of seeing. The average brightness is the same as when OFF
 option.TWILIGHT_STRETCH=Twilight Length
 option.TWILIGHT_STRETCH.comment=Makes the colors of dawn and dusk last longer by compressing how far the sun sinks below the horizon, for the sky only. Civil twilight lasts about 20 seconds in Minecraft. 1 = real length. The sun disk, sunlight and shadows are unchanged
 

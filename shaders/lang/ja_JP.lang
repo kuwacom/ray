@@ -891,6 +891,10 @@ value.MOON_SIZE.30=3.0 倍
 value.MOON_SIZE.40=4.0 倍
 value.MOON_SIZE.50=5.0 倍
 option.STARS=星
+option.STAR_CATALOG=実在の星 (実験的)
+option.STAR_CATALOG.comment=オーバーワールドの乱数の星を、実在の明るい星 (約 300) に置き換える。位置・明るさ・色は実際の値で、星座は本物の形。空は恒星時で回る: 同じ星は毎日約 4 分早く昇り、365 日で季節が一巡する (ワールドの 0 日目は 1 月 1 日)。緯度は太陽の通り道の傾きに従う (-30 = 北緯 30 度)。星は点光源で、ズームしても全体の光の量は変わらない。天の川の帯も実際の位置に移す
+option.STAR_TURBULENCE=またたき
+option.STAR_TURBULENCE.comment=実在の星だけ。地平に近いほど強くなるまたたき (シンチレーション) と地平近くのわずかな色のちらつき、シーイングによる像の小さな揺れ。平均の明るさは OFF と同じ
 option.TWILIGHT_STRETCH=薄明の長さ
 option.TWILIGHT_STRETCH.comment=日の出前と日没後の空の色を長く見せる。空の色にだけ、太陽が地平線の下へ沈む深さを縮めて使う。Minecraft の市民薄明は 20 秒ほどしかない。1 = 実際の長さ。太陽の円盤・日光・影は変わらない
 
