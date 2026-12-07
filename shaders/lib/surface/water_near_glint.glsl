@@ -11,10 +11,10 @@
 
 const vec2 GLINT_WORLD_BLEND = vec2(0.003, 0.012);
 // 1 つの点の径は太陽の窓と表面張力波の曲率で決まり数 mm。1-2.5 cm では点が少なく、1 つずつ点像でにじんで丸い玉に見えた
-const vec2 GLINT_WORLD_RADIUS = vec2(0.005, 0.014);
+const vec2 GLINT_WORLD_RADIUS = vec2(0.003, 0.016);
 const vec2 GLINT_WORLD_PERIOD = vec2(0.28, 0.44);
 const float GLINT_WORLD_EDGE = 0.90;
-const float GLINT_WORLD_STRETCH = 1.20;
+const vec2 GLINT_WORLD_STRETCH = vec2(1.05, 1.85);
 // 点の間に残す滑らかな分。表面張力波の全部の傾きの広い窓では、0.16 で点の間が白いかすみになった
 const float GLINT_WORLD_SMOOTH = 0.04;
 
@@ -80,8 +80,10 @@ float waterNearGlintLevel(vec2 pos, float level, float rho, vec2 axis, vec2 acro
                 vec3 h = hash3(uvec3(c, slot));
                 if (h.x >= present) continue;
                 vec2 delta = (vec2(x, y) + h.yz) * cell - pos;
-                float radius = mix(GLINT_WORLD_RADIUS.x, GLINT_WORLD_RADIUS.y, h.x * invPresent);
-                float distance2 = sqr(dot(delta, axis) / GLINT_WORLD_STRETCH) + sqr(dot(delta, across) * GLINT_WORLD_STRETCH);
+                float size = h.x * invPresent;
+                float radius = mix(GLINT_WORLD_RADIUS.x, GLINT_WORLD_RADIUS.y, size);
+                float stretch = mix(GLINT_WORLD_STRETCH.x, GLINT_WORLD_STRETCH.y, size);
+                float distance2 = sqr(dot(delta, axis) / stretch) + sqr(dot(delta, across) * stretch);
                 float radius2 = sqr(radius);
                 if (distance2 < radius2) sum += envelope * (1.0 - smoothstep(GLINT_WORLD_EDGE, 1.0, distance2 / radius2));
             }
@@ -97,8 +99,9 @@ float waterNearGlintLevel(vec2 pos, float level, float rho, vec2 axis, vec2 acro
 float waterNearGlintGain(vec2 pos, float footprint, float nearWeight, float rho, float fraction, vec2 crest) {
     vec2 axis = dot(crest, crest) > sqr(GLINT_CREST_FLAT.x) ? normalize(vec2(-crest.y, crest.x)) : gbufferModelViewInverse[0].xz;
     vec2 across = vec2(axis.y, -axis.x);
-    vec2 along = axis * GLINT_WORLD_STRETCH;
-    vec2 narrow = across / GLINT_WORLD_STRETCH;
+    // 大きな点ほど波の稜線に沿って長く、短軸も広いので、最大の点の外接範囲だけを探す
+    vec2 along = axis * GLINT_WORLD_STRETCH.y;
+    vec2 narrow = across / GLINT_WORLD_STRETCH.y;
     vec2 reach = GLINT_WORLD_RADIUS.y * sqrt(along * along + narrow * narrow) / dot(axis, axis);
     float level = log2(GLINT_CELL * (footprint + 0.5 * (GLINT_WORLD_RADIUS.x + GLINT_WORLD_RADIUS.y) * nearWeight));
     float blend = smoothstep(GLINT_LEVEL_BLEND.x, GLINT_LEVEL_BLEND.y, fract(level));
