@@ -10,11 +10,13 @@
 //@include "/lib/common/water_waves.glsl"
 
 const vec2 GLINT_WORLD_BLEND = vec2(0.003, 0.012);
-const vec2 GLINT_WORLD_RADIUS = vec2(0.010, 0.025);
+// 1 つの点の径は太陽の窓と表面張力波の曲率で決まり数 mm。1-2.5 cm では点が少なく、1 つずつ点像でにじんで丸い玉に見えた
+const vec2 GLINT_WORLD_RADIUS = vec2(0.005, 0.014);
 const vec2 GLINT_WORLD_PERIOD = vec2(0.28, 0.44);
 const float GLINT_WORLD_EDGE = 0.90;
 const float GLINT_WORLD_STRETCH = 1.20;
-const float GLINT_WORLD_SMOOTH = 0.16;
+// 点の間に残す滑らかな分。表面張力波の全部の傾きの広い窓では、0.16 で点の間が白いかすみになった
+const float GLINT_WORLD_SMOOTH = 0.04;
 
 float waterNearGlintDensity(float halfAngleSlope, float alpha2, float curvature) {
     return exp(-clamp(halfAngleSlope / alpha2, 0.0, GLINT_X_MAX)) / alpha2 * curvature;
