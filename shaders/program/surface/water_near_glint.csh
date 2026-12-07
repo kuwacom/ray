@@ -246,7 +246,9 @@ void main() {
     imageStore(STORE_TRANSLUCENT, texel, translucent);
 
     // 白飛びは屈折先の分と同じ経路を通る。合成が掛け直す水中の減衰とフレネルだけ先に割り戻す
-    float excess = luminance(sparkleExcess(spec, getExposure())) * nearWeight;
+    // 点ごとに強い光条が見えないよう、線形の履歴を通ってポストに届く白飛びの取り分を抑える
+    const float nearGlintExcessWeight = 0.35;
+    float excess = luminance(sparkleExcess(spec, getExposure())) * (nearWeight * nearGlintExcessWeight);
     if (excess > 0.0 && transmission > 0.0) {
         const float excessMax = 60000.0;
         float throughput = transmission * luminance(exp(-ext * max(pathLen, 0.0)));
