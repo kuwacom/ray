@@ -24,7 +24,7 @@ float skyPixelAngle() { return 2.0 / (viewHeight * gbufferProjection[1][1]); }
 float moonPhaseAngle() { return float(moonPhase) * (PI / 4.0); }
 
 #ifndef SKY_SKIP_BACKGROUND
-#if defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS
+#if defined SKY_DRAW_BACKGROUND && defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS
     #define SKY_USE_STAR_CATALOG
 #endif
 // 太陽と月の円盤の放射を照度から決める時の周縁減光 (I(mu) = 1 - u (1 - mu)) の係数
