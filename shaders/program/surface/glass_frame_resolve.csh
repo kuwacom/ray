@@ -114,6 +114,7 @@
     #include "/lib/buffers/surface_scratch.glsl"
     #include "/lib/surface/water_voxel_face.glsl"
     #include "/lib/surface/lighting.glsl"
+    #include "/lib/surface/screen_trace.glsl"
     #include "/lib/surface/glass_trace.glsl"
     #ifdef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     #endif
