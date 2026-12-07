@@ -45,6 +45,7 @@
 | 拡散モデル (EON) | Portsmouth et al., "EON: A practical energy-preserving rough diffuse BRDF", JCGT 2025 | lib/surface/brdf.glsl |
 | GTAO | Jimenez et al., "Practical Real-Time Strategies for Accurate Indirect Occlusion", SIGGRAPH 2016 | program/surface/gi_raw.csh |
 | 反射率の測定値・濡れた面 | Lagarde, "Water drop 2b - Dynamic rain and its effects", 2013 | program/surface/gbuffers_solid.fsh |
+| 濡れた地面の吸水の暗さと水膜の艶を別に描く (粒の隙間が水で満ちて暗くなり、表面の薄い膜だけが鏡に近づく)、雨を遮る屋根を雨専用の高さで判定する | Lagarde, "Water drop 3b - Physically based wet surfaces", 2013 / Lekner & Dorf, "Why some things are darker when wet", Applied Optics 1988 / Lagarde, "Water drop 2b" が紹介する雨用の深度による遮りの考え方を参考に独自実装 (高さは影パスの地形の上面から列ごとに集める) | lib/surface/rain_wet.glsl、lib/buffers/rain_roof.glsl |
 | RSM | Dachsbacher & Stamminger, "Reflective Shadow Maps", I3D 2005 | program/surface/gi_raw.csh |
 | 平面の反射体を鏡映した虚像の光源 (鏡面で反射した光源を探すために、実在しない仮想の光源へ影のレイを向ける) | Ward, "The RADIANCE Lighting Simulation and Rendering System", SIGGRAPH 1994 の virtual sources | lib/surface/reflector_light.glsl |
 | 反射体の面の縁を粗さの広がり (経路長 x ローブの半幅) でぼかす | 平面の仮想光源を面光源として扱う考え方 (Real-time indirect illumination by virtual planar area lights, Computers & Graphics 2021 を参考に独自実装) | lib/surface/reflector_light.glsl |

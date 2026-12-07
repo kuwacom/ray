@@ -161,6 +161,9 @@ uniform float optFogBiomeWater;     // FOG_BIOME_WATER
 uniform float optFogBiomeJungle;    // FOG_BIOME_JUNGLE
 uniform float optFogBiomeSnow;      // FOG_BIOME_SNOW
 uniform float optFogBiomeDesert;    // FOG_BIOME_DESERT
+uniform float optRainWetEdge;       // RAIN_WET_EDGE_WIDTH (ブロック)
+uniform float optRainWetReflectance; // RAIN_WET_REFLECTANCE_STRENGTH
+uniform float optRainWetGlint;      // RAIN_WET_GLINT_STRENGTH (0-1)
 uniform float thunderStrength;
 uniform vec4 lightningBoltPosition;
 uniform int worldTime;

@@ -23,6 +23,7 @@
 #ifdef GBUF_TERRAIN
     // テラコッタの反射率がブロックの平均の色を引く (colorBlockMeanMax)
     //@include "/lib/light/block_data.glsl"
+    //@include "/lib/surface/rain_wet.glsl"
 #endif
 #ifdef GBUF_ENTITIES
     //@include "/lib/settings/capabilities.glsl"
@@ -101,6 +102,8 @@
 #include "/lib/post/post.glsl"
 #ifdef GBUF_TERRAIN
     #include "/lib/light/block_data.glsl"
+    #include "/lib/buffers/rain_roof.glsl"
+    #include "/lib/surface/rain_wet.glsl"
 #endif
 #ifdef GBUF_ENTITIES
     #include "/lib/settings/capabilities.glsl"
@@ -507,31 +510,82 @@ void main() {
     // 濡れで暗くする前の色。暗くした色で発光を推定すると、水たまりの下の光源ブロックが光らなくなる
     vec3 albedoDry = albedo.rgb;
     float dryEmission = max(estimateEmission(albedoDry, materialId), sp.emission);
+    // 水膜の濡れの線形の暗さ (srgbToLinear の後に掛ける) と、後段のきらめきへ渡す膜の量
+    float wetDarkLinear = 1.0;
+    float wetFilm = 0.0;
 #if defined RAIN_PUDDLES && defined HAS_SKY && defined GBUF_TERRAIN
     /*
      * 線路は地面より上に浮いた薄い板なので水たまりは溜めず、金属と枕木を濡らすだけにする
      * 枕木は植物扱い (isPlant) だが、十字の草ではないので濡れは掛ける
      */
     bool isRail = metalGateOfId(blockId) == METAL_GATE_RAIL;
-    if (rainWetness > 0.001 && biome_precipitation == 1 && (!isPlant || isRail)) {
+    #if RAIN_WET_MODE == 1 && RAIN_WET_EXPOSURE_MODE != 0
+    // 微分は分岐の外で取る
+    float skyWidth = fwidth(lmcoord.y);
+    #endif
+    if (rainWetness > RAIN_WET_MIN && biome_precipitation == 1 && (!isPlant || isRail)) {
+        float footprint = waterFootprint(length(playerPos), abs(dot(geoN, -viewDirPlayer)));
+    #if RAIN_WET_MODE == 1
+        #if RAIN_WET_EXPOSURE_MODE == 0
         float exposure = smoothstep(0.88, 0.97, lmcoord.y);
+        #elif RAIN_WET_EXPOSURE_MODE == 1
+        float exposure = rainSkyExposure(lmcoord.y, skyWidth);
+        #else
+        float exposure = rainRoofExposure(playerPos, geoN, footprint, rainSkyExposure(lmcoord.y, skyWidth));
+        #endif
+    #else
+        float exposure = smoothstep(0.88, 0.97, lmcoord.y);
+    #endif
         wetAmount = rainWetness * exposure;
         if (wetAmount > 0.0) {
             vec3 worldPos = playerPos + cameraPosition;
             float wetStrength = saturate(wetAmount * RAIN_WETNESS);
             // 水たまりは真上が空の所 (スカイライト 15) の上向きの面だけ。葉・溶岩の上には溜めない
             float growth = smoothstep(PUDDLE_GROWTH.x, PUDDLE_GROWTH.y, rainWetness);
+    #if RAIN_WET_MODE == 1
+            // 水膜では雨の当たる所 (屋根の判定) に合わせる。屋根の下の乾いた床に水たまりだけが出ないように
+            float puddleArea = smoothstep(0.7, 0.95, geoN.y) * exposure * growth;
+    #else
             float puddleArea = smoothstep(0.7, 0.95, geoN.y) * smoothstep(PUDDLE_SKYLIGHT.x, PUDDLE_SKYLIGHT.y, lmcoord.y) * growth;
+    #endif
             if (materialId == MAT_LEAVES || materialId == MAT_LAVA || isRail) puddleArea = 0.0;
             float fringe = 0.0;
+            float nearPuddle = 0.0;
             if (puddleArea > 0.0) {
                 // 降り始めは模様の一番低い所 (ノイズの山) から溜まり、雨が続くほど PUDDLE_AMOUNT まで広がる。乾く時はその逆。POM の窪みには先に溜まる
                 float n = puddleNoise(worldPos.xz) + pomDepth * 0.15;
                 float th = puddleThreshold(PUDDLE_AMOUNT * growth);
                 puddle = smoothstep(th - PUDDLE_EDGE * 0.5, th + PUDDLE_EDGE * 0.5, n) * puddleArea;
                 fringe = smoothstep(th - PUDDLE_FRINGE, th, n) * puddleArea;
+                nearPuddle = smoothstep(th - 2.0 * PUDDLE_FRINGE, th - PUDDLE_FRINGE, n) * puddleArea;
             }
 
+    #if RAIN_WET_MODE == 1
+            bool dielectric = labPbrMetalId(sp.f0) == METAL_NONE;
+            float W = saturate(rainWetness * RAIN_WETNESS);
+            // 吸水: 雨が当たる所の隙間は多孔度によらず同じ速さで満ち、満ちた時の暗さが多孔度で決まる
+            float soak = exposure * smoothstep(0.0, RAIN_SOAK_FULL, W);
+            // 水膜: 張り始めは多孔度で遅れ、張れる量はむらと水たまりへの近さで斑になる
+            float filmNoise = rainFilmNoise(worldPos.xz);
+            float onset = mix(RAIN_FILM_ONSET.x, RAIN_FILM_ONSET.y, sp.porosity) - RAIN_FILM_ONSET_NOISE * filmNoise;
+            float cap = RAIN_FILM_CAP * smoothstep(RAIN_FILM_PATCH.x, RAIN_FILM_PATCH.y, filmNoise + RAIN_FILM_NEAR_PUDDLE * nearPuddle);
+            float film = exposure * smoothstep(onset, onset + RAIN_FILM_RISE, W) * cap * (1.0 - puddle);
+            film *= mix(RAIN_FILM_WALL, 1.0, saturate(geoN.y));
+            float filmSpec = saturate(film * optRainWetReflectance);
+            // 水たまりと周りの帯は旧の sRGB の暗さを線形に直して、吸水の暗さと強い方を使う
+            float puddleDark = pow(mix(1.0, WET_DARKEN, max(fringe * PUDDLE_FRINGE_SOAK, puddle * PUDDLE_SOAK)), 2.2);
+            float soakDark = 1.0 - RAIN_SOAK_DARKEN * sqrt(sp.porosity * RAIN_SOAK_POROSITY_REF) * soak;
+            // 光っている画素は水の下でも光って見えるので暗くしない (艶と水面の法線は掛ける)
+            wetDarkLinear = mix(1.0, min(soakDark, puddleDark), 1.0 - dryEmission);
+            // 膜は乾いた面より滑らかにするだけ (元から鋭い面を粗くしない)。F0 は誘電体だけ水へ寄せる
+            sp.smoothness = mix(sp.smoothness, max(sp.smoothness, railMirror ? RAIL_WET_SMOOTHNESS : RAIN_FILM_SMOOTHNESS), filmSpec);
+            sp.smoothness = mix(sp.smoothness, max(sp.smoothness, WET_SMOOTHNESS), fringe * PUDDLE_FRINGE_GLOSS);
+            sp.smoothness = mix(sp.smoothness, PUDDLE_SMOOTHNESS, puddle);
+            if (dielectric) sp.f0 = mix(mix(sp.f0, RAIN_FILM_F0, filmSpec), PUDDLE_F0, puddle);
+            // 膜は細かい凹凸を埋めるので、自動法線の傾きを面へ寄せる (全部は消さず、下の模様を残す)
+            normal = normalize(mix(normal, geoNormal, RAIN_FILM_FLATTEN * filmSpec));
+            if (dielectric) wetFilm = filmSpec;
+    #else
             // 水たまりの底は空隙が水で満ちきっているので、多孔度によらず暗くする (暗い底の上に空が映って水たまりが見える)
             // 周りの帯は水がしみて少し暗い (水たまりの縁が地面からいきなり切り替わらないように)
             float soak = max(max(wetStrength * sp.porosity, fringe * PUDDLE_FRINGE_SOAK), puddle * PUDDLE_SOAK);
@@ -543,8 +597,8 @@ void main() {
             sp.smoothness = mix(sp.smoothness, max(sp.smoothness, railMirror ? RAIL_WET_SMOOTHNESS : WET_SMOOTHNESS), gloss);
             sp.smoothness = mix(sp.smoothness, PUDDLE_SMOOTHNESS, puddle);
             if (labPbrMetalId(sp.f0) == METAL_NONE) sp.f0 = mix(sp.f0, PUDDLE_F0, puddle);
+    #endif
             if (puddle > 0.0) {
-                float footprint = waterFootprint(length(playerPos), abs(dot(geoN, -viewDirPlayer)));
                 vec2 ripple = rainRipples(worldPos.xz, rainStrength * PUDDLE_RIPPLES) + puddleWaveGradient(worldPos.xz, footprint);
                 vec3 puddleNormal = normalize(vec3(-ripple.x, 1.0, -ripple.y));
                 // 縁の半分から内側は自動法線の凹凸を残さない (映り込みがテクセルごとに散ってマットに見えた)
@@ -562,7 +616,7 @@ void main() {
     // 微分がテクセルの境目の 2x2 だけ大きくなり、ジッターでその画素の粗さが毎フレーム変わってちらつきが増える
 
     GBufferData g = gbufferDefault();
-    g.albedo = srgbToLinear(albedo.rgb);
+    g.albedo = srgbToLinear(albedo.rgb) * wetDarkLinear;
 #ifdef GBUF_TERRAIN
     if (COLOR_ALBEDO_ACTIVE && isColorAlbedoBlock(blockBase)) {
         g.albedo = applyColorBlockAlbedo(blockBase, g.albedo, isPatternAlbedoBlock(blockBase) ? colorBlockMeanMax(blockBase) : 0.0);
@@ -605,7 +659,12 @@ void main() {
 #else
     g.ao = sp.ao;
 #endif
+#if RAIN_WET_MODE == 1
+    // 水膜では水たまりを除いた膜の量 (deferred30 のきらめきが読む)
+    g.wetness = wetFilm;
+#else
     g.wetness = max(wetAmount, puddle);
+#endif
     g.emission = dryEmission;
 #if defined GBUF_TERRAIN
     int lightIndex = getBlockLightIndex(blockBase);

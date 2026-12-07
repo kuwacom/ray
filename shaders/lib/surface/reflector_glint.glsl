@@ -10,12 +10,18 @@
 #define SURFACE_REFLECTOR_GLINT_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/surface/material.glsl"
 
-#ifdef REFLECTOR_GLINT
+// 濡れた地面のきらめき (RAIN_WET_GLINT) も同じ微小面を使う。水膜の張った所だけを、膜の量の重みで点にする
+#if defined REFLECTOR_GLINT || defined RAIN_WET_GLINT
+    #define GLINT_SURFACE
+#endif
+
+#ifdef GLINT_SURFACE
 
 const float GLINT_CELLS_PER_BLOCK = 16.0;
 // 強さ 1 での、微小面の法線の傾きの標準偏差 / 面のローブの alpha。1 に近いほどローブの中の点が少なく明るい
@@ -37,14 +43,14 @@ struct GlintSurface {
 
 /*
  * 面の法線 geoN の面の上の点 playerPos (ジッターを除いた player 空間) のセルの微小面。
- * weight: 0-1 (材質の効きと、セルが画素より細かい遠くで弱める分)
+ * weight: 0-1 (強さの設定、材質の効き、セルが画素より細かい遠くで弱める分)
  */
 GlintSurface reflectorGlintSurface(Material m, vec3 N, vec3 geoN, vec3 playerPos, float weight) {
     GlintSurface g;
     g.m = m;
     g.N = N;
     g.on = false;
-    float k = GLINT_TILT_RATIO * REFLECTOR_GLINT_STRENGTH * weight;
+    float k = GLINT_TILT_RATIO * weight;
     if (k <= 0.0) return g;
     vec3 a3 = abs(geoN);
     int a = a3.x >= a3.y && a3.x >= a3.z ? 0 : (a3.y >= a3.z ? 1 : 2);
