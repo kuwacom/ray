@@ -417,7 +417,12 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
         L.sun.irradiance *= L.sunVis;
     } else if (sunMode == SL_SUN_SHADOW_MAP_FALLBACK) {
         L.celestial = getCelestialLight();
+#if defined SL_HAND_ONLY && !defined WATER_LIGHT_REFRACTION_SUN
+        // 手の可視率は下で推定に置き換わり、影マップの結果は水の屈折の水深にしか使わない (L.sunShadow は影なしの値になる)
+        SunShadow ss = L.sunShadow;
+#else
         SunShadow ss = evalSunShadow(p.playerPos, p.geoNormal, p.sss, p.dither);
+#endif
         // 影マップの外はスカイライトから日向を推定する。GI_RAY_SKY でも、影の距離の外はボクセルのデータが届かず空の光もライトマップに戻る範囲なので同じにする
         // (日向 1 にすると、影の距離の外の洞窟の口や張り出しの下に日が射す)
         float fallback = smoothstep(SHADOW_FALLBACK_SKYLIGHT.x, SHADOW_FALLBACK_SKYLIGHT.y, p.lightmap.y);
