@@ -104,6 +104,7 @@ BODIES: dict[str, str] = {
     "composite2_b.csh": "surface/clear_glass_reflection.csh",
     "composite2_c.csh": "surface/water_refraction_resolve.csh",
     "composite2_d.csh": "surface/water_entity_refraction.csh",
+    "composite2_f.csh": "surface/water_near_glint.csh",
     "composite2.fsh": "surface/translucent_composite.fsh",
     # post
     "composite20.fsh": "post/taa.fsh",
@@ -208,7 +209,8 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "composite1": fullscreen("fsh", "csh", "csh_a", "csh_b"),
     # composite2_a は composite1 の imageStore の後のバリアを Iris に出させる空の compute
     "composite2": {**fullscreen("fsh", "csh", "csh_a", "csh_b", "csh_c", "csh_d"),
-                   "csh_e": ("surface/glass_frame_resolve.csh", ("GLASS_FRAME_SHARED_PASS",))},
+                   "csh_e": ("surface/glass_frame_resolve.csh", ("GLASS_FRAME_SHARED_PASS",)),
+                   "csh_f": None},
     # 画面空間の光芒の 3 パス。ラッパーは #define 名前 しか書けないので、パスはマクロの有無で分ける
     "composite12": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_0",))},
     "composite13": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_1",))},
@@ -286,6 +288,8 @@ WATER_POINT_OFF = "!defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 
 PUDDLE_OFF = "!defined PUDDLE_CAUSTICS || !defined RAIN_PUDDLES"
 WATER_OFFSCREEN_GI_OFF = "!defined WATER_OFFSCREEN_GI || GI_MODE != 3 || WATER_REFRACTION < 1 || WATER_REFRACTION_MODE != 2"
 WATER_REFRACTION_D_OFF = "WATER_REFRACTION < 1 || WATER_REFRACTION_MODE != 2"
+WATER_REFRACTION_ENTITIES_OFF = f"{WATER_REFRACTION_D_OFF} || !defined WATER_REFRACTION_ENTITIES || LIGHT_OCCLUSION_MODE != 1 || !defined LIGHT_ENTITY_OCCLUSION"
+WATER_NEAR_GLINT_OFF = "!defined WATER_WAVES || !defined WATER_NEAR_GLINT"
 GLASS_FRAME_REFRACTION_OFF = "GLASS_SMOOTH_FRAME < 2 || TRANSLUCENT_BLOCK_MATERIAL == 0 || TRANSLUCENT_BLOCK_REFRACTION_MODE == 0 || VOXEL_VOLUME == 0"
 GLASS_FRAME_SHARED_OFF = (f"({GLASS_FRAME_REFRACTION_OFF}) || !defined TRANSLUCENT_BLOCK_REFRACTION_TRACE"
                           f" || TRANSLUCENT_BLOCK_MATERIAL != 2 || ({WATER_REFRACTION_D_OFF}) || DEBUG_VIEW == 16")
@@ -304,10 +308,17 @@ DISABLED: list[Disable] = [
     Disable(("prepare3",), f"#if ({GLASS_REFLECTION_OFF}) && TRANSLUCENT_BLOCK_REFRACTION_MODE > 0"),
     Disable(("prepare4",), "#if TRANSLUCENT_BLOCK_MATERIAL != 2"),
     # Iris は欠けた接尾辞で読み込みを止めるので、方式 D が有効なら _b は空のパスを残す
-    Disable(("composite2_b",), f"#if ({GLASS_REFLECTION_OFF}) && ({WATER_REFRACTION_D_OFF})"),
-    Disable(("composite2_c",), f"#if {WATER_REFRACTION_D_OFF}"),
-    Disable(("composite2_d",), f"#if ({WATER_REFRACTION_D_OFF} || !defined WATER_REFRACTION_ENTITIES || LIGHT_OCCLUSION_MODE != 1 || !defined LIGHT_ENTITY_OCCLUSION) && ({GLASS_FRAME_SHARED_OFF})"),
-    Disable(("composite2_e",), f"#if {GLASS_FRAME_SHARED_OFF}"),
+    Disable(("composite2_b",), f"#if ({GLASS_REFLECTION_OFF}) && ({WATER_REFRACTION_D_OFF})", ("world-1", "world1")),
+    Disable(("composite2_c",), f"#if {WATER_REFRACTION_D_OFF}", ("world-1", "world1")),
+    Disable(("composite2_d",), f"#if ({WATER_REFRACTION_ENTITIES_OFF}) && ({GLASS_FRAME_SHARED_OFF})", ("world-1", "world1")),
+    Disable(("composite2_e",), f"#if {GLASS_FRAME_SHARED_OFF}", ("world-1", "world1")),
+    # 昼の近景のきらめきが有効なら _f まで連番を保ち、屈折を使わない compute は空のパスを残す
+    Disable(("composite2_b",), f"#if ({GLASS_REFLECTION_OFF}) && ({WATER_REFRACTION_D_OFF}) && ({WATER_NEAR_GLINT_OFF})", ("world0",)),
+    Disable(("composite2_c",), f"#if ({WATER_REFRACTION_D_OFF}) && ({WATER_NEAR_GLINT_OFF})", ("world0",)),
+    Disable(("composite2_d",), f"#if ({WATER_REFRACTION_ENTITIES_OFF}) && ({GLASS_FRAME_SHARED_OFF}) && ({WATER_NEAR_GLINT_OFF})", ("world0",)),
+    Disable(("composite2_e",), f"#if ({GLASS_FRAME_SHARED_OFF}) && ({WATER_NEAR_GLINT_OFF})", ("world0",)),
+    Disable(("composite2_f",), f"#if {WATER_NEAR_GLINT_OFF}", ("world0",)),
+    Disable(("composite2_f",), worlds=("world-1", "world1")),
     Disable(("composite20_a",), "#ifndef FIREWORK_GLOW"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),

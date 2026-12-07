@@ -146,6 +146,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 26b | composite2_c.csh | surface | 印のある水の画素だけ屈折先をボクセルで辿って照らす。自分の三角形・奥の半透明の層・外れた場合の画面への戻りも同じ画素で解決する。ガラスの光路が画面の端や外で当たった面も、2×2 の代表画素だけ同じ照明で着色する | colortex0/4/5/7/14, depthtex0/1, voxel, SSBO4/6, 影マップ, blockLightAuxImg | colortex7 (屈折先、rgb P 倍、a 経路長), colortex4 (奥の半透明), blockLightRawImg (白飛び分), blockLightAuxImg (ガラスの交点の色、P 倍) | local 8², 1.0 | 水の屈折 ON、方式 D |
 | 26c | composite2_d.csh | surface | 水の画面外の屈折先に魚やボートなどを補う。奥の地形より手前の三角形を 2×2 画素に 1 本のレイで選ぶ (`program/surface/water_entity_refraction.csh`) | colortex0/5/7, depthtex0/1, SSBO4 の三角形と占有 | colortex7 (屈折先、rgb P 倍、a 経路長), blockLightRawImg (白飛び分) | local 8², 0.5、SSBO4 の間接 dispatch | 水の屈折 ON、方式 D、WATER_REFRACTION_ENTITIES、エンティティ遮蔽が三角形方式 |
 | 26d | composite2_e.csh | surface | 光路追跡が有効なガラスの輪郭。composite2_b の代表光線が輪郭の近くを通らず、手前の面が同じ画素では交点の探索を省く | depthtex0/1, colortex4/5/8/14, blockLightAuxImg, voxel | colortex4 (屈折したガラスの輪郭) | local 8², 1.0 | ガラスの輪郭 (2/3) と光路追跡が有効 (DEBUG_VIEW 16 を除く) |
+| 26e | composite2_f.csh | surface | 近くの水の照り返しをワールドの径を持つ点に置き換える。半透明の合成に渡す可視率を減らし、その分の内散乱・波頭・泡の日向を戻す | colortex4/5/7/14, depthtex0/1, blockLightRawImg, 波テクスチャ | colortex4 (鏡面と日向の補償), blockLightRawImg (可視率と白飛び分) | local 8², 1.0 | world0、WATER_WAVES かつ WATER_NEAR_GLINT |
 | 27 | composite2.vsh/fsh | surface | 半透明合成 (水中吸収・反射・太陽の鏡面・泡、ガラスの透過、奥の水面との合成) | colortex0/4/5/7/14, blockLightRawImg, blockLightAuxImg, giRawImg, reflectionImg | colortex0, colortex14 (半透明の透過率、光芒・ビーコン・火花・フォグが読む) | 画面 | 常時 |
 | 28 | composite12.vsh/fsh | sky | 画面空間の光芒 1/3: 空のマスク (深度 x 雲とガラスの透過率 x 光源からの角度) をタップごとに求め、光源へ向かう最短のスパンでぼかす | depthtex2, colortex11/14 | colortex4 (左上) | 画面 (1/GODRAYS_RES、\scale.*\) | GODRAYS, world0 |
 | 29 | composite13.vsh/fsh | sky | 同 2/3: 中のスパン | colortex4 | colortex4 | 同上 | 同上 |
@@ -206,7 +207,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 
 | 名前 | 枠 | 区間 |
 |---|---|---|
-| TEX_TRANSLUCENT | colortex4 | gbuffers -> composite2 |
+| TEX_TRANSLUCENT | colortex4 | gbuffers -> composite2 (composite2_f が近くの水面の鏡面を足す) |
 | TEX_GODRAYS | colortex4 | composite12 -> composite19 (左上 1/GODRAYS_RES、`scale.composite12`〜`14`) |
 | TEX_GI / TEX_GI_HIST | colortex9 | deferred11、設定により deferred12 / 13 で上書き (永続) -> composite2 / final (TEX_GI は今フレームの出力で、deferred10 / 11 が読む次フレームの履歴 TEX_GI_HIST と同じ値) |
 | TEX_GI_AUX | colortex10 | deferred11 (永続) -> deferred10 (前フレームの値、GI_EXTRA_RAYS) / deferred12 / 13 |
@@ -215,7 +216,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_VELOCITY | colortex15 | gbuffers -> final (速度 rg/a、半透明の装備の鏡面 rgb) |
 | TEX_WATER_GLINT_ALPHA / TEX_WATER_GLINT_GAIN | colortex8.a / colortex15.b | composite2_a -> composite2 (水の画素だけ。白飛びの履歴・速度・装備の鏡面を保つ) |
 | TEX_CLOUD_LOW | colortex14 | deferred20 -> deferred21 |
-| TEX_WATER_BEHIND | colortex14 | deferred30 -> composite2_c / composite2_e (方式 D 以外は composite1 まで) |
+| TEX_WATER_BEHIND | colortex14 | deferred30 -> composite2_c / composite2_e。方式 D 以外は composite1 で屈折先に替え、composite2_f が経路長を読む |
 | TEX_WATER_REFR / TEX_GLASS_MIRROR / STORE_WATER_REFR_UNSPLIT | colortex14 | composite1 -> composite2 (方式 D 以外。P 倍) |
 | TEX_WATER_REFR_SPLIT / STORE_WATER_REFR | colortex7 | composite1 -> composite2 (方式 D。履歴の反対側。水の屈折とガラスの鏡面 SSR は画素ごとに排他。P 倍) |
 | TEX_TRANSLUCENT_TRANSMISSION | colortex14 | composite2 -> composite20_a |
@@ -226,7 +227,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_SURFACE_MIRROR / STORE_SURFACE_MIRROR | giRawImg | composite1 -> composite2 (水面か不透明面の鏡面) |
 | TEX_EARLY_MIRROR / STORE_EARLY_MIRROR | blockLightAuxImg | composite1 の compute -> fragment (ガラスの鏡面か水面のビーコンの像) |
 | TEX_REFLECTOR_LIGHT / STORE_REFLECTOR_LIGHT | blockLightRawImg | deferred10_a -> deferred30 |
-| TEX_WATER_SUNVIS / STORE_WATER_SUNVIS (水・ガラスの太陽の可視率) | blockLightRawImg | composite1 -> composite2 |
+| TEX_WATER_SUNVIS / STORE_WATER_SUNVIS (水・ガラスの太陽の可視率) | blockLightRawImg | composite1 -> composite2 (composite2_f が近くの水面の可視率と白飛び分を更新) |
 | TEX_CLEAR_GLASS_SPECULAR / STORE_CLEAR_GLASS_SPECULAR | blockLightAuxImg | composite2_b -> composite19 |
 | TEX_GLASS_TRACE / STORE_GLASS_TRACE | blockLightAuxImg | composite2_b -> composite2 (光路の交点・透過・水の距離、左上を除く 3 区画。composite2_c が交点を着色) |
 - 画面相対の image は deferred と composite で分け合うので、読みは slots.glsl の TEX_*、書きは STORE_* で書く。deferred の側は毎フレーム、読む範囲を全部書き直してから読むので、鏡面や太陽の可視率の値は次のフレームに残らない
@@ -749,6 +750,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | RAIN_PUDDLES | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | PUDDLE_CAUSTICS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** |
 | WATER_GLITTER | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
+| WATER_NEAR_GLINT | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | WATER_PARALLAX | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | WATER_REFRACTION | 1 | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | **2** | **2** | **2** | **2** | **2** |
 | WATER_REFRACTION_MODE | 2 | **0** | **0** | **0** | **0** | **0** | **0** | **0** | 2 | 2 | 2 | 2 | 2 | 2 | 2 |

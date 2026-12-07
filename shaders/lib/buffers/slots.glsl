@@ -17,7 +17,7 @@
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/buffers/images.glsl"
 
-#define TEX_TRANSLUCENT   colortex4   // gbuffers -> composite2
+#define TEX_TRANSLUCENT   colortex4   // gbuffers -> composite2 (composite2_f が近くの水面の鏡面を足す)
 #define TEX_GI            TEX_GI_HIST // deferred11 -> composite2 / final (今フレームの出力と次フレームの履歴は同じ値。final は DEBUG_VIEW=6)
 #define TEX_GI_HIST       colortex9   // deferred11 (永続) (GI_DENOISE 3 以上は deferred12 / 13 が均して書き直す) -> deferred10 / composite
 #define TEX_CLOUD_LOW     colortex14  // deferred20 -> deferred21
@@ -28,7 +28,7 @@
 #define TEX_VELOCITY      colortex15  // gbuffers -> final (速度と装備の環境鏡面)
 #define TEX_WATER_GLINT_ALPHA TEX_SPARKLE_HIST // composite2_a -> composite2 (a のみ、白飛びの履歴 rgb は維持)
 #define TEX_WATER_GLINT_GAIN  TEX_VELOCITY // composite2_a -> composite2 (水の画素の b のみ、速度 rg/a と装備の画素は維持)
-#define TEX_WATER_BEHIND  colortex14  // deferred30 -> composite2_c / composite2_e (水より先に描かれた半透明の地形の色。deferred30 が 0 にし、gbuffers_water が colortex4 と同じブレンドで重ね、屈折した向きで読む。方式 D 以外は composite1 まで)
+#define TEX_WATER_BEHIND  colortex14  // deferred30 -> composite2_c / composite2_e / composite2_f (水より先に描かれた半透明の地形の色。deferred30 が 0 にし、gbuffers_water が colortex4 と同じブレンドで重ね、屈折した向きで読む。方式 D 以外は composite1 で屈折先に替え、composite2_f が経路長を読む)
 #define TEX_WATER_REFR    TEX_WATER_BEHIND // composite1 -> composite2 (方式 D 以外。composite1 で奥の層から屈折先に切り替わる)
 #define TEX_GLASS_MIRROR  TEX_WATER_REFR // composite1 -> composite2 (水の屈折と排他、P 倍)
 #define TEX_BLOCKLIGHT_HIST colortex7 // deferred2 (永続) -> deferred30
@@ -37,7 +37,7 @@
 #define TEX_GI_AUX        colortex10  // deferred11 (永続) -> deferred10 (GI_EXTRA_RAYS、前フレームの値)
 #define TEX_SURFACE_MIRROR giRawSampler         // composite1 -> composite2 (水か不透明面の鏡面 SSR、P 倍。image は TEX_GI_RAW と共用)
 #define TEX_EARLY_MIRROR   blockLightAuxSampler // composite1 -> composite1 (compute から fragment へ。ガラスの鏡面 SSR と水面のビーコンの像、P 倍)
-#define TEX_WATER_SUNVIS  blockLightRawSampler  // composite1 -> composite2 (rgb = 水・ガラスの太陽の可視率、a = 水の白飛びまたはガラスのコートの強さ/隣の ID。image は TEX_BLOCKLIGHT_RAW と共用)
+#define TEX_WATER_SUNVIS  blockLightRawSampler  // composite1 -> composite2 (rgb = 水・ガラスの太陽の可視率、a = 水の白飛びまたはガラスのコートの強さ/隣の ID。composite2_f が近くの水面の値を更新。image は TEX_BLOCKLIGHT_RAW と共用)
 #define TEX_GI_RAW        giRawSampler          // deferred10 -> deferred11
 #define TEX_BLOCKLIGHT_RAW blockLightRawSampler // deferred1 -> deferred2
 #define TEX_BLOCKLIGHT_AUX blockLightAuxSampler // deferred1 -> deferred2
