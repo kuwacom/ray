@@ -19,6 +19,10 @@
     #define SSBO_WATER_BEHIND_GLASS
     #define SSBO_SURFACE_LAYERS_WRITE
 #endif
+#ifdef GBUF_HAND_WATER
+    // 受け手は一人称の手だけ (forwardDiffuse の p.hand が常に真)
+    #define SL_HAND_ONLY
+#endif
 #ifdef GBUF_PARTICLES_TRANSLUCENT
     // 頂点が花火の粒を蓄積する同じ SSBO を読むので、段間のアクセス修飾子をそろえる
     #define SSBO_FIREWORK_LIGHT_WRITE
