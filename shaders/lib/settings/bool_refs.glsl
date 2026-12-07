@@ -172,6 +172,8 @@
 #endif
 #ifdef WATER_GLITTER
 #endif
+#ifdef WATER_NEAR_GLINT
+#endif
 #ifdef WATER_PARALLAX
 #endif
 #ifdef WATER_REFRACTION_ENTITIES

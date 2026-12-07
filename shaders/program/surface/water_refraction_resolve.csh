@@ -166,7 +166,11 @@
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
+#if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
 const vec2 workGroupsRender = vec2(1.0, 1.0);
+#else
+const ivec3 workGroups = ivec3(1, 1, 1);
+#endif
 
 #if WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2
 bool resolveOffscreenGlass(TranslucentSpan span, vec3 surfPlayer, vec3 dir, float skyLm,
