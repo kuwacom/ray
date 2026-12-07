@@ -68,31 +68,40 @@ float puddleThreshold(float coverage) {
     return 0.5 + sigma * log(p / (1.0 - p)) / 1.702;
 }
 
+#if defined GBUF_TERRAIN && (PUDDLE_SHARD_AMOUNT > 0 || RAIN_WET_MODE == 1)
+/*
+ * 細かい模様 (2 オクターブ、標準偏差 PUDDLE_FINE_SIGMA)。細かい水たまり (破片) と、濡れた地面の水膜の斑が共有する
+ */
+const float PUDDLE_FINE_SCALE = 0.45;    // 模様の大きさ (ブロック、PUDDLE_SHARD_SIZE = 1)。破片 1 つが 5-35 cm 程度
+const float PUDDLE_FINE_SIGMA = 0.24;
+
+float puddleFineNoise(vec2 xz) {
+    vec2 p = xz / (PUDDLE_FINE_SCALE * optPuddleShardSize);
+    return puddleGradientNoise(p, 7u) + 0.5 * puddleGradientNoise(PUDDLE_OCTAVE_ROT * p * 2.13 + 3.7, 8u);
+}
+#endif
+
 #if PUDDLE_SHARD_AMOUNT > 0 && defined GBUF_TERRAIN
 /*
- * 細かい水たまり (破片)。主な水たまりより細かい 2 オクターブの模様の上位を水にする
+ * 細かい水たまり (破片)。細かい模様の上位を水にする
  * 主な模様の低さ (n - しきい値) を足して、主な水たまりの周りの窪みに多く、離れた高い所には少なくする
  * コースティクスの候補 (5 点の採取) は細かすぎて拾えないので主な模様だけを使う
  */
-const float PUDDLE_SHARD_SCALE = 0.45;   // 模様の大きさ (ブロック、PUDDLE_SHARD_SIZE = 1)。1 つが 5-35 cm 程度
-const float PUDDLE_SHARD_SIGMA = 0.24;   // 模様の標準偏差
 const float PUDDLE_SHARD_PULL = 0.8;     // 主な模様の低さを足す割合
 const float PUDDLE_SHARD_EDGE = 0.02;    // 縁のぼかし (模様の値)
 
 /*
- * 破片の水の割合 (0-1)。mainOffset: 主な模様の値 - しきい値、coverage: 覆う割合、footprint: 画素の大きさ (ブロック)
+ * 破片の水の割合 (0-1)。fine: puddleFineNoise、mainOffset: 主な模様の値 - しきい値、coverage: 覆う割合、footprint: 画素の大きさ (ブロック)
  */
-float puddleShard(vec2 xz, float mainOffset, float mainThreshold, float coverage, float footprint) {
-    float scale = PUDDLE_SHARD_SCALE * optPuddleShardSize;
-    vec2 p = xz / scale;
-    float n = puddleGradientNoise(p, 7u) + 0.5 * puddleGradientNoise(PUDDLE_OCTAVE_ROT * p * 2.13 + 3.7, 8u);
-    float field = n + PUDDLE_SHARD_PULL * mainOffset;
+float puddleShard(float fine, float mainOffset, float mainThreshold, float coverage, float footprint) {
+    float scale = PUDDLE_FINE_SCALE * optPuddleShardSize;
+    float field = fine + PUDDLE_SHARD_PULL * mainOffset;
     // 足した主な模様の分も含めた広がりで、割合からしきい値を決める
-    float sigma = sqrt(PUDDLE_SHARD_SIGMA * PUDDLE_SHARD_SIGMA + sqr(PUDDLE_SHARD_PULL * PUDDLE_NOISE_SIGMA));
+    float sigma = sqrt(PUDDLE_FINE_SIGMA * PUDDLE_FINE_SIGMA + sqr(PUDDLE_SHARD_PULL * PUDDLE_NOISE_SIGMA));
     float q = clamp(1.0 - coverage, 0.001, 0.999);
     float th = PUDDLE_SHARD_PULL * (0.5 - mainThreshold) + sigma * log(q / (1.0 - q)) / 1.702;
     // 遠くで縁が画素より細くならないよう、画素の中の模様の変化の分だけぼかす
-    float edge = max(PUDDLE_SHARD_EDGE, footprint * PUDDLE_SHARD_SIGMA / scale);
+    float edge = max(PUDDLE_SHARD_EDGE, footprint * PUDDLE_FINE_SIGMA / scale);
     return smoothstep(th - edge, th + edge, field);
 }
 #endif

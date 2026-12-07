@@ -14,7 +14,6 @@
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/rain_roof.glsl"
-//@include "/lib/surface/puddle.glsl"
 
 #if defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1
 /*
@@ -102,15 +101,10 @@ const float RAIN_FILM_WALL = 0.35;           // 側面の膜の割合 (水が流
 const float RAIN_FILM_SMOOTHNESS = 0.82;
 const float RAIN_FILM_F0 = 0.02;             // 水の F0
 const float RAIN_FILM_FLATTEN = 0.5;         // 膜が凹凸を埋めて法線を面に寄せる割合
-
-// 水膜の厚さのむら (-1 〜 1 付近)。2 つの大きさの勾配ノイズで、ブロックの格子にそろわない斑にする
-const float RAIN_FILM_SCALE = 1.1;  // 大きい斑の大きさ (ブロック)
-float rainFilmNoise(vec2 xz) {
-    vec2 p = xz / RAIN_FILM_SCALE;
-    float n = puddleGradientNoise(p, 5u);
-    n += 0.6 * puddleGradientNoise(PUDDLE_OCTAVE_ROT * p * 2.7 + 7.3, 6u);
-    return n * 1.6;
-}
+// 膜のむら = 細かい模様 (puddleFineNoise、0.45 ブロック) x FINE + 主な水たまりの模様の偏差 (0.85-3.5 ブロック) x LOW。
+// 標準偏差は合わせて 0.4 ほど。ブロックの格子にそろわない、大小の斑にする
+const float RAIN_FILM_FINE = 1.2;
+const float RAIN_FILM_LOW = 0.25;
 #endif
 
 #endif

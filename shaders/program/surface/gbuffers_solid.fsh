@@ -553,6 +553,12 @@ void main() {
             if (materialId == MAT_LEAVES || materialId == MAT_LAVA || isRail) puddleArea = 0.0;
             float fringe = 0.0;
             float nearPuddle = 0.0;
+    #if RAIN_WET_MODE == 1
+            // 細かい模様は破片と水膜の斑で共有する (別々に引くと雨の地面の全画素で勾配ノイズが 2 つ増えた)
+            float fine = puddleFineNoise(worldPos.xz);
+            // 水膜の斑: 細かい模様に、主な模様の低さ (水たまりの多い窪地ほど濡れる) を足す
+            float filmNoise = RAIN_FILM_FINE * fine;
+    #endif
             if (puddleArea > 0.0) {
                 // 降り始めは模様の一番低い所 (ノイズの山) から溜まり、雨が続くほど PUDDLE_AMOUNT まで広がる。乾く時はその逆。POM の窪みには先に溜まる
                 float n = puddleNoise(worldPos.xz) + pomDepth * 0.15;
@@ -560,10 +566,15 @@ void main() {
                 puddle = smoothstep(th - PUDDLE_EDGE * 0.5, th + PUDDLE_EDGE * 0.5, n) * puddleArea;
                 fringe = smoothstep(th - PUDDLE_FRINGE, th, n) * puddleArea;
                 nearPuddle = smoothstep(th - 2.0 * PUDDLE_FRINGE, th - PUDDLE_FRINGE, n) * puddleArea;
+    #if RAIN_WET_MODE == 1
+                filmNoise += RAIN_FILM_LOW * (n - 0.5) / PUDDLE_NOISE_SIGMA;
+    #endif
     #if PUDDLE_SHARD_AMOUNT > 0
+        #if RAIN_WET_MODE != 1
+                float fine = puddleFineNoise(worldPos.xz);
+        #endif
                 // 細かい水たまりは浅いので、主な水たまりと同じく育ちに合わせて現れる
-                float shard = puddleShard(worldPos.xz, n - th, th, PUDDLE_SHARD_AMOUNT * 0.01 * growth,
-                                          waterFootprint(length(playerPos), abs(dot(geoN, -viewDirPlayer))));
+                float shard = puddleShard(fine, n - th, th, PUDDLE_SHARD_AMOUNT * 0.01 * growth, footprint);
                 puddle = max(puddle, shard * puddleArea);
     #endif
             }
@@ -574,7 +585,6 @@ void main() {
             // 吸水: 雨が当たる所の隙間は多孔度によらず同じ速さで満ち、満ちた時の暗さが多孔度で決まる
             float soak = exposure * smoothstep(0.0, RAIN_SOAK_FULL, W);
             // 水膜: 張り始めは多孔度で遅れ、張れる量はむらと水たまりへの近さで斑になる
-            float filmNoise = rainFilmNoise(worldPos.xz);
             float onset = mix(RAIN_FILM_ONSET.x, RAIN_FILM_ONSET.y, sp.porosity) - RAIN_FILM_ONSET_NOISE * filmNoise;
             float cap = RAIN_FILM_CAP * smoothstep(RAIN_FILM_PATCH.x, RAIN_FILM_PATCH.y, filmNoise + RAIN_FILM_NEAR_PUDDLE * nearPuddle);
             float film = exposure * smoothstep(onset, onset + RAIN_FILM_RISE, W) * cap * (1.0 - puddle);
