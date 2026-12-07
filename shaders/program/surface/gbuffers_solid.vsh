@@ -14,6 +14,7 @@
     #define SSBO_FIREWORK_LIGHT_WRITE
 #endif
 //@include "/lib/common/common.glsl"
+//@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/jitter.glsl"
 //@include "/lib/ids/id_decode.glsl"
@@ -21,7 +22,7 @@
 #ifdef GBUF_ENTITIES
     //@include "/lib/light/light.glsl"
 #endif
-#ifdef GBUF_PARTICLES
+#if defined GBUF_PARTICLES || defined GBUF_LINE
     //@include "/lib/settings/capabilities.glsl"
 #endif
 #if defined GBUF_PARTICLES && defined FX_SPARKS_IN_PARTICLES && (defined FIREWORK_GLOW || defined FIREWORK_LIGHT)
@@ -112,7 +113,7 @@
     #include "/lib/light/blocklight.glsl"
     #include "/lib/light/light.glsl"
 #endif
-#ifdef GBUF_PARTICLES
+#if defined GBUF_PARTICLES || defined GBUF_LINE
     #include "/lib/settings/capabilities.glsl"
 #endif
 #if defined GBUF_PARTICLES && defined FX_SPARKS_IN_PARTICLES && (defined FIREWORK_GLOW || defined FIREWORK_LIGHT)
@@ -160,6 +161,15 @@ out float glowGain;
 #endif
 
 const float MID_UV_FIXED_SCALE = 32768.0;
+#ifdef GBUF_LINE
+    #ifdef FX_VERTEX_LINE_WIDTH
+        // POSITION_COLOR_NORMAL_LINE_WIDTH の 4 番目の属性
+        layout(location = 3) in float lineWidth;
+    #else
+        const float LEGACY_LINE_WIDTH = 2.5;
+        const float LEGACY_LINE_BASE_WIDTH = 1920.0;
+    #endif
+#endif
 #ifdef GBUF_ENTITIES
     const float SWIRL_TEXTURE_MATRIX_EPS = 1e-6;
 #endif
@@ -233,5 +243,21 @@ void main() {
 #endif
 
     gl_Position = gl_ProjectionMatrix * vec4(viewPos, 1.0);
+#ifdef GBUF_LINE
+    // Iris は line を core に変換するが線を広げないので、複製頂点を画面上でずらして幅を作る
+    vec4 lineEnd = gl_ProjectionMatrix * gl_ModelViewMatrix * (gl_Vertex + vec4(gl_Normal, 0.0));
+    vec2 screenSize = vec2(viewWidth, viewHeight);
+    vec2 direction = (lineEnd.xy * gl_Position.w - gl_Position.xy * lineEnd.w) * screenSize;
+    vec2 perpendicular = vec2(-direction.y, direction.x);
+    perpendicular /= max(length(direction), EPS);
+    if (perpendicular.x < 0.0) perpendicular = -perpendicular;
+    #ifdef FX_VERTEX_LINE_WIDTH
+        float width = lineWidth;
+    #else
+        float width = LEGACY_LINE_WIDTH * max(1.0, viewWidth / LEGACY_LINE_BASE_WIDTH);
+    #endif
+    float side = (gl_VertexID & 1) == 0 ? 1.0 : -1.0;
+    gl_Position.xy += perpendicular * (side * width * gl_Position.w) / screenSize;
+#endif
     applyTaaJitter(gl_Position);
 }

@@ -15,6 +15,8 @@
 //@include "/lib/ids/light_ids.glsl"
 //@include "/lib/surface/surface.glsl"
 //@include "/lib/surface/generated_normal.glsl"
+//@include "/lib/buffers/frame_data.glsl"
+//@include "/lib/common/exposure.glsl"
 //@include "/lib/surface/material_emission.glsl"
 //@include "/lib/surface/puddle.glsl"
 //@include "/lib/post/post.glsl"
@@ -23,7 +25,6 @@
     //@include "/lib/light/block_data.glsl"
 #endif
 #ifdef GBUF_ENTITIES
-    //@include "/lib/common/exposure.glsl"
     //@include "/lib/settings/capabilities.glsl"
     //@include "/lib/surface/lightning.glsl"
 #endif
@@ -149,6 +150,8 @@ flat in int blockId;
  * ブロックエンティティも同じ a の切り替えで、消すのはブロックエンティティの描画だけ (下の main)
  */
 /* RENDERTARGETS: 1,2,3,15,4,5 */
+#elif defined GBUF_LINE
+/* RENDERTARGETS: 1,2,3,15,4 */
 #else
 /* RENDERTARGETS: 1,2,3,15 */
 #endif
@@ -168,6 +171,8 @@ const vec4 TRANSLUCENT_CLEAR = vec4(0.0);
 // EMISSION_CHARGED_CREEPER_BRIGHTNESS が 1 増えるごとに足す、バニラの明るさの倍数
 const float CHARGED_SWIRL_GAIN = 3.0;
 #endif
+#elif defined GBUF_LINE
+layout(location = 4) out vec4 outTranslucent;
 #endif
 
 #if PBR_FORMAT == 1 && !defined GBUF_BASIC && !defined GBUF_LINE
@@ -278,6 +283,12 @@ void main() {
     #ifndef SELECTION_OUTLINE
         if (renderStage == MC_RENDER_STAGE_OUTLINE) discard;
     #endif
+    // 26.1 の当たり判定と選択枠は deferred の後に来るため、G バッファだけでは色が届かない
+    // deferred_a の光源登録締め切りを境に、先に来る釣り糸などは従来の G バッファ経路に残す
+    outTranslucent = vec4(0.0);
+    if (frameData.lightStats.z != 0u) {
+        outTranslucent = vec4(srgbToLinear(glcolor.rgb) * (glcolor.a / getExposure()), glcolor.a);
+    }
 #endif
 #ifdef GBUF_ENTITIES
     if (entityId == ENTITY_SHADOW) discard;

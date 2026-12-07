@@ -465,7 +465,8 @@ class WrapperInfo:
         if self.normalizable:
             changed = {i: ln for i, ln in changed.items() if i not in self.unref_idx}
         inject = [ln for name, ln in inject_lines(env, features) if not self.normalizable or name in self.words]
-        return SuccessCache.key(glslang_id, stage, KEY_VERSION, self.digest, str(self.line_compat),
+        line_mode = "line-color-at-1" if self.line_compat and stage == "vert" else str(self.line_compat)
+        return SuccessCache.key(glslang_id, stage, KEY_VERSION, self.digest, line_mode,
                                 repr(sorted(changed.items())), "\n".join(inject))
 
 
@@ -510,10 +511,14 @@ def build_source(wrapper: Path, overrides: dict[str, str | bool], options: dict[
     for idx, line in info.override_lines(overrides, options).items():
         lines[idx] = line
     assert lines[0].startswith("#version"), f"{wrapper}: 1 行目が #version ではない"
-    if info.line_compat:
-        # Iris は line の gl_Vertex などを core の変換で置き換えるが、ここでは再現しないので compatibility で読む
-        lines[0] = lines[0].rstrip() + " compatibility"
     inject = [ln for _, ln in inject_lines(env, features)]
+    if info.line_compat:
+        # Iris は line の固定機能の入力を core の変換で置き換えるが、検証では compatibility で代用する
+        lines[0] = lines[0].rstrip() + " compatibility"
+        if wrapper.suffix == ".vsh":
+            # 固定機能の色 (位置 3) は線幅と衝突するので、Iris が結ぶ位置 1 に合わせる
+            lines = [re.sub(r"\bgl_Color\b", "validationLineColor", line) for line in lines]
+            inject.append("layout(location = 1) in vec4 validationLineColor;")
     out = [lines[0]] + inject + lines[1:]
     lm = [linemap[0]] + [("<iris>", 0)] * len(inject) + linemap[1:]
     return "\n".join(out) + "\n", lm

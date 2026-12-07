@@ -24,6 +24,11 @@
 #define CAP_SPARKS_TRANSLUCENT 1
 #endif
 
+// 線の幅が頂点属性として渡る。無い環境: 古い版では線の幅が描画状態で決まる
+#if defined MC_VERSION && MC_VERSION >= 12111
+#define CAP_VERTEX_LINE_WIDTH 1
+#endif
+
 // entity.properties の minecraft:current_player で自分が見分けられる。無い環境: Iris 1.8 未満と Oculus。自分も他のプレイヤーと同じ minecraft:player で描かれる
 #if defined IRIS_VERSION && IRIS_VERSION >= 10800
 #define CAP_CURRENT_PLAYER_ID 1
@@ -57,6 +62,11 @@
 // 花火の火花の発光と花火の光を gbuffers_particles でも扱う (火花が不透明のパーティクルで来る環境)
 #if !defined CAP_SPARKS_TRANSLUCENT
 #define FX_SPARKS_IN_PARTICLES 1
+#endif
+
+// gbuffers_line で頂点ごとの線の幅を使う
+#if defined CAP_VERTEX_LINE_WIDTH
+#define FX_VERTEX_LINE_WIDTH 1
 #endif
 
 // 自分を current_player の ID ではなく、プレイヤーの ID と目の位置からの距離で見分ける

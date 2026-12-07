@@ -173,6 +173,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 - ネザー・エンドは大気 LUT と雲のパスを外す (shaders.properties)。shadow パスはボクセル化のため全ディメンションで回す
 - End の平行光は太陽・月と同じ反射光の模様、ガラス透過、水面の反射・屈折を使う。ネザーには天体の平行光がないので、設置・手持ち・エンティティの点光源だけを扱う。ネザーの水の効果はコマンドや MOD で水が存在する場合に適用する
 - `particles.ordering = mixed`: 不透明パーティクルは G バッファ (gbuffers_particles)、半透明は前方 (gbuffers_particles_translucent)。MC 26.1 未満の Iris は花火の火花を不透明側に回すので、発光と花火の光の登録は gbuffers_particles でも行う (`FX_SPARKS_IN_PARTICLES`、不透明の粒は画素を間引き TAA で均す。頂点色が真っ白の粒は炎・溶岩の粒と区別できず光らない)
+- `gbuffers_line` は Iris のコア変換に線の幅を任せず、頂点で画面上の幅を作る。deferred の後に来る当たり判定・ブロック選択枠は半透明の色 (`colortex4`) にも書く。釣り糸など deferred より前の線は G バッファで照明する
 - DH (Distant Horizons) は未対応 (dh_* プログラムなし)。DH の水 (dh_water) を足す時の入口は `lib/common/water_lod.glsl` の `waterLod`: DH の深度から求めた距離と視線の cos を渡し (1 画素の角度は dhProjection も同じ画角なので `waterPixelAngle()` のまま)、返った `WaterLod` で `getWaterNormal` と合成 (composite2) の粗さ・フレネル・鏡の重みを決める。描画距離の先も遠い層 (`farAmp`) が残るので鏡にはならない。遠景を軽くする段 (層を読まない・視差なし・鏡の SSR を辿らない) とその移り変わりも、waterLod に足して決める。層 0-4 を読まない段でも遠い層 (`WaterLod.farAmp`) は残す (止めると鏡に戻る。読むのは遠い層の 2 本、移り変わりで 3 本だけ)。波頭・泡・WATER_GLITTER のむらの高さの読みは `heights` を 0 にすると止まる
 
 ---
