@@ -66,6 +66,11 @@ CAPS: list[Cap] = [
     Cap("CAP_CURRENT_PLAYER_ID", "defined IRIS_VERSION && IRIS_VERSION >= 10800",
         "entity.properties の minecraft:current_player で自分が見分けられる",
         "Iris 1.8 未満と Oculus。自分も他のプレイヤーと同じ minecraft:player で描かれる"),
+    # 地形の影は Sodium の経路 (Iris 1.8 以降は必須) で shadow_solid / shadow_cutout / shadow_water に描かれる。
+    # 26.1.2 の Iris 1.11.4 で shadow に届く地形の頂点を数えて 0 を確かめた。確かめていない 1.8〜1.10 は含めない
+    Cap("CAP_SHADOW_TERRAIN_PROGRAMS", "defined IRIS_VERSION && IRIS_VERSION >= 11100",
+        "地形はすべて shadow_solid / shadow_cutout / shadow_water で描かれ、shadow には来ない",
+        "Iris 1.11 未満と Oculus。shadow に地形が来ることがある"),
     # 26.2 の Iris 1.11.4 より前はシェーダーパックの描画中だけ forward-Z に戻す
     Cap("CAP_REVERSED_Z", "defined MC_VERSION && MC_VERSION >= 260200 && defined IRIS_VERSION && IRIS_VERSION >= 11104",
         "パックの射影と深度を書き換えて reversed-Z で描く",
@@ -84,6 +89,8 @@ FXS: list[Fx] = [
     # (shadow でエンティティを扱うかは、来たものを renderStage で分けるだけなので、FX_ENTITY_VOXEL との組の FX は要らない)
     Fx("FX_SHADOW_NON_TERRAIN", "!defined CAP_SHADOW_ENTITIES",
        "shadow のプログラムに地形以外 (プレイヤー・エンティティ・ブロックエンティティ) が来る。地形用の処理を地形だけに閉じる"),
+    Fx("FX_SHADOW_FALLBACK_TERRAIN", "!defined CAP_SHADOW_TERRAIN_PROGRAMS",
+       "shadow のプログラムに地形が来うる。地形用の処理 (ボクセル化・水の列・色付き影) を shadow にも入れる"),
     Fx("FX_LIGHTNING_IN_ENTITIES", "!defined CAP_LIGHTNING_PROGRAM",
        "雷を gbuffers_entities でも扱う (gbuffers_lightning が読まれない環境)"),
     Fx("FX_SPARKS_IN_PARTICLES", "!defined CAP_SPARKS_TRANSLUCENT",

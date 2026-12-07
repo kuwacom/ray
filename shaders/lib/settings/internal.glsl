@@ -237,7 +237,8 @@ const int noiseTextureResolution = 256;
     #define RAY_GLASS_COAT_ACTIVE 1
 #endif
 
-#if defined RAY_GLASS_COAT_ACTIVE && defined WATER_GLITTER
+// ネザーは天体の照度が常に 0 (prepare1) で、きらめきは天体の照り返しにしか掛からないので求めない
+#if defined RAY_GLASS_COAT_ACTIVE && defined WATER_GLITTER && !defined WORLD_NETHER
     #define RAY_WATER_GLINT_SPLIT 1
 #endif
 

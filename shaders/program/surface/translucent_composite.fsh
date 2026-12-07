@@ -1026,8 +1026,8 @@ void main() {
                 sunAlpha = texelFetch(TEX_WATER_GLINT_ALPHA, texel, 0).a;
                 glitter = texelFetch(TEX_WATER_GLINT_GAIN, texel, 0).b;
             }
-#elif defined WATER_GLITTER
-            // 日陰・雲の影では光源が映らないので探さない
+#elif defined WATER_GLITTER && !defined WORLD_NETHER
+            // 日陰・雲の影では光源が映らないので探さない (ネザーは天体の照度が 0 なので段ごと外す)
             if (top && lod.heights > 0.0 && maxOf(sunSpecVis) > 0.0) {
                 // 太陽 (月) の照り返しの粗さだけに、場所ごとのさざ波の強さのむらを掛ける (灯りの照り返しと反射の向きは一様のまま)
                 vec2 crestGrad;

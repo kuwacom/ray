@@ -2,7 +2,7 @@
  * composite2_a (compute): 何もしない。Iris は compute を走らせたパスの後に glMemoryBarrier (image・テクスチャの読み・SSBO) を出すので、
  * composite1 の fragment が imageStore で書いた水の値 (STORE_SURFACE_MIRROR / STORE_WATER_SUNVIS、lib/buffers/slots.glsl) を
  * composite2 が sampler で読む前の同期に使う。バリアはそれより前の全ての書きに効く
- * ガラスの反射コートが有効な時だけ、リンクの時間を抑えるため水のきらめきもここで計算する
+ * ガラスの反射コートが有効な時だけ、リンクの時間を抑えるため水のきらめきもここで計算する (ネザーを除く)
  * surface モジュール (lib/surface)
  */
 #define IMG_WATER_GLINT

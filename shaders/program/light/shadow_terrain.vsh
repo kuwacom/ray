@@ -3,6 +3,7 @@
  * light モジュール (影マップの出力内容は surface モジュールと調整)
  * PROGRAM_SHADOW_FALLBACK が定義されていれば shadow (専用のプログラムが無いジオメトリの受け皿)。
  * Iris 1.8 未満は地形もエンティティも shadow に来て、新しい Iris でもリードなどが来るので、地形用の処理を isTerrain で閉じる
+ * 地形が shadow に来ないローダー (FX_SHADOW_FALLBACK_TERRAIN なし) では、shadow の地形用の処理を丸ごと外す
  */
 // このプログラムで書く image (lib/buffers/images.glsl。宣言は 8 個まで)
 #define IMG_VOXEL_BLOCK
@@ -30,6 +31,7 @@
 //@include "/lib/surface/waving.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
 //@include "/lib/surface/puddle_reflect_source.glsl"
+//@include "/lib/settings/capabilities.glsl"
 #if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     //@include "/lib/common/glass_transfer.glsl"
     //@include "/lib/surface/brdf.glsl"
@@ -88,6 +90,7 @@
 #include "/lib/surface/water_voxel_face.glsl"
 #include "/lib/surface/puddle.glsl"
 #include "/lib/surface/puddle_reflect_source.glsl"
+#include "/lib/settings/capabilities.glsl"
 #if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     #include "/lib/common/glass_transfer.glsl"
     #include "/lib/common/encoding.glsl"
@@ -144,10 +147,15 @@ void main() {
 
     vec3 playerPos = (shadowModelViewInverse * (gl_ModelViewMatrix * gl_Vertex)).xyz;
 
+#if defined PROGRAM_SHADOW_FALLBACK && !defined FX_SHADOW_FALLBACK_TERRAIN
+    // 地形が来ないので、地形用の処理をリンクしない
+    const bool isTerrain = false;
+#else
     bool isTerrain = renderStage == MC_RENDER_STAGE_TERRAIN_SOLID
         || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT
         || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED
         || renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT;
+#endif
 #ifdef PROGRAM_SHADOW_FALLBACK
     /*
      * エンティティの mc_Entity はブロック ID ではない (Iris は同じ場所にエンティティ ID を入れる)。at_midBlock も無い
