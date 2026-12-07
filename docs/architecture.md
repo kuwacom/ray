@@ -760,6 +760,10 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | RAIN_WET_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
 | RAIN_WET_EXPOSURE_MODE | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | RAIN_WET_GLINT_STRENGTH | 50 | 50 | 50 | 50 | 50 | 50 | 50 | 50 | 50 | 50 | 50 | 50 | 50 | 50 | 50 |
+| PUDDLE_RIPPLE_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| PUDDLE_RIPPLE_COUNT | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| PUDDLE_RIPPLE_REACH | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 | 2.0 |
+| PUDDLE_SHARD_AMOUNT | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
 | WATER_GLITTER | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | WATER_NEAR_GLINT | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON |
 | WATER_PARALLAX | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |

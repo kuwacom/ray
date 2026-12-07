@@ -24,6 +24,7 @@
     // テラコッタの反射率がブロックの平均の色を引く (colorBlockMeanMax)
     //@include "/lib/light/block_data.glsl"
     //@include "/lib/surface/rain_wet.glsl"
+    //@include "/lib/surface/puddle_ripples.glsl"
 #endif
 #ifdef GBUF_ENTITIES
     //@include "/lib/settings/capabilities.glsl"
@@ -104,6 +105,7 @@
     #include "/lib/light/block_data.glsl"
     #include "/lib/buffers/rain_roof.glsl"
     #include "/lib/surface/rain_wet.glsl"
+    #include "/lib/surface/puddle_ripples.glsl"
 #endif
 #ifdef GBUF_ENTITIES
     #include "/lib/settings/capabilities.glsl"
@@ -558,6 +560,12 @@ void main() {
                 puddle = smoothstep(th - PUDDLE_EDGE * 0.5, th + PUDDLE_EDGE * 0.5, n) * puddleArea;
                 fringe = smoothstep(th - PUDDLE_FRINGE, th, n) * puddleArea;
                 nearPuddle = smoothstep(th - 2.0 * PUDDLE_FRINGE, th - PUDDLE_FRINGE, n) * puddleArea;
+    #if PUDDLE_SHARD_AMOUNT > 0
+                // 細かい水たまりは浅いので、主な水たまりと同じく育ちに合わせて現れる
+                float shard = puddleShard(worldPos.xz, n - th, th, PUDDLE_SHARD_AMOUNT * 0.01 * growth,
+                                          waterFootprint(length(playerPos), abs(dot(geoN, -viewDirPlayer))));
+                puddle = max(puddle, shard * puddleArea);
+    #endif
             }
 
     #if RAIN_WET_MODE == 1
@@ -599,7 +607,15 @@ void main() {
             if (labPbrMetalId(sp.f0) == METAL_NONE) sp.f0 = mix(sp.f0, PUDDLE_F0, puddle);
     #endif
             if (puddle > 0.0) {
+    #if PUDDLE_RIPPLE_MODE == 1
+        #if PUDDLE_RIPPLE_COUNT > 0
+                vec2 ripple = puddleRainGradient(worldPos.xz, footprint) + puddleWaveGradient(worldPos.xz, footprint);
+        #else
+                vec2 ripple = puddleWaveGradient(worldPos.xz, footprint);
+        #endif
+    #else
                 vec2 ripple = rainRipples(worldPos.xz, rainStrength * PUDDLE_RIPPLES) + puddleWaveGradient(worldPos.xz, footprint);
+    #endif
                 vec3 puddleNormal = normalize(vec3(-ripple.x, 1.0, -ripple.y));
                 // 縁の半分から内側は自動法線の凹凸を残さない (映り込みがテクセルごとに散ってマットに見えた)
                 normal = normalize(mix(normal, puddleNormal, saturate(puddle * 2.0)));

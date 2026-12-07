@@ -4,7 +4,9 @@
 //@include "/lib/settings.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/dimension.glsl"
+//@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
+//@include "/lib/common/uniforms.glsl"
 
 #if defined GBUF_TERRAIN || defined PUDDLE_CAUSTICS
 /*
@@ -42,6 +44,8 @@ float puddleGradientNoise(vec2 p, uint seed) {
 
 const mat2 PUDDLE_OCTAVE_ROT = mat2(0.8, 0.6, -0.6, 0.8);
 
+const float PUDDLE_REGION = 0.35;    // 地域差の重み (PUDDLE_CLUSTER_STRENGTH = 1)
+
 // 水たまりの模様 (平均 0.5, 標準偏差 PUDDLE_NOISE_SIGMA)。3 オクターブ + 7 倍の大きさの地域差 (水たまりの多い窪地と少ない所)
 float puddleNoise(vec2 xz) {
     vec2 p = xz / (PUDDLE_SCALE * PUDDLE_SIZE);
@@ -50,15 +54,48 @@ float puddleNoise(vec2 xz) {
     n += puddleGradientNoise(q, 2u) * 0.5;
     q = PUDDLE_OCTAVE_ROT * q * 2.07 + 31.7;
     n += puddleGradientNoise(q, 3u) * 0.25;
-    n += puddleGradientNoise(p / 7.0 + vec2(5.3, 9.1), 4u) * 0.35;
+    n += puddleGradientNoise(p / 7.0 + vec2(5.3, 9.1), 4u) * (PUDDLE_REGION * optPuddleCluster);
     return 0.5 + 0.5 * n;
 }
 
 // 地面を覆う割合 -> puddleNoise のしきい値 (正規分布とみなし、逆関数はロジスティック近似)
 float puddleThreshold(float coverage) {
     float p = clamp(1.0 - coverage, 0.001, 0.999);
-    return 0.5 + PUDDLE_NOISE_SIGMA * log(p / (1.0 - p)) / 1.702;
+    // 地域差の重みを変えた分だけ模様の広がり (標準偏差) が変わるので、覆う割合が同じになるよう合わせる (各オクターブを独立とみなす)
+    const float octaves = 1.0 + 0.5 * 0.5 + 0.25 * 0.25;
+    float region = PUDDLE_REGION * optPuddleCluster;
+    float sigma = PUDDLE_NOISE_SIGMA * sqrt((octaves + region * region) / (octaves + PUDDLE_REGION * PUDDLE_REGION));
+    return 0.5 + sigma * log(p / (1.0 - p)) / 1.702;
 }
+
+#if PUDDLE_SHARD_AMOUNT > 0 && defined GBUF_TERRAIN
+/*
+ * 細かい水たまり (破片)。主な水たまりより細かい 2 オクターブの模様の上位を水にする
+ * 主な模様の低さ (n - しきい値) を足して、主な水たまりの周りの窪みに多く、離れた高い所には少なくする
+ * コースティクスの候補 (5 点の採取) は細かすぎて拾えないので主な模様だけを使う
+ */
+const float PUDDLE_SHARD_SCALE = 0.45;   // 模様の大きさ (ブロック、PUDDLE_SHARD_SIZE = 1)。1 つが 5-35 cm 程度
+const float PUDDLE_SHARD_SIGMA = 0.24;   // 模様の標準偏差
+const float PUDDLE_SHARD_PULL = 0.8;     // 主な模様の低さを足す割合
+const float PUDDLE_SHARD_EDGE = 0.02;    // 縁のぼかし (模様の値)
+
+/*
+ * 破片の水の割合 (0-1)。mainOffset: 主な模様の値 - しきい値、coverage: 覆う割合、footprint: 画素の大きさ (ブロック)
+ */
+float puddleShard(vec2 xz, float mainOffset, float mainThreshold, float coverage, float footprint) {
+    float scale = PUDDLE_SHARD_SCALE * optPuddleShardSize;
+    vec2 p = xz / scale;
+    float n = puddleGradientNoise(p, 7u) + 0.5 * puddleGradientNoise(PUDDLE_OCTAVE_ROT * p * 2.13 + 3.7, 8u);
+    float field = n + PUDDLE_SHARD_PULL * mainOffset;
+    // 足した主な模様の分も含めた広がりで、割合からしきい値を決める
+    float sigma = sqrt(PUDDLE_SHARD_SIGMA * PUDDLE_SHARD_SIGMA + sqr(PUDDLE_SHARD_PULL * PUDDLE_NOISE_SIGMA));
+    float q = clamp(1.0 - coverage, 0.001, 0.999);
+    float th = PUDDLE_SHARD_PULL * (0.5 - mainThreshold) + sigma * log(q / (1.0 - q)) / 1.702;
+    // 遠くで縁が画素より細くならないよう、画素の中の模様の変化の分だけぼかす
+    float edge = max(PUDDLE_SHARD_EDGE, footprint * PUDDLE_SHARD_SIGMA / scale);
+    return smoothstep(th - edge, th + edge, field);
+}
+#endif
 #endif
 
 #endif
