@@ -121,7 +121,7 @@
 | 素材 | 出典・ライセンス | 使用箇所 |
 |---|---|---|
 | 満ち欠けごとの月の画像 (8 段、写真は NASA の Lunar Reconnaissance Orbiter (LRO) の画像と高度計のデータから作られたもの) | NASA's Scientific Visualization Studio, "Moon Phase and Libration, 2023 South Up" (SVS 5049, https://svs.gsfc.nasa.gov/5049) の動画のフレーム。制作: USRA/Ernie Wright、USRA/David Ladd、NASA/GSFC/Noah Petro。パブリックドメイン (NASA の素材は著作権で保護されない)。月の自転軸の向きと大きさをそろえて 1 枚のアトラスにした | textures/moon_phases.png |
-| 実在の明るい星の表 (約 300 星の位置・V 等級・B-V) | Ray が星を選び直し、Wikidata (構造化データは CC0 1.0、https://www.wikidata.org/wiki/Wikidata:Licensing) の各項目の赤経・赤緯 (J2000)・V 帯と B 帯の等級を採って編成した事実の表 (項目の ID は tools/star_catalog.csv)。星の同定に IAU WGSN, "IAU Catalog of Star Names" (2022-04-04 版、https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt、CC BY) の名称と Bayer 記号を使った。Hipparcos・Gaia・Yale BSC・HYG の表は同梱していない | tools/star_catalog.csv, textures/star_catalog.dat |
+| 実在の明るい星の試作表 (約 300 星の位置・等級・B-V) | Ray が星を選び直し、Wikidata (構造化データは CC0 1.0、https://www.wikidata.org/wiki/Wikidata:Licensing) の各項目から位置と測光を採った (項目の ID は tools/star_catalog.csv)。星の同定には IAU WGSN, "IAU Catalog of Star Names" (2022-04-04 版、https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt、CC BY) の名称と Bayer 記号を使用。Wikidata の個別値には Hipparcos 再解析、Gaia、Tycho を原出典とするものがある。試作表の配布可否は、独立した測定値への差し替えと出典の確認を経て判断する | tools/star_catalog.csv, textures/star_catalog.dat |
 
 ## 参考にしたシェーダー (コード不使用)
 すべて大変大好きなシェーダーです！  
