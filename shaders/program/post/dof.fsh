@@ -97,6 +97,10 @@ const bool CATS_EYE = false;
 const float RIM_GAIN = min(GLOW_GAIN, 1.0 / max(abs(LP_BOKEH_RIM) + abs(LP_SA_RIM), 1e-3));
 // 背景の層が 1 つも無い所 (前景の内側) は前景の色で埋める。その重み
 const float DOF_BACKGROUND_FALLBACK = 1e-3;
+// 中心が前ボケの時、前景の層の送り元のボケ半径がその何倍より小さければ中心より奥 (中心の面に隠れる) とみなすか
+const vec2 DOF_NEAR_BEHIND = vec2(0.9, 0.97);
+// 背景の層の送り元を、中心を覆う前景として数え始める・全部数えるボケ半径の差 (サンプル間隔の倍数)
+const vec2 DOF_OCCLUDER_COC = vec2(0.25, 0.5);
 
 /*
  * 円板の中の位置 r (0-1、半径 rDisc px) のサンプルの重み。円板全体の平均は 1
@@ -123,6 +127,22 @@ vec3 coverageArea(vec3 coc, float spacing) {
     return mix(small, inner, step(0.5 * spacing, coc));
 }
 
+// タイル境界で探索範囲とミップが急に切り替わると、ボケの向こうの背景に縦横の段が出る
+float dofNearReach(vec2 pixel) {
+    ivec2 tiles = dofTileCount();
+    vec2 cell = clamp(pixel / float(DOF_TILE_SIZE) - 0.5, vec2(0.0), vec2(tiles - 1));
+    ivec2 lo = ivec2(cell);
+    ivec2 hi = min(lo + 1, tiles - 1);
+    vec2 blend = fract(cell);
+    lo.y += tiles.y;
+    hi.y += tiles.y;
+    float r00 = texelFetch(TEX_DOF_TILES, lo, 0).r;
+    float r10 = texelFetch(TEX_DOF_TILES, ivec2(hi.x, lo.y), 0).r;
+    float r01 = texelFetch(TEX_DOF_TILES, ivec2(lo.x, hi.y), 0).r;
+    float r11 = texelFetch(TEX_DOF_TILES, hi, 0).r;
+    return mix(mix(r00, r10, blend.x), mix(r01, r11, blend.x), blend.y);
+}
+
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     vec4 centerRaw = texelFetch(colortex0, texel, 0);
@@ -140,15 +160,16 @@ void main() {
     float cocSigned0 = clamp(objectCoc0 + field.cocBias, -maxRadius, maxRadius);
     vec3 lca = dofAxialCa();
     vec3 coc03 = abs(cocSigned0 + lca);
-    float nearCoc0 = max(-cocSigned0, 0.0);
     /*
      * 中心が前景の層に入る割合 (輪郭の外側 1 画素へ広げた値)。前景の層の中心は背景の層に入れず、
      * 奥のサンプルを円板全体から集める (前ボケの向こうの背景)
      */
-    float centerNear = texelFetch(TEX_DOF_LAYER, texel, 0).a;
+    vec4 centerLayer = texelFetch(TEX_DOF_LAYER, texel, 0);
+    float centerNear = centerLayer.a;
+    float nearCoc0 = max(-cocSigned0, centerLayer.r);
 
     // 周りの前ボケが届く半径 (program/post/dof_near.csh)。中心がピント内でも、届く前景があれば探索半径を広げる
-    float nearReach = texelFetch(TEX_DOF_TILES, texel / DOF_TILE_SIZE + ivec2(0, dofTileCount().y), 0).r;
+    float nearReach = dofNearReach(gl_FragCoord.xy);
     float radius = min(max(max(coc03.r, max(coc03.g, coc03.b)), nearReach), maxRadius);
     if (radius < 0.5) {
         outColor = centerRaw;
@@ -169,6 +190,9 @@ void main() {
      */
     float largeBlend = saturate(radius / (DOF_MAX_RADIUS * viewHeight) - 1.0);
     float lod = clamp(log2(spacing) + DOF_LARGE_LOD_BIAS * largeBlend, 0.0, largeBlend > 0.0 ? DOF_MAX_LOD_LARGE : DOF_MAX_LOD);
+    // 背景を補う探索幅も輪郭の両側で連続にして、手前の元の輪郭に沿って背景の色が切り替わるのを防ぐ
+    vec4 filteredLayer = textureLod(TEX_DOF_LAYER, uv, lod);
+    vec3 fillCoc = filteredLayer.r - filteredLayer.a * lca;
 
     // 画面中心から見た放射方向 (縦横比込み)。猫目・ぐるぐるの向きに使う
     vec2 radial = (uv - 0.5) * vec2(aspectRatio, 1.0);
@@ -205,7 +229,8 @@ void main() {
      * 中心が前景の層の時は、中心の生の画素を背景層に入れない (前景の色なので、輪郭の内側が元の形のまま残る)
      * 奥のサンプルは「半透明にボケた前景の向こうの背景」として円板全体から集める
      */
-    float centerWeight = 1.0 - centerNear;
+    // 元の輪郭の外側でも中心の生の画素を少しずつ戻し、補った背景から急に切り替わらないようにする
+    float centerWeight = 1.0 - max(centerNear, filteredLayer.a);
     bgSum *= centerWeight;
     vec3 bgWeight = vec3(centerWeight);
 #if defined LENS_AXIAL_CA && defined SPECULAR_SPARKLE && defined TAA
@@ -270,8 +295,8 @@ void main() {
                 nearWeight += occluded;
                 rim *= 1.0 - occluder;
             }
-            vec3 behindCoc = mix(min(cocS3, coc03), coc03, centerNear);
-            vec3 cocEff = cocSignedS > cocSigned0 ? behindCoc : cocS3;
+            vec3 cocEff = cocSignedS > cocSigned0 ? min(cocS3, coc03) : cocS3;
+            cocEff = max(cocEff, fillCoc);
             vec3 coverage = saturate((cocEff - rDisc) / spacing + 0.5) * rim;
 #if defined LENS_AXIAL_CA && defined SPECULAR_SPARKLE && defined TAA
             vec3 sparkleS = colorS * saturate(rawS.a);
@@ -296,7 +321,7 @@ void main() {
             vec3 w = coverage * front / coverageArea(cocN3, spacing);
             nearSum += colorN * w;
             nearWeight += w;
-            vec3 behind = saturate((mix(min(cocN3, coc03), coc03, centerNear) - rDisc) / spacing + 0.5) * (rim * (1.0 - front));
+            vec3 behind = saturate((max(min(cocN3, coc03), fillCoc) - rDisc) / spacing + 0.5) * (rim * (1.0 - front));
             bgSum += colorN * behind;
             bgWeight += behind;
         }

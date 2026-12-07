@@ -396,20 +396,16 @@ const float REFERENCE_HEIGHT = 1080.0;  // px: 画素数で決めた値を画面
 #else
 #define DOF_SAMPLE_LIMIT 512
 #endif
+// DoF 無効時に、共有される定数の展開結果を従来の本文と揃える
+#ifndef DOF
+// 中心の前ボケ半径 (px) がこれを超えたら、中心も前景層として扱う (前ボケの輪郭の内側も半透明にする)
+const float DOF_NEAR_CENTER_COC = 1.0;
 /*
- * 前ボケを前景の層に入れ始める半径と、全部入れる半径 (DOF_SAMPLE_SPACING の倍数)
- * 層は composite22 の compute が分け、fragment が背景の層の上に覆う割合だけ重ねる (lib/post/dof.glsl dofNearShare)
+ * 上の扱いを既定の絞り (上限半径を広げない設定) でも使うか
+ * 使うと既定の前ボケの縁も内側へ柔らかくなる (合成シーンで縁の数 px、最大 53/255 の差)。既定の見た目を変えないため false
  */
-const vec2 DOF_NEAR_LAYER_COC = vec2(0.5, 1.0);
-// 中心が前ボケの時、前景の層の送り元のボケ半径がその何倍より小さければ中心より奥 (中心の面に隠れる) とみなすか
-const vec2 DOF_NEAR_BEHIND = vec2(0.9, 0.97);
-// 背景の層の送り元を、中心を覆う前景として数え始める・全部数えるボケ半径の差 (サンプル間隔の倍数)
-const vec2 DOF_OCCLUDER_COC = vec2(0.25, 0.5);
-/*
- * 前ボケの届く半径を集めるタイルの 1 辺 (px)。composite18 と composite22 の compute の local_size と同じ値にする
- * 画素ごとに決まった数の点で探すと、細い柵や葉の前ボケを取りこぼして元の輪郭の形に切れたので、タイルの中の全画素の最大を周りへ広げる
- */
-const int DOF_TILE_SIZE = 16;
+const bool DOF_NEAR_CENTER_AT_DEFAULT = false;
+#endif
 /*
  * 既定の上限半径を超えるボケのミップの上限と、サンプル間隔に対するミップの上乗せ (log2)
  * 上乗せ 0 はまだら、1 以上は玉ボケの縁がガウスのように柔らかくなりすぎる (プレビューで 0 / 0.5 / 0.75 / 1 / 1.5 を比較)

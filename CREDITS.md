@@ -67,6 +67,7 @@
 | 法線の傾きを粗さに足す (法線のばらつきから粗さを広げる) | Toksvig, "Mipmapping Normal Maps", Journal of Graphics Tools 2005 | program/surface/gbuffers_solid.fsh |
 | TAA の variance clipping | Salvi, "An Excursion in Temporal Supersampling", GDC 2016 / Pedersen, "Temporal Reprojection Anti-Aliasing in INSIDE", GDC 2016 | program/post/taa.fsh |
 | モーションブラー | McGuire et al., "A Reconstruction Filter for Plausible Motion Blur", I3D 2012 | program/post/motion_blur.fsh |
+| 被写界深度の前ボケ (タイルごとの最大半径と被覆率による合成) | [AMD FidelityFX Depth of Field 1.1](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/depth-of-field/) のタイルの拡張と前景の合成を参考に自前実装 | program/post/dof_tiles.csh, dof_near.csh, dof.fsh |
 | CAS | AMD FidelityFX Contrast Adaptive Sharpening (アルゴリズムを参照して自前実装) | program/post/final.fsh |
 | Purkinje 効果の桿体輝度 | Larson et al., "A Visibility Matching Tone Reproduction Operator for High Dynamic Range Scenes", TVCG 1997 | lib/post/grading.glsl |
 | ASC CDL | American Society of Cinematographers, ASC Color Decision List | lib/post/tonemap.glsl, program/post/final.fsh |

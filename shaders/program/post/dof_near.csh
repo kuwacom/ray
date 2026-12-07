@@ -75,16 +75,20 @@ void main() {
     }
     barrier();
 
-    // 軸上色収差の分だけ上限より広く届く
+    // タイルの中心間で補間しても、前ボケの柔らかい縁と輪郭の外へ広げた 1 画素を取りこぼさない
     vec3 lca = dofAxialCa();
-    int reachTiles = int(ceil((maxRadius - min(lca.r, lca.b)) / float(DOF_TILE_SIZE)));
+    float spacingLimit = DOF_SAMPLE_SPACING * viewHeight / REFERENCE_HEIGHT;
+    float maxSpacing = max(spacingLimit, maxRadius * sqrt(PI / float(DOF_SAMPLE_LIMIT)));
+    float tilePad = 0.5 * float(DOF_TILE_SIZE);
+    float edgePad = 0.5 * maxSpacing + 1.0;
+    int reachTiles = 1 + int((maxRadius - min(lca.r, lca.b) + tilePad + edgePad) / float(DOF_TILE_SIZE));
     int side = 2 * reachTiles + 1;
     for (int i = int(gl_LocalInvocationIndex); i < side * side; i += DOF_TILE_SIZE * DOF_TILE_SIZE) {
         ivec2 source = tile + ivec2(i % side, i / side) - reachTiles;
         if (any(lessThan(source, ivec2(0))) || any(greaterThanEqual(source, tiles))) continue;
         float reach = imageLoad(STORE_DOF_TILES, source).r;
-        vec2 gap = vec2(max(abs(source - tile) - 1, 0) * DOF_TILE_SIZE);
-        if (reach > 0.0 && length(gap) <= reach) atomicMax(tileReach, floatBitsToUint(reach));
+        vec2 gap = max(vec2((abs(source - tile) - 1) * DOF_TILE_SIZE) - tilePad, 0.0);
+        if (reach > 0.0 && length(gap) <= reach + edgePad) atomicMax(tileReach, floatBitsToUint(reach));
     }
 
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);

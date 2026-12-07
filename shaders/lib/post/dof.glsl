@@ -125,6 +125,14 @@ vec3 dofAxialCa() {
 #endif
 }
 
+// 前ボケを前景の層に入れ始める半径と、全部入れる半径 (DOF_SAMPLE_SPACING の倍数)
+const vec2 DOF_NEAR_LAYER_COC = vec2(0.5, 1.0);
+/*
+ * 前ボケの届く半径を集めるタイルの 1 辺 (px)。composite18 と composite22 の compute の local_size と同じ値にする
+ * 画素ごとに決まった数の点で探すと、細い柵や葉の前ボケを取りこぼして元の輪郭の形に切れたので、タイルの中の全画素の最大を周りへ広げる
+ */
+const int DOF_TILE_SIZE = 16;
+
 /*
  * 前ボケの半径 (px) のうち、前景の層 (composite22 が上から重ねる層) に入れる割合
  * 小さな前ボケは背景の層のまま、中心の画素を重み 1 で残す。前景の層は中心も周りのサンプルと同じに扱うので、
