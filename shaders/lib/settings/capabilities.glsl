@@ -34,6 +34,11 @@
 #define CAP_CURRENT_PLAYER_ID 1
 #endif
 
+// 地形はすべて shadow_solid / shadow_cutout / shadow_water で描かれ、shadow には来ない。無い環境: Iris 1.11 未満と Oculus。shadow に地形が来ることがある
+#if defined IRIS_VERSION && IRIS_VERSION >= 11100
+#define CAP_SHADOW_TERRAIN_PROGRAMS 1
+#endif
+
 // パックの射影と深度を書き換えて reversed-Z で描く。無い環境: MC 26.1 以前、または MC 26.2 の Iris 1.11.4 未満。パックを forward-Z で描く
 #if defined MC_VERSION && MC_VERSION >= 260200 && defined IRIS_VERSION && IRIS_VERSION >= 11104
 #define CAP_REVERSED_Z 1
@@ -52,6 +57,11 @@
 // shadow のプログラムに地形以外 (プレイヤー・エンティティ・ブロックエンティティ) が来る。地形用の処理を地形だけに閉じる
 #if !defined CAP_SHADOW_ENTITIES
 #define FX_SHADOW_NON_TERRAIN 1
+#endif
+
+// shadow のプログラムに地形が来うる。地形用の処理 (ボクセル化・水の列・色付き影) を shadow にも入れる
+#if !defined CAP_SHADOW_TERRAIN_PROGRAMS
+#define FX_SHADOW_FALLBACK_TERRAIN 1
 #endif
 
 // 雷を gbuffers_entities でも扱う (gbuffers_lightning が読まれない環境)
