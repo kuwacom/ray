@@ -89,6 +89,13 @@
 | DV の 8x8 のブロック・モスキートノイズ・動いた所のブロック | Adam Wilt, "DV FAQ" / "DV Pix - Image Artifacts"、AV Artifact Atlas の Mosquito Noise | lib/post/analog.glsl |
 | テープのドロップアウトの隠し方とブロックの散らばり | Bristol Theatre Collection, "Preserving video from MiniDV tapes"、dvinfo.net, "Consumer Digital Video Recording and Data Formats" | lib/post/analog.glsl |
 | CCD のブルーミング (飽和容量を超えた電荷が隣の画素へあふれる) | Evident Scientific, "CCD Blooming"、Oxford Instruments, "CCD Blooming and Anti Blooming"、Adimec, "Blooming suppression and Smear rejection with CCD machine vision cameras" | lib/post/analog.glsl |
+| 星の V 等級から大気の外の照度 (J_V = 2.54e-6 lx x 10^(-0.4 V)) | Crumey, "Human contrast threshold and astronomical visibility", MNRAS 442 (2014) §2.4 | lib/sky/celestial.glsl |
+| B-V から星の有効温度 | Ballesteros, "New insights into black bodies", EPL 97 (2012) | tools/gen_star_catalog.py |
+| CIE 1931 の等色関数の解析近似 | Wyman, Sloan, Shirley, "Simple Analytic Approximations to the CIE XYZ Color Matching Functions", JCGT 2(2) (2013) | tools/gen_star_catalog.py |
+| エアマス | Kasten & Young, "Revised optical air mass tables and approximation formula", Applied Optics 28 (1989) | lib/sky/celestial.glsl |
+| またたきの強さの天頂距離への依存 ((cos z)^(-11/6)) と対数正規の強度 | Osborn et al., "Atmospheric scintillation in astronomical photometry", MNRAS 452 (2015) §3 | lib/sky/celestial.glsl |
+| 太陽の赤経の低精度の式 | U.S. Naval Observatory, "Approximate Solar Coordinates" | lib/sky/celestial.glsl |
+| 銀河座標の北極と中心の向き | IAU SOFA / ERFA の icrs2g | lib/sky/celestial.glsl |
 
 ## レンズの処方の出典
 
@@ -114,6 +121,7 @@
 | 素材 | 出典・ライセンス | 使用箇所 |
 |---|---|---|
 | 満ち欠けごとの月の画像 (8 段、写真は NASA の Lunar Reconnaissance Orbiter (LRO) の画像と高度計のデータから作られたもの) | NASA's Scientific Visualization Studio, "Moon Phase and Libration, 2023 South Up" (SVS 5049, https://svs.gsfc.nasa.gov/5049) の動画のフレーム。制作: USRA/Ernie Wright、USRA/David Ladd、NASA/GSFC/Noah Petro。パブリックドメイン (NASA の素材は著作権で保護されない)。月の自転軸の向きと大きさをそろえて 1 枚のアトラスにした | textures/moon_phases.png |
+| 実在の明るい星の表 (約 300 星の位置・V 等級・B-V) | Ray が星を選び直し、Wikidata (構造化データは CC0 1.0、https://www.wikidata.org/wiki/Wikidata:Licensing) の各項目の赤経・赤緯 (J2000)・V 帯と B 帯の等級を採って編成した事実の表 (項目の ID は tools/star_catalog.csv)。星の同定に IAU WGSN, "IAU Catalog of Star Names" (2022-04-04 版、https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt、CC BY) の名称と Bayer 記号を使った。Hipparcos・Gaia・Yale BSC・HYG の表は同梱していない | tools/star_catalog.csv, textures/star_catalog.dat |
 
 ## 参考にしたシェーダー (コード不使用)
 すべて大変大好きなシェーダーです！  

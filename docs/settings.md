@@ -420,7 +420,7 @@
 | MOON_SIZE | 10 | 10, 15, 20, 25, 30, 40, 50 |
 | STARS | ON | ON / OFF |
 | STAR_CATALOG | OFF | ON / OFF |
-| STAR_TURBULENCE | ON | ON / OFF |
+| STAR_TURBULENCE | OFF | ON / OFF |
 | TWILIGHT_STRETCH | 1.0 | 1.0, 1.5, 2.0, 3.0 |
 | CLOUDS | 3 | 0, 1, 2, 3 |
 | CLOUD_STYLE | 1 | 0, 1, 2, 3, 4, 5, 6, 7, 8 |

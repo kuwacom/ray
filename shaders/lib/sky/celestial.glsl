@@ -24,6 +24,9 @@ float skyPixelAngle() { return 2.0 / (viewHeight * gbufferProjection[1][1]); }
 float moonPhaseAngle() { return float(moonPhase) * (PI / 4.0); }
 
 #ifndef SKY_SKIP_BACKGROUND
+#if defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS
+    #define SKY_USE_STAR_CATALOG
+#endif
 // 太陽と月の円盤の放射を照度から決める時の周縁減光 (I(mu) = 1 - u (1 - mu)) の係数
 const float SUN_LIMB_DARKENING = 0.6;
 const float SUN_DISK_HDR_MAX = 60000.0;
@@ -45,14 +48,13 @@ const float STAR_DENSITY = 0.055;       // 星があるセルの割合
 const float STAR_RADIANCE = 0.03 * PHYSICAL_NIGHT_SKY;       // 最も明るい星の中心の放射
 const float MILKY_WAY_RADIANCE = 4e-4 * PHYSICAL_NIGHT_SKY;
 const float AIRGLOW_RADIANCE = 6e-5 * PHYSICAL_NIGHT_SKY;
-#ifdef STAR_CATALOG
+#ifdef SKY_USE_STAR_CATALOG
 // 実在の星では天の川も J2000 の赤道座標に置く。銀河の北極 (192.85948, +27.12825) と中心 (266.40500, -28.93617) (ERFA icrs2g)
-const vec3 MILKY_WAY_POLE = vec3(-0.86767, -0.19806, 0.45598);
-const vec3 MILKY_WAY_CORE = vec3(-0.05487, -0.87344, -0.48389);
-#else
+const vec3 MILKY_WAY_EQUATORIAL_POLE = vec3(-0.86767, -0.19806, 0.45598);
+const vec3 MILKY_WAY_EQUATORIAL_CORE = vec3(-0.05487, -0.87344, -0.48389);
+#endif
 const vec3 MILKY_WAY_POLE = vec3(0.3302, 0.5503, 0.7670); // 天球座標での銀河面の法線 (正規化済み)
 const vec3 MILKY_WAY_CORE = vec3(0.9184, -0.0, -0.3954);   // 銀河中心の方向 (銀河面上)
-#endif
 
 const vec3 END_NEBULA_COLOR = vec3(0.30, 0.18, 0.55);
 const vec3 END_NEBULA_COLOR_COOL = vec3(0.10, 0.20, 0.50); // 星雲の寒色側 (紫一色だと平板なので色相に幅を持たせる)
@@ -168,10 +170,18 @@ vec3 skyStarField(vec3 c, vec3 dir) {
 }
 
 vec3 skyMilkyWay(vec3 c) {
+#ifdef SKY_USE_STAR_CATALOG
+    float latitude = dot(c, MILKY_WAY_EQUATORIAL_POLE);
+#else
     float latitude = dot(c, MILKY_WAY_POLE);
+#endif
     float band = exp(-latitude * latitude / 0.03);
     if (band < 0.01) return vec3(0.0);
+#ifdef SKY_USE_STAR_CATALOG
+    float core = exp((dot(c, MILKY_WAY_EQUATORIAL_CORE) - 1.0) * 2.5);
+#else
     float core = exp((dot(c, MILKY_WAY_CORE) - 1.0) * 2.5);
+#endif
     float cloud = skyFbm3(c * 6.0, 4);
     // 中心線に沿った暗黒帯 (星間塵)
     float dust = smoothstep(0.42, 0.68, skyFbm3(c * 13.0 + 5.0, 3)) * exp(-latitude * latitude / 0.004);
@@ -193,7 +203,7 @@ vec3 skyAirglow(vec3 dir) {
  * 画素の立体角で割って放射にする。重みの和は 1 なので、サブピクセルの位置・ズームで総光量が変わらない
  * 空は TAA のジッターを掛けずに描くので、星は毎フレーム同じ画素に同じ重みで載り、履歴の平均でも消えない
  */
-#ifdef STAR_CATALOG
+#ifdef SKY_USE_STAR_CATALOG
 uniform sampler2D starCatalogTex;
 // 表の並び (tools/gen_star_catalog.py の WIDTH・FACE_CELLS と揃える)
 const int STAR_CATALOG_WIDTH = 256;
@@ -201,14 +211,20 @@ const int STAR_CATALOG_FACE_CELLS = 8;
 
 /*
  * V 等級 0 の星の照度をシーンの照度にする倍率。Ray の照度 1 は約 8192 lx (constants.glsl)。
- * 現実の光の比の既定 (夜空 -8 段) で絶対の明るさになり、ゲーム向けの露出では夜空のほかの光と同じ 2^8 倍で持ち上がる
+ * 現実の光の比の既定 (夜空 -8 段) で絶対の明るさになる。ゲーム向けの露出では広角でも代表星の並びが読めるよう
+ * 夜空と同じ 2^8 倍に加えて 2 段持ち上げる。星同士の照度の比は変えない
  */
 const float STAR_ZERO_MAG_ILLUMINANCE = 2.54e-6 / 8192.0;
 const float STAR_NIGHT_SKY_REFERENCE = 1.0 / 256.0;
+#ifndef PHYSICAL_LIGHT_ACTIVE
+const float STAR_GAME_GAIN = 4.0;
+#else
+const float STAR_GAME_GAIN = 1.0;
+#endif
 // ワールドの 0 日目の 0 時 (worldTime 0 = 6 時) を 2026-01-01 にする。J2000.0 (2000-01-01 12 時) からの日数
 const float STAR_EPOCH_DAYS = 9496.5;
-// 星を探す範囲 (画素の見込み角の倍数)。tent の支持域 (対角 1.41 画素) と大気の像の揺れを含める
-const float STAR_SEARCH_PIXELS = 2.5;
+// 2 次 B スプラインの支持域の対角は 1.5 * sqrt(2) 画素
+const float STAR_SEARCH_PIXELS = 2.122;
 
 /*
  * またたき (シンチレーション)。強さの分散は小口径で (cos z)^(-11/6) に比例する (Osborn et al. 2015 Eq. 6)。
@@ -222,6 +238,9 @@ const float STAR_SCINT_COLOR_LAG = 0.004;
 // シーイングによる像の揺れ (天頂の標準偏差 rad、約 0.5 秒角)。エアマスの 0.6 乗で大きくなる
 const float STAR_SEEING_JITTER = 2.4e-6;
 const float STAR_SEEING_RATE = 3.0;
+const float STAR_SEEING_MIN_ALTITUDE_SIN = 0.05;
+// 時間ノイズは各軸で最大 3。画角が狭くてもこの分だけ候補範囲を広げる
+const float STAR_SEEING_MAX_SHIFT = STAR_SEEING_JITTER * pow(1.0 / STAR_SEEING_MIN_ALTITUDE_SIN, 0.6) * sqrt(18.0);
 
 // 赤道座標 (J2000) の軸を player 空間で表したもの
 struct StarFrame {
@@ -330,10 +349,9 @@ vec3 starScintillation(float seed, float altitudeSin) {
 
 /*
  * 画素 dir に届く実在の星の放射 (大気の外。消散・夜の度合いは呼ぶ側が掛ける)
- * 星を探すのは画素の向きのセルだけ。生成側が星を STAR_CATALOG_MARGIN の範囲のセルすべてに入れてある
+ * 星を探すのは画素の向きのセルだけ。生成側が星を MARGIN の範囲のセルすべてに入れてある
  */
-vec3 starCatalogRadiance(StarFrame f, vec3 dir) {
-    vec3 q = starToEquatorial(f, dir);
+vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
     vec4 head = starCatalogTexel(starCatalogCell(q));
     int count = int(head.y);
     if (count == 0) return vec3(0.0);
@@ -341,23 +359,32 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir) {
     vec3 view = mat3(gbufferModelView) * dir;
     vec2 pixelUv = projectAndDivide(gbufferProjection, view).xy * 0.5 + 0.5;
     vec2 viewSize = vec2(viewWidth, viewHeight);
+    vec2 planeStep = 2.0 / (viewSize * vec2(gbufferProjection[0][0], gbufferProjection[1][1]));
     // 直線投影の画素の立体角: 接平面の刻み / (1 + x^2 + y^2)^(3/2)
     vec2 tangent = view.xy / -view.z;
-    float pixelSolidAngle = 4.0 / (viewWidth * gbufferProjection[0][0] * viewHeight * gbufferProjection[1][1])
-                          * pow(1.0 + dot(tangent, tangent), -1.5);
-    float cosSearch = cos(STAR_SEARCH_PIXELS * 2.0 / (viewHeight * gbufferProjection[1][1]));
-    float scale = STAR_ZERO_MAG_ILLUMINANCE * (PHYSICAL_NIGHT_SKY / STAR_NIGHT_SKY_REFERENCE) / pixelSolidAngle;
+    float planeLengthSq = 1.0 + dot(tangent, tangent);
+    float inverseSolidAngle = planeLengthSq * sqrt(planeLengthSq) / (planeStep.x * planeStep.y);
+    float search = STAR_SEARCH_PIXELS * max(planeStep.x, planeStep.y);
+    #ifdef STAR_TURBULENCE
+        search += STAR_SEEING_MAX_SHIFT;
+    #endif
+    float searchSq = sqr(search);
+    float scale = (STAR_GAME_GAIN * STAR_ZERO_MAG_ILLUMINANCE) * (PHYSICAL_NIGHT_SKY / STAR_NIGHT_SKY_REFERENCE) * inverseSolidAngle;
 
     vec3 sum = vec3(0.0);
     int base = int(head.x);
     for (int i = 0; i < count; i++) {
         vec4 star = starCatalogTexel(base + 2 * i);
-        if (dot(star.xyz, q) < cosSearch) continue;
+        // cos と内積は望遠でどちらも 1 に丸められるため、弦長の二乗で比べる
+        vec3 delta = star.xyz - q;
+        if (dot(delta, delta) > searchSq) continue;
+#ifdef STAR_TURBULENCE
         vec4 tint = starCatalogTexel(base + 2 * i + 1);
+#endif
         vec3 starDir = f.x * star.x + f.y * star.y + f.z * star.z;
     #ifdef STAR_TURBULENCE
         // シーイングの像の揺れ (傾きだけ。大口径の望遠でなければ画素より小さい)
-        float jitterAmp = STAR_SEEING_JITTER * pow(1.0 / max(starDir.y, 0.05), 0.6);
+        float jitterAmp = STAR_SEEING_JITTER * pow(1.0 / max(starDir.y, STAR_SEEING_MIN_ALTITUDE_SIN), 0.6);
         float tj = frameTimeCounter * STAR_SEEING_RATE + tint.w * 613.0;
         float varUnused;
         uint jid = uint(tint.w * 16777216.0) ^ 0x9e3779b9u;
@@ -369,6 +396,9 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir) {
         vec2 w = starSplineWeight(d);
         float weight = w.x * w.y;
         if (weight <= 0.0) continue;
+    #ifndef STAR_TURBULENCE
+        vec4 tint = starCatalogTexel(base + 2 * i + 1);
+    #endif
         vec3 light = tint.rgb * (star.w * weight);
     #ifdef STAR_TURBULENCE
         light *= starScintillation(tint.w, starDir.y);
@@ -383,15 +413,20 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir) {
 vec3 skyNightSky(vec3 dir, vec3 viewT) {
     float night = skyNightFactor();
     if (night <= 0.0) return vec3(0.0);
-#ifdef STAR_CATALOG
+#ifdef SKY_USE_STAR_CATALOG
     StarFrame frame = starFrame();
     vec3 c = starToEquatorial(frame, dir);
 #else
     vec3 c = toCelestial(dir);
 #endif
     vec3 result = vec3(0.0);
-#if defined STARS && defined STAR_CATALOG
-    result += starCatalogRadiance(frame, dir) + skyMilkyWay(c);
+#ifdef SKY_USE_STAR_CATALOG
+    result += starCatalogRadiance(frame, dir, c) + skyMilkyWay(c);
+    #if SUN_MOON_STYLE >= 1
+        // 明るい側と暗い側は同じ円盤なので、地球照だけの部分にも背景の星を通さない
+        float moonCoverage = saturate((MOON_DISK_RADIUS - length(dir - getMoonDir())) / skyPixelAngle() + 0.5);
+        result *= 1.0 - moonCoverage;
+    #endif
 #elif defined STARS
     result += skyStarField(c, dir) + skyMilkyWay(c);
 #endif
