@@ -66,6 +66,15 @@ layout(location = 0) out vec4 outClouds;
 // 風で流れる雲の縁のにじみは近傍クランプで抑える
 const float CLOUD_BLEND_EXACT = CLOUD_RES == 1 ? 0.05 : 0.6;
 const float CLOUD_BLEND_INTERPOLATED = 0.03;
+#if CLOUD_RES > 1
+/*
+ * CLOUD_RES 2 以上は、今フレームの低解像度のサンプル (フル解像度の q * CLOUD_RES + offset の画素) を、画素からの距離の重み
+ * 2^-d^2 (d は画素) で集めて履歴に入れる。重みは 1 画素で 0.5、斜めで 0.25 で、フル解像度の 3x3 のテントと同じ形を時間に分けて積む。
+ * 計算した画素だけを 0.6 で入れ替えると、画素ごとに 1 サンプルの値が巡回の間残り、静止していても雲が画素単位の粒になった (フル解像度は 3x3 で均すので滑らか)。
+ * 距離 0 のサンプルを CLOUD_BLEND_SAMPLE で入れ、近くの画素にも距離の重みの分だけ入れるので、1 巡で入れ替わる量は従来とほぼ同じ
+ */
+const float CLOUD_BLEND_SAMPLE = 0.25;
+#endif
 // 近傍クランプの箱をノイズ分だけ広げる割合 (狭いとディザのノイズで履歴が揺れる)
 #ifdef CLOUD_HALF_RATE
 // 半分の画素で描く時は箱を 4〜5 画素から作るので狭く、明るい縁の粒の履歴を削って暗く寄る。その分広げる
@@ -98,31 +107,32 @@ float cloudReprojectionDistance(vec2 seg) {
 }
 
 // 雲の再投影距離。層を通らない (雲の無い) 方向は無限遠として回転だけで戻す
-vec2 cloudPreviousUv(vec3 dir) {
-    vec2 seg = cloudPrimarySegment(cameraPosition.y, dir.y);
-    if (seg.y > seg.x) {
-        return playerToPreviousScreen(dir * cloudReprojectionDistance(seg)).xy;
+vec2 cloudPreviousUv(vec3 dir, float distance) {
+    if (distance > 0.0) {
+        return playerToPreviousScreen(dir * distance).xy;
     }
     vec3 prevView = mat3(gbufferPreviousModelView) * dir;
     if (prevView.z >= 0.0) return vec2(-1.0);
     return projectAndDivide(gbufferPreviousProjection, prevView).xy * 0.5 + 0.5;
 }
 
-#if CLOUD_MOTION == 1
+#if CLOUD_MOTION == 1 && CLOUD_RES > 1
 /*
  * 履歴の重みの下限 trust (1 フレームあたりの実効の重み) を、画素ごとの今フレームの重みにする
  * CLOUD_RES 2 以上は CLOUD_RES^2 フレームに 1 回、計算した画素を強く入れ替える (CLOUD_BLEND_EXACT) ので、補間画素の重みを trust にそろえると
  * 履歴を短くしすぎてノイズが出る。巡回の実効の重みが trust になる補間画素の重みを解く:
  * (1 - wInterp)^(n - 1) (1 - wExact) = (1 - trust)^n、n = CLOUD_RES^2。trust = 0 は従来の重み、1 は履歴を使わない
  */
-float cloudBlend(bool exact, float trust) {
-    float wExact = max(CLOUD_BLEND_EXACT, trust);
-    if (exact || CLOUD_RES == 1) return wExact;
+float cloudInterpolatedBlend(float trust) {
     const float CYCLE = float(CLOUD_RES * CLOUD_RES);
-    float keep = min(pow(1.0 - trust, CYCLE) / max(1.0 - wExact, 1e-4), 1.0);
-    return max(1.0 - pow(keep, 1.0 / (CYCLE - 1.0)), CLOUD_BLEND_INTERPOLATED);
+    float keep = 1.0 - trust;
+    float keepExact = max(1.0 - max(CLOUD_BLEND_EXACT, trust), 1e-4);
+    // n 乗の後で (n - 1) 乗根を求める代わりに、keep の 1 乗を外に出す
+    return max(1.0 - keep * pow(keep / keepExact, 1.0 / (CYCLE - 1.0)), CLOUD_BLEND_INTERPOLATED);
 }
+#endif
 
+#if CLOUD_MOTION == 1
 /*
  * 視線 dir の雲の履歴を、今フレームにどれだけ譲るか (0 = 従来の重みのまま、1 = 履歴を使わない)
  * 戻す距離 D (cloudReprojectionDistance) と、近い雲までの距離 s の食い違いが、カメラの平行移動で出す位置のずれから決める。
@@ -130,15 +140,14 @@ float cloudBlend(bool exact, float trust) {
  * CLOUD_RES 2 以上は、層の中と、層の入口が手前の歩く区間 (CLOUD_NEAR_LENGTH) の中の視線では 0 にする。雲の中の見える所は一様で従来でも残像は
  * 見えず、重みを上げると 1 サンプルごとの低解像度のノイズが直接見えて粒立つだけ (ゲームで確かめた)。CLOUD_RES 1 は全画素を計算して均すので上げても粒立たない
  */
-float cloudHistoryTrust(vec3 dir) {
-    vec2 seg = cloudPrimarySegment(cameraPosition.y, dir.y);
-    if (seg.y <= seg.x) return 0.0;
+float cloudHistoryTrust(vec3 dir, float layerStart, float distance) {
+    if (distance <= 0.0) return 0.0;
     #if CLOUD_RES > 1
-    if (seg.x < CLOUD_NEAR_LENGTH) return 0.0;
+    if (layerStart < CLOUD_NEAR_LENGTH) return 0.0;
     #endif
     float inside = frameData.skyParams[1].w > 0.0 ? frameData.skyParams[1].w : CLOUD_MOTION_GAP_DISTANCE;
-    float nearest = seg.x > 0.0 ? seg.x : inside;
-    return lagWeight(parallaxPx(dir, 1.0 / cloudReprojectionDistance(seg), 1.0 / max(nearest, 1.0)), CLOUD_LAG_TOLERANCE);
+    float nearest = layerStart > 0.0 ? layerStart : inside;
+    return lagWeight(parallaxPx(dir, 1.0 / distance, 1.0 / max(nearest, 1.0)), CLOUD_LAG_TOLERANCE);
 }
 #endif
 
@@ -159,6 +168,15 @@ void main() {
     vec4 c01 = fetchLowRes(base + ivec2(0, 1));
     vec4 c11 = fetchLowRes(base + ivec2(1, 1));
     vec4 current = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+    #endif
+    #if CLOUD_RES > 1 && defined CLOUD_TEMPORAL
+    // 4 点のサンプルの画素からの距離 (画素) の重み 2^-d^2。軸ごとに分けて掛ける
+    vec2 near0 = f * float(CLOUD_RES), near1 = near0 - float(CLOUD_RES);
+    vec2 wx = exp2(-vec2(near0.x * near0.x, near1.x * near1.x));
+    vec2 wy = exp2(-vec2(near0.y * near0.y, near1.y * near1.y));
+    vec4 sampleWeight = vec4(wx.x * wy.x, wx.y * wy.x, wx.x * wy.y, wx.y * wy.y);
+    float sampleSum = dot(sampleWeight, vec4(1.0));
+    vec4 gathered = (c00 * sampleWeight.x + c10 * sampleWeight.y + c01 * sampleWeight.z + c11 * sampleWeight.w) / max(sampleSum, 1e-6);
     #endif
 
     #ifdef CLOUD_TEMPORAL
@@ -203,37 +221,44 @@ void main() {
         vec4 pad = neighborBoxMargin(lo, hi, CLOUD_CLAMP_EXPAND, CLOUD_CLAMP_PAD);
         #ifdef CLOUD_HALF_RATE
         // どの画素も近傍の描いた画素で埋めるので、計算した画素と同じ重みで履歴に入れる
-        bool exact = true;
         current = tentWeight > 0.0 ? tent / tentWeight : tentAll / max(tentAllWeight, 1.0);
-        #else
-        bool exact = all(equal(texel, nearest * CLOUD_RES + offset));
-        if (exact) current = fetchLowRes(nearest);
-        #endif
-        #if CLOUD_RES == 1 && !defined CLOUD_HALF_RATE
-            // フル解像度は毎フレームの値がブルーノイズのディザで粗い (夜の雲で 1 フレーム 2 割ほど揺れる)。
-            // 隣同士で逆向きに振れるので 3x3 のテントで均してから履歴に入れる (雲は柔らかいので 1 画素のぼけは目立たない)
-            current = tent / max(tentWeight, 1.0);
+        #elif CLOUD_RES == 1
+        // フル解像度は毎フレームの値がブルーノイズのディザで粗い (夜の雲で 1 フレーム 2 割ほど揺れる)。
+        // 隣同士で逆向きに振れるので 3x3 のテントで均してから履歴に入れる (雲は柔らかいので 1 画素のぼけは目立たない)
+        current = tent / max(tentWeight, 1.0);
         #endif
 
         // CLOUD_MOTION 2 は履歴を使わない (今フレームの低解像度の補間だけ)
         #if CLOUD_MOTION != 2
         vec3 dir = normalize(viewToPlayerDir(screenToView(vec3(texcoord, 1.0))));
-        vec2 prevUv = cloudPreviousUv(dir);
+        vec2 seg = cloudPrimarySegment(cameraPosition.y, dir.y);
+        float distance = seg.y > seg.x ? cloudReprojectionDistance(seg) : 0.0;
+        vec2 prevUv = cloudPreviousUv(dir, distance);
         bool valid = reprojectionInside(prevUv) && screenHistoryValid() && frameData.skyParams[1].y > 1.5;
         if (valid) {
             #if CLOUD_MOTION == 1
-            float trust = cloudHistoryTrust(dir);
+            float trust = cloudHistoryTrust(dir, seg.x, distance);
             vec4 history = hdrFromStorePrev(sampleCatmullRom4(colortex11, prevUv, viewSize()));
             pad = neighborBoxMargin(lo, hi, CLOUD_CLAMP_EXPAND * mix(1.0, CLOUD_CLAMP_MOVING_SHRINK, trust), CLOUD_CLAMP_PAD);
             #else
             vec4 history = hdrFromStorePrev(texture(colortex11, prevUv));
             #endif
             history = clamp(history, lo - pad, hi + pad);
-            float blend = exact ? CLOUD_BLEND_EXACT : CLOUD_BLEND_INTERPOLATED;
-            #if CLOUD_MOTION == 1
-            blend = cloudBlend(exact, trust);
-            #endif
+            #if CLOUD_RES > 1
+            // 補間の値で弱く寄せ (画面外から入った所を埋める)、近くのサンプルを距離の重みで入れる
+            float blend = CLOUD_BLEND_INTERPOLATED, sampleBlend = CLOUD_BLEND_SAMPLE;
+                #if CLOUD_MOTION == 1
+            blend = cloudInterpolatedBlend(trust);
+            sampleBlend = max(sampleBlend, trust);
+                #endif
+            current = mix(mix(history, current, blend), gathered, min(sampleBlend * sampleSum, 1.0));
+            #else
+            float blend = CLOUD_BLEND_EXACT;
+                #if CLOUD_MOTION == 1
+            blend = max(blend, trust);
+                #endif
             current = mix(history, current, blend);
+            #endif
         }
         #endif
     #endif

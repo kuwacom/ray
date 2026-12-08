@@ -105,8 +105,9 @@ void main() {
         return;
     }
 
-    // r = 視線方向, g = 光方向のマーチの開始位置 (独立なチャンネルで相関の縞を避ける)
-    vec2 dither = blueNoise(sampleTexel).rg;
+    // r = 視線方向, g = 光方向のマーチの開始位置 (独立なチャンネルで相関の縞を避ける)。
+    // 低解像度の格子で引く (CLOUD_RES 置きのフル解像度の画素で引くと間引いた値は青くなく、隣のテクセルの粒がそろって塊になる)
+    vec2 dither = blueNoise(lowTexel).rg;
     outClouds = hdrToStore(renderClouds(dir, maxDist, dither));
 #else
     outClouds = vec4(0.0, 0.0, 0.0, 1.0);

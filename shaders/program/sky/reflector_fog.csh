@@ -152,7 +152,7 @@ void main() {
         bool isSky = depth >= 1.0;
         vec3 playerPos = screenToPlayer(vec3(uv, isSky ? 1.0 : fixHandDepth(depth)));
         float dist = isSky ? fogRenderDistance() : length(playerPos);
-        scatter = reflectorFogScatter(normalize(playerPos), dist, blueNoise(texel).ab, isEyeInWater == 1);
+        scatter = reflectorFogScatter(normalize(playerPos), dist, blueNoise(lowTexel).ab, isEyeInWater == 1);
     }
 #endif
     vec4 v = vec4(hdrToStore(scatter), 0.0);

@@ -140,12 +140,25 @@ const float VL_CLAMP_EXPAND = 0.35;
 const vec4 VL_CLAMP_PAD = vec4(vec3(1e-6), 0.005);
 
 shared vec4 sharedFog[8][8];
+#if VL_RES > 1
+/*
+ * 低解像度は今フレームの値を 3x3 のテント (奥行きの近いテクセルだけ) で均してから履歴に入れる。フル解像度は後段の TAA が
+ * 画素単位の粒を均すが、VL_RES 画素の塊の粒は TAA の 3x3 の箱に収まらず残った。ディザは低解像度の格子のブルーノイズなので隣と逆に振れる
+ */
+shared float sharedDist[8][8];
+const float VL_DENOISE_DEPTH_SHARPNESS = 20.0;
+#endif
 
-// 前フレームの低解像度バッファを、領域の外を読まないようにバイリニアで引く
+/*
+ * 前フレームの低解像度バッファを、領域の外を読まないように引く。双線形は動くたびに低解像度のテクセル単位のぼけを足し、
+ * 歩くと光芒の影の縁がにじんだので Catmull-Rom で読む (タップが領域の外へ出る端の 1 テクセルは双線形)
+ */
 vec4 sampleFogHistory(vec2 prevLowPos) {
     vec2 maxPos = vec2(vlLowResSize()) - 1.0;
+    bool inner = all(greaterThanEqual(prevLowPos, vec2(1.0))) && all(lessThan(prevLowPos, maxPos - 1.0));
     vec2 uv = (clamp(prevLowPos, vec2(0.0), maxPos) + 0.5) / viewSize();
-    return hdrFromStorePrev(vlWritesColortex12() ? texture(fogHistorySampler, uv) : texture(colortex12, uv));
+    if (vlWritesColortex12()) return hdrFromStorePrev(inner ? sampleCatmullRom4Signed(fogHistorySampler, uv, viewSize()) : texture(fogHistorySampler, uv));
+    return hdrFromStorePrev(inner ? sampleCatmullRom4Signed(colortex12, uv, viewSize()) : texture(colortex12, uv));
 }
 
 void main() {
@@ -165,7 +178,9 @@ void main() {
     vec3 dir = normalize(playerPos);
     // 空は描画距離までフォグを積む (描画距離端で地形が溶ける先と同じ量)
     float dist = isSky ? fogRenderDistance() : length(playerPos);
-    float dither = blueNoise(texel).g;
+    // ブルーノイズは低解像度の格子で引く。フル解像度の画素 (VL_RES 置き) で引くと間引いた値は青くなく、近い粒がそろって塊のノイズになる
+    vec4 noise = blueNoise(lowTexel);
+    float dither = noise.g;
 
     vec4 raw = vec4(0.0, 0.0, 0.0, 1.0);
     if (inRange) {
@@ -177,7 +192,7 @@ void main() {
     #else
             float farStart = min(dist, fogRenderDistance());
     #endif
-            vec2 farVisibility = vlFarScreenVisibility(dir, farStart, dist, blueNoise(texel).b);
+            vec2 farVisibility = vlFarScreenVisibility(dir, farStart, dist, noise.b);
 #else
             vec2 farVisibility = vec2(farSunHiddenShade(dir));
 #endif
@@ -194,18 +209,38 @@ void main() {
     }
 
     sharedFog[local.y][local.x] = raw;
+#if VL_RES > 1
+    sharedDist[local.y][local.x] = inRange ? dist : -1.0;
+#endif
     barrier();
     if (!inRange) return;
 
     vec4 lo = raw, hi = raw;
+    vec4 current = raw;
+#if VL_RES > 1
+    current *= 4.0;
+    float currentWeight = 4.0;
+#endif
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
             ivec2 n = clamp(local + ivec2(x, y), ivec2(0), ivec2(7));
             vec4 s = sharedFog[n.y][n.x];
             lo = min(lo, s);
             hi = max(hi, s);
+#if VL_RES > 1
+            // ワークグループの外は共有メモリに無いので使わない (端で中央の値を重ねて数えない)
+            float nDist = sharedDist[n.y][n.x];
+            if ((x != 0 || y != 0) && n == local + ivec2(x, y) && nDist >= 0.0) {
+                float w = float((2 - abs(x)) * (2 - abs(y))) * exp(-abs(nDist - dist) / max(dist, 0.1) * VL_DENOISE_DEPTH_SHARPNESS);
+                current += s * w;
+                currentWeight += w;
+            }
+#endif
         }
     }
+#if VL_RES > 1
+    current /= currentWeight;
+#endif
 
     vec2 prevUv;
     if (hand) {
@@ -218,15 +253,20 @@ void main() {
     }
     bool valid = reprojectionInside(prevUv) && screenHistoryValid() && frameData.skyParams[1].y > 1.5;
 
-    vec4 result = raw;
+    vec4 result = current;
     if (valid) {
-        vec2 prevLowPos = prevUv * viewSize() / float(VL_RES) - 0.5;
+        // 低解像度テクセル q はフル解像度の画素 q * VL_RES + VL_RES / 2 の値なので、その逆で戻す (静止で q -> q)。
+        // 画素の大きさで割るだけだと VL_RES 2 で斜めに 1/4 テクセルずれ、混ぜるたびに霧の模様が斜めへ流れてぼけた
+        vec2 prevLowPos = (prevUv * viewSize() - 0.5 - float(VL_RES / 2)) / float(VL_RES);
         vec4 history = sampleFogHistory(prevLowPos);
         vec4 pad = neighborBoxMargin(lo, hi, VL_CLAMP_EXPAND, VL_CLAMP_PAD);
         history = clamp(history, lo - pad, hi + pad);
-        result = mix(history, raw, VL_HISTORY_BLEND);
+        result = mix(history, current, VL_HISTORY_BLEND);
     }
 
+    // 水中には空中遠近の引き算がないので、履歴の補間で負になった散乱を残さない
+    if (isEyeInWater == 1) result.rgb = max(result.rgb, 0.0);
+    result.a = saturate(result.a);
     result = hdrToStore(result);
     if (vlWritesColortex12()) imageStore(colorimg12, lowTexel, result);
     else imageStore(fogHistoryImg, lowTexel, result);

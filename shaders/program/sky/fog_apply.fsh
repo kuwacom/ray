@@ -158,6 +158,8 @@ layout(location = 0) out vec4 outColor;
 
 // アップサンプルの深度の重み (相対深度差に対する鋭さ)
 const float VL_UPSAMPLE_DEPTH_SHARPNESS = 20.0;
+// 4 点の重みがこれより小さいと、距離で縮めた最も近い点へ連続に寄せる (相対の奥行きの差が 35% ほどで半々)
+const float VL_UPSAMPLE_FALLBACK_WEIGHT = 1e-3;
 const float WATER_BORDER_FOG = 0.25; // 水面に掛ける描画距離端のフォグの割合
 vec4 fetchVolumetrics(ivec2 lowTexel) {
     lowTexel = clamp(lowTexel, ivec2(0), vlLowResSize() - 1);
@@ -166,13 +168,16 @@ vec4 fetchVolumetrics(ivec2 lowTexel) {
 
 // 深度を見たバイリニア (低解像度の 4 点のうち、深度の近い点だけを使う)
 vec4 upsampleVolumetrics(ivec2 texel, float linearDepth) {
+#if VL_RES == 1
+    return fetchVolumetrics(texel);
+#else
     vec2 lowPos = (vec2(texel) - float(VL_RES / 2)) / float(VL_RES);
     ivec2 base = ivec2(floor(lowPos));
     vec2 f = lowPos - vec2(base);
     vec4 sum = vec4(0.0);
     float weightSum = 0.0;
     vec4 nearest = vec4(0.0, 0.0, 0.0, 1.0);
-    float nearestDiff = 1e9;
+    float nearestDiff = 1e9, nearestDepth = linearDepth;
     for (int i = 0; i < 4; i++) {
         ivec2 o = ivec2(i & 1, i >> 1);
         ivec2 q = clamp(base + o, ivec2(0), vlLowResSize() - 1);
@@ -190,9 +195,27 @@ vec4 upsampleVolumetrics(ivec2 texel, float linearDepth) {
         vec4 s = fetchVolumetrics(q);
         sum += s * w;
         weightSum += w;
-        if (diff < nearestDiff) { nearestDiff = diff; nearest = s; }
+        if (diff < nearestDiff) { nearestDiff = diff; nearest = s; nearestDepth = sampleDepth; }
     }
-    return weightSum > 1e-4 ? sum / weightSum : nearest;
+    // 水中の散乱は吸収のため距離に比例しない。保存している a = 1 は水の透過率ではないので、空気と同じ距離補正は暗点を作る
+    if (isEyeInWater == 1) return weightSum > 1e-4 ? sum / weightSum : nearest;
+    /*
+     * 4 点とも奥行きが違う画素 (低解像度の点の間の 1〜2 画素の葉・柵) は、最も近い点の霧をその画素の距離まで一様な媒質として縮める。
+     * 奥の点の霧をそのまま付けると手前の葉に奥の濃い霧が乗って白く浮き、重みが閾値をまたぐ所で切り替わりが見えた。
+     * 手前の点しか無い奥の画素は、媒質の長さが分からないので伸ばさない
+     */
+    if (nearestDepth > linearDepth) {
+        float shrink = linearDepth / max(nearestDepth, 0.1);
+        if (nearest.a < 0.9999) {
+            float keep = pow(max(nearest.a, 1e-4), shrink);
+            nearest.rgb *= (1.0 - keep) / (1.0 - nearest.a);
+            nearest.a = keep;
+        } else {
+            nearest.rgb *= shrink;
+        }
+    }
+    return (sum + nearest * VL_UPSAMPLE_FALLBACK_WEIGHT) / (weightSum + VL_UPSAMPLE_FALLBACK_WEIGHT);
+#endif
 }
 
 /*

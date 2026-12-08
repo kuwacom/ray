@@ -52,9 +52,9 @@ float lagWeight(float eps, float tolerance) { return eps / (tolerance + eps); }
 /*
  * Catmull-Rom 双三次 (5 タップ、rgba)。双線形の再サンプルは動くたびに分散 d (1 - d) (d = ずれの端数) のぼけを足し、
  * 履歴の重みが小さいほど溜まる。Catmull-Rom は核の分散がほぼ 0 で、ずれが 0 なら中心 1 タップと同じ値
- * 負のローブで出る行き過ぎは、呼ぶ側の近傍クランプで収める
+ * 負のローブで出る行き過ぎは、呼ぶ側の近傍クランプで収める。負の値を持つ履歴 (霧の空中遠近の影の補正) は 0 で切らない Signed を使う
  */
-vec4 sampleCatmullRom4(sampler2D tex, vec2 uv, vec2 texSize) {
+vec4 sampleCatmullRom4Signed(sampler2D tex, vec2 uv, vec2 texSize) {
     vec2 pos = uv * texSize;
     vec2 center = floor(pos - 0.5) + 0.5;
     vec2 f = pos - center;
@@ -77,6 +77,10 @@ vec4 sampleCatmullRom4(sampler2D tex, vec2 uv, vec2 texSize) {
            + textureLod(tex, vec2(tc3.x, tc12.y), 0.0) * (w3.x * w12.y)
            + textureLod(tex, vec2(tc12.x, tc3.y), 0.0) * (w12.x * w3.y);
     float wSum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-    return max(c / wSum, 0.0);
+    return c / wSum;
+}
+
+vec4 sampleCatmullRom4(sampler2D tex, vec2 uv, vec2 texSize) {
+    return max(sampleCatmullRom4Signed(tex, uv, texSize), 0.0);
 }
 #endif
