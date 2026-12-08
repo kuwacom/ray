@@ -1,6 +1,6 @@
 /*
  * SSBO binding 0: フレーム共有データ (永続)
- * 確保: 4096 バイト (shaders.properties の bufferObject.0)
+ * 確保: 4096 バイト、STAR_CATALOG の時は 4608 バイト (shaders.properties の bufferObject.0)
  * レイアウトは使う全プログラムで同一でなければならない (Iris の仕様)。書き込むモジュールをフィールドごとに明記。それ以外は読むだけ
  * 既定は readonly。書くプログラム (setup・begin・prepare・prepare2・deferred・deferred_a・composite21_a・composite25・composite25_a) は include の前に SSBO_FRAME_DATA_WRITE を定義する
  */
@@ -65,6 +65,16 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
     // begin で空にし、deferred が内部の面を探す必要のある反射体の形に印を付ける
     uint reflectorShapeFlags;
     uint reflectorInnerSlices[3]; // 軸ごとに、内部の面があるセル座標を 32 で折り返した bit
+
+#ifdef STAR_CATALOG
+    // sky (prepare1 で書く。lib/sky/planet_ephemeris.glsl): 惑星 (lib/sky/planets.glsl の並び) と木星の 4 衛星。向きは J2000 の赤道座標
+    // 設定で全プログラムに同じく足すので並びは揃う。確保は 4608 バイトに増やす (shaders.properties)
+    vec4 planetDir[7];       // xyz = 地心から見た向き, w = 赤道半径の視半径 (rad)
+    vec4 planetSun[7];       // xyz = 惑星から太陽への向き, w = V 等級 0 に対する照度の比 (位相の減光込み。土星は本体だけ)
+    vec4 planetColor[7];     // rgb = 色 (輝度 1), a = 陰影の Lommel-Seeliger の割合
+    vec4 jupiterSaturn;      // x = 木星の System III の自転角 (rad), y = 土星の環の照度の比, z = 環の照度を明るさの分布に配る倍率
+    vec4 jupiterMoons[4];    // xyz = 木星中心の位置 (木星の赤道半径), w = 照度の比 (掩蔽と食を込み)
+#endif
 
     // post
     uint histogram[256];         // 露出ヒストグラム (composite25 内で毎フレームクリア)

@@ -67,6 +67,7 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
+#include "/lib/sky/planets.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/sky/cloud_styles.glsl"

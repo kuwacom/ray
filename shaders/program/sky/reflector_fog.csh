@@ -57,6 +57,7 @@
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/common/polarizer.glsl"
+#include "/lib/sky/planets.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/sky/cloud_styles.glsl"

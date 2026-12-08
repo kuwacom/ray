@@ -15,6 +15,7 @@
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/sky/atmosphere.glsl"
+//@include "/lib/sky/planets.glsl"
 
 const vec3 END_SKY_COLOR = vec3(0.045, 0.030, 0.070) * PHYSICAL_DIMENSION;
 
@@ -293,6 +294,28 @@ vec2 starSplineWeight(vec2 d) {
     return mix(outer, 0.75 - d * d, lessThan(d, vec2(0.5)));
 }
 
+/*
+ * 点像の重み (画面の全画素での和が 1)。d は点の中心からの画素の距離、flux は V 等級 0 に対する照度の比
+ * 肉眼風の現像では、明るい星は芯を残したまま周囲にも光を配る。ずらした点像の重みの和も 1
+ */
+float starPointWeight(vec2 d, float flux) {
+    vec2 w = starSplineWeight(d);
+#if STAR_DEVELOPMENT == 0
+    if (flux > STAR_DEVELOPED_HALO_MIN_FLUX) {
+        vec2 wings = starSplineWeight(abs(d - STAR_DEVELOPED_HALO_OFFSET)) + starSplineWeight(d + STAR_DEVELOPED_HALO_OFFSET);
+        vec2 halo = 0.5 * w + 0.25 * wings;
+        w = mix(w, halo, smoothstep(0.2, 0.7, sqrt(flux)));
+    }
+#endif
+    return w.x * w.y;
+}
+
+// 画素から player 空間の向き dir の点までの画素の距離
+vec2 starPixelDistance(vec3 dir) {
+    vec2 viewSize = vec2(viewWidth, viewHeight);
+    return abs((projectAndDivide(gbufferProjection, mat3(gbufferModelView) * dir).xy * 0.5 + 0.5) * viewSize - gl_FragCoord.xy);
+}
+
 vec4 starCatalogTexel(int i) { return texelFetch(starCatalogTex, ivec2(i % STAR_CATALOG_WIDTH, i / STAR_CATALOG_WIDTH), 0); }
 
 // 立方体の面のセル (tools/gen_star_catalog.py の cell_of と同じ式)
@@ -403,21 +426,12 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
         vec3 side = normalize(cross(starDir, vec3(0.0, 1.0, 0.0001)));
         starDir = normalize(starDir + jitterAmp * (side * starTimeNoise(tj, jid, varUnused) + cross(side, starDir) * starTimeNoise(tj, jid + 17u, varUnused)));
     #endif
-        vec2 starUv = projectAndDivide(gbufferProjection, mat3(gbufferModelView) * starDir).xy * 0.5 + 0.5;
-        vec2 d = abs(starUv * viewSize - gl_FragCoord.xy);
-        vec2 w = starSplineWeight(d);
+        float weight = starPointWeight(starPixelDistance(starDir), star.w);
         float flux = star.w;
     #if STAR_DEVELOPMENT == 0
         flux = pow(flux, STAR_DEVELOPED_FLUX_EXPONENT);
         float bright = sqrt(star.w);
-        if (star.w > STAR_DEVELOPED_HALO_MIN_FLUX) {
-            // 明るい星は芯を残したまま周囲にも光を配る。ずらした点像の重みの和も 1
-            vec2 wings = starSplineWeight(abs(d - STAR_DEVELOPED_HALO_OFFSET)) + starSplineWeight(d + STAR_DEVELOPED_HALO_OFFSET);
-            vec2 halo = 0.5 * w + 0.25 * wings;
-            w = mix(w, halo, smoothstep(0.2, 0.7, bright));
-        }
     #endif
-        float weight = w.x * w.y;
         if (weight <= 0.0) continue;
     #ifndef STAR_TURBULENCE
         vec4 tint = starCatalogTexel(base + 2 * i + 1);
@@ -435,6 +449,152 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
     }
     return sum * scale;
 }
+
+/*
+ * 惑星と木星の 4 衛星。位置・明るさ・色は prepare1 が FrameData に書く (lib/sky/planet_ephemeris.glsl)
+ * 実寸の視直径で描く。円盤が画素より小さい間は星と同じ点像で配り、直径 PLANET_DISK_BLEND (画素) で位相の陰影・模様・環の円盤へ移る。
+ * 円盤の重みも和が 1 (観測の等級の照度を陰影の積分で割る) なので、移る途中で総光量が変わらない。またたきは掛けない (面の平均で弱い)
+ */
+const vec2 PLANET_DISK_BLEND = vec2(1.5, 4.0);
+/*
+ * 肉眼風の現像では、1 画素がこの角度 (rad、約 4.5 秒角) より細かくなるズームで円盤の 1 画素の明るさを止める (望遠鏡で見ても面の明るさは変わらない)。
+ * そこから先は面の明るさが等級を縮めた照度 / 視直径の 2 乗に比例するので、暗いが小さい土星も木星と同じくらいに見える
+ */
+const float PLANET_DEVELOPED_PIXEL_ANGLE = 2.2e-5;
+// 衛星の影を作る太陽の視半径 (木星の平均の距離 5.2 au)
+const float JUPITER_SUN_RADIUS = SUN_ANGULAR_RADIUS_AU / 5.2;
+
+vec3 planetPlayerDir(StarFrame f, vec3 v) { return f.x * v.x + f.y * v.y + f.z * v.z; }
+
+/*
+ * 解像した円盤と環の、画素の重み (総和が 1 になる配り方) の色。cover は後ろの星を隠す割合
+ * o: 視線が惑星の中心を通る面を切る点 (赤道半径の単位)、pixel: 1 画素の幅 (同じ単位)
+ * deferred30 は最適化の打ち切りの限度に近いので、同じ関数を呼ぶ所を増やさない (土星の環とノイズは 1 か所から呼ぶ)
+ */
+vec3 planetDisk(int p, vec3 o, vec3 n, float pixel, out float cover) {
+    vec4 sun = frameData.planetSun[p];
+    vec4 look = frameData.planetColor[p];
+    vec3 pole = p == PLANET_JUPITER ? JUPITER_POLE : (p == PLANET_SATURN ? SATURN_POLE : vec3(0.0, 0.0, 1.0));
+    float flattening = p == PLANET_JUPITER ? JUPITER_FLATTENING : (p == PLANET_SATURN ? SATURN_FLATTENING : 0.0);
+    vec2 hit = planetSpheroidHit(o, n, pole, flattening);
+    float globeCover = saturate(0.5 - hit.y / pixel);
+    vec3 surface = o + hit.x * n;
+    vec3 normal = planetSpheroidNormal(surface, pole, flattening);
+    float mu0 = max(dot(normal, sun.xyz), 0.0);
+    float mu = max(dot(normal, -n), 1e-3);
+    float shade = mix(mu0, 2.0 * mu0 / (mu0 + mu), look.a);
+    // 扁平な円盤は見える面積がおよそ (1 - f cos^2 B) 倍
+    float area = planetPhaseIntegral(acos(clamp(dot(sun.xyz, -n), -1.0, 1.0)), look.a) * (1.0 - flattening * (1.0 - sqr(dot(n, pole))));
+    vec3 globe = look.rgb * (shade * globeCover / area * sun.w);
+    cover = globeCover;
+    if (p != PLANET_JUPITER && p != PLANET_SATURN) return globe;
+
+    // 体に固定した座標 (x = 本初子午線, z = 北極)。土星は帯が経度によらないので自転させない
+    vec3 node = normalize(cross(vec3(0.0, 0.0, 1.0), pole));
+    float w = p == PLANET_JUPITER ? frameData.jupiterSaturn.x : 0.0;
+    vec3 meridian = cos(w) * node + sin(w) * cross(pole, node);
+    vec3 s = normalize(surface);
+    vec3 body = vec3(dot(s, meridian), dot(s, cross(pole, meridian)), dot(s, pole));
+    vec2 turbulence = planetNoise(body);
+    if (p == PLANET_JUPITER) {
+        globe *= jupiterBands(body, turbulence);
+        // 衛星の影。太陽の光の向きに衛星の円盤が掛かる所
+        for (int m = 0; m < JUPITER_MOON_COUNT; m++) {
+            vec3 v = frameData.jupiterMoons[m].xyz - surface;
+            float along = dot(v, sun.xyz);
+            if (along <= 0.0) continue;
+            float blur = JUPITER_SUN_RADIUS * along + 0.5 * pixel;
+            globe *= smoothstep(JUPITER_MOON_RADII[m] - blur, JUPITER_MOON_RADII[m] + blur, length(v - sun.xyz * along));
+        }
+        return globe;
+    }
+
+    globe *= saturnBands(body.z, turbulence);
+    // 環が本体に落とす影 (i = 0) と、視線と環の面の交点 (i = 1)。環は本体より手前なら本体を透かし、奥なら本体に隠れる
+    float sunTilt = dot(sun.xyz, pole);
+    float toRing = -dot(surface, pole) / sunTilt;
+    float tilt = dot(n, pole);
+    vec3 ringPoint = o - dot(o, pole) / tilt * n;
+    vec2 ringShadow = vec2(0.0), ring = vec2(0.0);
+    for (int i = 0; i < 2; i++) {
+        float radius = i == 0 ? (toRing > 0.0 ? length(surface + sun.xyz * toRing) : 0.0) : length(ringPoint);
+        // 環の面に斜めに写る分だけ、半径の向きの 1 画素は広い
+        float footprint = i == 0 ? pixel : pixel / max(abs(tilt), 0.05);
+        vec2 sampled = saturnRing(radius * SATURN_RADIUS_KM, i == 0 ? sunTilt : tilt, footprint * SATURN_RADIUS_KM);
+        if (i == 0) ringShadow = sampled;
+        else ring = sampled;
+    }
+    globe *= 1.0 - ringShadow.y;
+    bool inFront = dot(ringPoint, n) < hit.x;
+    float front = inFront ? 1.0 : 1.0 - globeCover;
+    float lit = planetBehindVisibility(ringPoint, -sun.xyz, pole, flattening, pixel);
+    if (inFront) globe *= 1.0 - ring.y;
+    cover = max(cover, ring.y * front);
+    return globe + look.rgb * (ring.x * front * lit * frameData.jupiterSaturn.z);
+}
+
+// 画素 dir に届く惑星と木星の衛星の放射 (rgb、大気の外) と、円盤・環が後ろの星を隠す割合 (a)
+vec4 planetRadiance(StarFrame f, vec3 dir, vec3 q) {
+    vec2 viewSize = vec2(viewWidth, viewHeight);
+    vec2 planeStep = 2.0 / (viewSize * vec2(gbufferProjection[0][0], gbufferProjection[1][1]));
+    vec3 view = mat3(gbufferModelView) * dir;
+    vec2 tangent = view.xy / -view.z;
+    float planeLengthSq = 1.0 + dot(tangent, tangent);
+    float solidAngle = planeStep.x * planeStep.y / (planeLengthSq * sqrt(planeLengthSq));
+    float pixelAngle = sqrt(solidAngle);
+#if STAR_DEVELOPMENT == 1
+    float scale = STAR_ZERO_MAG_ILLUMINANCE * (PHYSICAL_NIGHT_SKY / STAR_NIGHT_SKY_REFERENCE) / solidAngle;
+#else
+    float scale = STAR_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0);
+#endif
+    // 点像の裾 (肉眼風の明るい星の広がりを含む) が届く角度
+    float reach = (STAR_CORE_RADIUS + STAR_DEVELOPED_HALO_OFFSET) * sqrt(2.0) * pixelAngle;
+
+    vec4 jupiter = frameData.planetDir[PLANET_JUPITER];
+    vec4 result = vec4(0.0);
+    // 7 惑星に続けて木星の 4 衛星。衛星は常に点像。後ろと影の中の衛星は prepare1 が照度を 0 にした
+    for (int i = 0; i < PLANET_COUNT + JUPITER_MOON_COUNT; i++) {
+        vec4 body;
+        float flux;
+        vec3 color = vec3(1.0);
+        if (i >= PLANET_COUNT) {
+            vec4 moon = frameData.jupiterMoons[i - PLANET_COUNT];
+            body = vec4(normalize(jupiter.xyz + jupiter.w * (moon.xyz - jupiter.xyz * dot(moon.xyz, jupiter.xyz))), 0.0);
+            flux = moon.w;
+        } else {
+            body = frameData.planetDir[i];
+            flux = frameData.planetSun[i].w + (i == PLANET_SATURN ? frameData.jupiterSaturn.y : 0.0);
+            color = frameData.planetColor[i].rgb;
+        }
+        vec3 delta = body.xyz - q;
+        if (flux <= 0.0 || dot(delta, delta) > sqr(body.w * (i == PLANET_SATURN ? SATURN_RING_OUTER : 1.0) + reach)) continue;
+        // 肉眼風の現像は星と同じく等級差を縮める。円盤と環にも同じ比を掛ける
+        float develop = 1.0;
+    #if STAR_DEVELOPMENT == 0
+        develop = pow(flux, STAR_DEVELOPED_FLUX_EXPONENT - 1.0);
+    #endif
+        float disk = smoothstep(PLANET_DISK_BLEND.x, PLANET_DISK_BLEND.y, 2.0 * body.w / pixelAngle);
+        vec3 light = vec3(0.0);
+        if (disk < 1.0) light += color * (flux * starPointWeight(starPixelDistance(planetPlayerDir(f, body.xyz)), flux) * (1.0 - disk));
+        if (disk > 0.0) {
+            // 接平面の座標 (rad) を赤道半径の単位へ。投影の向きは惑星の中心を通る視線
+            vec3 east = normalize(cross(vec3(0.0, 0.0, 1.0), body.xyz));
+            vec3 north = cross(body.xyz, east);
+            vec2 u = vec2(dot(east, q), dot(north, q)) / (dot(body.xyz, q) * body.w);
+            float cover;
+            vec3 surface = planetDisk(i, east * u.x + north * u.y, body.xyz, pixelAngle / body.w, cover);
+            float pixelArea = solidAngle / sqr(body.w);
+        #if STAR_DEVELOPMENT == 0
+            pixelArea = max(pixelArea, sqr(PLANET_DEVELOPED_PIXEL_ANGLE / body.w));
+        #endif
+            light += surface * (pixelArea * disk);
+            result.a = max(result.a, cover * disk);
+        }
+        result.rgb += light * develop;
+    }
+    result.rgb *= scale;
+    return result;
+}
 #endif
 
 // 夜空 (星 + 天の川 + 大気光)。viewT で地平線の減光
@@ -449,7 +609,9 @@ vec3 skyNightSky(vec3 dir, vec3 viewT) {
 #endif
     vec3 result = vec3(0.0);
 #ifdef SKY_USE_STAR_CATALOG
-    result += starCatalogRadiance(frame, dir, c) + skyMilkyWay(c);
+    // 惑星の円盤と環の後ろの星と天の川は透かさない
+    vec4 planets = planetRadiance(frame, dir, c);
+    result += (starCatalogRadiance(frame, dir, c) + skyMilkyWay(c)) * (1.0 - planets.a) + planets.rgb;
     #if SUN_MOON_STYLE >= 1
         // 明るい側と暗い側は同じ円盤なので、地球照だけの部分にも背景の星を通さない
         float moonCoverage = saturate((MOON_DISK_RADIUS - length(dir - getMoonDir())) / skyPixelAngle() + 0.5);

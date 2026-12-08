@@ -36,6 +36,7 @@
 //@include "/lib/light/entity_tri.glsl"
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/sky/sky_color.glsl"
+//@include "/lib/sky/planet_ephemeris.glsl"
 //@include "/lib/surface/water_entity_grid.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -95,6 +96,7 @@
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
+#include "/lib/sky/planets.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/common/look_presets.glsl"
 #include "/lib/common/polarizer.glsl"
@@ -108,6 +110,7 @@
 #include "/lib/sky/fog_styles.glsl"
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/sky.glsl"
+#include "/lib/sky/planet_ephemeris.glsl"
 #include "/lib/surface/water_entity_grid.glsl"
 // END GENERATED includes
 
@@ -313,6 +316,9 @@ void main() {
     float handPrev = frameData.skyParams[3].w;
     bool handReset = eyeReset || isnan(handPrev) || isinf(handPrev);
     frameData.skyParams[3].w = handReset ? eyeNow : mix(handPrev, eyeNow, 1.0 - exp(-HAND_SUN_SPEED * clamp(frameTime, 0.0, 0.5)));
+    #if defined STAR_CATALOG && defined WORLD_OVERWORLD
+        planetEphemerisStore();
+    #endif
 #else
     frameData.sunIrradiance = vec4(0.0);
     frameData.moonIrradiance = vec4(0.0);
