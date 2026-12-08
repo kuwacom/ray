@@ -7,11 +7,16 @@
 - 色は B-V から有効温度 (Ballesteros 2012) を求め、黒体の放射を CIE 1931 の等色関数 (Wyman ら 2013 の解析近似) で
   XYZ にして、線形 sRGB (D65 白) に直し、輝度 Y = 1 に正規化する (明るさは V 等級だけが決める)
 - 3.5 等から 6.5 等の背景は同じ等級と色の表現で生成する。座標は銀河面に多く分布する乱数
+- 代表の深天体は tools/deep_sky.csv の事実 (中心・積分の V・径・位置角) と、下の DEEP_SKY_MODEL (Ray の見え方の模型) から作る
 
 生データの並び (texel は RGBA の float32、x が最速で幅 WIDTH)
 - 先頭の 6 * FACE_CELLS^2 texel: 立方体の面のセルごとの (最初のレコードの texel, 星の数, 0, 0)
 - 続いてレコード (2 texel): (赤道座標の単位ベクトル xyz, V 等級 0 に対する照度の比), (線形 RGB の色, 星ごとの乱数の種)
   星は MARGIN 度の範囲が掛かるセルすべてに入れる (シェーダーは画素の向きのセルだけを読む)
+- DEEP_SKY_FIRST_TEXEL から深天体: (天体の数, 0, 0, 0)、天体ごとに 2 texel
+  (中心の単位ベクトル xyz, 光の届く範囲の角度 rad), (最初の成分の texel, 成分の数, 模様の周波数 1/rad, 0)、
+  続いて成分ごとに 3 texel (中心からのずれ 東・北 rad, 長軸の位置角 rad, 長軸の向きの尺度 h rad), (短軸 / 長軸, 1 / Sérsic の指数, 輪の半径 h 単位, 模様の振幅),
+  (立体角あたりの最大の照度 RGB。負は塵の光学的厚さ, 0)
 
 使い方: uv run tools/gen_star_catalog.py
 """
@@ -46,6 +51,12 @@ FAINT_STARS_CATALOG_CLEARANCE = math.cos(math.radians(0.25))
 # 肉眼で見える星の色の大まかな割合。青白い星と K 型の巨星の両方が多い
 FAINT_STARS_COLOR_BANDS = ((-0.3, 0.0), (0.0, 0.4), (0.4, 0.8), (0.8, 1.4), (1.4, 1.85))
 FAINT_STARS_COLOR_WEIGHTS = (0.20, 0.25, 0.13, 0.30, 0.12)
+DEEP_SKY_SRC = ROOT / "tools" / "deep_sky.csv"
+# 星のレコードの後ろの空き。シェーダーの DEEP_SKY_FIRST_TEXEL と揃える
+DEEP_SKY_FIRST_TEXEL = 252 * WIDTH
+# 成分の光がこの値 (中心の比) まで落ちる所までを天体の範囲にする (exp(-9) ≈ 1.2e-4)
+DEEP_SKY_PROFILE_CUTOFF = 9.0
+ARCMIN = math.radians(1.0 / 60.0)
 
 
 def unit_vector(ra_deg: float, dec_deg: float) -> np.ndarray:
@@ -170,6 +181,177 @@ def generate_background(catalog: list[dict]) -> list[dict]:
     return stars
 
 
+"""
+深天体の見え方の模型 (Ray の近似。観測の写真と見比べて置いた形で、細部の位置は測定値ではない)
+成分は楕円の一般化した Sérsic の輪郭 exp(-|r - ring| ^ (1 / n)) (r は長軸を h で割った楕円の半径)。n 0.5 はガウス、1 は指数
+- at: 位置の基準にする星 (星の表の wikidata)。無ければ天体の中心。offset: そこからのずれ (東, 北) 分角
+- pa: 長軸の位置角 (北から東へ、度。無ければ表の値か 0)、h: 尺度 (分角)、ratio: 短軸 / 長軸 (無ければ表の径の比)
+- share: 天体の積分の V の光のうちの割合 (天体ごとに和が 1)。tau: 塵の V の光学的厚さの最大 (同じ天体の光だけを減らす)
+- color: 線形 sRGB (輝度は 1 に直す) か B-V、noise: 天体の模様で明るさを揺らす振幅 (1 を超えると途切れる。光の成分は 1 まで)
+天体の noise_scale は模様の最も粗い波長 (分角)。members は天体に属する星の表の星 (背景の星の生成から外す)、
+subtract は積分の V に含まれるとみなして面の光から引く星 (星と面の二重計上を避ける)。nebula_vmag は表の V を使わない時の面の光の V
+"""
+EMISSION_RED = (1.0, 0.22, 0.32)     # Hα と [N II] に Hβ が少し
+EMISSION_PINK = (1.0, 0.55, 0.60)
+OIII_TEAL = (0.30, 1.0, 0.85)        # [O III] 500.7 nm と Hβ
+CORE_WHITE = (0.80, 1.0, 0.92)       # 明るい中心は輝線が混ざって白に近い緑
+REFLECTION_BLUE = (0.45, 0.65, 1.0)  # 青い星の光の散乱
+SYNCHROTRON = (0.75, 0.85, 1.0)
+DUST_EXTINCTION = (0.80, 1.0, 1.30)  # 塵の減光の RGB の比 (V を 1。青ほど強い)
+TRAPEZIUM = ("Q3990373", "Q3990372", "Q1196181", "Q3990375")
+
+DEEP_SKY_MODEL = {
+    # 中心は θ1 Ori C。明るい Huygens の領域はトラペジウムの南西、北東から暗い入り江 (Fish's Mouth) が食い込み、
+    # 東の翼は東から南へ、西の翼は西から南西へ曲がる。オリオンバーは南東の細い帯
+    "M42": {"noise_scale": 3.0, "members": TRAPEZIUM, "subtract": TRAPEZIUM, "components": [
+        {"share": 0.18, "offset": (-0.8, -1.0), "h": 1.4, "ratio": 0.75, "pa": 40, "n": 1.0, "color": CORE_WHITE, "noise": 0.3},
+        {"share": 0.285, "offset": (-1.5, -2.2), "h": 2.4, "ratio": 0.70, "pa": 30, "n": 1.0, "color": EMISSION_PINK, "noise": 0.5},
+        {"share": 0.025, "offset": (1.5, -1.8), "h": 1.4, "ratio": 0.4, "pa": 50, "n": 0.5, "color": EMISSION_PINK, "noise": 0.8},
+        {"share": 0.12, "offset": (7.0, -5.0), "h": 5.0, "ratio": 0.35, "pa": 150, "n": 1.0, "color": EMISSION_RED, "noise": 0.6},
+        {"share": 0.10, "offset": (-7.0, -2.0), "h": 5.0, "ratio": 0.35, "pa": 20, "n": 1.0, "color": EMISSION_RED, "noise": 0.6},
+        {"share": 0.23, "offset": (-1.0, -9.0), "h": 8.0, "ratio": 0.65, "pa": 10, "n": 1.0, "color": EMISSION_RED, "noise": 0.7},
+        {"share": 0.06, "offset": (0.0, -6.0), "h": 6.0, "ratio": 0.80, "pa": 0, "n": 0.5, "ring": 2.2, "color": EMISSION_RED, "noise": 0.8},
+        {"tau": 1.3, "offset": (1.8, 1.3), "h": 1.3, "ratio": 0.5, "pa": 120, "n": 0.5, "noise": 0.5},
+        {"tau": 0.8, "offset": (4.5, 2.8), "h": 3.5, "ratio": 0.35, "pa": 100, "n": 0.5, "noise": 0.6},
+    ]},
+    # 中心は NU Ori。南東の暗い筋で、星の北西に開いた「コンマ」の形になる
+    "M43": {"noise_scale": 1.5, "members": ("Q66531048",), "components": [
+        {"share": 0.85, "offset": (-0.3, 0.2), "h": 1.3, "ratio": 0.85, "pa": 0, "n": 1.0, "color": EMISSION_RED, "noise": 0.4},
+        {"share": 0.15, "h": 0.4, "ratio": 1.0, "pa": 0, "n": 0.5, "color": EMISSION_PINK},
+        {"tau": 1.2, "offset": (1.2, -1.5), "h": 1.0, "ratio": 0.4, "pa": 60, "n": 0.5},
+    ]},
+    # 星団の星は星の表。反射星雲はメローペの南に扇形に広がり、マイア・エレクトラ・アルキオネの周りと全体の淡い筋。
+    # 反射星雲の積分の明るさは測定値が無く、メローペの南の最も明るい所が暗い空 (約 21 等 / 平方秒角) 程度になる見た目の値
+    "M45": {"noise_scale": 4.0, "nebula_vmag": 6.0, "components": [
+        {"share": 0.18, "at": "Q13436", "offset": (-1.5, -3.0), "h": 3.0, "ratio": 0.5, "pa": 200, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
+        {"share": 0.04, "at": "Q13436", "offset": (0.0, -0.5), "h": 0.8, "ratio": 0.7, "pa": 200, "n": 1.0, "color": REFLECTION_BLUE},
+        {"share": 0.10, "at": "Q13434", "h": 3.0, "ratio": 0.7, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
+        {"share": 0.08, "at": "Q13429", "h": 3.0, "ratio": 0.7, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
+        {"share": 0.12, "at": "Q13425", "h": 4.0, "ratio": 0.75, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
+        {"share": 0.05, "at": "Q13439", "h": 2.5, "ratio": 0.75, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
+        {"share": 0.43, "h": 14.0, "ratio": 0.75, "pa": 140, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.9},
+    ]},
+    # 星のような核、Sérsic n 2 のバルジ、指数の円盤 (RC3 の有効径 41.7 分角に合う尺度)、半径約 45 分角の青い星形成の輪。
+    # 塵の輪は中心を南東 (奥) へずらし、手前の北西では弧がバルジの近くを横切る暗い帯に、南東では淡い外側に外れるようにする
+    "M31": {"noise_scale": 5.0, "components": [
+        {"share": 0.02, "h": 0.05, "ratio": 0.8, "n": 1.0, "color": 1.0},
+        {"share": 0.28, "h": 0.33, "ratio": 0.72, "pa": 45, "n": 2.0, "color": 1.0},
+        {"share": 0.64, "h": 21.0, "ratio": 0.31, "n": 1.0, "color": 0.85, "noise": 0.4},
+        {"share": 0.06, "h": 6.0, "ring": 7.5, "ratio": 0.31, "n": 0.5, "color": 0.55, "noise": 1.0},
+        {"tau": 0.9, "offset": (4.1, -2.9), "h": 2.5, "ring": 9.6, "ratio": 0.31, "n": 0.5, "noise": 1.8},
+        {"tau": 0.7, "offset": (6.6, -4.6), "h": 3.5, "ring": 11.4, "ratio": 0.31, "n": 0.5, "noise": 1.8},
+    ]},
+    # 有効半径は RC3 の有効径の半分 (M32 0.6 分角、M110 2.8 分角) を Sérsic の尺度に直した値
+    "M32": {"noise_scale": 1.0, "components": [{"share": 1.0, "h": 0.0445, "n": 2.0, "color": 0.95}]},
+    "M110": {"noise_scale": 3.0, "components": [{"share": 1.0, "h": 1.67, "n": 1.0, "color": 0.85, "noise": 0.15}]},
+    # 円盤と、北西から南東へ伸びる棒、北東のタランチュラ星雲 (NGC 2070、中心から東へ 79.8 分角、北へ 39.3 分角)
+    "LMC": {"noise_scale": 30.0, "components": [
+        {"share": 0.72, "h": 100.0, "ratio": 0.85, "n": 1.0, "color": 0.55, "noise": 0.6},
+        {"share": 0.25, "h": 65.0, "ratio": 0.38, "pa": 115, "n": 0.5, "color": 0.60, "noise": 0.5},
+        {"share": 0.03, "offset": (79.8, 39.3), "h": 3.0, "ratio": 0.9, "n": 1.0, "color": EMISSION_PINK, "noise": 0.5},
+    ]},
+    "SMC": {"noise_scale": 20.0, "components": [
+        {"share": 0.75, "h": 40.0, "n": 1.0, "color": 0.45, "noise": 0.5},
+        {"share": 0.25, "offset": (-5.0, -10.0), "h": 25.0, "ratio": 0.4, "n": 0.5, "color": 0.50, "noise": 0.4},
+    ]},
+    # Harris の核半径 0.62 分角と半光度半径 1.69 分角に合う Sérsic (n 1.06、尺度 0.914 分角)。中心の面輝度は表の 16.59 等 / 平方秒角とほぼ一致する。
+    # 細かい模様は未分解の星の粒
+    "M13": {"noise_scale": 0.25, "components": [{"share": 1.0, "h": 0.914, "n": 1.06, "pa": 0, "color": 0.68, "noise": 0.5}]},
+    # 主な輪は内側が [O III] の青緑、外側が赤。中は淡く埋まり、外に淡い殻。長軸の位置角は写真からの近似
+    "M57": {"noise_scale": 0.1, "components": [
+        {"share": 0.35, "h": 7.0 / 60.0, "ring": 3.7, "ratio": 0.72, "pa": 60, "n": 0.5, "color": OIII_TEAL, "noise": 0.3},
+        {"share": 0.40, "h": 7.0 / 60.0, "ring": 4.7, "ratio": 0.74, "pa": 60, "n": 0.5, "color": EMISSION_RED, "noise": 0.3},
+        {"share": 0.12, "h": 15.0 / 60.0, "ratio": 0.75, "pa": 60, "n": 0.5, "color": (0.5, 0.8, 1.0)},
+        {"share": 0.13, "h": 25.0 / 60.0, "ratio": 0.85, "pa": 60, "n": 1.0, "color": EMISSION_RED, "noise": 0.3},
+    ]},
+    # 明るい「芯」は二つの葉と細い腰、淡い赤い外側が直角の向きに張り出す。向きは写真からの近似
+    "M27": {"noise_scale": 0.5, "components": [
+        {"share": 0.22, "offset": (0.4, 0.7), "h": 1.1, "ratio": 0.6, "pa": 120, "n": 0.5, "color": OIII_TEAL, "noise": 0.3},
+        {"share": 0.22, "offset": (-0.4, -0.7), "h": 1.1, "ratio": 0.6, "pa": 120, "n": 0.5, "color": OIII_TEAL, "noise": 0.3},
+        {"share": 0.12, "h": 0.8, "ratio": 0.7, "pa": 30, "n": 0.5, "color": CORE_WHITE},
+        {"share": 0.30, "h": 1.6, "ratio": 0.55, "pa": 120, "n": 0.5, "color": EMISSION_RED, "noise": 0.4},
+        {"share": 0.14, "h": 2.2, "ratio": 0.8, "pa": 120, "n": 1.0, "color": EMISSION_RED, "noise": 0.4},
+    ]},
+    # 青白いシンクロトロンの塊と、強い模様で筋になる赤い外側。向きは写真からの近似
+    "M1": {"noise_scale": 0.3, "components": [
+        {"share": 0.45, "h": 1.3, "ratio": 0.68, "pa": 125, "n": 0.5, "color": SYNCHROTRON, "noise": 0.3},
+        {"share": 0.55, "h": 1.6, "ratio": 0.68, "pa": 125, "n": 0.5, "color": (1.0, 0.45, 0.3), "noise": 1.0},
+    ]},
+}
+
+
+def profile_integral(n: float, ring: float) -> float:
+    """exp(-|r - ring| ^ (1 / n)) の平面での積分 (半径 1 の尺度、軸の比 1)"""
+    if ring == 0.0:
+        return 2.0 * math.pi * n * math.gamma(2.0 * n)
+    r = np.linspace(0.0, ring + 40.0 ** n, 400001)
+    f = np.exp(-np.abs(r - ring) ** (1.0 / n)) * 2.0 * math.pi * r
+    return float(np.sum((f[1:] + f[:-1]) * 0.5 * np.diff(r)))
+
+
+def tangent_offset(center: np.ndarray, point: np.ndarray) -> np.ndarray:
+    """シェーダーと同じ接平面 (東, 北) の座標 (rad)"""
+    east = np.cross([0.0, 0.0, 1.0], center)
+    east /= np.linalg.norm(east)
+    north = np.cross(center, east)
+    return np.array([east @ point, north @ point]) / (center @ point)
+
+
+def load_deep_sky(stars: dict[str, dict]) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """天体のヘッダと成分の texel の並び"""
+    objects, components = [], []
+    with DEEP_SKY_SRC.open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(r for r in f if not r.startswith("#")))
+    for row in rows:
+        model = DEEP_SKY_MODEL[row["id"]]
+        center = unit_vector(float(row["ra_deg"]), float(row["dec_deg"]))
+        flux = 10.0 ** (-0.4 * model.get("nebula_vmag", float(row["vmag"])))
+        flux -= sum(stars[key]["flux"] for key in model.get("subtract", ()))
+        ratio = float(row["minor_arcmin"]) / float(row["major_arcmin"])
+        pa = float(row["pa_deg"]) if row["pa_deg"] else 0.0
+        first = len(components)
+        reach = 0.0
+        for c in model["components"]:
+            offset = np.array(c.get("offset", (0.0, 0.0))) * ARCMIN
+            if "at" in c:
+                offset += tangent_offset(center, stars[c["at"]]["v"])
+            h = c["h"] * ARCMIN
+            q = c.get("ratio", ratio)
+            ring = c.get("ring", 0.0)
+            integral = profile_integral(c["n"], ring) * h * h * q
+            if "tau" in c:
+                value = -c["tau"] * np.array(DUST_EXTINCTION)
+            else:
+                color = star_color(c["color"]) if isinstance(c["color"], float) else np.array(c["color"])
+                color = color / (0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2])
+                value = color * c["share"] * flux / integral
+            components.append(np.array([offset[0], offset[1], math.radians(c.get("pa", pa)), h]))
+            components.append(np.array([q, 1.0 / c["n"], ring, c.get("noise", 0.0)]))
+            components.append(np.array([*value, 0.0]))
+            reach = max(reach, float(np.linalg.norm(offset)) + h * (ring + DEEP_SKY_PROFILE_CUTOFF ** c["n"]))
+        shares = sum(c.get("share", 0.0) for c in model["components"])
+        if abs(shares - 1.0) > 1e-6:
+            raise SystemExit(f"{row['id']} の share の和が {shares}")
+        objects.append(np.array([*center, reach]))
+        objects.append(np.array([first, len(model["components"]), 1.0 / (model["noise_scale"] * ARCMIN), 0.0]))
+    return objects, components
+
+
+def build_deep_sky(data: np.ndarray, stars: list[dict]) -> None:
+    objects, components = load_deep_sky({s["key"]: s for s in stars})
+    base = DEEP_SKY_FIRST_TEXEL + 1 + len(objects)
+    data[DEEP_SKY_FIRST_TEXEL] = (len(objects) // 2, 0.0, 0.0, 0.0)
+    for i, texel in enumerate(objects):
+        if i % 2 == 1:
+            texel = texel.copy()
+            texel[0] = base + texel[0]
+        data[DEEP_SKY_FIRST_TEXEL + 1 + i] = texel
+    if base + len(components) > len(data):
+        raise SystemExit("深天体が表に入らない")
+    data[base:base + len(components)] = np.stack(components)
+    print(f"深天体 {len(objects) // 2}、成分 {len(components) // 3}、texel {DEEP_SKY_FIRST_TEXEL}-{base + len(components)}")
+
+
 def build(stars: list[dict]) -> np.ndarray:
     n_cells = 6 * FACE_CELLS * FACE_CELLS
     members: list[list[int]] = [[] for _ in range(n_cells)]
@@ -184,8 +366,8 @@ def build(stars: list[dict]) -> np.ndarray:
         data[c] = (cursor, len(idx), 0.0, 0.0)
         for i in idx:
             s = stars[i]
-            if cursor + 2 > len(data):
-                raise SystemExit(f"表が {WIDTH}x{HEIGHT} に入らない。HEIGHT と shaders.properties を増やす")
+            if cursor + 2 > DEEP_SKY_FIRST_TEXEL:
+                raise SystemExit(f"星が深天体の前 ({DEEP_SKY_FIRST_TEXEL} texel) に入らない。HEIGHT と shaders.properties を増やす")
             data[cursor] = (*s["v"], s["flux"])
             data[cursor + 1] = (*s["color"], seed_of(s["key"]))
             cursor += 2
@@ -197,14 +379,18 @@ def build(stars: list[dict]) -> np.ndarray:
 def main() -> None:
     glsl = SHADER.read_text(encoding="utf-8")
     for name, value in (("STAR_CATALOG_WIDTH", WIDTH), ("STAR_CATALOG_FACE_CELLS", FACE_CELLS),
-                        ("STAR_DEVELOPED_HALO_MIN_FLUX", BRIGHT_MARGIN_MIN_FLUX)):
+                        ("STAR_DEVELOPED_HALO_MIN_FLUX", BRIGHT_MARGIN_MIN_FLUX), ("DEEP_SKY_FIRST_TEXEL", DEEP_SKY_FIRST_TEXEL)):
         m = re.search(rf"const (?:int|float) {name} = ([\d.]+);", glsl)
         if not m or float(m.group(1)) != value:
             raise SystemExit(f"{SHADER.name} の {name} が {value} でない")
     catalog = load()
-    background = generate_background(catalog)
+    # 深天体に属する星を足しても背景の星の並びを変えない
+    members = {key for model in DEEP_SKY_MODEL.values() for key in model.get("members", ())}
+    background = generate_background([s for s in catalog if s["key"] not in members])
     print(f"実在 {len(catalog)} 星、背景 {len(background)} 星")
-    OUT_DAT.write_bytes(build(catalog + background).astype("<f4").tobytes())
+    data = build(catalog + background)
+    build_deep_sky(data, catalog)
+    OUT_DAT.write_bytes(data.astype("<f4").tobytes())
 
 
 if __name__ == "__main__":

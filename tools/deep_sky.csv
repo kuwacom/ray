@@ -1,0 +1,18 @@
+# Ray の代表の深天体 (STAR_CATALOG) の事実の表。tools/gen_star_catalog.py が見え方の模型と合わせて shaders/textures/star_catalog.dat の末尾にする
+# ra_deg・dec_deg は J2000 の中心 (度)。M42 は θ1 Ori C、M43 は NU Ori (どちらも SAO の J2000 位置) を基準にし、星雲の形は模型の側で置く
+# vmag は積分の V 等級、bv は B-V (空 = 発光星雲などで模型の色を使う)。major・minor は長径・短径 (分角)、pa は長軸の位置角 (北から東へ、度。空 = 模型の側で決める)
+# source は値の出典。RC3 = de Vaucouleurs et al. (1991) Third Reference Catalogue of Bright Galaxies (NASA HEASARC の rc3 表、BT と (B-V)T から V = BT - (B-V)T、D25 と R25 から径)
+# SC2000 = Sky Catalogue 2000.0 Vol. 2 Table III (HEASARC の messier 表)、Acker = Strasbourg-ESO Catalogue of Galactic Planetary Nebulae (1992、HEASARC の plnebulae 表)、Harris = Harris (1996、2010 版) の球状星団の表 (HEASARC の globclust 表)
+id,name,ra_deg,dec_deg,vmag,bv,major_arcmin,minor_arcmin,pa_deg,source
+M42,Orion Nebula,83.8186189,-5.3896614,4.0,,66,60,,位置 SAO 132314 (θ1 Ori C); V・径 SC2000
+M43,De Mairan's Nebula,83.8807667,-5.2674722,9.0,,20,15,,位置 SAO 132328 (NU Ori); V・径 SC2000
+M45,Pleiades,56.7498173,24.1166302,1.2,,110,110,,位置・径 SC2000; 星団の V は星の表にあり、反射星雲の明るさは模型の値
+M31,Andromeda Galaxy,10.6850000,41.2688889,3.44,0.92,190.5,61.7,35,RC3 (NGC 224)
+M32,M32,10.6745833,40.8652778,8.08,0.95,8.71,6.46,170,RC3 (NGC 221)
+M110,M110,10.0937500,41.6863889,8.07,0.85,21.9,10.97,170,RC3 (NGC 205)
+LMC,Large Magellanic Cloud,80.8945833,-69.7561111,0.40,0.51,645.7,551.1,170,RC3 (ESO 56-115)
+SMC,Small Magellanic Cloud,13.1587500,-72.8002778,2.25,0.45,316.2,186.2,45,RC3 (ESO 29-21)
+M13,Hercules Globular Cluster,250.4218333,36.4598611,5.78,0.68,3.38,3.01,,Harris (NGC 6205): 位置・V・B-V、径は半光度半径 1.69 分角の 2 倍、扁平率 0.11
+M57,Ring Nebula,283.3989282,33.0278665,9.0,,1.27,1.27,,位置・径 (76 秒角) Acker; V SC2000
+M27,Dumbbell Nebula,299.9006276,22.7168097,8.1,,8.0,4.0,,位置 Acker; V・径 SC2000
+M1,Crab Nebula,83.6248155,22.0166593,8.4,,6.0,4.0,,位置・V・径 SC2000

@@ -595,6 +595,78 @@ vec4 planetRadiance(StarFrame f, vec3 dir, vec3 q) {
     result.rgb *= scale;
     return result;
 }
+
+/*
+ * 代表の深天体 (星雲・銀河・星団の未分解の光)。表は星と同じ star_catalog.dat の末尾 (tools/gen_star_catalog.py の DEEP_SKY_MODEL)
+ * 天体ごとに楕円の成分 (一般化した Sérsic の輪郭と輪) を J2000 の接平面に重ねる。成分の値は立体角あたりの照度なので、
+ * 拡大しても面の輝度は変わらず、天体の総光量も変わらない。トラペジウムなど天体に属する星は星の表の点で、面の光からは除いてある
+ * 塵の成分は同じ天体の光だけを減らす (手前の星と天の川は暗くしない)
+ */
+const int DEEP_SKY_FIRST_TEXEL = 64512;
+/*
+ * 肉眼風の現像の基準の 1 画素の立体角 (縦 70 度・1080 画素の中心の画素)。面の光はこの立体角 1 つ分の照度を星と同じ式で縮める。
+ * この画角では未分解の天体が同じ等級の星と同じ総量になり、明るい芯ほど強く縮むので淡い外側も見える。拡大しても 1 画素の明るさ (面の輝度) は変わらない
+ */
+const float DEEP_SKY_DEVELOPED_SOLID_ANGLE = 1.68e-6;
+// 模様の細かさの段の数。最も粗い波長は天体ごとの表の値
+const int DEEP_SKY_DETAIL_OCTAVES = 4;
+
+/*
+ * 天体の模様 (固定した天球の fBm、平均 0.5)。p は模様の最も粗い波長を 1 とする接平面の座標、footprint は同じ単位の画素の幅
+ * 画素より細かい段は平均に寄せるので、広角では粗い段だけになり、拡大しても平均の明るさは変わらない
+ * valueNoise3d は 1 か所から呼ぶ (夜空を描く deferred30 は最適化の打ち切りの限度に近い)
+ */
+float deepSkyDetail(vec2 p, float footprint, float seed) {
+    float sum = 0.5;
+    float amplitude = 0.5;
+    for (int i = 0; i < DEEP_SKY_DETAIL_OCTAVES; i++) {
+        sum += amplitude * saturate(1.5 - 2.0 * footprint) * (valueNoise3d(vec3(p, seed + 3.1 * float(i))) - 0.5);
+        // 2 倍に細かくしながら回し、値ノイズの格子の縦横の筋を段ごとにずらす
+        p = mat2(1.6, 1.2, -1.2, 1.6) * p + 17.1;
+        footprint *= 2.0;
+        amplitude *= 0.5;
+    }
+    return sum;
+}
+
+// 画素 q (J2000 の赤道座標の向き) に届く深天体の放射 (大気の外)。pixelAngle は画素の角度 (rad)
+vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
+    vec3 sum = vec3(0.0);
+    int count = int(starCatalogTexel(DEEP_SKY_FIRST_TEXEL).x);
+    for (int i = 0; i < count; i++) {
+        vec4 center = starCatalogTexel(DEEP_SKY_FIRST_TEXEL + 1 + 2 * i);
+        // 星と同じく、望遠でも潰れない弦長で比べる
+        vec3 delta = center.xyz - q;
+        if (dot(delta, delta) > sqr(center.w)) continue;
+        vec4 info = starCatalogTexel(DEEP_SKY_FIRST_TEXEL + 2 + 2 * i);
+        vec3 east = normalize(cross(vec3(0.0, 0.0, 1.0), center.xyz));
+        vec3 north = cross(center.xyz, east);
+        vec2 u = vec2(dot(east, q), dot(north, q)) / dot(center.xyz, q);
+        float detail = 2.0 * deepSkyDetail(u * info.z, pixelAngle * info.z, float(i) * 7.3) - 1.0;
+        vec3 light = vec3(0.0);
+        vec3 depth = vec3(0.0);
+        int first = int(info.x);
+        for (int k = 0; k < int(info.y); k++) {
+            vec4 shape = starCatalogTexel(first + 3 * k);
+            vec4 profile = starCatalogTexel(first + 3 * k + 1);
+            vec4 value = starCatalogTexel(first + 3 * k + 2);
+            vec2 d = u - shape.xy;
+            vec2 major = vec2(sin(shape.z), cos(shape.z));
+            vec2 e = vec2(dot(d, major), (d.x * major.y - d.y * major.x) / profile.x) / shape.w;
+            float f = exp(-pow(abs(length(e) - profile.z), profile.y)) * max(1.0 + profile.w * detail, 0.0);
+            light += max(value.rgb, 0.0) * f;
+            depth += max(-value.rgb, 0.0) * f;
+        }
+        sum += light * exp(-depth);
+    }
+#if STAR_DEVELOPMENT == 1
+    return sum * (STAR_ZERO_MAG_ILLUMINANCE * (PHYSICAL_NIGHT_SKY / STAR_NIGHT_SKY_REFERENCE));
+#else
+    // 天体の外では sum が 0 なので、下限は 0 の累乗を避けるだけ
+    float pixelFlux = max(luminance(sum) * DEEP_SKY_DEVELOPED_SOLID_ANGLE, 1e-20);
+    return sum * (DEEP_SKY_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, STAR_DEVELOPED_FLUX_EXPONENT - 1.0) * STAR_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
+#endif
+}
 #endif
 
 // 夜空 (星 + 天の川 + 大気光)。viewT で地平線の減光
@@ -609,9 +681,9 @@ vec3 skyNightSky(vec3 dir, vec3 viewT) {
 #endif
     vec3 result = vec3(0.0);
 #ifdef SKY_USE_STAR_CATALOG
-    // 惑星の円盤と環の後ろの星と天の川は透かさない
+    // 惑星の円盤と環の後ろの星・深天体・天の川は透かさない
     vec4 planets = planetRadiance(frame, dir, c);
-    result += (starCatalogRadiance(frame, dir, c) + skyMilkyWay(c)) * (1.0 - planets.a) + planets.rgb;
+    result += (starCatalogRadiance(frame, dir, c) + deepSkyRadiance(c, skyPixelAngle()) + skyMilkyWay(c)) * (1.0 - planets.a) + planets.rgb;
     #if SUN_MOON_STYLE >= 1
         // 明るい側と暗い側は同じ円盤なので、地球照だけの部分にも背景の星を通さない
         float moonCoverage = saturate((MOON_DISK_RADIUS - length(dir - getMoonDir())) / skyPixelAngle() + 0.5);
