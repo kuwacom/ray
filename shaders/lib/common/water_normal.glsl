@@ -216,7 +216,15 @@ vec3 getWaterNormal(WaterLod lod, vec3 worldPos, vec3 geoNormal, vec2 flow) {
     vec2 p = vec2(dot(worldPos, basis[0]), dot(worldPos, basis[1]));
     vec2 g = waterChoppy(waterWaveSumFlow(lod, p, flow)).yz;
     #ifdef HAS_SKY
-        if (geoNormal.y > 0.5 && biome_precipitation == 1) g += rainRipples(p, rainStrength);
+        /*
+         * 水中から見上げた水面 (下向きの面) にも上と同じ所に同じ波紋を出す。下向きの面の基底は z が逆 (p = (x, -z)) で、
+         * 高さも下向きに測るので、p.y を戻して求めた勾配の x を反転する
+         * (ワールドの xz を直に渡して上下を三項演算子で選ぶ書き方は、同じアセンブリのまま composite2.csh のリンクが 7 割延びた)
+         */
+        if (biome_precipitation == 1) {
+            float s = geoNormal.y > 0.0 ? 1.0 : -1.0;
+            g += rainRipples(vec2(p.x, s * p.y), rainStrength) * vec2(s, 1.0);
+        }
     #endif
     return normalize(basis * vec3(-g, 1.0));
 #else
