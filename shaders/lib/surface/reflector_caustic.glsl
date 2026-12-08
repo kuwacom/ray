@@ -44,7 +44,7 @@ const float REFLECTOR_CAUSTIC_MAX_GAIN = 1.0;
 const float REFLECTOR_CAUSTIC_FIXED = 8192.0 * min(1.0, 64.0 / float(REFLECTOR_CAUSTIC_CELLS)) / REFLECTOR_CAUSTIC_MAX_GAIN;
 // ハッシュの添字に残す上位 bit の位置
 const uint REFLECTOR_CAUSTIC_HASH_SHIFT = REFLECTOR_CAUSTIC_SLOTS == 512 ? 23u : (REFLECTOR_CAUSTIC_SLOTS == 1024 ? 22u : 21u);
-#ifdef REFLECTOR_CAUSTIC_PAGES
+#if defined REFLECTOR_CAUSTIC_PAGES && defined SSBO_LIGHT_BINS_TILES
 const int REFLECTOR_CAUSTIC_LEVEL_BITS = 2;
 const int REFLECTOR_CAUSTIC_PAGE_COORD_BITS = 6; // 最大 1024 / 16 = 64 ページ/辺
 const int REFLECTOR_CAUSTIC_PAGE_PROBES = 16;
@@ -150,7 +150,7 @@ uint waterCausticKey(ivec3 cell, int axis, bool positive, int plane) { return re
 
 #endif
 
-#ifdef CAUSTIC_TILE_BUFFER
+#if defined CAUSTIC_TILE_BUFFER && defined SSBO_LIGHT_BINS_TILES
 uint reflectorCausticHash(uint key) { return ((key ^ (key >> 16u)) * 2654435761u) >> REFLECTOR_CAUSTIC_HASH_SHIFT; }
 
 // 受ける面の枠の先頭の語。無ければ -1
