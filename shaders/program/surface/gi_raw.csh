@@ -21,6 +21,7 @@
 #define IMG_GI_RAW
 #define GI_RAW_ENTITY_RAYS
 #define TRACE_VOXEL_RAY_VISIBILITY
+#define TRACE_RAY_FIRST_CELL
 #define TRACE_GI_GLASS
 //@include "/lib/common/common.glsl"
 //@include "/lib/surface/surface.glsl"

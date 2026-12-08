@@ -185,6 +185,10 @@ const int WATER_COLUMN_SIDE = 2 * WATER_LIGHT_REFRACTION_RANGE;
 const int WATER_COLUMN_COUNT = WATER_COLUMN_SIDE * WATER_COLUMN_SIDE;
 #endif
 
+#if defined SSBO_LIGHT_BINS_BOUNCE_TILES && defined REFLECTOR_LIGHT && defined REFLECTOR_BOUNCE && REFLECTOR_BOUNCES > 0
+#define SSBO_LIGHT_BINS_TILES
+#endif
+
 /*
  * causticTiles (TILES 1024 で約 400 万要素) は、タイルを読み書きするプログラム (SSBO_LIGHT_BINS_TILES を定義) だけが、同じ binding の別のブロックの大きさなしの配列として宣言する
  * NVIDIA のリンクは使わない固定長の配列も要素数に比例して時間がかかり、読むプログラムでは固定長の配列の読みがさらに重いため。後ろのメンバーは layout(offset) で同じ番地に置く

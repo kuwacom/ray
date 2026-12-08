@@ -973,7 +973,12 @@ vec3 reflectorLightAt(ReflectorReceiver r, int chain) {
     }
     vec3 sum = vec3(0.0);
     for (int p = first; p < last; p++) {
+#ifdef OFFSCREEN_GI_UPDATE
+        // 太陽の経路を作らないパスでは、リンクに太陽の影の本体を持ち込まない
+        const bool directional = false;
+#else
         bool directional = p < sunPaths;
+#endif
         // 区間ごとの線: 太陽は向き (target) と面の軸 (axis)・反射体の側 (side)、ブロックライトは光源の位置
         vec3 target = sunDir;
         int axis = 0;

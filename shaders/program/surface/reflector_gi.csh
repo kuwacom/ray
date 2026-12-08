@@ -14,8 +14,8 @@
 #define IMG_BLOCKLIGHT_RAW
 #define GI_REFLECTOR_ENTITY_RAYS
 #define TRACE_REFLECTOR_GLASS_EDGE
-// 反射体のコースティクスのタイルを読む (lib/buffers/light_bins.glsl)
-#define SSBO_LIGHT_BINS_TILES
+// 照り返しを辿る設定だけ、反射体のコースティクスのタイルを読む (lib/buffers/light_bins.glsl)
+#define SSBO_LIGHT_BINS_BOUNCE_TILES
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/jitter.glsl"
@@ -211,7 +211,7 @@ vec3 reflectorLightPaths(vec3 originPlayer, vec3 N, float skipStart, bool terrai
 #endif
         vec3 hp = voxelToPlayer(hv);
         throughput *= giSkyBounceAlbedo(readVoxelAlbedo(readVoxelBlock(ivec3(floor(hv - hn * VOXEL_HIT_INSET))), hb, hn));
-#ifdef CAUSTIC_TILE_BUFFER
+#if defined CAUSTIC_TILE_BUFFER && defined SSBO_LIGHT_BINS_TILES
         vec3 causticDir;
         bounce += throughput * reflectorCausticAt(hv, hn, causticDir);
 #endif
