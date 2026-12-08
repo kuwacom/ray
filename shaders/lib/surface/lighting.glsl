@@ -631,7 +631,7 @@ vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 loca
             }
         } else {
             vec3 p = local + 0.5;
-            if (id >= BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH && id <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) {
+            if (isWallTorch(id)) {
                 p = (p - emissiveWallTorchPivot(id)) * emissiveWallTorchBasis(id);
             }
             if (p.y >= 6.0 * REFLECT_MODEL_UNIT) glow = light == LIGHT_TORCH ? vec3(0.506, 0.374, 0.165) : def.color.rgb * 0.5;

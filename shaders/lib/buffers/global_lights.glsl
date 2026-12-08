@@ -34,6 +34,7 @@ struct LightInstance {
  * 中心の点から全方向に照らすと、裏の床や並べた隣の光源の横の面まで照らし、ブロック全体が光って見えた
  * 欄に空きが無いので colorSize.a の符号で印を付け、口の向きは位置 (セルの中で口の面に寄った軸) から求める
  * ランタンも符号を立て、表で指定した半径 (-LANTERN_SOURCE_RADIUS) でかまどと見分ける
+ * LIGHT_TORCH_FLAME のたいまつも符号を立て、TORCH_SOURCE_RADIUS_MAX 以下の半径で見分ける。棒の傾きは炎の位置 (壁の側への寄り) から求める
  * 半径を読む所は lightSourceSize、照らす光を求める所は lightEmissionGate を掛ける。足し忘れると口の裏や蓋の上へ光が出る
  * 確かめ方: 1 つだけ置いたかまどの裏の床と裏・上の面が、口の前の床より十分暗いこと (program/light/floodfill.csh が登録する)
  */

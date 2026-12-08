@@ -334,8 +334,38 @@ float lanternWindowGate(vec3 d, float dist) {
     return (1.0 - frame * detail) * vertical;
 }
 
+#ifdef LIGHT_TORCH_FLAME
+/*
+ * たいまつの棒が炎の下側を遮る割合。炎を半径 TORCH_FLAME_RADIUS の円盤、棒を炎の下へ伸びる柱とし、受光点から見た炎のうち
+ * 棒に隠れる割合を、棒の向きの重なり (円の弓形の面積を smoothstep で近似) と横幅の重なりの積で近似する
+ * 棒は受光点に近い所ほど大きく見えるので、根元のそばは本影になり、離れると棒の幅と炎の比の半影に留まる
+ * (小さな光源でも遮る物から受光点が離れるほど半影が広がる)。炎の球の標本と棒の箱の交差で数えた割合との差は床・壁で 0.08 以内
+ */
+const float TORCH_FLAME_RADIUS = 1.5 / 16.0;
+const float TORCH_STICK_FRONT_SLOPE = 2.0; // 棒が炎の手前に出る向きへ移る速さ (棒の向きとの cos あたり)
+
+float torchStickGate(vec3 f, vec3 d, float dist) {
+    // 壁掛けは炎が壁の側へ寄った量から傾きを戻す。床置きは f.xz = 0 で真下
+    vec2 lean = f.xz * (TORCH_WALL_SIN / TORCH_WALL_FLAME_INSET);
+    vec3 down = vec3(lean.x, -sqrt(saturate(1.0 - dot(lean, lean))), lean.y);
+    float c = dot(d, down) / max(dist, EPS);
+    float s = sqrt(saturate(1.0 - c * c));
+    // 棒の先端の見かけの位置 (炎の面に写した中心からの距離)。先端の面が見える分だけ炎の中心へ寄る
+    float edge = (TORCH_FLAME_LIFT * s - TORCH_STICK_HALF_WIDTH * c) * dist
+        / max(dist - TORCH_FLAME_LIFT * c, TORCH_STICK_HALF_WIDTH);
+    // 炎に重なる所の棒の見かけの太さ
+    float overlap = min(TORCH_FLAME_LIFT + TORCH_STICK_LENGTH, TORCH_FLAME_RADIUS / max(s, EPS));
+    float width = TORCH_STICK_HALF_WIDTH * dist / max(dist - overlap * c, TORCH_STICK_HALF_WIDTH);
+    float cover = (1.0 - smoothstep(-TORCH_FLAME_RADIUS, TORCH_FLAME_RADIUS, edge)) * saturate(width / TORCH_FLAME_RADIUS);
+    return 1.0 - cover * saturate(0.5 + c * TORCH_STICK_FRONT_SLOPE);
+}
+#endif
+
 float lightEmissionGate(LightInstance L, vec3 d, float dist) {
     if (L.colorSize.a >= 0.0) return 1.0;
+#ifdef LIGHT_TORCH_FLAME
+    if (L.colorSize.a >= -TORCH_SOURCE_RADIUS_MAX) return torchStickGate(fract(L.posRadius.xyz) - 0.5, d, dist);
+#endif
     if (L.colorSize.a == -LANTERN_SOURCE_RADIUS) return lanternWindowGate(d, dist);
     vec3 f = fract(L.posRadius.xyz) - 0.5;
     vec3 front = abs(f.x) > abs(f.z) ? vec3(sign(f.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(f.z));
@@ -500,7 +530,7 @@ vec3 evalLightIrradiance(LightInstance L, vec3 voxelPos, vec3 n, vec3 gateNormal
     float radius = lightSourceSize(L);
     float gate = sphereLightNdotL(gateNormal, dir, dist, radius);
     if (gate <= 0.0) return vec3(0.0);
-    // かまどの口とランタンの窓から出る光だけを数える。放射に掛けることで近距離の放射・通常の距離減衰の両方に効く
+    // かまどの口とランタンの窓から出る光だけを数え、たいまつの棒の陰を掛ける。放射に掛けることで近距離の放射・通常の距離減衰の両方に効く
     if (applyGate && L.colorSize.a < 0.0) {
         float emissionGate = lightEmissionGate(L, -toL, dist);
         if (emissionGate <= 0.0) return vec3(0.0);

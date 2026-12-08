@@ -44,6 +44,8 @@
 #endif
 #ifdef LIGHT_SHAPE_TRACE
 #endif
+#ifdef LIGHT_TORCH_FLAME
+#endif
 #ifdef LIGHT_TRANSLUCENT_TINT
 #endif
 #ifdef LIGHT_SPECULAR

@@ -89,6 +89,24 @@ bool isHangingLantern(int id) {
         <= uint(BLOCK_LIGHT_MODEL_COPPER_LANTERN_HANGING - BLOCK_LIGHT_MODEL_LANTERN_HANGING);
 }
 
+// バニラの template_torch と template_torch_wall のモデル (1/16 ブロック)。壁掛けは壁際の根元を軸に 22.5 度傾く
+const float TORCH_STICK_LENGTH = 10.0 / 16.0;
+const float TORCH_STICK_HALF_WIDTH = 1.0 / 16.0;
+const float TORCH_WALL_PIVOT_HEIGHT = 3.5 / 16.0;
+const float TORCH_WALL_COS = 0.92387953;
+const float TORCH_WALL_SIN = 0.38268343;
+// LIGHT_TORCH_FLAME の炎の中心は棒の先端からこれだけ棒の向きに離す。壁掛けではバニラの炎の粒 (高さ 0.92、壁から 0.23) とほぼ同じ所
+const float TORCH_FLAME_LIFT = 2.0 / 16.0;
+// 壁掛けの炎のセルの中心からの水平の距離 (壁の側へ)。光源の位置から傾きの向きを戻すのに使う
+const float TORCH_WALL_FLAME_INSET = 0.5 - (TORCH_STICK_LENGTH + TORCH_FLAME_LIFT) * TORCH_WALL_SIN;
+// 炎から光るたいまつの半径はこれ以下 (かまど・ランタンの印と半径で見分ける)
+const float TORCH_SOURCE_RADIUS_MAX = 0.1;
+
+bool isWallTorch(int id) {
+    return uint(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH)
+        <= uint(BLOCK_LIGHT_MODEL_COPPER_TORCH_WALL_WEST - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH);
+}
+
 const uint LT_OCC = LIGHT_FLAG_OCCLUDES;
 const uint LT_CAT_ITEM = LIGHT_FLAG_CAT_ITEM;
 const uint LT_CAT_PROJ = LIGHT_FLAG_CAT_PROJECTILE;

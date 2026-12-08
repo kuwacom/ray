@@ -45,6 +45,23 @@ bool hasEntityReflectionShape(int light, uint flags) {
         && light != LIGHT_ENTITY_LIGHTNING);
 }
 
+mat3 emissiveWallTorchBasis(int id) {
+    vec3 x = facingDirection(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH);
+    vec3 y = vec3(0.0, 1.0, 0.0);
+    return mat3(x * TORCH_WALL_COS - y * TORCH_WALL_SIN, x * TORCH_WALL_SIN + y * TORCH_WALL_COS, cross(x, y));
+}
+
+vec3 emissiveWallTorchPivot(int id) {
+    return vec3(0.5, TORCH_WALL_PIVOT_HEIGHT, 0.5) - facingDirection(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH) * 0.5;
+}
+
+// LIGHT_TORCH_FLAME の炎の中心 (セルの中の位置)。棒の先端から棒の向きに TORCH_FLAME_LIFT 先
+vec3 torchFlamePosition(int id) {
+    const float reach = TORCH_STICK_LENGTH + TORCH_FLAME_LIFT;
+    if (!isWallTorch(id)) return vec3(0.5, reach, 0.5);
+    return emissiveWallTorchPivot(id) + emissiveWallTorchBasis(id)[1] * reach;
+}
+
 #if defined TRACE_EMISSIVE_REFLECTION || (defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_SHADE)
 // 全身を照らす球の半径とは異なる。寸法はバニラの end_rod / template_torch のモデル座標
 const float REFLECT_MODEL_UNIT = 1.0 / 16.0;
@@ -54,8 +71,6 @@ const vec3 ROD_BASE_MIN = vec3(6, 0, 6);
 const vec3 ROD_BASE_MAX = vec3(10, 1, 10);
 const vec3 TORCH_MIN = vec3(7, 0, 7);
 const vec3 TORCH_MAX = vec3(9, 10, 9);
-const float WALL_TORCH_COS = 0.92387953;
-const float WALL_TORCH_SIN = 0.38268343;
 
 vec3 emissiveRodAxis(int id) {
     if (id == BLOCK_LIGHT_BASE + LIGHT_END_ROD) return vec3(0.0, 1.0, 0.0);
@@ -68,16 +83,6 @@ mat3 emissiveRodBasis(int id) {
     vec3 axis = emissiveRodAxis(id);
     vec3 x = abs(axis.x) > 0.5 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
     return mat3(x, axis, cross(x, axis));
-}
-
-mat3 emissiveWallTorchBasis(int id) {
-    vec3 x = facingDirection(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH);
-    vec3 y = vec3(0.0, 1.0, 0.0);
-    return mat3(x * WALL_TORCH_COS - y * WALL_TORCH_SIN, x * WALL_TORCH_SIN + y * WALL_TORCH_COS, cross(x, y));
-}
-
-vec3 emissiveWallTorchPivot(int id) {
-    return vec3(0.5, 3.5 * REFLECT_MODEL_UNIT, 0.5) - facingDirection(id - BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH) * 0.5;
 }
 
 #ifdef TRACE_EMISSIVE_REFLECTION
@@ -105,7 +110,7 @@ uint emissiveShapeHit(int id, int light, vec3 ro, vec3 dir, float tEnter, float 
     if (rod) {
         basis = emissiveRodBasis(id);
         shift = vec3(0.5) - basis * vec3(0.5);
-    } else if (id >= BLOCK_LIGHT_MODEL_TORCH_WALL_NORTH && id <= BLOCK_LIGHT_MODEL_TORCH_WALL_WEST) {
+    } else if (isWallTorch(id)) {
         basis = emissiveWallTorchBasis(id);
         shift = emissiveWallTorchPivot(id) - basis * vec3(0.5, 0.0, 0.5);
     } else if (isHangingLantern(id)) {

@@ -735,11 +735,28 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]], masks: dict[str,
               "// バニラの側面マスクの窓の大きさ。光源の評価ごとに SSBO を引かずに済むように固定する",
               f"const vec2 LANTERN_WINDOW_UV_SIZE = vec2({u1 - u0}.0, {v1 - v0}.0) / 255.0;",
               "", "int blockLightModelBaseId(int id) {"]
-    for index in dict.fromkeys(index for _, _, index in extra_models):
-        names = [name for _, name, i in extra_models if i == index]
-        test = f"id == BLOCK_LIGHT_MODEL_{names[0]}" if len(names) == 1 else (
-            f"id >= BLOCK_LIGHT_MODEL_{names[0]} && id <= BLOCK_LIGHT_MODEL_{names[-1]}")
-        lines.append(f"    if ({test}) return {LIGHT_ID_BASE + index};")
+    groups = [[(bid, name) for bid, name, i in extra_models if i == index]
+              for index in dict.fromkeys(index for _, _, index in extra_models)]
+    starts = {name: index for _, name, index in extra_models}
+    # 同じ数ずつ続く光源番号の組 (壁掛けのたいまつ 4 種) は 1 つの比較と割り算にまとめる
+    runs: list[list[list[tuple[int, str]]]] = []
+    for group in groups:
+        last = runs[-1][-1] if runs else None
+        if (last and len(group) == len(last) > 1 and group[0][0] == last[-1][0] + 1
+                and starts[group[0][1]] == starts[last[0][1]] + 1):
+            runs[-1].append(group)
+        else:
+            runs.append([group])
+    for run in runs:
+        first, last = run[0][0][1], run[-1][-1][1]
+        base = LIGHT_ID_BASE + starts[first]
+        if len(run) > 1:
+            lines.append(f"    if (id >= BLOCK_LIGHT_MODEL_{first} && id <= BLOCK_LIGHT_MODEL_{last}) "
+                         f"return {base} + (id - BLOCK_LIGHT_MODEL_{first}) / {len(run[0])};")
+        elif len(run[0]) == 1:
+            lines.append(f"    if (id == BLOCK_LIGHT_MODEL_{first}) return {base};")
+        else:
+            lines.append(f"    if (id >= BLOCK_LIGHT_MODEL_{first} && id <= BLOCK_LIGHT_MODEL_{last}) return {base};")
     lines += ["    return id;", "}"]
     lines += ["", "bool isSeagrassOrKelp(int id) { return uint(id - BLOCK_SEAGRASS) <= uint(BLOCK_KELP - BLOCK_SEAGRASS); }"]
     lines += render_color_kinds(colored)

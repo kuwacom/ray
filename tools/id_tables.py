@@ -127,10 +127,12 @@ LIGHT_MODEL_STATES = (
     (1902, "END_ROD_EAST", 18, _lit("end_rod:facing=east")),
     (1903, "END_ROD_SOUTH", 18, _lit("end_rod:facing=south")),
     (1904, "END_ROD_WEST", 18, _lit("end_rod:facing=west")),
-    (1906, "TORCH_WALL_NORTH", 1, _lit("wall_torch:facing=north")),
-    (1907, "TORCH_WALL_EAST", 1, _lit("wall_torch:facing=east")),
-    (1908, "TORCH_WALL_SOUTH", 1, _lit("wall_torch:facing=south")),
-    (1909, "TORCH_WALL_WEST", 1, _lit("wall_torch:facing=west")),
+    # 壁掛けのたいまつは 4 種 x 4 向きを光源番号の順に並べる。向きは TORCH_WALL_NORTH からの差の下位 2 bit
+    *((1906 + 4 * k + f, f"{prefix}TORCH_WALL_{facing.upper()}", 1 + k, _lit(f"{block}:facing={facing}{state}"))
+      for k, (prefix, block, state) in enumerate((("", "wall_torch", ""), ("SOUL_", "soul_wall_torch", ""),
+                                                  ("REDSTONE_", "redstone_wall_torch", ":lit=true"),
+                                                  ("COPPER_", "copper_wall_torch", "")))
+      for f, facing in enumerate(FACINGS)),
 )
 
 
@@ -182,11 +184,11 @@ LIGHTS: list[Light] = [
     Light(1, "LIGHT_TORCH", "torch", f"fire, 1.0, 14.0, 0.08, {_V}, 0.6, 0u",
           blocks=_lit("torch"), items=_lit("torch"), kind="torch"),
     Light(2, "LIGHT_SOUL_TORCH", "soul torch", f"SOUL_SRGB, 0.8, 10.0, 0.08, {_V}, 0.4, 0u",
-          blocks=_lit("soul_torch", "soul_wall_torch"), items=_lit("soul_torch"), kind="torch"),
+          blocks=_lit("soul_torch"), items=_lit("soul_torch"), kind="torch"),
     Light(3, "LIGHT_REDSTONE_TORCH", "redstone torch", f"vec3(1.0, 0.25, 0.15), 0.6, 7.0, 0.06, {_V}, 0.0, 0u",
-          blocks=_lit("redstone_torch:lit=true", "redstone_wall_torch:lit=true"), items=_lit("redstone_torch"), kind="torch"),
+          blocks=_lit("redstone_torch:lit=true"), items=_lit("redstone_torch"), kind="torch"),
     Light(4, "LIGHT_COPPER_TORCH", "copper torch", f"COPPER_FLAME_SRGB, 0.9, 14.0, 0.08, {_V}, 0.5, 0u",
-          blocks=_lit("copper_torch", "copper_wall_torch"), items=_lit("copper_torch"), kind="torch"),
+          blocks=_lit("copper_torch"), items=_lit("copper_torch"), kind="torch"),
     Light(5, "LIGHT_LANTERN", "lantern", f"fire, 1.0, 15.0, LANTERN_SOURCE_RADIUS, {_LAMP}, 0.3, 0u",
           blocks=_lit("lantern:hanging=false"), items=_lit("lantern"), mask="lantern", kind="lantern"),
     Light(6, "LIGHT_SOUL_LANTERN", "soul lantern", f"SOUL_SRGB, 0.8, 10.0, LANTERN_SOURCE_RADIUS, {_LAMP}, 0.2, 0u",

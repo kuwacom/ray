@@ -117,6 +117,8 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
                            "LIGHT_RANGE_MINOR_MAX": "32.0", "LIGHT_RANGE_MINOR_MIN": "4.0"},
     # レベルに比例する届く距離と窓関数 (以前の方式。プロファイルはどれも光の量)
     "LIGHT_FALLOFF_LEVEL": {"LIGHT_FALLOFF_MODE": "0"},
+    # たいまつの炎の位置と棒の遮り (既定 OFF でプロファイルに無い)
+    "LIGHT_TORCH_FLAME": {"LIGHT_TORCH_FLAME": "true"},
     # 測光の選択 (既定でない重みと、ハイライト重点の上限の経路)
     "METERING_SPOT": {"EXPOSURE_METERING_MODE": "2"},
     "METERING_HIGHLIGHT": {"EXPOSURE_METERING_MODE": "4"},

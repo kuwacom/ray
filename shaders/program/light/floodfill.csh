@@ -463,6 +463,13 @@ vec3 registerVoxelLight(ivec3 cell, ivec3 worldCell, uint voxelData, bool inWind
                 if (isHangingLantern(voxelId)) pos.y += LANTERN_HANGING_OFFSET;
                 size = -size;
             }
+#ifdef LIGHT_TORCH_FLAME
+            // 炎から照らし、棒が炎の下を遮る (lightEmissionGate)。壁掛けは傾いた棒の先端の炎
+            else if ((d.info.x & LIGHT_FLAG_KIND_TORCH) != 0u) {
+                pos = vec3(cell) + torchFlamePosition(voxelId);
+                size = -size;
+            }
+#endif
             float power = luminance(emission);
 #if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
             if (inWindow && hasEmissiveReflectionShape(lightIndex, d.info.x)) power = -power;
