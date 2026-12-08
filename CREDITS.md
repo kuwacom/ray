@@ -103,6 +103,7 @@
 | 木星・土星・天王星の自転軸と木星の System III の自転角 | Archinal et al., "Report of the IAU Working Group on Cartographic Coordinates and Rotational Elements: 2015", Celest. Mech. Dyn. Astr. 130 (2018) | lib/sky/planets.glsl, tools/gen_planet_ephemeris.py |
 | 土星の環の範囲と光学的厚さの代表値 (Ray が滑らかにつないだ分布) | [NASA PDS Ring-Moon Systems Node, "Vital Statistics for Saturn's Rings"](https://pds-rings.seti.org/saturn/saturn_rings_table.html) | lib/sky/planets.glsl |
 | 惑星の円盤の陰影 (Lambert と Lommel-Seeliger を混ぜる Lunar-Lambert 型と、その円盤での積分) | McEwen, "Photometric functions for photoclinometry and other applications", Icarus 92 (1991) | lib/sky/planets.glsl |
+| 銀河のバルジと円盤の明るさの輪郭 (一般化した Sérsic の輪郭 exp(-r^(1/n))、指数の円盤) と、その平面での積分 2πnΓ(2n) | Sérsic, "Influence of the atmospheric and instrumental dispersion on the brightness distribution in a galaxy", Boletín de la Asociación Argentina de Astronomía 6 (1963)、Freeman, "On the Disks of Spiral and S0 Galaxies", ApJ 160 (1970) | lib/sky/celestial.glsl, tools/gen_star_catalog.py |
 
 ## レンズの処方の出典
 
@@ -134,6 +135,8 @@
 | 明るい星 194 星の位置 | SAO Staff (1966), ["Smithsonian Astrophysical Observatory Star Catalog"](https://heasarc.gsfc.nasa.gov/W3Browse/all/sao.html)、J2000 位置は U.S. Naval Observatory の Clayton A. Smith による。配布条件は [NASA Open Data の政府著作物](https://data.nasa.gov/dataset/smithsonian-astrophysical-observatory-star-catalog)。SAO 番号と HD 番号で同定し、地上観測に基づく J2000 位置を ICRS に変換した。測光は使用していない | tools/star_catalog.csv, textures/star_catalog.dat |
 | 惑星の暦の補正 (2026-2050 年) と木星の 4 衛星の平均の軌道 | NASA/JPL Solar System Dynamics, [Horizons System](https://ssd.jpl.nasa.gov/horizons/) (DE441 と JUP365 による計算値)。[NASA Open Data の Horizons](https://data.nasa.gov/dataset/horizons) は公開 (accessLevel public) で、ライセンスの指定はない。計算された位置を 6 時間 (衛星は 12 時間) おきに取得し、Ray が近似の位置との差を区間ごとの多項式に、衛星を円軌道に当てはめた係数だけを同梱する (取得した表そのものは同梱しない) | tools/gen_planet_ephemeris.py, textures/planet_ephemeris.dat |
 | 惑星の半径・扁平率、衛星の半径と V(1,0) | Horizons の天体情報と [JPL の衛星の物理値](https://ssd.jpl.nasa.gov/sats/phys_par/) | tools/gen_planet_ephemeris.py, lib/sky/planets.glsl |
+| 代表の深天体の中心・積分の等級・径・位置角 | 各カタログを [NASA HEASARC](https://heasarc.gsfc.nasa.gov/) の表で引き、天体ごとの値 (事実) だけを採録した (天体の出典は tools/deep_sky.csv)。銀河 (M31・M32・M110・大小マゼラン雲): de Vaucouleurs et al. (1991), Third Reference Catalogue of Bright Galaxies (rc3 表、BT と (B-V)T、D25・R25・位置角)。惑星状星雲 (M57・M27) の位置と径: Acker et al. (1992), Strasbourg-ESO Catalogue of Galactic Planetary Nebulae (plnebulae 表)。M13: Harris (1996, 2010 版), Catalog of Parameters for Milky Way Globular Clusters (globclust 表、位置・V・B-V・核半径・半光度半径・中心の面輝度)。M42・M43・M45・M1 の積分の V と径、M45・M1 の中心: Sky Catalogue 2000.0 Vol. 2 Table III (Hirshfeld, Sinnott 編、messier 表)。星雲の形・色と細部は Ray が観測写真と見比べて置いた模型で、測定値ではない | tools/deep_sky.csv, tools/gen_star_catalog.py, textures/star_catalog.dat |
+| トラペジウム (θ1 Ori A・B・C・D) と NU Ori の位置・等級 | θ1 Ori C と NU Ori の位置は SAO (上の行と同じ NASA Open Data の政府著作物)。A・B・D は C からの離角と位置角 (U.S. Naval Observatory, [Washington Double Star Catalog](https://heasarc.gsfc.nasa.gov/W3Browse/all/wds.html) の STF 748 の最新の測定) で置いた。V と B-V は Wikidata (CC0) の各項目の Johnson V・B (Ducati 2002 の測光) | tools/star_catalog.csv, textures/star_catalog.dat |
 
 ## 参考にしたシェーダー (コード不使用)
 すべて大変大好きなシェーダーです！  
