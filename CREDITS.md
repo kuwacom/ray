@@ -97,6 +97,12 @@
 | またたきの強さの天頂距離への依存 ((cos z)^(-11/6)) と対数正規の強度 | Osborn et al., "Atmospheric scintillation in astronomical photometry", MNRAS 452 (2015) §3 | lib/sky/celestial.glsl |
 | 太陽の赤経の低精度の式 | U.S. Naval Observatory, "Approximate Solar Coordinates" | lib/sky/celestial.glsl |
 | 銀河座標の北極と中心の向き | IAU SOFA / ERFA の icrs2g | lib/sky/celestial.glsl |
+| 惑星の近似の位置 (ケプラー要素と Table 2b の追加項による日心位置の手順) | Standish & Williams (1992), "Orbital Ephemerides of the Sun, Moon, and Planets"、[JPL "Approximate Positions of the Planets"](https://ssd.jpl.nasa.gov/planets/approx_pos.html) | tools/gen_planet_ephemeris.py, lib/sky/planet_ephemeris.glsl |
+| 惑星の見かけの等級 (位相の多項式、土星の環を含む式と本体だけの式、天王星の緯度の項) | Mallama & Hilton, "Computing Apparent Planetary Magnitudes for The Astronomical Almanac", Astronomy and Computing 25 (2018) | lib/sky/planet_ephemeris.glsl |
+| 惑星の色 (Johnson B・V と Cousins Rc の等級から帯域ごとの反射率の比) | Mallama, Krobusek & Pavlov, "Comprehensive wide-band magnitudes and albedos for the planets", Icarus 282 (2017) Table 3 の Reference。太陽の色は Ramírez et al., "The UBV(RI)C Colors of the Sun", ApJ 752 (2012) | tools/gen_planet_ephemeris.py |
+| 木星・土星・天王星の自転軸と木星の System III の自転角 | Archinal et al., "Report of the IAU Working Group on Cartographic Coordinates and Rotational Elements: 2015", Celest. Mech. Dyn. Astr. 130 (2018) | lib/sky/planets.glsl, tools/gen_planet_ephemeris.py |
+| 土星の環の範囲と光学的厚さの代表値 (Ray が滑らかにつないだ分布) | [NASA PDS Ring-Moon Systems Node, "Vital Statistics for Saturn's Rings"](https://pds-rings.seti.org/saturn/saturn_rings_table.html) | lib/sky/planets.glsl |
+| 惑星の円盤の陰影 (Lambert と Lommel-Seeliger を混ぜる Lunar-Lambert 型と、その円盤での積分) | McEwen, "Photometric functions for photoclinometry and other applications", Icarus 92 (1991) | lib/sky/planets.glsl |
 
 ## レンズの処方の出典
 
@@ -126,6 +132,8 @@
 | 明るい星 88 星の位置 | Munn, Subasavage, Harris, Tilleman (2022), "Accurate Ground-based Astrometry of Naked-eye Stars: The United States Naval Observatory Bright-star Astrometric Database", [AJ 163, 131](https://doi.org/10.3847/1538-3881/ac41d2)、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。Table 2 の単一元期の ICRS 観測を HIP 番号で照合して採録。位置の元期は `astrometry` 欄に記載。Hipparcos と併合したカタログの位置・固有運動は使用していない | tools/star_catalog.csv, textures/star_catalog.dat |
 | 明るい星 12 星の位置 | Corbin, Urban (1991), ["Astrographic Catalog of Reference Stars"](https://heasarc.gsfc.nasa.gov/W3Browse/all/acrs.html)、U.S. Naval Observatory。配布条件は [NASA Open Data の政府著作物](https://data.nasa.gov/dataset/astrographic-catalog-of-reference-stars)。測定履歴の確かな Part 1 の地上観測に基づく位置 (J2000) を、DM 番号または SAO の HD 番号で照合して ICRS に変換した。カタログの写真等級は使用していない | tools/star_catalog.csv, textures/star_catalog.dat |
 | 明るい星 194 星の位置 | SAO Staff (1966), ["Smithsonian Astrophysical Observatory Star Catalog"](https://heasarc.gsfc.nasa.gov/W3Browse/all/sao.html)、J2000 位置は U.S. Naval Observatory の Clayton A. Smith による。配布条件は [NASA Open Data の政府著作物](https://data.nasa.gov/dataset/smithsonian-astrophysical-observatory-star-catalog)。SAO 番号と HD 番号で同定し、地上観測に基づく J2000 位置を ICRS に変換した。測光は使用していない | tools/star_catalog.csv, textures/star_catalog.dat |
+| 惑星の暦の補正 (2026-2050 年) と木星の 4 衛星の平均の軌道 | NASA/JPL Solar System Dynamics, [Horizons System](https://ssd.jpl.nasa.gov/horizons/) (DE441 と JUP365 による計算値)。[NASA Open Data の Horizons](https://data.nasa.gov/dataset/horizons) は公開 (accessLevel public) で、ライセンスの指定はない。計算された位置を 6 時間 (衛星は 12 時間) おきに取得し、Ray が近似の位置との差を区間ごとの多項式に、衛星を円軌道に当てはめた係数だけを同梱する (取得した表そのものは同梱しない) | tools/gen_planet_ephemeris.py, textures/planet_ephemeris.dat |
+| 惑星の半径・扁平率、衛星の半径と V(1,0) | Horizons の天体情報と [JPL の衛星の物理値](https://ssd.jpl.nasa.gov/sats/phys_par/) | tools/gen_planet_ephemeris.py, lib/sky/planets.glsl |
 
 ## 参考にしたシェーダー (コード不使用)
 すべて大変大好きなシェーダーです！  
