@@ -620,6 +620,8 @@ vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 loca
     if (part == REFLECT_LIGHT_BODY) {
 #endif
         if (light == LIGHT_END_ROD) glow = vec3(0.974, 0.898, 0.781);
+        // 画面のポータル (gbuffers_translucent) と同じく、テクスチャの色をそのまま光らせる
+        else if (light == LIGHT_NETHER_PORTAL) glow = albedo;
         else if (light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN) {
             float height = local.y + 0.5 - (isHangingLantern(id) ? LANTERN_HANGING_OFFSET : 0.0);
             float u = abs(normal.x) > 0.5 ? local.z : local.x;

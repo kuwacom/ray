@@ -59,7 +59,7 @@ float emissiveImageGain(float fresnel) { return EMISSIVE_REFLECTION_STRENGTH / m
 
 bool hasEmissiveReflectionShape(int light, uint flags) {
     return (flags & LIGHT_FLAG_OCCLUDES) != 0u || light == LIGHT_END_ROD
-        || (light >= LIGHT_TORCH && light <= LIGHT_COPPER_LANTERN);
+        || (light >= LIGHT_TORCH && light <= LIGHT_COPPER_LANTERN) || light == LIGHT_NETHER_PORTAL;
 }
 
 bool hasEntityReflectionShape(int light, uint flags) {
@@ -93,6 +93,9 @@ const vec3 ROD_BASE_MIN = vec3(6, 0, 6);
 const vec3 ROD_BASE_MAX = vec3(10, 1, 10);
 const vec3 TORCH_MIN = vec3(7, 0, 7);
 const vec3 TORCH_MAX = vec3(9, 10, 9);
+// x 軸のネザーポータルの板 (z 軸は x と z を入れ替えて同じ箱)
+const vec3 NETHER_PORTAL_MIN = vec3(0, 0, 6);
+const vec3 NETHER_PORTAL_MAX = vec3(16, 16, 10);
 
 vec3 emissiveRodAxis(int id) {
     if (id == BLOCK_LIGHT_BASE + LIGHT_END_ROD) return vec3(0.0, 1.0, 0.0);
@@ -123,9 +126,10 @@ uint emissiveShapeHit(int id, int light, vec3 ro, vec3 dir, float tEnter, float 
     bool rod = light == LIGHT_END_ROD;
     bool torch = light >= LIGHT_TORCH && light <= LIGHT_COPPER_TORCH;
     bool lantern = light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN;
+    bool portal = light == LIGHT_NETHER_PORTAL;
     tHit = tLeave;
     n = vec3(0.0);
-    if (!rod && !torch && !lantern) return REFLECT_LIGHT_NONE;
+    if (!rod && !torch && !lantern && !portal) return REFLECT_LIGHT_NONE;
 
     mat3 basis = mat3(1.0);
     vec3 shift = vec3(0.0);
@@ -137,17 +141,22 @@ uint emissiveShapeHit(int id, int light, vec3 ro, vec3 dir, float tEnter, float 
         shift = emissiveWallTorchPivot(id) - basis * vec3(0.5, 0.0, 0.5);
     } else if (isHangingLantern(id)) {
         shift.y = LANTERN_HANGING_OFFSET;
+    } else if (id == BLOCK_LIGHT_MODEL_NETHER_PORTAL_Z) {
+        // x と z を入れ替えると、z 軸の板も x 軸の板と同じ箱で辿れる
+        basis = mat3(vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0));
     }
     ro = (ro - shift) * basis;
     dir *= basis;
     vec3 invDir = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(dir, vec3(0.0))) / max(abs(dir), vec3(1e-7));
     uint part = REFLECT_LIGHT_NONE;
     // 本体と台座の交差を 1 か所で展開し、極限の composite の最適化の余裕を確保する
-    uint end = torch ? REFLECT_LIGHT_BODY : REFLECT_LIGHT_FRAME;
+    uint end = torch || portal ? REFLECT_LIGHT_BODY : REFLECT_LIGHT_FRAME;
     for (uint i = REFLECT_LIGHT_BODY; i <= end; ++i) {
         bool body = i == REFLECT_LIGHT_BODY;
-        vec3 lo = body ? (rod ? ROD_CORE_MIN : torch ? TORCH_MIN : LANTERN_BODY_MIN) : (rod ? ROD_BASE_MIN : LANTERN_CAP_MIN);
-        vec3 hi = body ? (rod ? ROD_CORE_MAX : torch ? TORCH_MAX : LANTERN_BODY_MAX) : (rod ? ROD_BASE_MAX : LANTERN_CAP_MAX);
+        vec3 lo = body ? (rod ? ROD_CORE_MIN : torch ? TORCH_MIN : portal ? NETHER_PORTAL_MIN : LANTERN_BODY_MIN)
+            : (rod ? ROD_BASE_MIN : LANTERN_CAP_MIN);
+        vec3 hi = body ? (rod ? ROD_CORE_MAX : torch ? TORCH_MAX : portal ? NETHER_PORTAL_MAX : LANTERN_BODY_MAX)
+            : (rod ? ROD_BASE_MAX : LANTERN_CAP_MAX);
         vec3 sn;
         if (emissiveBoxHit(ro, invDir, lo, hi, tEnter, tHit, sn)) {
             part = i;

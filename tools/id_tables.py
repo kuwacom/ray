@@ -122,6 +122,8 @@ LIGHT_MODEL_STATES = (
     (LIGHT_ID_BASE + LIGHT_FACING_STRIDE + 6, "SOUL_LANTERN_HANGING", 6, _lit("soul_lantern:hanging=true")),
     (LIGHT_ID_BASE + LIGHT_FACING_STRIDE + 7, "COPPER_LANTERN_HANGING", 7,
      tuple(with_state(list(_copper("copper_lantern")), "hanging=true"))),
+    # 映り込みの板の向き。z 軸の板を東向きの帯の未使用枠に置く (x 軸は向きなしの ID)
+    (LIGHT_ID_BASE + LIGHT_FACING_STRIDE + 54, "NETHER_PORTAL_Z", 54, _lit("nether_portal:axis=z")),
     (1900, "END_ROD_DOWN", 18, _lit("end_rod:facing=down")),
     (1901, "END_ROD_NORTH", 18, _lit("end_rod:facing=north")),
     (1902, "END_ROD_EAST", 18, _lit("end_rod:facing=east")),
@@ -265,7 +267,7 @@ LIGHTS: list[Light] = [
     Light(53, "LIGHT_END_PORTAL", "end portal", "vec3(0.50, 0.75, 0.90), 0.8, 15.0, 0.5, LT_CENTER, 0.0, 0u",
           blocks=_lit("end_portal", "end_gateway"), reach="minor"),
     Light(54, "LIGHT_NETHER_PORTAL", "nether portal", "vec3(0.60, 0.25, 1.0), 0.9, 11.0, 0.5, LT_CENTER, 0.2, 0u",
-          blocks=_lit("nether_portal"), reach="minor"),
+          blocks=_lit("nether_portal:axis=x"), reach="minor"),
     Light(55, "LIGHT_LIGHT_BLOCK", "light block", "vec3(1.0, 0.95, 0.90), 1.0, 15.0, 0.0, LT_CENTER, 0.0, 0u",
           blocks=_lit("light"), items=_lit("light")),
     Light(56, "LIGHT_SCULK_CATALYST", "sculk catalyst", "vec3(0.30, 0.85, 0.90), 0.6, 6.0, 0.4, vec3(0.5, 0.9, 0.5), 0.0, LT_OCC",
