@@ -3,7 +3,7 @@
 並びの定数はシェーダー (shaders/lib/sky/celestial.glsl の STAR_CATALOG_*) と揃っているかを確かめる
 
 元の表は tools/star_catalog.csv (Ray が選び直した明るい星の事実の表。出典は CREDITS.md)
-- 位置は J2000 の赤経・赤緯 (度)、明るさは Johnson V 等級、色は B-V
+- 位置は ICRS/J2000 の軸の赤経・赤緯 (度)、明るさは Johnson V 等級、色は B-V
 - 色は B-V から有効温度 (Ballesteros 2012) を求め、黒体の放射を CIE 1931 の等色関数 (Wyman ら 2013 の解析近似) で
   XYZ にして、線形 sRGB (D65 白) に直し、輝度 Y = 1 に正規化する (明るさは V 等級だけが決める)
 - 3.5 等から 6.5 等の背景は同じ等級と色の表現で生成する。座標は銀河面に多く分布する乱数
