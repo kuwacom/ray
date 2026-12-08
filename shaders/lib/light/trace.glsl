@@ -630,6 +630,9 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 
 #if RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
     int firstStep = cutout || isInVoxelVolume(cell) ? -1 : 0;
+#elif defined TRACE_RAY_FIRST_CELL
+    // 始点と途中で同じ部分形状と透過率の判定を使い、リンク時に本体を二重に展開しない
+    int firstStep = isInVoxelVolume(cell) ? -1 : 0;
 #elif defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
     // 発光体が窓に接している時は、窓から押し出したセル自身にも小さな形があり得る
     // 始点も同じループで判定して、2 種類の形状の交差処理を重複して展開しない
@@ -664,7 +667,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #endif
 
     for (int i = firstStep; i < maxSteps; i++) {
-#if (defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)) || (RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE)
+#if defined TRACE_RAY_FIRST_CELL || (defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)) || (RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE)
         bool initial = i < 0;
 #else
         const bool initial = false;
@@ -693,6 +696,8 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
                 if (!traceWaterPaneSpan(cell, originVoxel, rdInv, tEnter, min(minOf(tMax), maxDist), id, glassSpan)) glassSpan.id = BLOCK_AIR;
             }
         }
+#elif defined TRACE_RAY_FIRST_CELL
+        if (!initial && id == BLOCK_AIR) continue;
 #else
         if (id == BLOCK_AIR) continue;
 #endif
@@ -705,10 +710,24 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
                 min(minOf(tMax), maxDist), tHit, n, plantFaceColorSky);
         } else
 #endif
+#ifdef TRACE_RAY_FIRST_CELL
+    #ifdef TRACE_REFLECTOR_SOURCE_PLANE
+        bool testShape = !initial || (flags & TRACE_SKIP_START_SHAPE) == 0u;
+    #else
+        const bool testShape = true;
+    #endif
+        if (testShape && isShapeBlock(id)) {
+#else
         if (isShapeBlock(id)) {
+#endif
             vec3 sn;
             float tLeave = minOf(tMax);
+#ifdef TRACE_RAY_FIRST_CELL
+            if (shapeIntersect(id, originVoxel - vec3(cell), rdInv, tEnter, tLeave, initial, tHit, sn)
+                && (!initial || tHit < maxDist)) {
+#else
             if (shapeIntersect(id, originVoxel - vec3(cell), rdInv, tEnter, tLeave, initial, tHit, sn)) {
+#endif
                 solid = true;
                 n = sn;
             }
@@ -744,7 +763,11 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
                 return false;
             }
 #if defined TRACE_VOXEL_RAY_VISIBILITY && defined ENTITY_TRI_OCCLUSION
+#ifdef TRACE_RAY_FIRST_CELL
+            if (!initial && (flags & (TRACE_ENTITIES | TRACE_PLAYER)) != 0u && traceEntityTriangles(originVoxel, dir, ENTITY_TRI_T_MIN, tHit,
+#else
             if ((flags & (TRACE_ENTITIES | TRACE_PLAYER)) != 0u && traceEntityTriangles(originVoxel, dir, ENTITY_TRI_T_MIN, tHit,
+#endif
                                                        (flags & TRACE_PLAYER) != 0u, (flags & TRACE_ENTITIES) != 0u)) return false;
 #endif
             hitVoxel = originVoxel + dir * tHit;
@@ -759,7 +782,11 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         if (flags != 0u) {
 #ifdef TRACE_REFLECTOR_GLASS_EDGE
             float tLeave = min(minOf(tMax), maxDist);
+#ifdef TRACE_RAY_FIRST_CELL
+            if (!initial && (flags & TRACE_GLASS_EDGE) != 0u && tLeave < maxDist && tLeave - tEnter <= TRACE_GLASS_EDGE_EPS && isGlassOrIceCube(id)) {
+#else
             if ((flags & TRACE_GLASS_EDGE) != 0u && tLeave < maxDist && tLeave - tEnter <= TRACE_GLASS_EDGE_EPS && isGlassOrIceCube(id)) {
+#endif
                 int entered = axis.x != 0.0 ? 0 : (axis.y != 0.0 ? 1 : 2);
                 if (glassEdgeBlocks(cell, stepDir, entered, tMax, originVoxel, dir, tEnter, tLeave)) return false;
             }
