@@ -94,6 +94,13 @@ bool traceWaterPaneSpan(ivec3 cell, vec3 ro, vec3 rdInv, float enter, float leav
 }
 #endif
 
+#ifdef TRACE_EMISSIVE_REFLECTION
+// 点灯したロウソクの本数 (emissiveShapeHit)。発光レベル属性がない環境でも、点灯済みの ID から最低 1 本だと分かる
+int emissiveCandleCount(int light, ivec3 cell) {
+    return isCandleLight(light) ? clamp(unpackVoxelEmission(fetchVoxelBlockData(cell)) / 3, 1, 4) : 1;
+}
+#endif
+
 // 設定から既定のフラグを作る (設置光源用)
 uint blockLightTraceFlags() {
     uint f = 0u;
@@ -793,7 +800,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
                 vec3 sn;
                 float modelHit;
                 float end = initial ? maxDist : min(maxDist, REFLECT_LIGHT_RANGE);
-                hitPart = emissiveShapeHit(id, light, originVoxel - vec3(cell), dir, tEnter,
+                hitPart = emissiveShapeHit(id, light, emissiveCandleCount(light, cell), originVoxel - vec3(cell), dir, tEnter,
                                            min(minOf(tMax), end), modelHit, sn);
                 if (hitPart != REFLECT_LIGHT_NONE) {
                     solid = true;

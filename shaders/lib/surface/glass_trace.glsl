@@ -458,12 +458,8 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
             int light = getBlockLightIndex(block);
             float t;
             vec3 normal;
-            vec3 local = origin - vec3(cell);
-            if (isCandleLight(light)) {
-                // 発光レベル属性がない環境でも、点灯済みの ID から最低 1 本だと分かる
-                int count = clamp(unpackVoxelEmission(fetchVoxelBlockData(cell)) / 3, 1, 4);
-                lightPart = emissiveCandleHit(count, local, stepDir * delta, enter, leave, t, normal);
-            } else lightPart = emissiveShapeHit(block, light, local, direction, enter, leave, t, normal);
+            lightPart = emissiveShapeHit(block, light, emissiveCandleCount(light, cell), origin - vec3(cell), direction,
+                                         enter, leave, t, normal);
             if (lightPart != REFLECT_LIGHT_NONE) {
                 solid = true;
                 leave = t;

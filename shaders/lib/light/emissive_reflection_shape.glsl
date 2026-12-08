@@ -57,13 +57,22 @@ float emissiveMirrorOwnership(vec3 source, vec3 receiver, vec3 normal, vec3 came
  */
 float emissiveImageGain(float fresnel) { return EMISSIVE_REFLECTION_STRENGTH / max(fresnel, REFLECT_LIGHT_MIN_FRESNEL); }
 
-bool hasEmissiveReflectionShape(int light, uint flags) {
+bool isCandleLight(int light) { return uint(light - LIGHT_CANDLE) <= uint(LIGHT_CANDLE_COLORED + 15 - LIGHT_CANDLE); }
+
+// 手に持った物の像の形 (lib/surface/lighting.glsl reflectedItemHit) がある光源
+bool hasEmissiveItemShape(int light, uint flags) {
     return (flags & LIGHT_FLAG_OCCLUDES) != 0u || light == LIGHT_END_ROD
-        || (light >= LIGHT_TORCH && light <= LIGHT_COPPER_LANTERN) || light == LIGHT_NETHER_PORTAL;
+        || (light >= LIGHT_TORCH && light <= LIGHT_COPPER_LANTERN);
+}
+
+// 置いた光源の像の形 (emissiveShapeHit) がある光源。近くでは鏡面のローブの代わりに形を映す
+bool hasEmissiveReflectionShape(int light, uint flags) {
+    return hasEmissiveItemShape(light, flags) || light == LIGHT_NETHER_PORTAL
+        || (light >= LIGHT_FIRE && light <= LIGHT_SOUL_CAMPFIRE) || isCandleLight(light);
 }
 
 bool hasEntityReflectionShape(int light, uint flags) {
-    return hasEmissiveReflectionShape(light, flags) || (light >= LIGHT_ENTITY_BLAZE && light <= LIGHT_ENTITY_TNT_MINECART
+    return hasEmissiveItemShape(light, flags) || (light >= LIGHT_ENTITY_BLAZE && light <= LIGHT_ENTITY_TNT_MINECART
         && light != LIGHT_ENTITY_LIGHTNING);
 }
 
@@ -96,6 +105,13 @@ const vec3 TORCH_MAX = vec3(9, 10, 9);
 // x 軸のネザーポータルの板 (z 軸は x と z を入れ替えて同じ箱)
 const vec3 NETHER_PORTAL_MIN = vec3(0, 0, 6);
 const vec3 NETHER_PORTAL_MAX = vec3(16, 16, 10);
+// 炎は交差した板 (fire_floor・campfire_fire) をまとめた箱。キャンプファイアの台座は丸太の高さ (template_campfire)
+const vec3 FIRE_MIN = vec3(2, 0, 2);
+const vec3 FIRE_MAX = vec3(14, 15, 14);
+const vec3 CAMPFIRE_FLAME_MIN = vec3(4, 7, 4);
+const vec3 CAMPFIRE_FLAME_MAX = vec3(12, 15, 12);
+const vec3 CAMPFIRE_LOGS_MIN = vec3(0, 0, 0);
+const vec3 CAMPFIRE_LOGS_MAX = vec3(16, 7, 16);
 
 vec3 emissiveRodAxis(int id) {
     if (id == BLOCK_LIGHT_BASE + LIGHT_END_ROD) return vec3(0.0, 1.0, 0.0);
@@ -122,14 +138,22 @@ bool emissiveBoxHit(vec3 ro, vec3 invDir, vec3 lo, vec3 hi, float tEnter, inout 
     return true;
 }
 
-uint emissiveShapeHit(int id, int light, vec3 ro, vec3 dir, float tEnter, float tLeave, out float tHit, out vec3 n) {
+// バニラの各 candle モデルの蝋の箱を、本数ごとに x・高さ・z で並べる
+const ivec3 CANDLE_BOXES[10] = ivec3[10](ivec3(7, 6, 7), ivec3(5, 5, 7), ivec3(9, 6, 6),
+    ivec3(7, 3, 9), ivec3(5, 5, 7), ivec3(8, 6, 6), ivec3(6, 3, 8), ivec3(9, 5, 8), ivec3(5, 5, 5), ivec3(8, 6, 5));
+
+// candles: 点灯したロウソクの本数 (ロウソク以外は使わない)
+uint emissiveShapeHit(int id, int light, int candles, vec3 ro, vec3 dir, float tEnter, float tLeave, out float tHit, out vec3 n) {
     bool rod = light == LIGHT_END_ROD;
     bool torch = light >= LIGHT_TORCH && light <= LIGHT_COPPER_TORCH;
     bool lantern = light >= LIGHT_LANTERN && light <= LIGHT_COPPER_LANTERN;
     bool portal = light == LIGHT_NETHER_PORTAL;
+    bool fire = light == LIGHT_FIRE || light == LIGHT_SOUL_FIRE;
+    bool campfire = light == LIGHT_CAMPFIRE || light == LIGHT_SOUL_CAMPFIRE;
+    bool candle = isCandleLight(light);
     tHit = tLeave;
     n = vec3(0.0);
-    if (!rod && !torch && !lantern && !portal) return REFLECT_LIGHT_NONE;
+    if (!rod && !torch && !lantern && !portal && !fire && !campfire && !candle) return REFLECT_LIGHT_NONE;
 
     mat3 basis = mat3(1.0);
     vec3 shift = vec3(0.0);
@@ -149,51 +173,38 @@ uint emissiveShapeHit(int id, int light, vec3 ro, vec3 dir, float tEnter, float 
     dir *= basis;
     vec3 invDir = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(dir, vec3(0.0))) / max(abs(dir), vec3(1e-7));
     uint part = REFLECT_LIGHT_NONE;
-    // 本体と台座の交差を 1 か所で展開し、極限の composite の最適化の余裕を確保する
-    uint end = torch || portal ? REFLECT_LIGHT_BODY : REFLECT_LIGHT_FRAME;
-    for (uint i = REFLECT_LIGHT_BODY; i <= end; ++i) {
-        bool body = i == REFLECT_LIGHT_BODY;
-        vec3 lo = body ? (rod ? ROD_CORE_MIN : torch ? TORCH_MIN : portal ? NETHER_PORTAL_MIN : LANTERN_BODY_MIN)
-            : (rod ? ROD_BASE_MIN : LANTERN_CAP_MIN);
-        vec3 hi = body ? (rod ? ROD_CORE_MAX : torch ? TORCH_MAX : portal ? NETHER_PORTAL_MAX : LANTERN_BODY_MAX)
-            : (rod ? ROD_BASE_MAX : LANTERN_CAP_MAX);
+    /*
+     * 本体 (光る所) と台座の交差を 1 か所で展開し、極限の composite の最適化の余裕を確保する
+     * 偶数番が本体、奇数番が台座。ロウソクは本数ごとに芯と蝋の組
+     */
+    int parts = torch || portal || fire ? 1 : candle ? 2 * candles : 2;
+    int firstCandle = candles * (candles - 1) / 2;
+    for (int i = 0; i < parts; ++i) {
+        bool body = (i & 1) == 0;
+        vec3 lo, hi;
+        if (candle) {
+            vec3 box = vec3(CANDLE_BOXES[firstCandle + i / 2]);
+            lo = body ? box + vec3(0.75, 0.0, 0.75) : vec3(box.x, 0.0, box.z);
+            hi = body ? box + vec3(1.25, 1.0, 1.25) : box + vec3(2.0, 0.0, 2.0);
+        } else if (body) {
+            lo = rod ? ROD_CORE_MIN : torch ? TORCH_MIN : portal ? NETHER_PORTAL_MIN : fire ? FIRE_MIN
+                : campfire ? CAMPFIRE_FLAME_MIN : LANTERN_BODY_MIN;
+            hi = rod ? ROD_CORE_MAX : torch ? TORCH_MAX : portal ? NETHER_PORTAL_MAX : fire ? FIRE_MAX
+                : campfire ? CAMPFIRE_FLAME_MAX : LANTERN_BODY_MAX;
+        } else {
+            lo = rod ? ROD_BASE_MIN : campfire ? CAMPFIRE_LOGS_MIN : LANTERN_CAP_MIN;
+            hi = rod ? ROD_BASE_MAX : campfire ? CAMPFIRE_LOGS_MAX : LANTERN_CAP_MAX;
+        }
         vec3 sn;
         if (emissiveBoxHit(ro, invDir, lo, hi, tEnter, tHit, sn)) {
-            part = i;
+            part = body ? REFLECT_LIGHT_BODY : REFLECT_LIGHT_FRAME;
             n = sn;
         }
     }
     n = basis * n;
     return part;
 }
-#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_RESOLVE
-// バニラの各 candle モデルの蝋の箱を、本数ごとに x・高さ・z で並べる
-const ivec3 GLASS_CANDLE_BOXES[10] = ivec3[10](ivec3(7, 6, 7), ivec3(5, 5, 7), ivec3(9, 6, 6),
-    ivec3(7, 3, 9), ivec3(5, 5, 7), ivec3(8, 6, 6), ivec3(6, 3, 8), ivec3(9, 5, 8), ivec3(5, 5, 5), ivec3(8, 6, 5));
-
-uint emissiveCandleHit(int count, vec3 ro, vec3 invDir, float tEnter, float tLeave, out float tHit, out vec3 n) {
-    tHit = tLeave;
-    uint part = REFLECT_LIGHT_NONE;
-    int first = count * (count - 1) / 2;
-    for (int i = 0; i < count * 2; ++i) {
-        vec3 box = vec3(GLASS_CANDLE_BOXES[first + i / 2]);
-        bool wick = (i & 1) != 0;
-        vec3 lo = wick ? box + vec3(0.75, 0.0, 0.75) : vec3(box.x, 0.0, box.z);
-        vec3 hi = wick ? box + vec3(1.25, 1.0, 1.25) : box + vec3(2.0, 0.0, 2.0);
-        vec3 face;
-        if (emissiveBoxHit(ro, invDir, lo, hi, tEnter, tHit, face)) {
-            part = wick ? REFLECT_LIGHT_BODY : REFLECT_LIGHT_FRAME;
-            n = face;
-        }
-    }
-    return part;
-}
 #endif
-#endif
-#endif
-
-#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && (defined GLASS_TRACE_SHADE || defined GLASS_TRACE_RESOLVE)
-bool isCandleLight(int light) { return uint(light - LIGHT_CANDLE) <= uint(LIGHT_CANDLE_COLORED + 15 - LIGHT_CANDLE); }
 #endif
 
 #endif

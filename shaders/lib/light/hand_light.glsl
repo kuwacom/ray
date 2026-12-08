@@ -165,7 +165,7 @@ void handLightsStore() {
         float side = (mainHand == isRightHanded) ? 1.0 : -1.0;
         vec3 center = firstPersonCamera ? viewToPlayerDir(HAND_REFLECTION_OFFSET_VIEW * vec3(side, 1.0, 1.0))
             : getBodyHandPosition(mainHand) + vec3(0.0, 0.12, 0.0);
-        bool reflected = level > 0 && light != LIGHT_NONE && hasEmissiveReflectionShape(light, d.info.x);
+        bool reflected = level > 0 && light != LIGHT_NONE && hasEmissiveItemShape(light, d.info.x);
         frameData.handReflection[i] = vec4(center, reflected ? float(light) : 0.0);
         frameData.handReflectionColor[i] = vec4(d.color.rgb, emissionKindGain(d.info.x));
         // 同じ向きを反射レイごとに組み立てると、極限の反射 compute が打ち切りに近づく

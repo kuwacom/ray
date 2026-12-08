@@ -631,15 +631,15 @@ vec3 emissiveShapeRadiance(int id, int light, LightDef def, uint part, vec3 loca
                 glow = light == LIGHT_LANTERN ? vec3(0.417, 0.250, 0.079) * 2.1
                     : light == LIGHT_SOUL_LANTERN ? vec3(0.101, 0.314, 0.327) * 2.1 : vec3(0.233, 0.297, 0.162) * 2.1;
             }
-        } else {
+        } else if (light <= LIGHT_COPPER_TORCH) {
             vec3 p = local + 0.5;
             if (isWallTorch(id)) {
                 p = (p - emissiveWallTorchPivot(id)) * emissiveWallTorchBasis(id);
             }
             if (p.y >= 6.0 * REFLECT_MODEL_UNIT) glow = light == LIGHT_TORCH ? vec3(0.506, 0.374, 0.165) : def.color.rgb * 0.5;
-#if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE && defined GLASS_TRACE_SHADE
-            if (isCandleLight(light)) glow = def.color.rgb * 0.5;
-#endif
+        } else {
+            // ロウソクの芯と炎の箱は全体が光る
+            glow = def.color.rgb * 0.5;
         }
     }
     return (albedo * 0.01 + glow * emissionKindGain(flags) * EMISSION_STRENGTH) * getVisibleEmissionLuminance();
