@@ -6,6 +6,7 @@
 #define SKY_CELESTIAL_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/common/celestial_shape.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/constants.glsl"
@@ -207,24 +208,24 @@ vec3 skyAirglow(vec3 dir) {
 uniform sampler2D starCatalogTex;
 // 表の並び (tools/gen_star_catalog.py の WIDTH・FACE_CELLS と揃える)
 const int STAR_CATALOG_WIDTH = 256;
-const int STAR_CATALOG_FACE_CELLS = 8;
+const int STAR_CATALOG_FACE_CELLS = 32;
 
 /*
  * V 等級 0 の星の照度をシーンの照度にする倍率。Ray の照度 1 は約 8192 lx (constants.glsl)。
- * 現実の光の比の既定 (夜空 -8 段) で絶対の明るさになる。ゲーム向けの露出では広角でも代表星の並びが読めるよう
- * 夜空と同じ 2^8 倍に加えて 2 段持ち上げる。星同士の照度の比は変えない
+ * 現実の光の比の既定 (夜空 -8 段) で絶対の明るさになる。ゲーム向けの露出では夜空と同じ 2^8 倍になる
+ * 肉眼風の現像は別に、点像だけの露出後の目安を与える。等級差を圧縮して暗い星を表示の黒側から持ち上げる
  */
 const float STAR_ZERO_MAG_ILLUMINANCE = 2.54e-6 / 8192.0;
 const float STAR_NIGHT_SKY_REFERENCE = 1.0 / 256.0;
-#ifndef PHYSICAL_LIGHT_ACTIVE
-const float STAR_GAME_GAIN = 4.0;
-#else
-const float STAR_GAME_GAIN = 1.0;
-#endif
+const float STAR_DEVELOPED_ZERO_MAG = 4.2;
+const float STAR_DEVELOPED_FLUX_EXPONENT = 0.75;
+// これより明るい星だけ広い裾を持つ (生成側の BRIGHT_MARGIN_MIN_FLUX と揃える)
+const float STAR_DEVELOPED_HALO_MIN_FLUX = 0.04;
+const float STAR_DEVELOPED_HALO_OFFSET = 1.5;
 // ワールドの 0 日目の 0 時 (worldTime 0 = 6 時) を 2026-01-01 にする。J2000.0 (2000-01-01 12 時) からの日数
 const float STAR_EPOCH_DAYS = 9496.5;
-// 2 次 B スプラインの支持域の対角は 1.5 * sqrt(2) 画素
-const float STAR_SEARCH_PIXELS = 2.122;
+// 2 次 B スプラインの支持域の片幅 (画素)
+const float STAR_CORE_RADIUS = 1.5;
 
 /*
  * またたき (シンチレーション)。強さの分散は小口径で (cos z)^(-11/6) に比例する (Osborn et al. 2015 Eq. 6)。
@@ -356,20 +357,27 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
     int count = int(head.y);
     if (count == 0) return vec3(0.0);
 
-    vec3 view = mat3(gbufferModelView) * dir;
-    vec2 pixelUv = projectAndDivide(gbufferProjection, view).xy * 0.5 + 0.5;
     vec2 viewSize = vec2(viewWidth, viewHeight);
     vec2 planeStep = 2.0 / (viewSize * vec2(gbufferProjection[0][0], gbufferProjection[1][1]));
+#if STAR_DEVELOPMENT == 1
     // 直線投影の画素の立体角: 接平面の刻み / (1 + x^2 + y^2)^(3/2)
+    vec3 view = mat3(gbufferModelView) * dir;
     vec2 tangent = view.xy / -view.z;
     float planeLengthSq = 1.0 + dot(tangent, tangent);
     float inverseSolidAngle = planeLengthSq * sqrt(planeLengthSq) / (planeStep.x * planeStep.y);
-    float search = STAR_SEARCH_PIXELS * max(planeStep.x, planeStep.y);
+    float scale = STAR_ZERO_MAG_ILLUMINANCE * (PHYSICAL_NIGHT_SKY / STAR_NIGHT_SKY_REFERENCE) * inverseSolidAngle;
+#else
+    float scale = STAR_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0);
+#endif
+    float diagonalStep = sqrt(2.0) * max(planeStep.x, planeStep.y);
+    float search = STAR_CORE_RADIUS * diagonalStep;
     #ifdef STAR_TURBULENCE
         search += STAR_SEEING_MAX_SHIFT;
     #endif
     float searchSq = sqr(search);
-    float scale = (STAR_GAME_GAIN * STAR_ZERO_MAG_ILLUMINANCE) * (PHYSICAL_NIGHT_SKY / STAR_NIGHT_SKY_REFERENCE) * inverseSolidAngle;
+#if STAR_DEVELOPMENT == 0
+    float haloSearchSq = sqr(search + STAR_DEVELOPED_HALO_OFFSET * diagonalStep);
+#endif
 
     vec3 sum = vec3(0.0);
     int base = int(head.x);
@@ -377,7 +385,11 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
         vec4 star = starCatalogTexel(base + 2 * i);
         // cos と内積は望遠でどちらも 1 に丸められるため、弦長の二乗で比べる
         vec3 delta = star.xyz - q;
-        if (dot(delta, delta) > searchSq) continue;
+        float cutoffSq = searchSq;
+    #if STAR_DEVELOPMENT == 0
+        cutoffSq = star.w > STAR_DEVELOPED_HALO_MIN_FLUX ? haloSearchSq : searchSq;
+    #endif
+        if (dot(delta, delta) > cutoffSq) continue;
 #ifdef STAR_TURBULENCE
         vec4 tint = starCatalogTexel(base + 2 * i + 1);
 #endif
@@ -392,14 +404,30 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
         starDir = normalize(starDir + jitterAmp * (side * starTimeNoise(tj, jid, varUnused) + cross(side, starDir) * starTimeNoise(tj, jid + 17u, varUnused)));
     #endif
         vec2 starUv = projectAndDivide(gbufferProjection, mat3(gbufferModelView) * starDir).xy * 0.5 + 0.5;
-        vec2 d = abs(starUv - pixelUv) * viewSize;
+        vec2 d = abs(starUv * viewSize - gl_FragCoord.xy);
         vec2 w = starSplineWeight(d);
+        float flux = star.w;
+    #if STAR_DEVELOPMENT == 0
+        flux = pow(flux, STAR_DEVELOPED_FLUX_EXPONENT);
+        float bright = sqrt(star.w);
+        if (star.w > STAR_DEVELOPED_HALO_MIN_FLUX) {
+            // 明るい星は芯を残したまま周囲にも光を配る。ずらした点像の重みの和も 1
+            vec2 wings = starSplineWeight(abs(d - STAR_DEVELOPED_HALO_OFFSET)) + starSplineWeight(d + STAR_DEVELOPED_HALO_OFFSET);
+            vec2 halo = 0.5 * w + 0.25 * wings;
+            w = mix(w, halo, smoothstep(0.2, 0.7, bright));
+        }
+    #endif
         float weight = w.x * w.y;
         if (weight <= 0.0) continue;
     #ifndef STAR_TURBULENCE
         vec4 tint = starCatalogTexel(base + 2 * i + 1);
     #endif
-        vec3 light = tint.rgb * (star.w * weight);
+        vec3 color = tint.rgb;
+    #if STAR_DEVELOPMENT == 0
+        // 暗順応した目には暗い星ほど色が淡く見える
+        color = max(mix(vec3(1.0), color, mix(0.30, 1.45, smoothstep(0.18, 0.63, bright))), vec3(0.0));
+    #endif
+        vec3 light = color * (flux * weight);
     #ifdef STAR_TURBULENCE
         light *= starScintillation(tint.w, starDir.y);
     #endif

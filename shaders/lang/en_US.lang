@@ -892,7 +892,11 @@ value.MOON_SIZE.40=4.0x
 value.MOON_SIZE.50=5.0x
 option.STARS=Stars
 option.STAR_CATALOG=Real Stars (Experimental)
-option.STAR_CATALOG.comment=Replaces the random stars of the Overworld with about 300 real bright stars at their true positions, brightness and colors, so the constellations are the real ones. The sky turns with sidereal time: the same stars rise about 4 minutes earlier each day and the seasons go round in 365 days (day 0 of the world is January 1). The latitude follows the sun path rotation (-30 = 30 degrees north). Each star is a point light that keeps its total light at any zoom. The Milky Way band is moved to its real place
+option.STAR_CATALOG.comment=Draws the Overworld sky with the positions, magnitudes and colors of about 300 real stars, plus faint background stars concentrated along the Milky Way. The sky turns with sidereal time: the same stars rise about 4 minutes earlier each day and the seasons go round in 365 days (day 0 of the world is January 1). The latitude follows the sun path rotation (-30 = 30 degrees north)
+option.STAR_DEVELOPMENT=Star Rendering
+value.STAR_DEVELOPMENT.0=Naked Eye
+value.STAR_DEVELOPMENT.1=Photometric
+option.STAR_DEVELOPMENT.comment=Real Stars only. Naked Eye develops star images so even faint stars are visible. Photometric uses each star's light and the camera exposure. Faint stars may not register in a wide view or short exposure
 option.STAR_TURBULENCE=Twinkling
 option.STAR_TURBULENCE.comment=Real Stars only. Twinkling (scintillation) that grows toward the horizon, with a slight color flicker near it, and the small image motion of seeing. The average brightness is the same as when OFF
 option.TWILIGHT_STRETCH=Twilight Length

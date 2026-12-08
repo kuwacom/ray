@@ -892,7 +892,11 @@ value.MOON_SIZE.40=4.0 倍
 value.MOON_SIZE.50=5.0 倍
 option.STARS=星
 option.STAR_CATALOG=実在の星 (実験的)
-option.STAR_CATALOG.comment=オーバーワールドの乱数の星を、実在の明るい星 (約 300) に置き換える。位置・明るさ・色は実際の値で、星座は本物の形。空は恒星時で回る: 同じ星は毎日約 4 分早く昇り、365 日で季節が一巡する (ワールドの 0 日目は 1 月 1 日)。緯度は太陽の通り道の傾きに従う (-30 = 北緯 30 度)。星は点光源で、ズームしても全体の光の量は変わらない。天の川の帯も実際の位置に移す
+option.STAR_CATALOG.comment=オーバーワールドの空を、位置・等級・色のある約 300 の実在の星と、天の川に多く分布する暗い背景星で描く。空は恒星時で回る: 同じ星は毎日約 4 分早く昇り、365 日で季節が一巡する (ワールドの 0 日目は 1 月 1 日)。緯度は太陽の通り道の傾きに従う (-30 = 北緯 30 度)
+option.STAR_DEVELOPMENT=星の現像
+value.STAR_DEVELOPMENT.0=肉眼風
+value.STAR_DEVELOPMENT.1=実露光
+option.STAR_DEVELOPMENT.comment=実在の星のみ。肉眼風は点像を現像し、暗い星まで見えるようにする。実露光は等級どおりの光をカメラで露光する。広角や短い露光では暗い星が写らないことがある
 option.STAR_TURBULENCE=またたき
 option.STAR_TURBULENCE.comment=実在の星だけ。地平に近いほど強くなるまたたき (シンチレーション) と地平近くのわずかな色のちらつき、シーイングによる像の小さな揺れ。平均の明るさは OFF と同じ
 option.TWILIGHT_STRETCH=薄明の長さ

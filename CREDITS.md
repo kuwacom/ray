@@ -92,6 +92,7 @@
 | 星の V 等級から大気の外の照度 (J_V = 2.54e-6 lx x 10^(-0.4 V)) | Crumey, "Human contrast threshold and astronomical visibility", MNRAS 442 (2014) §2.4 | lib/sky/celestial.glsl |
 | B-V から星の有効温度 | Ballesteros, "New insights into black bodies", EPL 97 (2012) | tools/gen_star_catalog.py |
 | CIE 1931 の等色関数の解析近似 | Wyman, Sloan, Shirley, "Simple Analytic Approximations to the CIE XYZ Color Matching Functions", JCGT 2(2) (2013) | tools/gen_star_catalog.py |
+| 肉眼の星の色と星数の大まかな分布 | Bright Star Catalogue と HYG の全天の統計を参考に、背景星の位置・色・等級を生成 (個々のレコードは未使用) | tools/gen_star_catalog.py |
 | エアマス | Kasten & Young, "Revised optical air mass tables and approximation formula", Applied Optics 28 (1989) | lib/sky/celestial.glsl |
 | またたきの強さの天頂距離への依存 ((cos z)^(-11/6)) と対数正規の強度 | Osborn et al., "Atmospheric scintillation in astronomical photometry", MNRAS 452 (2015) §3 | lib/sky/celestial.glsl |
 | 太陽の赤経の低精度の式 | U.S. Naval Observatory, "Approximate Solar Coordinates" | lib/sky/celestial.glsl |

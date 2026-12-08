@@ -192,7 +192,7 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     "VOXEL_FAR_2048": {"VOXEL_FAR_RANGE": "2048", "VOXEL_VOLUME": "3", "LIGHT_BIN_LIGHTS": "96", "DEBUG_VIEW": "13"},
     # 実在の星 (実験的。プロファイルに入れない)。またたきあり・なしと、現実の光の比 (カメラの露出)
     "STAR_CATALOG": {"STAR_CATALOG": "true", "STAR_TURBULENCE": "true"},
-    "STAR_CATALOG_STILL_CAMERA": {"STAR_CATALOG": "true", "STAR_TURBULENCE": "false", "EXPOSURE_MODE": "3"},
+    "STAR_CATALOG_STILL_CAMERA": {"STAR_CATALOG": "true", "STAR_TURBULENCE": "false", "STAR_DEVELOPMENT": "1", "EXPOSURE_MODE": "3"},
 }
 
 STAGE_OF_EXT = {".vsh": "vert", ".fsh": "frag", ".gsh": "geom", ".csh": "comp", ".tcs": "tesc", ".tes": "tese"}
