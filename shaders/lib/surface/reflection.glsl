@@ -23,6 +23,7 @@
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/buffers/images.glsl"
 //@include "/lib/ids/material_ids.glsl"
+//@include "/lib/light/block_data.glsl"
 //@include "/lib/surface/gi.glsl"
 //@include "/lib/surface/lighting.glsl"
 //@include "/lib/surface/screen_trace.glsl"
@@ -198,9 +199,14 @@ vec4 traceReflectionHit(vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dis
     ivec2 ht = ivec2(hit.xy * viewSize());
     vec3 hitGeo = octDecode(unpack2x8(texelFetch(colortex2, ht, 0).b));
     vec3 hitPlayer = screenToPlayer(hit.xyz);
-    bool backface = dot(hitGeo, R) > SSR_BACKFACE_EPS;
+    /*
+     * 十字の植物は G バッファの幾何法線を上向きに固定している (gbuffers_solid の isPlant)。上へ出た光線がすべて裏面・同じ平面と
+     * みなされ、水たまりや水面に草・花が映らなかった。植物は両面で描かれるので、どちらの判定も掛けない
+     */
+    bool plant = isUpNormalPlant(readMaterialId(ht), hitGeo);
+    bool backface = !plant && dot(hitGeo, R) > SSR_BACKFACE_EPS;
     // 始点と同じ平面 (隣の画素・隣の床ブロック) に当たったものは自己交差。上へ出た光線は同じ平面に戻らない
-    bool selfPlane = opaque && dot(hitGeo, Ng) > SSR_SELF_PLANE_COS && abs(dot(hitPlayer - playerPos, Ng)) < SSR_SELF_PLANE_DIST + dist * SSR_SELF_PLANE_DIST_SCALE;
+    bool selfPlane = opaque && !plant && dot(hitGeo, Ng) > SSR_SELF_PLANE_COS && abs(dot(hitPlayer - playerPos, Ng)) < SSR_SELF_PLANE_DIST + dist * SSR_SELF_PLANE_DIST_SCALE;
     /*
      * 水面から上へ出た反射は水面より下の物に当たらない。深度 (depthtex1) は水を除いた水底なので、地平線の近くへ
      * ほぼ水平に出た光線が、遠くの水底 (水を通して見えている位置) に当たったと判定され、水底の明るい色が
