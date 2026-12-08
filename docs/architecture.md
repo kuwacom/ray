@@ -152,11 +152,13 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 29 | composite13.vsh/fsh | sky | 同 2/3: 中のスパン | colortex4 | colortex4 | 同上 | 同上 |
 | 30 | composite14.vsh/fsh | sky | 同 3/3: 全長のスパン | colortex4 | colortex4 | 同上 | 同上 |
 | 31 | composite19.vsh/fsh | sky | ガラスの透明な画素の反射の加算、フォグ / VL の適用 (バイラテラルアップサンプル)、水中フォグ、画面空間の光芒の加算 (カメラの位置の霧の濃さで強さを決める)、カメラが雲より上のときの手前の雲 (高さフォグと光芒の後に重ねる。半透明が手前の画素は `cloudFrontPart` でカメラから半透明までの分に割り引く)、ビーコンの光線 (FrameData の表から視線ごとに積分し、光線の点までの雲・フォグ・半透明を掛けて足す) | colortex0/4/12/14, blockLightAuxImg, SSBO8 | colortex0 | 画面 | 常時 |
+| 30a | composite18.csh | post | DoF の前ボケが届く半径の 16 px のタイルごとの最大 (`program/post/dof_tiles.csh`)。composite22.csh が周りへ広げる前に Iris のバリアが要るので別のパスにする | depthtex0/1/2, colortex5, SSBO0 focus | giRawImg (左上のタイル) | local 16², 画面 | DOF |
 | 31a | composite20_a.csh | surface | 火花をその奥行きまでのフォグと手前の面の透過色で合成し、読み終えた画素の火花層を空にする | SSBO5 (間接 dispatch), SSBO8, 深度, colortex5/14 | SSBO8 の火花層, colortex0 (P 倍、対象画素だけ) | local 8², 画面または 0 | FIREWORK_GLOW |
 | 32 | composite20.vsh/fsh | post | TAA (LENS_WARP_TAA の時は歪曲・魚眼の組み立ても) | colortex0/8/13/15 | colortex0, colortex13, colortex8 | 画面 | TAA |
 | 33 | composite21_a.csh | post | シャッター速度の反映の長時間露光の状態をフレームに 1 回進める (溜める重みと印、`postParams[7]`)。1 枚ずつは溜め直しの後、自動露出が落ち着くまで (1〜10 秒) 最初の露光を待つ | - | SSBO 0 | 1x1 | SHUTTER |
 | 34 | composite21.vsh/fsh | post | モーションブラー。SHUTTER の時はぶれの長さをシャッター速度にし、ぶれの後の色を SSBO 7 (1 枚ずつは 8 も) に溜めて溜めた絵を書く | colortex0/15, SSBO 7/8 | colortex0, SSBO 7/8 | 画面 | MOTION_BLUR か SHUTTER |
-| 35 | composite22.vsh/fsh | post | DoF (MIP-Bokeh, colortex0 ミップ) | colortex0, SSBO0 focus | colortex0 | 画面 | DOF |
+| 34a | composite22.csh | post | DoF の層分け (`program/post/dof_near.csh`): 画素ごとの前景の層の割合と層ごとのボケ半径、前景の割合を掛けた色。タイルの前ボケの半径を、届く周りのタイルへ広げる | colortex0, depthtex0/1/2, colortex5, giRawImg, SSBO0 focus | colortex4 (前景の色), colortex14 (層), giRawImg (広げたタイル) | local 16², 画面 | DOF |
+| 35 | composite22.vsh/fsh | post | DoF (MIP-Bokeh, colortex0 と層のミップ)。背景の層を集め、前景の層を送り元の円板が覆う割合だけ上に重ねる | colortex0/4/14 (ミップ), giRawImg, SSBO0 focus | colortex0 | 画面 | DOF |
 | 36 | composite23.vsh/fsh | post | ブルーム縮小タイル、局所トーンマップの log2 輝度のタイル | colortex0 ミップ | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 |
 | 37 | composite24.vsh/fsh | post | ブルームぼかし | colortex14 | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 |
 | 38 | composite25.csh | post | 自動露出 (ヒストグラム。屋外の夜の持ち上げは画面の暗い側の計測で決める)。ガラスを除く設定ではオートフォーカスも行う | colortex0, centerDepthSmooth | SSBO0 exposure/focus/histogram | local 16², (1,1,1) | 常時 |
@@ -188,7 +190,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 1 | RGBA8 | G: rgb アルベド (sRGB エンコード), a マテリアル ID | surface (gbuffers) | 全 | 毎フレーム |
 | 2 | RGBA16 | G: rg テクスチャ法線 (oct), b 幾何法線 (oct 8+8), a ライトマップ (8+8) | surface | 全 | 毎フレーム |
 | 3 | RGBA16 | G: r smoothness+f0, g sss+emission, b ao+wetness, a 予備 | surface | 全 | 毎フレーム |
-| 4 | RGBA16F | 半透明の色 (乗算済みアルファ, 既定ブレンドで自然にそうなる)。composite2 の後は sky: 画面空間の光芒 (rgb、左上 1/GODRAYS_RES を `scale.composite12`〜`14` の viewport で使う)。composite12 -> 13 -> 14 でピンポンして読み書きし、composite19 が足す (読みは低解像度の範囲の端に clamp) | surface, sky(雨), sky | surface (composite2), sky | 毎フレーム |
+| 4 | RGBA16F | 半透明の色 (乗算済みアルファ, 既定ブレンドで自然にそうなる)。composite2 の後は sky: 画面空間の光芒 (rgb、左上 1/GODRAYS_RES を `scale.composite12`〜`14` の viewport で使う)。composite12 -> 13 -> 14 でピンポンして読み書きし、composite19 が足す (読みは低解像度の範囲の端に clamp)。post: DoF の前景の層 (composite22 の compute -> fragment。rgb = 前景の割合を掛けた色で P 倍、a = 前景の割合。ミップで読む) | surface, sky(雨), sky, post | surface (composite2), sky, post | 毎フレーム |
 | 5 | RGBA16 | 半透明のデータ: rg 法線, b ライトマップ, a マテリアル ID + 予備 8bit (下位 6bit はガラスの透過色の index、0x40 はリアルのすりガラス・霜、0x80 は DoF・TAA・空中のフォグで奥の深度を使う透過部分の印。DoF はすりガラス・霜の模様を面の深度でぼかす。テクスチャモードでは色付きガラスの DoF のみ。金属の防具は滑らかさ) | surface | surface, sky, post | 毎フレーム |
 | 6 | RGBA16F | light: ブロックライト直接光 (拡散照度, デノイズ済み) | light (deferred2) | surface (light の関数経由) | 毎フレーム |
 | 7 | RGBA16F | light: ブロックライト履歴。方式 D のとき、履歴の反対側に composite1 が水の屈折先とガラスの鏡面 (rgb P 倍) を置き、水の画素を composite2 の compute で更新する。composite2 後に履歴の側へ切り替える | light, surface | light, surface | 履歴のみ永続 |
@@ -198,7 +200,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 11 | RGBA16F | sky: 雲 (フル解像度, 時間蓄積。rgb は P 倍) | sky | surface (sky の関数経由), sky | 永続 |
 | 12 | RGBA16F | sky: VL / フォグ (低解像度) rgb 内散乱 (P 倍), a 透過率 | sky | sky | 永続 |
 | 13 | RGBA16F | post: TAA 履歴 (rgb は P 倍) | post | post | 永続 |
-| 14 | RGBA16F | sky: 雲 (低解像度、deferred20 -> 21) rgb 散乱 (P 倍), a 透過率。surface: 水の奥の半透明の層 (deferred30 が 0 にし、gbuffers_water がガラスなどを colortex4 と同じブレンドで重ね、composite1 が屈折した位置で読む。colortex4 と同じ絶対値。colortex4 だけでは水より先に描かれた奥の層と後の雨・パーティクルを分けられず、奥のガラスが屈折しなかった。確かめ方: 水の中の色付きガラスを波のある水面越しに見て、水底と同じだけ揺れるか。読む位置は屈折した光線をボクセルで辿って最初に入る半透明のブロックの点で決め、水底の屈折先では読まない (深い海では水底の屈折先が遠く、水面のすぐ下の氷の沈んだ所が消えた。確かめ方: 深い海に半分浸かった氷を斜めに見下ろす))。surface: 水の屈折先の色 (rgb、吸収の前、P 倍) + 水の中の経路長 (a) (composite1 -> 2。水の画素だけ書き、composite2 も水の画素だけ読む)。surface: 半透明の透過率 (rgb、composite2 -> composite20_a。a は通常の透過率、ガラスは負値。光芒・ビーコンの光線・火花・フォグが読む)。post: ブルームタイル (composite23 -> final、P 倍) (と画面のフレア (P 倍)、LOCAL_TONEMAP > 0 の時は局所トーンマップの 1/32 タイル) | sky, surface, post | sky, surface, post | 毎フレーム |
+| 14 | RGBA16F | sky: 雲 (低解像度、deferred20 -> 21) rgb 散乱 (P 倍), a 透過率。surface: 水の奥の半透明の層 (deferred30 が 0 にし、gbuffers_water がガラスなどを colortex4 と同じブレンドで重ね、composite1 が屈折した位置で読む。colortex4 と同じ絶対値。colortex4 だけでは水より先に描かれた奥の層と後の雨・パーティクルを分けられず、奥のガラスが屈折しなかった。確かめ方: 水の中の色付きガラスを波のある水面越しに見て、水底と同じだけ揺れるか。読む位置は屈折した光線をボクセルで辿って最初に入る半透明のブロックの点で決め、水底の屈折先では読まない (深い海では水底の屈折先が遠く、水面のすぐ下の氷の沈んだ所が消えた。確かめ方: 深い海に半分浸かった氷を斜めに見下ろす))。surface: 水の屈折先の色 (rgb、吸収の前、P 倍) + 水の中の経路長 (a) (composite1 -> 2。水の画素だけ書き、composite2 も水の画素だけ読む)。surface: 半透明の透過率 (rgb、composite2 -> composite20_a。a は通常の透過率、ガラスは負値。光芒・ビーコンの光線・火花・フォグが読む)。post: DoF の層分け (composite22 の compute -> fragment。r = 前景の割合 x 前ボケの半径、g = 背景の割合 x 符号付きのボケ半径、b = 手、a = 前景の割合。ミップで読む)。post: ブルームタイル (composite23 -> final、P 倍) (と画面のフレア (P 倍)、LOCAL_TONEMAP > 0 の時は局所トーンマップの 1/32 タイル) | sky, surface, post | sky, surface, post | 毎フレーム |
 | 15 | RGBA16F | 速度: rg = 前フレーム UV - 今の UV, a = 1 なら有効 (エンティティ・手)。a = 0 の金属の防具の画素だけ rgb = 環境光の鏡面の重み x 1e-4 (gbuffers_entities_translucent -> composite2。双線形で読まれても速度がずれないよう小さくする) | surface (gbuffers, post の関数) | post | 毎フレーム |
 
 - gbuffers では colortex0-3 を読めない (Iris の仕様)
@@ -221,6 +223,9 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_WATER_REFR / TEX_GLASS_MIRROR / STORE_WATER_REFR_UNSPLIT | colortex14 | composite1 -> composite2 (方式 D 以外。P 倍) |
 | TEX_WATER_REFR_SPLIT / STORE_WATER_REFR | colortex7 | composite1 -> composite2 (方式 D。履歴の反対側。水の屈折とガラスの鏡面 SSR は画素ごとに排他。P 倍) |
 | TEX_TRANSLUCENT_TRANSMISSION | colortex14 | composite2 -> composite20_a |
+| TEX_DOF_LAYER / STORE_DOF_LAYER | colortex14 | composite22 -> composite22 (compute から fragment へ) |
+| TEX_DOF_NEAR / STORE_DOF_NEAR | colortex4 | composite22 -> composite22 (compute から fragment へ、P 倍) |
+| TEX_DOF_TILES / STORE_DOF_TILES | giRawImg | composite18 -> composite22 (左上のタイルの前ボケの届く半径、その下に周りへ広げた値) |
 | TEX_BLOOM | colortex14 | composite23 -> final |
 | TEX_GI_RAW / STORE_GI_RAW | giRawImg | deferred10 -> deferred11 |
 | TEX_BLOCKLIGHT_RAW / STORE_BLOCKLIGHT_RAW | blockLightRawImg | deferred1 -> deferred2 |
@@ -249,7 +254,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | cloudWeatherImg | RGBA8 | 512x512 | 永続 | sky | 天気マップ (r 低層の被覆, g 低層の雲種, b 中層の被覆, a 上層の被覆。被覆は 1/1.4 倍して格納)。バニラの形 (CLOUD_VANILLA_SHAPE) のときは天気図を使わず、バニラの雲のマス (clouds.png の 1 画素) ごとの柱の表 (r 柱の頭の高さ (ブロック。0 は雲のないマス), a 4x4 マスの区画に雲があるか) |
 | blockLightRawImg | RGBA16F | 画面 1.0 | 永続 | light, surface | deferred1 -> 2: トレース生値: rgb 影あり照度 S, a 視線方向の距離 (左上 1/LIGHT_TRACE_RES を使用)。deferred10_a -> 30: 反射光の芯 (REFLECTOR_LIGHT。左上 1/GI_RES): rgb 受け面に入る照度 (P 倍), a 鏡面用の代表方向の番号。composite1 -> 2: 水の画素だけ、上向きの水面の太陽の可視率 (影の PCSS + 雲影、rgb。内散乱・泡・波頭の透過光と太陽の照り返しに使う), a = 水の屈折先の白飛び分の輝度 (屈折先の deferred30 の a から) |
 | blockLightAuxImg | RGBA16F | 画面 1.0 | 永続 | light, surface | deferred1 -> 2: rgb 同じ光源選択での影なし照度 U, a 寄与最大の光源インデックス (鏡面用)。composite1 の compute -> fragment: ガラスの鏡面 SSR または水面のビーコンの像 (rgb、P 倍)。composite2_b -> 19: 左上にガラスの透明な画素の反射光 (rgb、P 倍)。composite2_b -> 2: 右上に空色 (P 倍) または交点の位置差と印 (composite2_c が交点色で上書き)、左下に透過率と水の距離、右下に画面のずれ・反射の重み・面の向き・着色する画素の印 |
-| giRawImg | RGBA16F | 画面 1.0 | 永続 | surface | deferred10 -> 11: GI / AO 生値 (rgb は P 倍)。composite1 -> composite2: 水面・不透明面のフル解像度の鏡面 SSR (rgb = 当たりの色 x 画面端の重み + 光線の像、P 倍、a = 重み)、REFLECTIONS > 0。水面の奥の不透明面は別に求めない |
+| giRawImg | RGBA16F | 画面 1.0 | 永続 | surface | deferred10 -> 11: GI / AO 生値 (rgb は P 倍)。composite1 -> composite2: 水面・不透明面のフル解像度の鏡面 SSR (rgb = 当たりの色 x 画面端の重み + 光線の像、P 倍、a = 重み)、REFLECTIONS > 0。水面の奥の不透明面は別に求めない。composite18 -> composite22: DoF の前ボケの届く半径のタイル (左上、r) |
 | reflectionImg | RGBA16F | 画面 1.0 | 永続 | surface | 反射。上の半分は半分の解像度の 2 面 (偶奇のフレームで交互、時間蓄積の履歴)、下の半分の左は空間でぼかした結果 |
 | fogHistoryImg | RGBA16F | 画面 1.0 | 永続 | sky | VL の時間蓄積 (rgb は P 倍) |
 | debugImg | RGBA16F | 画面 1.0 | 毎フレーム | 全員 | デバッグ出力。IMG_DEBUG を定義したプログラムが書き、DEBUG_VIEW=12 で表示 (deferred1 が光源の影のレイの歩数を書く)。VOXEL_FAR_RANGE > 0 の時は同じ枠を voxelFarImg (R32UI 3D、R/2 x 192 x R/2、毎フレームクリア) に替える: 細かい窓の外のボクセル (`lib/light/voxel_far.glsl`。1 texel = 4x2x4 ブロック、xz はカメラからの相対 + カメラのブロックの 4 の剰余 (texel の区切りがワールドの格子にそろう。範囲の最後の texel は最初の texel に巻き戻す)、y はワールドの高さ (下端から 384 ブロック)) |

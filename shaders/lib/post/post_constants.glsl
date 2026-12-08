@@ -396,6 +396,8 @@ const float REFERENCE_HEIGHT = 1080.0;  // px: 画素数で決めた値を画面
 #else
 #define DOF_SAMPLE_LIMIT 512
 #endif
+// DoF 無効時に、共有される定数の展開結果を従来の本文と揃える
+#ifndef DOF
 // 中心の前ボケ半径 (px) がこれを超えたら、中心も前景層として扱う (前ボケの輪郭の内側も半透明にする)
 const float DOF_NEAR_CENTER_COC = 1.0;
 /*
@@ -403,6 +405,7 @@ const float DOF_NEAR_CENTER_COC = 1.0;
  * 使うと既定の前ボケの縁も内側へ柔らかくなる (合成シーンで縁の数 px、最大 53/255 の差)。既定の見た目を変えないため false
  */
 const bool DOF_NEAR_CENTER_AT_DEFAULT = false;
+#endif
 /*
  * 既定の上限半径を超えるボケのミップの上限と、サンプル間隔に対するミップの上乗せ (log2)
  * 上乗せ 0 はまだら、1 以上は玉ボケの縁がガウスのように柔らかくなりすぎる (プレビューで 0 / 0.5 / 0.75 / 1 / 1.5 を比較)

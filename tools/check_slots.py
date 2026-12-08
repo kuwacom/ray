@@ -235,7 +235,7 @@ def direct_use_problems(shaders: Path, slots: list[Slot]) -> list[str]:
 PRE_EXPOSED_READ_RE = re.compile(
     r"\b(?:texelFetch|texture|textureLod|sampleCatmullRom|sampleBSplineClamped4?)\(\s*"
     r"(colortex0|colortex9|colortex11|colortex12|colortex13|skyViewSampler|fogHistorySampler|giRawSampler"
-    r"|TEX_GI_HIST|TEX_GI_RAW|TEX_GI|TEX_CLOUD_LOW|TEX_WATER_REFR(?:_SPLIT)?|TEX_GLASS_MIRROR|TEX_SURFACE_MIRROR|TEX_EARLY_MIRROR|TEX_BLOOM|TEX_CLEAR_GLASS_SPECULAR)\b")
+    r"|TEX_GI_HIST|TEX_GI_RAW|TEX_GI|TEX_CLOUD_LOW|TEX_WATER_REFR(?:_SPLIT)?|TEX_GLASS_MIRROR|TEX_SURFACE_MIRROR|TEX_EARLY_MIRROR|TEX_BLOOM|TEX_CLEAR_GLASS_SPECULAR|TEX_DOF_NEAR)\b")
 ALPHA_ONLY_RE = re.compile(r"\)\s*\.a\b")
 # 戻さずに読んでよい所 (ファイル, 行に含まれる文字列): 理由
 PRE_EXPOSED_RAW_OK = {
@@ -244,6 +244,7 @@ PRE_EXPOSED_RAW_OK = {
     ("program/surface/opaque_shading.fsh", "renderSky(dir, texelFetch(colortex0"): "空の gbuffers が書いた絶対の値",
     ("program/post/dof.fsh", "vec4 centerRaw = texelFetch(colortex0"): "ぼかさない所は P 倍のまま書き戻す (混ぜる所で戻す)",
     ("program/post/bloom_down.fsh", "(colortex0"): "ブルームタイルは P 倍のまま作る",
+    ("program/post/dof_near.csh", "(colortex0"): "被写界深度の前景の層は P 倍のまま作る (読む所で戻す)",
     ("program/post/bloom_blur.fsh", "(TEX_BLOOM"): "同上 (画面のフレアは露出を P で割って閾値をそろえる)",
     ("lib/post/bloom.glsl", "(TEX_BLOOM"): "sampleBloom・sampleFlareTile が戻す。bloom_blur は P 倍のまま読む",
     ("lib/post/local_tonemap.glsl", "(TEX_BLOOM"): "局所トーンマップのタイルは絶対の log2",
