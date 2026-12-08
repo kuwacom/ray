@@ -17,6 +17,12 @@ const float GLINT_WORLD_EDGE = 0.90;
 const vec2 GLINT_WORLD_STRETCH = vec2(1.05, 1.85);
 // 点の間に残す滑らかな分。表面張力波の全部の傾きの広い窓では、0.16 で点の間が白いかすみになった
 const float GLINT_WORLD_SMOOTH = 0.04;
+/*
+ * 太陽へ向く面 (鏡面点) のうち点として置く割合。中景の GLINT_KEEP (0.04) のままでは、広い窓の全体に点が散り、近くの波の
+ * 白い照り返し 1 つに数個から 10 個並んだ。少なくして GLINT_PRESENT_MAX に届かないようにし、点の数を鏡面点の数に比例させる
+ * (置かない分の光も置いた点に寄せるので、光の総量は変わらない)
+ */
+const float GLINT_WORLD_KEEP = 0.008;
 
 float waterNearGlintDensity(float halfAngleSlope, float alpha2, float curvature) {
     return exp(-clamp(halfAngleSlope / alpha2, 0.0, GLINT_X_MAX)) / alpha2 * curvature;
@@ -60,7 +66,7 @@ float waterNearGlintPatch(WaterSea sea, vec2 pos, float footprint, out vec4 wave
 // 画素の径でなくワールドの径で探すので、鎖より粗い段を使う。近くで模様全体が滑らないよう格子は流さない
 float waterNearGlintLevel(vec2 pos, float level, float rho, vec2 axis, vec2 across, vec2 reach) {
     float cell = exp2(level);
-    float present = min(rho * cell * cell * GLINT_KEEP, GLINT_PRESENT_MAX);
+    float present = min(rho * cell * cell * GLINT_WORLD_KEEP, GLINT_PRESENT_MAX);
     ivec2 lo = ivec2(floor((pos - reach) / cell));
     ivec2 hi = ivec2(floor((pos + reach) / cell));
     uint levelTag = uint(int(level) + 128);

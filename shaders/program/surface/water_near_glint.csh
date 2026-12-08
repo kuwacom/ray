@@ -246,8 +246,11 @@ void main() {
     imageStore(STORE_TRANSLUCENT, texel, translucent);
 
     // 白飛びは屈折先の分と同じ経路を通る。合成が掛け直す水中の減衰とフレネルだけ先に割り戻す
-    // 点ごとに強い光条が見えないよう、線形の履歴を通ってポストに届く白飛びの取り分を抑える
-    const float nearGlintExcessWeight = 0.35;
+    /*
+     * 点ごとに強い光条が見えないよう、線形の履歴を通ってポストに届く白飛びの取り分を抑える。点を置く割合を GLINT_KEEP から
+     * 減らした分だけ 1 つが明るくなるので、その比も割り戻し、1 つの点がポストへ渡す量を GLINT_KEEP で置いた時にそろえる
+     */
+    const float nearGlintExcessWeight = 0.35 * GLINT_WORLD_KEEP / GLINT_KEEP;
     float excess = luminance(sparkleExcess(spec, getExposure())) * (nearWeight * nearGlintExcessWeight);
     if (excess > 0.0 && transmission > 0.0) {
         const float excessMax = 60000.0;
