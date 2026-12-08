@@ -263,18 +263,18 @@ vec3 directLight(Material m, vec3 N, vec3 V, LightSample L, float slopeVar, floa
 
 void directSpecular(Material m, vec3 N, vec3 V, LightSample L, float slopeVar, float strength, inout vec3 specSum) {
     Material rough = m;
-    rough.roughness = sqrt(sqr(m.roughness) + slopeVar);
 #ifdef CAMERA_PL
     strength *= polarizerSpecularMaterial(m, V, L.direction);
 #endif
 #ifdef GLINT_SURFACE
+    // 式を各光源の通常面と微小面へ二重に展開しないよう、鏡面の入力だけを先に選ぶ
     if (glintSurface.on) {
-        rough = glintSurface.m;
-        rough.roughness = sqrt(sqr(glintSurface.m.roughness) + slopeVar);
-        specSum += evalDirectSpecular(rough, glintSurface.N, V, L) * strength;
-        return;
+        rough.roughness = glintSurface.m.roughness;
+        rough.perceptualRoughness = glintSurface.m.perceptualRoughness;
+        N = glintSurface.N;
     }
 #endif
+    rough.roughness = sqrt(sqr(rough.roughness) + slopeVar);
     specSum += evalDirectSpecular(rough, N, V, L) * strength;
 }
 
