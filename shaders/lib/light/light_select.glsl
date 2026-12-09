@@ -343,6 +343,11 @@ float lanternWindowGate(vec3 d, float dist) {
  */
 const float TORCH_FLAME_RADIUS = 1.5 / 16.0;
 const float TORCH_STICK_FRONT_SLOPE = 2.0; // 棒が炎の手前に出る向きへ移る速さ (棒の向きとの cos あたり)
+/*
+ * 陰を弱めて消す炎からの距離 (ブロック)。棒の真下の遠くは支えのブロックの陰で、床置きの陰は 1.5 ブロックで消えるので、
+ * 残るのは壁掛けの真下の床の薄い陰だけ。たいまつの多い所で、遠い光源の評価を省く
+ */
+const vec2 TORCH_STICK_FADE = vec2(3.0, 4.5);
 
 float torchStickGate(vec3 f, vec3 d, float dist) {
     // 壁掛けは炎が壁の側へ寄った量から傾きを戻す。床置きは f.xz = 0 で真下
@@ -357,14 +362,16 @@ float torchStickGate(vec3 f, vec3 d, float dist) {
     float overlap = min(TORCH_FLAME_LIFT + TORCH_STICK_LENGTH, TORCH_FLAME_RADIUS / max(s, EPS));
     float width = TORCH_STICK_HALF_WIDTH * dist / max(dist - overlap * c, TORCH_STICK_HALF_WIDTH);
     float cover = (1.0 - smoothstep(-TORCH_FLAME_RADIUS, TORCH_FLAME_RADIUS, edge)) * saturate(width / TORCH_FLAME_RADIUS);
-    return 1.0 - cover * saturate(0.5 + c * TORCH_STICK_FRONT_SLOPE);
+    return 1.0 - cover * saturate(0.5 + c * TORCH_STICK_FRONT_SLOPE) * (1.0 - smoothstep(TORCH_STICK_FADE.x, TORCH_STICK_FADE.y, dist));
 }
 #endif
 
 float lightEmissionGate(LightInstance L, vec3 d, float dist) {
     if (L.colorSize.a >= 0.0) return 1.0;
 #ifdef LIGHT_TORCH_FLAME
-    if (L.colorSize.a >= -TORCH_SOURCE_RADIUS_MAX) return torchStickGate(fract(L.posRadius.xyz) - 0.5, d, dist);
+    if (L.colorSize.a >= -TORCH_SOURCE_RADIUS_MAX) {
+        return dist < TORCH_STICK_FADE.y ? torchStickGate(fract(L.posRadius.xyz) - 0.5, d, dist) : 1.0;
+    }
 #endif
     if (L.colorSize.a == -LANTERN_SOURCE_RADIUS) return lanternWindowGate(d, dist);
     vec3 f = fract(L.posRadius.xyz) - 0.5;
