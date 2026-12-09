@@ -10,7 +10,7 @@
 - 代表の深天体は tools/deep_sky.csv の事実 (中心・積分の V・径・位置角) と、下の DEEP_SKY_MODEL (Ray の見え方の模型) から作る
 
 生データの並び (texel は RGBA の float32、x が最速で幅 WIDTH)
-- 先頭の 6 * FACE_CELLS^2 texel: 立方体の面のセルごとの (最初のレコードの texel, 星の数, 0, 0)
+- 先頭の 6 * FACE_CELLS^2 texel: 立方体の面のセルごとの (最初のレコードの texel, 星の数, 範囲が掛かる深天体のビット, 0)
 - 続いてレコード (2 texel): (赤道座標の単位ベクトル xyz, V 等級 0 に対する照度の比), (線形 RGB の色, 星ごとの乱数の種)
   星は MARGIN 度の範囲が掛かるセルすべてに入れる (シェーダーは画素の向きのセルだけを読む)
 - DEEP_SKY_FIRST_TEXEL から深天体: (天体の数, 0, 0, 0)、天体ごとに 2 texel
@@ -56,6 +56,8 @@ DEEP_SKY_SRC = ROOT / "tools" / "deep_sky.csv"
 DEEP_SKY_FIRST_TEXEL = 252 * WIDTH
 # 成分の光がこの値 (中心の比) まで落ちる所までを天体の範囲にする (exp(-9) ≈ 1.2e-4)
 DEEP_SKY_PROFILE_CUTOFF = 9.0
+# セルの印に足す角度の余裕 (rad)。シェーダーの float の丸めでセルの縁の画素が漏れないように
+DEEP_SKY_CELL_SLACK = 1e-4
 ARCMIN = math.radians(1.0 / 60.0)
 
 
@@ -337,8 +339,37 @@ def load_deep_sky(stars: dict[str, dict]) -> tuple[list[np.ndarray], list[np.nda
     return objects, components
 
 
+def cell_directions() -> tuple[np.ndarray, np.ndarray]:
+    """セルの中心と 4 隅の向き (cell_of の逆)。(セル, 3) と (セル, 4, 3)"""
+    def direction(face: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+        sign = np.where(face % 2 == 0, 1.0, -1.0)
+        axis = face // 2
+        q = np.stack([np.where(axis == 0, sign, u), np.where(axis == 0, u, np.where(axis == 1, sign, v)),
+                      np.where(axis == 2, sign, v)], axis=-1)
+        return q / np.linalg.norm(q, axis=-1, keepdims=True)
+
+    index = np.arange(6 * FACE_CELLS * FACE_CELLS)
+    face, cy, cx = index // (FACE_CELLS * FACE_CELLS), (index // FACE_CELLS) % FACE_CELLS, index % FACE_CELLS
+    u, v = cx / FACE_CELLS * 2.0 - 1.0, cy / FACE_CELLS * 2.0 - 1.0
+    step = 2.0 / FACE_CELLS
+    center = direction(face, u + 0.5 * step, v + 0.5 * step)
+    corners = np.stack([direction(face, u + dx * step, v + dy * step) for dx in (0, 1) for dy in (0, 1)], axis=1)
+    return center, corners
+
+
 def build_deep_sky(data: np.ndarray, stars: list[dict]) -> None:
     objects, components = load_deep_sky({s["key"]: s for s in stars})
+    # セルの見出しの z に、範囲がセルに掛かる天体の印 (ビット) を入れる。シェーダーは印の天体だけ調べる
+    if len(objects) // 2 > 24:
+        raise SystemExit("深天体の印が float の整数に入らない")
+    center, corners = cell_directions()
+    cell_radius = np.arccos(np.clip(np.einsum("ck,cjk->cj", center, corners).min(axis=1), -1.0, 1.0))
+    for i in range(len(objects) // 2):
+        head = objects[2 * i]
+        # シェーダーは範囲を弦の長さで比べるので角度に直す
+        reach = 2.0 * math.asin(head[3] / 2.0)
+        near = np.arccos(np.clip(center @ head[:3], -1.0, 1.0)) <= reach + cell_radius + DEEP_SKY_CELL_SLACK
+        data[:len(center), 2] += np.where(near, float(1 << i), 0.0)
     base = DEEP_SKY_FIRST_TEXEL + 1 + len(objects)
     data[DEEP_SKY_FIRST_TEXEL] = (len(objects) // 2, 0.0, 0.0, 0.0)
     for i, texel in enumerate(objects):

@@ -677,8 +677,11 @@ float deepSkyDetail(vec2 p, float footprint, float seed) {
 // 画素 q (J2000 の赤道座標の向き) に届く深天体の放射 (大気の外)。pixelAngle は画素の角度 (rad)
 vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
     vec3 sum = vec3(0.0);
-    int count = int(starCatalogTexel(DEEP_SKY_FIRST_TEXEL).x);
-    for (int i = 0; i < count; i++) {
+    // 画素の向きのセルに範囲が掛かる天体の印 (生成側がセルの見出しに入れた)。ほとんどの画素は 0 で何も調べない
+    int near = int(starCatalogTexel(starCatalogCell(q)).z);
+    while (near != 0) {
+        int i = findLSB(near);
+        near &= near - 1;
         vec4 center = starCatalogTexel(DEEP_SKY_FIRST_TEXEL + 1 + 2 * i);
         // 星と同じく、望遠でも潰れない弦長で比べる
         vec3 delta = center.xyz - q;
