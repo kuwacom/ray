@@ -279,6 +279,133 @@ LightSample evalHandLight(bool mainHand, vec3 playerPos, vec3 geoNormal, float d
     return s;
 }
 
+#ifdef SL_HAND_IN_BLOCK_TRACE
+/*
+ * 手持ち光源を設置光源と同じ呼ぶ所でトレースするプログラム (lib/surface/surface_lights.glsl の gatherBlockTracedLights) の部品
+ * evalHandLight をこの部品で組み直すと、手持ち光源を使うほかのプログラム (composite2 など) のバイナリまで変わったので、
+ * トレースの前までを写して分けている。evalHandLight を直したらここも合わせる
+ */
+struct HandShadowRay {
+    bool trace;         // ボクセルのトレースを辿るか
+    vec3 fromVoxel;
+    vec3 target;
+    bool skipWaterTint;
+};
+
+/*
+ * 手持ち光源のトレースのフラグと、光源側のエンティティの無視区間 (始点側は TRACE_ENTITY_SKIP_START)
+ * 画素によらないので、トレースの後に要る所はレイと一緒に持たずに求め直す
+ */
+uint handTraceFlags() {
+    uint flags = blockLightTraceFlags();
+    /*
+     * 三角形方式: 一人称では自分の体で手の光を遮らない (見えない体の影が足元や視界に出るのは不自然なため)。設置光源・太陽による自分の影は一人称でも残る
+     * ボクセル方式: 一人称では光源が体のボクセルの中にあり、粗いサブセルが手の光を不自然に遮るので自分は外す
+     */
+    if (firstPersonCamera) flags &= ~TRACE_PLAYER;
+    return flags;
+}
+
+float handTraceSkipEnd() {
+#ifdef ENTITY_TRI_OCCLUSION
+    // 三角形方式: 三人称は自分の体の三角形で遮り、光源を持つ手・腕の先だけを無視する
+    return HAND_TRI_SELF_SKIP;
+#else
+    /*
+     * 三人称: Iris 26.1 は自分 (半透明エンティティ) を deferred の後に描くので画面空間の影に体が写らない
+     * 手の周り (腕) だけを外して体のボクセルで遮り、反対側の壁に自分の影を落とす
+     */
+    return firstPersonCamera ? TRACE_ENTITY_SKIP_END : HAND_THIRD_PERSON_SELF_SKIP;
+#endif
+}
+
+/*
+ * 影を掛ける前の手持ち光源の光と、影のレイ (evalHandLight のトレースの前まで)
+ * 影の段まで進まなかった手は、一人称の手そのもの (光をそのまま返す) の他は光が 0
+ */
+LightSample handLightPrepare(bool mainHand, vec3 playerPos, inout vec3 geoNormal, float dither, bool plant, out HandShadowRay ray) {
+    ray.trace = false;
+    ray.fromVoxel = vec3(0.0);
+    ray.target = vec3(0.0);
+    ray.skipWaterTint = false;
+    int level = mainHand ? heldBlockLightValue : heldBlockLightValue2;
+    if (level <= 0) return noLight();
+    HandLight h = handLightAt(mainHand);
+    vec3 lightPos = h.pos;
+    vec3 toLight = lightPos - playerPos;
+    float dist = length(toLight);
+    if (dist >= h.range) return noLight();
+
+    LightSample s;
+    s.direction = toLight / max(dist, EPS);
+    s.angularSize = atan(h.radius, max(dist, EPS));
+    s.irradiance = handLightIrradiance(h, dist);
+    if (plant) geoNormal = s.direction;
+
+    // 一人称の手そのものはカメラの直近なので影を計算しない (自分の腕で遮ってしまう)
+    if (firstPersonCamera && length(playerPos) < HAND_SELF_DIST) return s;
+#if defined WATER_LAMP_REFRACTION || defined WATER_LAMP_IN_FOCUS
+#ifdef WATER_LAMP_REFRACTION
+    vec3 straight = s.direction;
+#endif
+#ifdef WATER_LAMP_IN_FOCUS
+    float focusRadius = min(h.radius * LIGHT_SOURCE_SIZE * LIGHT_SOURCE_SIZE_SCALE, LIGHT_JITTER_MAX_RADIUS);
+    WaterLampPath path = waterLampPath(playerPos, lightPos, waterLampReceiverColumn(playerPos, geoNormal), h.range, focusRadius);
+#else
+    WaterLampPath path = waterLampPath(playerPos, lightPos, geoNormal, h.range);
+#endif
+    s.irradiance *= path.transport;
+#ifdef WATER_LAMP_REFRACTION
+    if (path.absorbed) {
+        s.direction = path.direction;
+        if (plant) geoNormal = s.direction;
+    }
+#endif
+#endif
+    /*
+     * 光源に背を向けた面は自分のブロックの影なので 0 にする。影なしで返すと、透過 (evalTranslucency) と
+     * 自動法線で NoL が正に残る画素が、間のブロックを抜けて光った。影を追うと背面の画素の分だけ重くなる
+     */
+    if (dot(geoNormal, s.direction) <= HAND_BACKFACE_COS) return noLight();
+
+#ifdef HAND_LIGHT_RAYS
+    vec3 fromVoxel = playerToVoxel(playerPos + geoNormal * TRACE_NORMAL_OFFSET);
+    ray.fromVoxel = fromVoxel;
+    ray.trace = isInVoxelVolume(fromVoxel);
+    if (ray.trace) {
+        // 光源半径の円板上で終点を揺らして半影を作る
+        float radius = min(h.radius * LIGHT_SOURCE_SIZE * LIGHT_SOURCE_SIZE_SCALE, LIGHT_JITTER_MAX_RADIUS);
+    #ifdef WATER_LAMP_REFRACTION
+        mat3 tbn = tbnFromNormal(straight);
+    #else
+        mat3 tbn = tbnFromNormal(s.direction);
+    #endif
+        float a = (dither + (mainHand ? 0.0 : 0.5)) * TAU;
+        vec2 disk = sqrt(fract(dither * HAND_DISK_PHASE_SCALE + HAND_DISK_PHASE_OFFSET)) * vec2(cos(a), sin(a)) * radius;
+    #ifdef WATER_LAMP_REFRACTION
+        ray.skipWaterTint = path.absorbed;
+    #endif
+        vec3 jitter = tbn[0] * disk.x + tbn[1] * disk.y;
+        ray.target = playerToVoxel(lightPos) + jitter;
+    }
+#endif
+    return s;
+}
+
+// 画面空間の影を掛けた照度 (ボクセルのトレースの後に掛ける)。geoNormal は handLightPrepare の後の値
+vec3 handContactShadow(LightSample s, vec3 playerPos, vec3 geoNormal, float dist, float dither, bool plant) {
+#ifdef HAND_LIGHT_SS_SHADOWS
+    if (!plant && maxOf(s.irradiance) > 0.0) {
+        // 光源の直前 (手・たいまつ自身の形) までで止める
+        float len = min(dist - HAND_SS_END_MARGIN, HAND_SS_LENGTH);
+        return s.irradiance * mix(1.0, lightContactShadow(playerPos, geoNormal, s.direction, len, HAND_SS_STEPS, dither), HAND_DIRECT_SHADOW_STRENGTH);
+    }
+#endif
+    return s.irradiance;
+}
+
+#endif
+
 /*
  * 手持ち光の壁・床からの照り返し (影なし・向きなしの環境光として足す照度)
  * 手持ち光は floodfill にも GI のヒット点の照明にも入らないので、影の側が真っ黒になり、

@@ -176,15 +176,30 @@ struct SurfaceLights {
  * 設置光源のボクセルのトレース (光源ごとの鏡面・ビンの光源の直接光) を 1 本のループで集める
  * NVIDIA は関数を全部展開するので、traceVisibility を呼ぶ所が 1 つ増えるごとにトレースの本体 (数百〜千数百行) が増え、リンクが延びる
  * 鏡面とビンの光源は始点・フラグ・dither・無視区間がすべて同じなので、番号 t から種類だけを決めて 1 か所で呼ぶ (結果を配列に溜めるとローカルメモリになるので、番号から都度作る)
- * 手持ち光源は別 (getHandLights)。フラグが違い (エンティティの遮蔽を使う)、同じループに混ぜるとエンティティの判定が実行時の分岐になって、
+ * 手持ち光源は普通は別 (getHandLights)。フラグが違い (エンティティの遮蔽を使う)、同じループに混ぜるとエンティティの判定が実行時の分岐になって、
  * 設置光源のトレースの 1 ステップごとに残り、半透明のエンティティなど前方シェーディングの画素が遅くなった
- * 番号の並び: 呼ぶ側の終点 (extra) -> 鏡面 -> ビンの光源 (FORWARD_TRACED_LIGHTS 個トレースしたら打ち切るので最後)
+ * SL_HAND_IN_BLOCK_TRACE のプログラムは、hand (リテラル) で手持ち光源の準備とエンティティの遮蔽 (traceEntityOcclusionNear) をループの前に済ませ、
+ * 地形を辿る手のレイだけを設置光源のフラグ (エンティティなし) のまま同じ呼ぶ所で辿る。画面空間の影はループの後に手ごとに掛ける (トレース -> 画面空間の順は getHandLights と同じ)
+ * 手の準備や遮蔽をループの中に置くと、手持ち光源のない場面でも前方シェーディングの画素が遅くなった
+ * ほかのプログラムの本文は変えない (手の分を実行しない形でも残すと composite2 のバイナリが変わる)
+ * 番号の並び: 手持ち光源 -> 呼ぶ側の終点 (extra) -> 鏡面 -> ビンの光源 (FORWARD_TRACED_LIGHTS 個トレースしたら打ち切るので最後)
  * extra: 呼ぶ側が別に辿る 1 本 (花火の光など) も同じ呼ぶ所で辿る。別に traceVisibility を呼ぶと、大きなパス (composite2) では
  * 展開の大きさが NVIDIA のコンパイラの限度を越え、最適化がプログラム全体で外れる (docs/shader-guidelines.md の表と配列)
  * specular / bins / extra はリテラルでも実行時の値 (p.blockSpecular) でもよい
  */
+#ifdef SL_HAND_IN_BLOCK_TRACE
+void gatherBlockTracedLights(SurfacePoint p, bool hand, bool specular, bool bins, bool extra, inout SurfaceLights L) {
+#else
 void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extra, inout SurfaceLights L) {
+#endif
     for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) L.blockSpec[j] = noLight();
+#ifdef SL_HAND_IN_BLOCK_TRACE
+    int handCount = 0;
+    #ifdef HAND_LIGHT
+    // 光らない手は準備しない (呼ぶ側が noLight を置いた。evalHandLight も最初に noLight を返す)。番号 1 が左手なので、左手が光れば 2
+    if (hand) handCount = heldBlockLightValue2 > 0 ? 2 : (heldBlockLightValue > 0 ? 1 : 0);
+    #endif
+#endif
     int bin = 0;
     int specCount = 0;
     int binCount = 0;
@@ -219,6 +234,46 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
     vec3 direct = vec3(0.0);
     vec3 bounce = vec3(0.0);
     int traced = 0;
+#ifdef SL_HAND_IN_BLOCK_TRACE
+    HandShadowRay mainRay, offRay;
+    mainRay.trace = false;
+    offRay.trace = false;
+    // 共通ループの中は手の光の値を作らず、同じ条件で準備したレイだけを使う
+    for (int i = 0; i < handCount; i++) {
+        HandShadowRay ray;
+        vec3 normal = p.geoNormal;
+        LightSample sampleLight = handLightPrepare(i == 0, p.playerPos, normal, p.dither, p.plant, ray);
+        // 地形を辿る前に手の影が確定したらレイを共通ループに渡さない
+        bool near = true;
+    #if VOXEL_FAR_RANGE > 0
+        near = isInVoxelVolume(ray.target);
+    #endif
+        if (ray.trace && near && traceEntityOcclusionNear(ray.fromVoxel, ray.target, handTraceFlags(), TRACE_ENTITY_SKIP_START, handTraceSkipEnd())) {
+            sampleLight.irradiance *= mix(vec3(1.0), vec3(0.0), HAND_DIRECT_SHADOW_STRENGTH);
+            ray.trace = false;
+        }
+        if (i == 0) {
+            mainRay = ray;
+            L.handMain = sampleLight;
+        } else {
+            offRay = ray;
+            L.handOff = sampleLight;
+        }
+    }
+    /*
+     * 共通ループに回すのは地形を辿る手のレイだけ。手持ち光源のない場面では回数が設置光源の分だけになり、
+     * 手の分の枝はトレースの前後のレイの選択と可視率の掛け算だけにする
+     */
+    int handTraces = offRay.trace ? 2 : (mainRay.trace ? 1 : 0);
+    int total = handTraces + extraCount + specCount + binCount;
+    for (int t = 0; t < total; t++) {
+        bool isHand = hand && t < handTraces;
+        bool isExtra = extra && !isHand && t - handTraces < extraCount;
+        // 鏡面とビンの光源の番号 (手と extra の分を除く)
+        int u = t - handTraces - extraCount;
+        // 使わない種類の枝はリテラルの specular / bins で消す (残すと届かない添字の範囲外がリンクの誤りになる)
+        bool isSpec = specular && !isHand && !isExtra && u < specCount;
+#else
     int total = extraCount + specCount + binCount;
     for (int t = 0; t < total; t++) {
         bool isExtra = extra && t < extraCount;
@@ -226,6 +281,7 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
         int u = t - extraCount;
         // 使わない種類の枝はリテラルの specular / bins で消す (残すと届かない添字の範囲外がリンクの誤りになる)
         bool isSpec = specular && !isExtra && u < specCount;
+#endif
         vec3 target = isExtra ? p.extraTraceTarget : vec3(0.0);
 #ifdef WATER_LAMP_REFRACTION
         float range = 0.0;
@@ -235,6 +291,18 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
         LightSample cur = noLight();
         vec3 box = vec3(0.0);
         vec3 bounceE = vec3(0.0);
+#ifdef SL_HAND_IN_BLOCK_TRACE
+        bool skipHandWaterTint = false;
+        vec3 from = fromVoxel;
+        if (isHand) {
+            HandShadowRay handRay = t == 0 ? mainRay : offRay;
+            if (!handRay.trace) continue;
+            // 始点が設置光源と違うのは植物 (法線を光源へ向ける) だけ
+            if (p.plant) from = handRay.fromVoxel;
+            target = handRay.target;
+            skipHandWaterTint = handRay.skipWaterTint;
+        } else
+#endif
         if (isSpec) {
 #if defined LIGHT_SPECULAR && defined LIGHT_SHADOWS
             // 配列の添字を実行時の値にするとローカルメモリに置かれるので、展開されるリテラルの回数のループで選ぶ
@@ -262,7 +330,13 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
         bool skipWaterTint = false;
 #ifdef WATER_LAMP_REFRACTION
         vec3 transport = vec3(1.0);
+    #ifdef SL_HAND_IN_BLOCK_TRACE
+        // 手持ち光源の水の光路は handLightPrepare が求めた
+        skipWaterTint = skipHandWaterTint;
+        if (!isExtra && !isHand) {
+    #else
         if (!isExtra) {
+    #endif
             vec3 source = voxelToPlayer(target);
             WaterLampPath path = waterLampPath(p.playerPos, source, p.geoNormal, range);
             skipWaterTint = path.absorbed;
@@ -273,8 +347,20 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
             }
         }
 #endif
+#ifdef SL_HAND_IN_BLOCK_TRACE
+        // 呼ぶ側の終点は半影を p.dither で揺らす (設置光源は揺らさない。手持ち光源は終点を handLightPrepare が揺らした)
+        vec3 vis = traceVisibility(from, target, flags, isExtra ? p.dither : 0.5, 0.0, 0.0, skipWaterTint);
+        if (isHand) {
+            vec3 k = mix(vec3(1.0), vis, HAND_DIRECT_SHADOW_STRENGTH);
+            if (t == 0) L.handMain.irradiance *= k;
+            else L.handOff.irradiance *= k;
+            continue;
+        }
+        vec3 w = blockLightShadow(vis);
+#else
         // 呼ぶ側の終点は半影を p.dither で揺らす (設置光源は揺らさない)
         vec3 w = blockLightShadow(traceVisibility(fromVoxel, target, flags, isExtra ? p.dither : 0.5, 0.0, 0.0, skipWaterTint));
+#endif
 #ifdef WATER_LAMP_REFRACTION
         w *= transport;
 #endif
@@ -289,6 +375,20 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
             traced++;
         }
     }
+#ifdef SL_HAND_IN_BLOCK_TRACE
+    /*
+     * 影の段まで進まなかった手は、一人称の手そのもの (光をそのまま返す) の他は光が 0 なので handContactShadow が掛けない
+     * 距離は handLightPrepare と同じ式で求め直す (ループの間に持つとレジスタが増える)
+     */
+    bool handSelf = firstPersonCamera && length(p.playerPos) < HAND_SELF_DIST;
+    for (int i = 0; i < handCount && !handSelf; i++) {
+        LightSample s = i == 0 ? L.handMain : L.handOff;
+        float dist = length(handLightAt(i == 0).pos - p.playerPos);
+        s.irradiance = handContactShadow(s, p.playerPos, p.geoNormal, dist, p.dither, p.plant);
+        if (i == 0) L.handMain = s;
+        else L.handOff = s;
+    }
+#endif
     L.blockSpecCount = specCount;
     if (bins) L.block = forwardEntityBlockLight(p.playerPos, p.geoNormal, p.lightmap.x, direct, bounce);
 }
@@ -451,6 +551,18 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
         L.sun.irradiance *= L.sunVis;
     }
 
+#ifdef SL_HAND_IN_BLOCK_TRACE
+    // 手持ち光源も設置光源のトレースと同じ呼ぶ所で辿る (gatherBlockTracedLights)
+    bool handTraced = (terms & SL_HAND) != 0u;
+    L.handMain = noLight();
+    L.handOff = noLight();
+    // 設置光源のトレース (鏡面とビンの光源) は同じ呼び出しで集めるとトレースが 1 か所になる
+    bool tracedBins = blockMode == SL_BLOCK_FORWARD_ENTITY;
+    if ((terms & (SL_BLOCK_SPECULAR_TRACED | SL_EXTRA_TRACE)) != 0u || tracedBins || handTraced) {
+        gatherBlockTracedLights(p, handTraced, (terms & SL_BLOCK_SPECULAR_TRACED) != 0u && p.blockSpecular, tracedBins,
+            (terms & SL_EXTRA_TRACE) != 0u && p.extraTrace, L);
+    }
+#else
     if ((terms & SL_HAND) != 0u) {
         getHandLights(p.playerPos, p.geoNormal, p.dither, p.plant, L.handMain, L.handOff);
     } else {
@@ -463,6 +575,7 @@ SurfaceLights gatherSurfaceLights(SurfacePoint p, int sunMode, int blockMode, ui
         gatherBlockTracedLights(p, (terms & SL_BLOCK_SPECULAR_TRACED) != 0u && p.blockSpecular, tracedBins,
             (terms & SL_EXTRA_TRACE) != 0u && p.extraTrace, L);
     }
+#endif
     if ((terms & SL_BLOCK_SPECULAR) != 0u) {
 #if defined LIGHT_SPECULAR && defined LIGHT_SHADOWS && defined LIGHT_SPECULAR_OCCLUSION
         L.blockSpecCount = getBlockLightSpecularOccluded(p, L.blockSpec, L.extraVis);
