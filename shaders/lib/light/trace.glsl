@@ -542,6 +542,52 @@ vec3 traceVisibilityNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither,
     return traceVisibilityNear(fromVoxel, toVoxel, flags, dither, entSkipStart, entSkipEnd, false);
 }
 
+#ifdef SL_HAND_IN_BLOCK_TRACE
+/*
+ * traceVisibilityNear のエンティティの判定だけ。地形は呼ぶ側がエンティティを外したフラグで別に辿る
+ * (地形とエンティティのどちらで遮られても結果は 0 なので、同じセルを同じ終わり方 (端のセル・窓の外・歩数) で辿れば
+ * 当たれば 0・外れれば地形の透過率となり、1 回で辿った結果と同じになる)。手持ち光源のトレースを設置光源と同じ呼ぶ所に入れるため
+ */
+bool traceEntityOcclusionNear(vec3 fromVoxel, vec3 toVoxel, uint flags, float entSkipStart, float entSkipEnd) {
+    if ((flags & (TRACE_ENTITIES | TRACE_PLAYER)) == 0u) return false;
+    vec3 delta = toVoxel - fromVoxel;
+    float len = length(delta);
+    if (len < 1e-4) return false;
+    vec3 dir = delta / len;
+
+    ivec3 cell = ivec3(floor(fromVoxel));
+    ivec3 endCell = ivec3(floor(toVoxel));
+    ivec3 stepDir = ivec3(greaterThanEqual(dir, vec3(0.0))) * 2 - 1;
+    vec3 tDelta = 1.0 / max(abs(dir), vec3(1e-7));
+    vec3 rdInv = vec3(stepDir) * tDelta;
+    vec3 fr = fromVoxel - vec3(cell);
+    vec3 tMax = mix(fr, 1.0 - fr, vec3(greaterThan(stepDir, ivec3(0)))) * tDelta;
+    float entT1 = len - entSkipEnd;
+#ifdef ENTITY_TRI_OCCLUSION
+    if (traceEntityTriangles(fromVoxel, dir, ENTITY_TRI_T_MIN, entT1, (flags & TRACE_PLAYER) != 0u, (flags & TRACE_ENTITIES) != 0u)) return true;
+#endif
+    // 始点のセルと端のセルは判定しない (traceVisibilityNear は端のセルの地形を見た後に止まる)
+    // 無視区間に入ったら、これ以降のセルで t0 < t1 にはならない
+    if (entSkipStart < entT1 && cell != endCell) {
+        for (int i = 0; i < TRACE_MAX_STEPS; i++) {
+            float tEnter = minOf(tMax);
+            if (tEnter >= entT1) break;
+            if (tMax.x == tEnter) { cell.x += stepDir.x; tMax.x += tDelta.x; }
+            else if (tMax.y == tEnter) { cell.y += stepDir.y; tMax.y += tDelta.y; }
+            else { cell.z += stepDir.z; tMax.z += tDelta.z; }
+            if (cell == endCell || !isInVoxelVolume(cell)) break;
+            float t0 = max(tEnter, entSkipStart);
+            float t1 = min(min(minOf(tMax), len), entT1);
+            if (t0 < t1) {
+                uint mask = entityOccupancyForFlags(texelFetch(voxelEntitySampler, cell, 0).r, flags);
+                if (traceSubcells(mask, fromVoxel - vec3(cell), dir, rdInv, stepDir, t0, t1)) return true;
+            }
+        }
+    }
+    return false;
+}
+#endif
+
 // VOXEL_FAR_RANGE: 端のどちらかが細かい窓の外なら、窓の外のボクセル (1 bit、形・色付け・エンティティなし) で辿る (lib/light/voxel_far.glsl)
 vec3 traceVisibility(vec3 fromVoxel, vec3 toVoxel, uint flags, float dither, float entSkipStart, float entSkipEnd, bool skipWaterTint) {
 #if VOXEL_FAR_RANGE > 0

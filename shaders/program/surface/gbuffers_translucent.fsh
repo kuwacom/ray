@@ -14,6 +14,10 @@
 #ifdef GBUF_ENTITIES_TRANSLUCENT
     #define TRACE_SHAPE_ANY_HIT 1
 #endif
+#if defined GBUF_ENTITIES_TRANSLUCENT || defined GBUF_BLOCK_TRANSLUCENT
+    // 手持ち光源と設置光源のトレースを 1 か所にしてリンクを短くする (lib/surface/surface_lights.glsl の gatherBlockTracedLights)
+    #define SL_HAND_IN_BLOCK_TRACE
+#endif
 #ifdef GBUF_WATER
     #define SSBO_CLEAR_GLASS
     #define SSBO_WATER_BEHIND_GLASS
