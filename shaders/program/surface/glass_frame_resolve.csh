@@ -17,6 +17,7 @@
     //@include "/lib/light/glass_coat.glsl"
     //@include "/lib/surface/glass_frame.glsl"
     //@include "/lib/surface/glass_trace.glsl"
+    //@include "/lib/surface/translucent_layer.glsl"
     #ifdef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
         //@include "/lib/light/emissive_reflection_shape.glsl"
     #endif
@@ -127,6 +128,7 @@
     #include "/lib/surface/lighting.glsl"
     #include "/lib/surface/screen_trace.glsl"
     #include "/lib/surface/glass_trace.glsl"
+    #include "/lib/surface/translucent_layer.glsl"
     #ifdef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     #endif
     #include "/lib/surface/water_self.glsl"

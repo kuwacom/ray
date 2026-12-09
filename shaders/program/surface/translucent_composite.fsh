@@ -40,6 +40,9 @@
 #endif
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     //@include "/lib/surface/glass_trace.glsl"
+    #ifndef RAY_GLASS_FRAME_REFRACTION
+        //@include "/lib/surface/translucent_layer.glsl"
+    #endif
 #endif
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
@@ -220,6 +223,9 @@
     #include "/lib/surface/lighting.glsl"
     #include "/lib/surface/screen_trace.glsl"
     #include "/lib/surface/glass_trace.glsl"
+    #ifndef RAY_GLASS_FRAME_REFRACTION
+        #include "/lib/surface/translucent_layer.glsl"
+    #endif
 #endif
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/phase.glsl"
@@ -520,6 +526,14 @@ void main() {
 #endif
             glassReflection = vec3(path.reflection);
             glassTransmission = path.internal ? vec3(0.0) : path.transmission;
+#ifndef RAY_GLASS_FRAME_REFRACTION
+            // 標準の枠はラスタで重ねるので、屈折先のモブの深度で手前に残った地形を使い、奥の枠が像に被るのを防ぐ
+            if (path.entity && !path.internal && backgroundTexel != texel) {
+                vec4 terrain = texelFetch(TEX_WATER_BEHIND, texel, 0);
+                vec4 refractedTerrain = texelFetch(TEX_WATER_BEHIND, backgroundTexel, 0);
+                translucent = refractBehindLayer(translucent, terrain, refractedTerrain);
+            }
+#endif
             glassScreenReflection = path.internal ? path.transmission * (1.0 - translucent.a) : vec3(0.0);
             if (tracedColor) glassColor = path.color;
             glassScreenWeight = kind == GLASS_TRACE_BLEND ? waterRefractScreenWeight(path.uv) : path.screenWeight;

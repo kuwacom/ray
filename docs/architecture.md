@@ -230,7 +230,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_WATER_GLINT_ALPHA / TEX_WATER_GLINT_GAIN | colortex8.a / colortex15.b | composite2_a -> composite2 (水の画素だけ。白飛びの履歴・速度・装備の鏡面を保つ) |
 | TEX_CLOUD_LOW | colortex14 | deferred20 -> deferred21 |
 | TEX_FAINT_STARS | colortex14 | deferred28 -> deferred30 (空の画素だけ。統計の星と天の川、P 倍) |
-| TEX_WATER_BEHIND | colortex14 | deferred30 -> composite2_c / composite2_e。方式 D 以外は composite1 で屈折先に替え、composite2_f が経路長を読む |
+| TEX_WATER_BEHIND | colortex14 | deferred30 -> composite2_c / composite2_e / composite2_f / composite2。標準のガラスの枠は、屈折先がエンティティならその画素の半透明の地形を使う。元の画素の枠を使うと、エンティティより奥の枠が像に被る。方式 D 以外は composite1 で屈折先に替え、composite2_f が経路長を読む |
 | TEX_WATER_REFR / TEX_GLASS_MIRROR / STORE_WATER_REFR_UNSPLIT | colortex14 | composite1 -> composite2 (方式 D 以外。P 倍) |
 | TEX_WATER_REFR_SPLIT / STORE_WATER_REFR | colortex7 | composite1 -> composite2 (方式 D。履歴の反対側。水の屈折とガラスの鏡面 SSR は画素ごとに排他。P 倍) |
 | TEX_TRANSLUCENT_TRANSMISSION | colortex14 | composite2 -> composite20_a |

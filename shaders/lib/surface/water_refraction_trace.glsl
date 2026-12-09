@@ -21,6 +21,7 @@
 //@include "/lib/light/voxel_read.glsl"
 //@include "/lib/settings.glsl"
 //@include "/lib/surface/screen_trace.glsl"
+//@include "/lib/surface/translucent_layer.glsl"
 //@include "/lib/surface/water_self.glsl"
 //@include "/lib/surface/water_shading.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
@@ -42,23 +43,6 @@ vec3 waterTiltDeflection(float cosI, bool below) {
     return 1.0 - r * cosI * inversesqrt(max(1.0 - r * r * (1.0 - cosI * cosI), 1e-4));
 }
 #endif
-
-// 奥の層の不透明度がこれより 1 に近いと、手前の層を割り出す割り算が fp16 の刻みで崩れる (その時は奥がほぼ見えないので手前の a を 0 とみなす)
-const float WATER_BEHIND_MAX_ALPHA = 0.99;
-
-/*
- * colortex4 = 手前の層 over 奥の層 (TEX_WATER_BEHIND) から手前の層を割り出し、奥の層を屈折した位置の値 (behindRefr) に差し替える
- * 手前の層は水より後に描かれた物 (雨・パーティクル・WATER_TEXTURE)。屈折させずに残す
- * 奥の層を屈折先の色 (outRefraction) に入れると合成の吸収が水底までの長さで掛かり、浅いガラスまで暗く沈むので、colortex4 の側で入れ替える
- */
-vec4 refractBehindLayer(vec4 translucent, vec4 behindHere, vec4 behindRefr) {
-    vec4 front = vec4(0.0);
-    if (behindHere.a < WATER_BEHIND_MAX_ALPHA) {
-        front.a = saturate(1.0 - (1.0 - translucent.a) / (1.0 - behindHere.a));
-    }
-    front.rgb = max(translucent.rgb - behindHere.rgb * (1.0 - front.a), 0.0);
-    return front + behindRefr * (1.0 - front.a);
-}
 
 /*
  * 奥の層は水底より手前にあるので、水底の屈折先 (水底の深さで投影した UV) で読むと別の所を読む。水面のすぐ下の氷は、深い海では
