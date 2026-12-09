@@ -500,7 +500,11 @@ void main() {
 #if RAY_BLOCK_REFLECTIONS >= 2
     sp.dynamicReflection = !hand && puddle >= 0.5 && m.perceptualRoughness < MIRROR_ROUGHNESS
         && length(playerPos) < REFLECT_LIGHT_RECEIVER_RANGE;
-    sp.emissiveReflection = sp.dynamicReflection && g.lightmap.x > 0.0;
+    /*
+     * 灯りの像へ鏡面のローブを渡す所は、ライトマップの有無で分けない。像を辿る所 (reflection_trace.csh) はライトマップで絞るが、
+     * ローブも同じ所だけ消すと、灯りから斜めに離れてバニラの光が 0 になったブロックだけローブが残り、水たまりに四角い明るい区画が出た
+     */
+    sp.emissiveReflection = sp.dynamicReflection;
 #endif
     vec2 handScale = handReflectionSpecularScale(playerPos, sp.dynamicReflection) * SPECULAR_BLOCK_STRENGTH;
     SurfaceLights H = gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_HAND);

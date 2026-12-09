@@ -711,8 +711,11 @@ void main() {
     waterImage = waterImage && REFLECTIONS >= 2;
     lp.dynamicReflection = lp.dynamicReflection && (matT == MAT_WATER ? REFLECTIONS >= 2 : RAY_BLOCK_REFLECTIONS >= 2);
 #endif
-    // 水面は光源ごとに映す点で像へ渡す (lib/light/blocklight.glsl)。この画素の距離やライトマップで絞ると、映す点から伸びたローブの裾が像と二重に残る
-    lp.emissiveReflection = waterImage || (lp.dynamicReflection && emissiveReflectionReceiver(dist, lmT.x));
+    /*
+     * 水面は光源ごとに映す点で像へ渡す (lib/light/blocklight.glsl)。この画素の距離やライトマップで絞ると、映す点から伸びたローブの裾が像と二重に残る
+     * ガラス・氷もライトマップで分けない (opaque_shading.fsh と同じく、ローブだけ残るブロックが四角く出る)
+     */
+    lp.emissiveReflection = waterImage || lp.dynamicReflection;
 #endif
     vec2 handScale = handReflectionSpecularScale(surfPlayer, lp.dynamicReflection);
 #ifdef FIREWORK_LIGHT
