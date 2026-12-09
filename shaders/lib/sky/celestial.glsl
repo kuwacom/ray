@@ -604,6 +604,10 @@ vec3 planetDisk(int p, vec3 o, vec3 n, float pixel, out float cover) {
 vec4 planetRadiance(StarFrame f, vec3 dir, vec3 q) {
     vec2 viewSize = vec2(viewWidth, viewHeight);
     vec2 planeStep = 2.0 / (viewSize * vec2(gbufferProjection[0][0], gbufferProjection[1][1]));
+    // 帯の外の画素は画素の立体角も求めずに返す。点像の届く角度は画面の中心の画素 (最も広い) で見積もる
+    if (abs(dot(q, ECLIPTIC_POLE)) > PLANET_ECLIPTIC_BAND + (STAR_CORE_RADIUS + STAR_DEVELOPED_HALO_OFFSET) * sqrt(2.0 * planeStep.x * planeStep.y)) {
+        return vec4(0.0);
+    }
     vec3 view = mat3(gbufferModelView) * dir;
     vec2 tangent = view.xy / -view.z;
     float planeLengthSq = 1.0 + dot(tangent, tangent);
@@ -632,15 +636,13 @@ vec4 planetRadiance(StarFrame f, vec3 dir, vec3 q) {
     #endif
 #endif
 
-    vec4 result = vec4(0.0);
-    if (abs(dot(q, ECLIPTIC_POLE)) > PLANET_ECLIPTIC_BAND + reach) return result;
-
     /*
      * 7 惑星に続けて木星の 4 衛星。衛星は常に点像。後ろと影の中の衛星は prepare1 が照度を 0 にした
      * 先に届く天体の印だけを集め、印の天体だけ描く。全部の天体を 1 本のループで描くと、届かない画素でも
      * 点像の重みまで計算する形に展開され、ほとんどの画素で何も描かないのに重かった
      */
     vec4 jupiter = frameData.planetDir[PLANET_JUPITER];
+    vec4 result = vec4(0.0);
     int near = 0;
     for (int i = 0; i < PLANET_COUNT; i++) {
         vec4 body = frameData.planetDir[i];
