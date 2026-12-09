@@ -45,7 +45,7 @@ def find_client(directory: Path) -> Client | None:
             if "--gameDir" not in args or Path(args[args.index("--gameDir") + 1]).resolve() != directory:
                 continue
             # 表示名や前回のワールドでなく、今この JVM がロックしているセーブを開き直す
-            # psutil の open_files はゲームの JVM で GIL を持ったまま戻らないことがあり、sched.lock を持つ実行役ごと止まった (#769)
+            # psutil の open_files はゲームの JVM で GIL を持ったまま戻らないことがあり、sched.lock を持つ実行役ごと止まった
             # ゲームのフォルダは JVM ごとに別なので、そのセーブの session.lock が読めないかで見る
             worlds = {lock.parent.name for lock in saves.glob("*/session.lock") if world_in_use(lock)}
             if len(worlds) == 1:
