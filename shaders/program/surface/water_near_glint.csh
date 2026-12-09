@@ -249,6 +249,7 @@ void main() {
     /*
      * 点ごとに強い光条が見えないよう、線形の履歴を通ってポストに届く白飛びの取り分を抑える。点を置く割合を GLINT_KEEP から
      * 減らした分だけ 1 つが明るくなるので、その比も割り戻し、1 つの点がポストへ渡す量を GLINT_KEEP で置いた時にそろえる
+     * GLINT_WORLD_SIZE_MIN で置かない小さい点の分は割り戻さず、残る大きい点のブルームへ寄せる
      */
     const float nearGlintExcessWeight = 0.35 * GLINT_WORLD_KEEP / GLINT_KEEP;
     float excess = luminance(sparkleExcess(spec, getExposure())) * (nearWeight * nearGlintExcessWeight);

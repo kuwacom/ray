@@ -9,7 +9,6 @@
 //@include "/lib/common/water_glitter.glsl"
 //@include "/lib/common/water_waves.glsl"
 
-const vec2 GLINT_WORLD_BLEND = vec2(0.003, 0.012);
 // 1 つの点の径は太陽の窓と表面張力波の曲率で決まり数 mm。1-2.5 cm では点が少なく、1 つずつ点像でにじんで丸い玉に見えた
 const vec2 GLINT_WORLD_RADIUS = vec2(0.003, 0.016);
 const vec2 GLINT_WORLD_PERIOD = vec2(0.28, 0.44);
@@ -20,9 +19,14 @@ const float GLINT_WORLD_SMOOTH = 0.04;
 /*
  * 太陽へ向く面 (鏡面点) のうち点として置く割合。中景の GLINT_KEEP (0.04) のままでは、広い窓の全体に点が散り、近くの波の
  * 白い照り返し 1 つに数個から 10 個並んだ。少なくして GLINT_PRESENT_MAX に届かないようにし、点の数を鏡面点の数に比例させる
- * (置かない分の光も置いた点に寄せるので、光の総量は変わらない)
+ * (置かない分の光も置いた点に寄せるので、光の総量は変わらない)。0.008 でも近場の点が多かった
  */
-const float GLINT_WORLD_KEEP = 0.008;
+const float GLINT_WORLD_KEEP = 0.003;
+/*
+ * 点の大きさの乱数のうち小さい側を置かない割合。小さい点は面積が小さく、白を超えてもブルームの輪が付かない粉になった
+ * 置かない分の光は残る大きい点に寄せる (滑らかな照り返しへ回すと白い塊になった)
+ */
+const float GLINT_WORLD_SIZE_MIN = 0.65;
 
 float waterNearGlintDensity(float halfAngleSlope, float alpha2, float curvature) {
     return exp(-clamp(halfAngleSlope / alpha2, 0.0, GLINT_X_MAX)) / alpha2 * curvature;
@@ -84,7 +88,7 @@ float waterNearGlintLevel(vec2 pos, float level, float rho, vec2 axis, vec2 acro
                 if (envelope <= 0.0) continue;
                 uint slot = uint(int(floor(slotTime))) * 512u + levelTag * 2u + uint(s);
                 vec3 h = hash3(uvec3(c, slot));
-                if (h.x >= present) continue;
+                if (h.x >= present || h.x < present * GLINT_WORLD_SIZE_MIN) continue;
                 vec2 delta = (vec2(x, y) + h.yz) * cell - pos;
                 float size = h.x * invPresent;
                 float radius = mix(GLINT_WORLD_RADIUS.x, GLINT_WORLD_RADIUS.y, size);
@@ -96,10 +100,10 @@ float waterNearGlintLevel(vec2 pos, float level, float rho, vec2 axis, vec2 acro
         }
     }
     // 2 組の台形の平均は合計 1。置く確率と平たい核の平均面積で割り、期待倍率を 1 にそろえる
-    const float meanR2 = (GLINT_WORLD_RADIUS.x * GLINT_WORLD_RADIUS.x + GLINT_WORLD_RADIUS.x * GLINT_WORLD_RADIUS.y
-        + GLINT_WORLD_RADIUS.y * GLINT_WORLD_RADIUS.y) / 3.0;
+    const float radiusMin = mix(GLINT_WORLD_RADIUS.x, GLINT_WORLD_RADIUS.y, GLINT_WORLD_SIZE_MIN);
+    const float meanR2 = (radiusMin * radiusMin + radiusMin * GLINT_WORLD_RADIUS.y + GLINT_WORLD_RADIUS.y * GLINT_WORLD_RADIUS.y) / 3.0;
     const float kernelArea = PI * meanR2 * (0.5 + 0.5 * GLINT_WORLD_EDGE);
-    return mix(sum * (cell * cell) / (present * kernelArea), 1.0, GLINT_WORLD_SMOOTH);
+    return mix(sum * (cell * cell) / (present * (1.0 - GLINT_WORLD_SIZE_MIN) * kernelArea), 1.0, GLINT_WORLD_SMOOTH);
 }
 
 float waterNearGlintGain(vec2 pos, float footprint, float nearWeight, float rho, float fraction, vec2 crest) {

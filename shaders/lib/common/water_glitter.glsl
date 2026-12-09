@@ -78,6 +78,14 @@ const float GLINT_WEIGHT_MIN = 1e-3;
  *   点が画素より細かく詰まる遠くは滑らかなまま
  */
 const float GLINT_KEEP = 0.04;
+/*
+ * 日向の近くの水面の照り返しを、ワールドの径を持つ点 (composite2_f、lib/surface/water_near_glint.glsl) へ移す画素の大きさの帯 (ブロック)
+ * 帯の中は、こちらの点の明るさを薄めるだけでは白を大きく超えたまま残り、輪の付かない白い粉が数十個散ったので、明るさでなく置く点の数を減らす
+ * GLINT_BAND_SHARE_FLOOR: 置かない点の光を残る点へ寄せる倍率は 1 / この値まで。上限なしでは帯の内側の端で残る点が白を何千倍も
+ * 超え、明るい線が出た。超える分は滑らかな平均へ回す
+ */
+const vec2 GLINT_WORLD_BLEND = vec2(0.003, 0.012);
+const float GLINT_BAND_SHARE_FLOOR = 0.1;
 const float GLINT_PRESENT_MAX = 0.10;
 const float GLINT_CONCENTRATE_MAX = 8.0;
 const float GLINT_CONCENTRATE_NEAR = 4.0;
@@ -349,10 +357,11 @@ float glintChain(vec2 m, float chainHalf, float stretchMax, float bright, uvec3 
  * 格子 1 段 (セルの一辺 2^level) の倍率 (期待値 1)
  * pos: 標本の位置, rho: 点の密度 (1 / ブロック^2), axisAlong / axisAcross: ワールドの水平の差を画素の半径の単位へ直す 2 軸,
  * kernelArea: 1 つの点を配る重みの面積 (ブロック^2), chainHalf: 鎖の長さの半分の上限 (半径の単位), stretchMax: 子の横の伸びの倍率,
- * concentrateMax: 置いた点へ寄せて明るくする倍率の上限, base: 鎖を並べる画面の横の向き (axisAlong / axisAcross の単位)
+ * concentrateMax: 置いた点へ寄せて明るくする倍率の上限, base: 鎖を並べる画面の横の向き (axisAlong / axisAcross の単位),
+ * keep: 置く点の割合 (GLINT_KEEP。近景の点へ移す帯では減らす)
  */
 float glintLevel(vec2 pos, float level, float rho, vec2 axisAlong, vec2 axisAcross, float kernelArea, float chainHalf, float stretchMax,
-    float concentrateMax, vec2 base) {
+    float concentrateMax, vec2 base, float keep) {
     float cell = exp2(level);
     // 点はこの大きさの波が作るとみなし、その波の周期の半分で入れ替わる
     float wavelength = max(cell, WATER_CAPILLARY_WAVELENGTH);
@@ -378,7 +387,7 @@ float glintLevel(vec2 pos, float level, float rho, vec2 axisAlong, vec2 axisAcro
 
     // 置かない暗い点 (重みの一様乱数の大きい側) の光は、置いた点を concentrateMax 倍まで明るくして寄せ、残りを平均へ回す
     float count = rho * cell * cell;
-    float present = min(count * GLINT_KEEP, GLINT_PRESENT_MAX);
+    float present = min(count * keep, GLINT_PRESENT_MAX);
     float vMax = GLINT_WEIGHT_MIN + (present / count) * (1.0 - GLINT_WEIGHT_MIN);
     float placed = (sqrt(vMax) - sqrt(GLINT_WEIGHT_MIN)) / (1.0 - sqrt(GLINT_WEIGHT_MIN));
     float rest = max(1.0 - concentrateMax * placed, 0.0);
@@ -457,7 +466,17 @@ float waterGlitter(vec2 pos, vec3 N, vec3 V, vec3 L, float alpha2, vec2 unresolv
     float smoothW = smoothstep(GLINT_SMOOTH_LAMBDA.x, GLINT_SMOOTH_LAMBDA.y, rho * pixelArea * smoothDensity);
     float level = log2(GLINT_CELL * footprint);
     float levelLo = floor(level) + 1.0;
+    /*
+     * 近景の点へ移す帯で残す点の割合。composite2_f が動く条件 (太陽が光源) の時だけ
+     * composite2_f が光を薄める割合 (1 - nearWeight) の 4 乗にして、残る点は帯の外より明るくする (同じ割合では輪の付かない点が多く残り、
+     * 2 乗でも近場の点が多かった)
+     */
+    float keepShare = 1.0;
+#if defined WORLD_OVERWORLD && defined WATER_WAVES && defined WATER_NEAR_GLINT
+    if (frameData.shadowLightIrradiance.a > 0.5) keepShare = sqr(sqr(smoothstep(GLINT_WORLD_BLEND.x, GLINT_WORLD_BLEND.y, footprint)));
+#endif
     float g = 1.0;
+    // keepShare が 0 の画素 (点を置かない) も飛ばさない。飛ばすと、すぐ近くの水面で +0.6 ms 遅くなった (原因は未確認)
     if (smoothW < 1.0 && rho >= GLINT_SKIP) {
         // 画素の単位: 視線の向き (水平) には 1 / NoV 倍に伸びた画素
         vec2 along = V.xz;
@@ -469,7 +488,9 @@ float waterGlitter(vec2 pos, vec3 N, vec3 V, vec3 L, float alpha2, vec2 unresolv
         // かすめ角の横の伸び (奥行きが縮む分) と、鎖の長さの半分の上限 (半径の単位)
         float stretchMax = clamp(GLINT_CELL / (2.0 * GLINT_RADIUS * NoV), 1.0, GLINT_STRETCH_MAX);
         float chainHalf = min(GLINT_CHAIN_REACH / NoV, GLINT_CHAIN_HALF_MAX) * WATER_GLITTER_LENGTH / GLINT_RADIUS;
-        float concentrateMax = mix(GLINT_CONCENTRATE_MAX, GLINT_CONCENTRATE_NEAR, nearShape);
+        // 帯で置かない点の光は、滑らかな平均でなく残る明るい点へ寄せる (平均へ回すとブルームの付く点も減った)
+        float keep = GLINT_KEEP * keepShare;
+        float concentrateMax = mix(GLINT_CONCENTRATE_MAX, GLINT_CONCENTRATE_NEAR, nearShape) / max(keepShare, GLINT_BAND_SHARE_FLOOR);
         /*
          * 稜線の向きが定まらない所は画面の横に並べる。視線と直交する水平の向きは、画面の端では透視で傾き、同じ角度の斜めの筋が並んで雨のように見えた
          * (横に回さないカメラでは、水平の水面の上で画面の横へ動く向きは、どの画素でもカメラの右の向き)
@@ -495,8 +516,8 @@ float waterGlitter(vec2 pos, vec3 N, vec3 V, vec3 L, float alpha2, vec2 unresolv
         }
         // どちらの段も期待値は同じなので、混ぜるのは切り替わりの帯だけにし、帯の外は片方の段だけを探す
         float wHi = smoothstep(GLINT_LEVEL_BLEND.x, GLINT_LEVEL_BLEND.y, fract(level));
-        float gLo = wHi < 1.0 ? glintLevel(pos, levelLo, rho, axisAlong, axisAcross, kernelArea, chainHalf, stretchMax, concentrateMax, base) : 0.0;
-        float gHi = wHi > 0.0 ? glintLevel(pos, levelLo + 1.0, rho, axisAlong, axisAcross, kernelArea, chainHalf, stretchMax, concentrateMax, base) : 0.0;
+        float gLo = wHi < 1.0 ? glintLevel(pos, levelLo, rho, axisAlong, axisAcross, kernelArea, chainHalf, stretchMax, concentrateMax, base, keep) : 0.0;
+        float gHi = wHi > 0.0 ? glintLevel(pos, levelLo + 1.0, rho, axisAlong, axisAcross, kernelArea, chainHalf, stretchMax, concentrateMax, base, keep) : 0.0;
         g = mix(mix(gLo, gHi, wHi), 1.0, smoothW);
     }
     // g の期待値は画素ごとに 1。ローブのうち粗さへ回した分の割合だけ点にする
