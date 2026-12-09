@@ -496,19 +496,25 @@ def _run_step_orig(step: dict):
     if "hud" in step:
         # false で F1 相当 (HUD と一人称の手を隠す)
         return set_hud(bool(step["hud"]))
-    if "key" in step:
-        # 例: {"key": "forward", "sec": 1.0}
-        func = KEY_FUNCS[step["key"]]
-        func(True)
-        time.sleep(float(step.get("sec", 0.1)))
-        func(False)
-        return None
-    if "key_bind" in step:
-        # 例: {"key_bind": "key.togglePerspective"} キー割り当て名で押して離す
-        # ウィンドウ非アクティブでポーズメニューが開いていると効かない (視点切替は perspective を使う)
-        m.press_key_bind(step["key_bind"], True)
-        time.sleep(float(step.get("sec", 0.1)))
-        m.press_key_bind(step["key_bind"], False)
+    if "key" in step or "key_bind" in step:
+        # 例: {"key": "forward", "sec": 1.0}、{"key_bind": "key.togglePerspective"} (キー割り当て名) を押して sec 後に離す
+        # key_bind はウィンドウ非アクティブでポーズメニューが開いていると効かない (視点切替は perspective を使う)
+        # "shot" を付けると押したまま撮ってから離す (スパイグラスや Zoom MOD の拡大は離すと戻る)
+        # key と key_bind を一緒に書くと両方を押す (例: {"key": "use", "key_bind": "zoomify.key.zoom", "sec": 3.0, "shot": "{name}"})
+        presses = []
+        if "key" in step:
+            presses.append(KEY_FUNCS[step["key"]])
+        if "key_bind" in step:
+            presses.append(lambda down, name=step["key_bind"]: m.press_key_bind(name, down))
+        for press in presses:
+            press(True)
+        try:
+            time.sleep(float(step.get("sec", 0.1)))
+            if "shot" in step:
+                m.screenshot(step["shot"])
+        finally:
+            for press in presses:
+                press(False)
         return None
     if "freecam" in step:
         # 例: {"freecam": true} Freecam mod (net.xolt.freecam) を有効/無効にする。今の状態と違う時だけ toggle する
