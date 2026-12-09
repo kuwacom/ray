@@ -522,6 +522,14 @@ const vec2 PLANET_DISK_BLEND = vec2(1.5, 4.0);
 const float PLANET_DEVELOPED_PIXEL_ANGLE = 2.2e-5;
 // 衛星の影を作る太陽の視半径 (木星の平均の距離 5.2 au)
 const float JUPITER_SUN_RADIUS = SUN_ANGULAR_RADIUS_AU / 5.2;
+/*
+ * 惑星は黄道の近くにしかないので、帯の外の画素は何も調べない。地心の黄緯の最大は金星の 8.9 度
+ * (暦をワールドの 0〜120000 日で 1 日ごとに回して確かめた)。J2000 の黄道の北極 (黄道傾斜 23.439 度)
+ */
+const vec3 ECLIPTIC_POLE = vec3(0.0, -0.397777, 0.917482);
+const float PLANET_ECLIPTIC_BAND = 0.173648; // sin(10 度)
+// 衛星の木星からの離れの最大 (木星の赤道半径。カリストの軌道 26.3)
+const float JUPITER_MOON_ORBIT_MAX = 27.0;
 
 vec3 planetPlayerDir(StarFrame f, vec3 v) { return f.x * v.x + f.y * v.y + f.z * v.z; }
 
@@ -624,10 +632,26 @@ vec4 planetRadiance(StarFrame f, vec3 dir, vec3 q) {
     #endif
 #endif
 
-    vec4 jupiter = frameData.planetDir[PLANET_JUPITER];
     vec4 result = vec4(0.0);
-    // 7 惑星に続けて木星の 4 衛星。衛星は常に点像。後ろと影の中の衛星は prepare1 が照度を 0 にした
-    for (int i = 0; i < PLANET_COUNT + JUPITER_MOON_COUNT; i++) {
+    if (abs(dot(q, ECLIPTIC_POLE)) > PLANET_ECLIPTIC_BAND + reach) return result;
+
+    /*
+     * 7 惑星に続けて木星の 4 衛星。衛星は常に点像。後ろと影の中の衛星は prepare1 が照度を 0 にした
+     * 先に届く天体の印だけを集め、印の天体だけ描く。全部の天体を 1 本のループで描くと、届かない画素でも
+     * 点像の重みまで計算する形に展開され、ほとんどの画素で何も描かないのに重かった
+     */
+    vec4 jupiter = frameData.planetDir[PLANET_JUPITER];
+    int near = 0;
+    for (int i = 0; i < PLANET_COUNT; i++) {
+        vec4 body = frameData.planetDir[i];
+        vec3 delta = body.xyz - q;
+        if (dot(delta, delta) <= sqr(body.w * (i == PLANET_SATURN ? SATURN_RING_OUTER : 1.0) + reach)) near |= 1 << i;
+    }
+    vec3 toJupiter = jupiter.xyz - q;
+    if (dot(toJupiter, toJupiter) <= sqr(jupiter.w * JUPITER_MOON_ORBIT_MAX + reach)) near |= ((1 << JUPITER_MOON_COUNT) - 1) << PLANET_COUNT;
+    while (near != 0) {
+        int i = findLSB(near);
+        near &= near - 1;
         vec4 body;
         float flux;
         vec3 color = vec3(1.0);
