@@ -23,7 +23,9 @@
 
 #ifdef GLINT_SURFACE
 
-const float GLINT_CELLS_PER_BLOCK = 16.0;
+const int GLINT_CELLS_PER_BLOCK = 16;
+// 濡れた地面の微小面は砂粒・骨材の大きさ (1.6 cm)。テクセル (1/16) のセルでは灯りの照り返しがテクセルの四角に並んだ
+const int GLINT_WET_CELLS_PER_BLOCK = 64;
 // 強さ 1 での、微小面の法線の傾きの標準偏差 / 面のローブの alpha。1 に近いほどローブの中の点が少なく明るい
 const float GLINT_TILT_RATIO = 0.9;
 // 2 つの一様乱数の和 - 1 (三角分布、標準偏差 0.408) を標準偏差 1 にする倍率
@@ -43,9 +45,9 @@ struct GlintSurface {
 
 /*
  * 面の法線 geoN の面の上の点 playerPos (ジッターを除いた player 空間) のセルの微小面。
- * weight: 0-1 (強さの設定、材質の効き、セルが画素より細かい遠くで弱める分)
+ * weight: 0-1 (強さの設定、材質の効き、セルが画素より細かい遠くで弱める分)、cells: 1 ブロックのセルの数
  */
-GlintSurface reflectorGlintSurface(Material m, vec3 N, vec3 geoN, vec3 playerPos, float weight) {
+GlintSurface reflectorGlintSurface(Material m, vec3 N, vec3 geoN, vec3 playerPos, float weight, int cells) {
     GlintSurface g;
     g.m = m;
     g.N = N;
@@ -58,9 +60,9 @@ GlintSurface reflectorGlintSurface(Material m, vec3 N, vec3 geoN, vec3 playerPos
     int v = (a + 2) % 3;
     // 整数のブロックの座標は int で持つ (float のワールド座標では 1/16 の精度が足りない遠くがある)
     vec3 p = playerPos + getCameraFract();
-    ivec3 base = getCameraBlock() * int(GLINT_CELLS_PER_BLOCK);
-    ivec3 cell = base + ivec3(floor(p * GLINT_CELLS_PER_BLOCK));
-    int plane = base[a] + int(floor(p[a] * GLINT_CELLS_PER_BLOCK + 0.5));
+    ivec3 base = getCameraBlock() * cells;
+    ivec3 cell = base + ivec3(floor(p * float(cells)));
+    int plane = base[a] + int(floor(p[a] * float(cells) + 0.5));
     uvec3 key = uvec3(uint(cell[u]), uint(cell[v]), uint(plane * 3 + a));
     vec3 h = hash3(key);
     vec3 h2 = hash3(key ^ uvec3(0x68E31DA4u, 0xB5297A4Du, 0x1B56C4E9u));

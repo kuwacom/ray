@@ -432,15 +432,20 @@ void main() {
 #ifdef GLINT_SURFACE
     {
         float glintWeight = 0.0;
+        int glintCells = GLINT_CELLS_PER_BLOCK;
     #ifdef REFLECTOR_GLINT
         glintWeight = (g.materialId == MAT_METAL ? 1.0 : (g.materialId == MAT_GLOSSY ? GLINT_GLOSSY_WEIGHT : 0.0)) * REFLECTOR_GLINT_STRENGTH;
     #endif
     #ifdef RAIN_WET_GLINT
         // 濡れた地面は gbuffers_solid が colortex3.b に水膜の量 (水たまりを除く) を書く。膜が半分張れば全部の強さ
-        glintWeight = max(glintWeight, saturate(2.0 * g.wetness) * optRainWetGlint);
+        float wetGlint = saturate(2.0 * g.wetness) * optRainWetGlint;
+        if (wetGlint > glintWeight) {
+            glintWeight = wetGlint;
+            glintCells = GLINT_WET_CELLS_PER_BLOCK;
+        }
     #endif
-        float cellPx = (1.0 / GLINT_CELLS_PER_BLOCK) / max(waterFootprint(length(playerPos), abs(dot(g.geoNormal, V))), 1e-5);
-        glintSurface = reflectorGlintSurface(m, g.normal, g.geoNormal, playerPos, hand ? 0.0 : glintWeight * smoothstep(GLINT_CELL_PX.x, GLINT_CELL_PX.y, cellPx));
+        float cellPx = (1.0 / float(glintCells)) / max(waterFootprint(length(playerPos), abs(dot(g.geoNormal, V))), 1e-5);
+        glintSurface = reflectorGlintSurface(m, g.normal, g.geoNormal, playerPos, hand ? 0.0 : glintWeight * smoothstep(GLINT_CELL_PX.x, GLINT_CELL_PX.y, cellPx), glintCells);
     }
 #endif
 
