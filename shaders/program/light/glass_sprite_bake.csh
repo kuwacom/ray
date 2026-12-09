@@ -121,6 +121,18 @@ void main() {
     // 下位に高さ (氷は泡の濃さ) と霜をまとめると、面は同じ語を 1 回だけ読めばよい
     lightBinsGlass.glassSprite[base + lane] = gradX | (gradY << 16u) | (h & 0xfu) | ((h & 0xf0u) << 12u)
         | (frost ? GLASS_SPRITE_FROST : 0u);
-    if (lane == 0) lightBinsGlass.glassSpriteScale[sprite] = GLASS_SPRITE_READY;
+    uint state = GLASS_SPRITE_READY;
+    if (sprite == GLASS_ICE_SPRITE) {
+        // 泡の模様を画素で分けられない遠くの氷は、模様の平均の濁りで描く
+        barrier();
+        spriteStats[lane].x = float(h);
+        barrier();
+        for (int stride = GLASS_SPRITE_AREA / 2; stride > 0; stride /= 2) {
+            if (lane < stride) spriteStats[lane].x += spriteStats[lane + stride].x;
+            barrier();
+        }
+        state |= uint(round(spriteStats[0].x / float(GLASS_SPRITE_AREA))) << GLASS_SPRITE_MEAN_SHIFT;
+    }
+    if (lane == 0) lightBinsGlass.glassSpriteScale[sprite] = state;
 #endif
 }

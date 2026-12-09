@@ -45,6 +45,8 @@ bool glassCausticTarget(int id) {
 
 #if TRANSLUCENT_BLOCK_MATERIAL == 2
 const int GLASS_ICE_SPRITE = GLASS_CAUSTIC_SPRITE_TYPES;
+// 氷のベイク状態 (glassSpriteScale) の上位に、ベイクが泡の濃さの平均 (8 bit) を置く
+const uint GLASS_SPRITE_MEAN_SHIFT = 8u;
 #endif
 
 int glassSpriteIndex(int id) {
@@ -66,6 +68,10 @@ const float GLASS_SPRITE_VOLUME_CONTRAST = 0.10;
 
 float glassSpriteBubble(uint word) {
     return float((word & 0xfu) | ((word >> 12u) & 0xf0u)) * (1.0 / 255.0);
+}
+
+float glassSpriteMeanBubble(int i) {
+    return float(lightBinsGlass.glassSpriteScale[i] >> GLASS_SPRITE_MEAN_SHIFT) * (1.0 / 255.0);
 }
 
 // 表の傾きはベイク時に正規化済み。面も光子も同じ語の傾きを読む

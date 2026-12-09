@@ -93,6 +93,8 @@ vec4 shadeGlassVolume(int id, vec3 position, vec3 voxel, vec3 face, vec3 normal,
     const float bubbleTexel = 1.0 / float(GLASS_SPRITE_SIDE);
     const float bubbleScatter = 0.55;
     float bubbleDetail = id == BLOCK_ICE ? 1.0 - smoothstep(sqr(0.4 * bubbleTexel), sqr(bubbleTexel), footprint2) : 0.0;
+    // 模様を読まなくなる距離でも泡の濁りの総量は変えない。平均へ寄せないと遠くの氷だけ素通しになる
+    float bubbleMean = id == BLOCK_ICE ? glassSpriteMeanBubble(GLASS_ICE_SPRITE) : 0.0;
     vec3 U = face.y != 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(face.z, 0.0, -face.x);
     vec3 W = cross(U, face);
     // 周期は 1 ブロック、層をずらす位相はワールドに固定し、セル単位の乱数で切り替えない
@@ -103,14 +105,16 @@ vec4 shadeGlassVolume(int id, vec3 position, vec3 voxel, vec3 face, vec3 normal,
         float distance = (float(layer) + 0.5) * layerSize;
         float sigmaS = baseScatter;
 #if TRANSLUCENT_BLOCK_MATERIAL == 2
+        float bubble = bubbleMean;
         if (bubbleDetail > 0.0) {
             vec2 p = uv + uvRay * distance;
             if (layer == 0) p += vec2(0.14, 0.29);
             else if (layer == 1) p = vec2(-p.y, p.x) + vec2(0.37, 0.61);
             else p = -p + vec2(0.71, 0.24);
             uint word = glassSpriteWord(GLASS_ICE_SPRITE, glassSpriteTexel(fract(p)));
-            sigmaS += bubbleScatter * bubbleDetail * glassSpriteBubble(word);
+            bubble = mix(bubbleMean, glassSpriteBubble(word), bubbleDetail);
         }
+        sigmaS += bubbleScatter * bubble;
 #endif
         float stepT = exp(-sigmaS * layerSize);
         float weight = viewT * (1.0 - stepT);
