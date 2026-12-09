@@ -13,6 +13,10 @@
 //#define STAR_CATALOG // 実験的: 実在の明るい星 (約 300) と暗い背景星を恒星時で回し、7 惑星と木星の 4 衛星を暦の位置に描く (オーバーワールド)
 #define STAR_DEVELOPMENT 0 // [0 1] 0=肉眼風の現像 1=実露光
 //#define STAR_TURBULENCE // 実在の星のまたたきとシーイングの揺れ (平均の明るさは変えない)
+//#define STAR_OVERLAY_LINES // 実在の星の重ね表示: 代表の星座の線 (Ray が星をつないだ線)
+//#define STAR_OVERLAY_MARKS // 実在の星の重ね表示: 1 等星の輪と惑星の菱形 (色で惑星を分ける)
+//#define STAR_OVERLAY_GRID // 実在の星の重ね表示: 地平線の方角の印 (北は赤い三角)・高度の点・天の極・天の赤道と黄道
+//#define STAR_OVERLAY_DEEP_SKY // 実在の星の重ね表示: 代表の星雲・星団・銀河の枠
 #define TWILIGHT_STRETCH 1.0 // [1.0 1.5 2.0 3.0] 薄明を長く見せる倍率 (空の色と空の光の太陽の高さを地平線より下だけ縮める。1 = 実際の長さ)
 #define CLOUDS 3 // [0 1 2 3] 0=なし 1=バニラ 2=2D 押し出し体積雲 3=3D 体積雲
 #define CLOUD_STYLE 1 // [0 1 2 3 4 5 6 7 8] 雲の形のプリセット 0=カスタム 1=Ray 2=Bliss 風 3=バニラの形 4=現実に忠実 5=綿あめ 6=入道雲 7=まばらな晴天積雲 8=層積雲の曇り

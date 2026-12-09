@@ -899,6 +899,14 @@ value.STAR_DEVELOPMENT.1=実露光
 option.STAR_DEVELOPMENT.comment=実在の星のみ。肉眼風は点像を現像し、暗い星まで見えるようにする。実露光は等級どおりの光をカメラで露光する。広角や短い露光では暗い星が写らないことがある
 option.STAR_TURBULENCE=またたき
 option.STAR_TURBULENCE.comment=実在の星だけ。地平に近いほど強くなるまたたき (シンチレーション) と地平近くのわずかな色のちらつき、シーイングによる像の小さな揺れ。平均の明るさは OFF と同じ
+option.STAR_OVERLAY_LINES=星座線
+option.STAR_OVERLAY_LINES.comment=実在の星だけ。有名な星座と星の並び (オリオン・北斗七星と小びしゃく・カシオペヤ・夏の大三角・さそり・南十字など) の星を細い線でつなぐ。線は Ray が独自につないだもので、星座の境界ではない。夜の地平線の上に出て、地形の後ろでは隠れ、雲と月の上には重なる
+option.STAR_OVERLAY_MARKS=明るい星と惑星の印
+option.STAR_OVERLAY_MARKS.comment=実在の星だけ。1 等星を細い輪で、惑星を菱形で囲む。菱形の色で惑星が分かる: 灰 = 水星、淡い黄 = 金星、赤 = 火星、黄土 = 木星、金 = 土星、水色 = 天王星、青 = 海王星
+option.STAR_OVERLAY_GRID=方角の目印
+option.STAR_OVERLAY_GRID.comment=実在の星だけ。地平線の方角の印 (北は赤い三角、ほかの方角は縦の線)、高度 30 度・60 度と天頂の点、天の極の輪 (北は赤、南は青)、天の赤道 (青) と黄道 (黄) の破線
+option.STAR_OVERLAY_DEEP_SKY=深天体の枠
+option.STAR_OVERLAY_DEEP_SKY.comment=実在の星だけ。有名な星雲・星団・銀河 (M42・すばる・M31・マゼラン雲など) を天体の大きさに合わせた四隅の枠で囲む
 option.TWILIGHT_STRETCH=薄明の長さ
 option.TWILIGHT_STRETCH.comment=日の出前と日没後の空の色を長く見せる。空の色にだけ、太陽が地平線の下へ沈む深さを縮めて使う。Minecraft の市民薄明は 20 秒ほどしかない。1 = 実際の長さ。太陽の円盤・日光・影は変わらない
 

@@ -53,7 +53,7 @@ PLANET_LOOK_FIRST = 64
 COEFFICIENT_FIRST = 256
 
 J2000_JD = 2451545.0
-# 精密な期間の始め (2026-01-01 0 時 TDB) と長さ。ワールドの 0 日目がこの日 (celestial.glsl の STAR_EPOCH_DAYS)
+# 精密な期間の始め (2026-01-01 0 時 TDB) と長さ。ワールドの 0 日目がこの日 (star_frame.glsl の STAR_EPOCH_DAYS)
 TABLE_START_DAY = 9496.5
 TABLE_DAYS = 9132
 TABLE_FADE_DAYS = 366.0

@@ -1,0 +1,112 @@
+# Ray の星座線 (STAR_OVERLAY_LINES) の元の表。tools/gen_star_overlay.py が shaders/lib/sky/star_overlay_data.glsl にする
+# 線は Ray が星の表 (tools/star_catalog.csv) の星を手でつないだもの。from と to は星の表の name。ほかのソフトの線の表は使っていない
+# group は線の属する星座や星の並びの名前 (表を読むため。IAU の星座の境界とは別)
+group,from,to
+orion,Meissa,Betelgeuse
+orion,Meissa,Bellatrix
+orion,Betelgeuse,Alnitak
+orion,Bellatrix,Mintaka
+orion,Mintaka,Alnilam
+orion,Alnilam,Alnitak
+orion,Alnitak,Saiph
+orion,Mintaka,Rigel
+orion,Rigel,Saiph
+big_dipper,Dubhe,Merak
+big_dipper,Merak,Phecda
+big_dipper,Phecda,Megrez
+big_dipper,Megrez,Dubhe
+big_dipper,Megrez,Alioth
+big_dipper,Alioth,Zeta Ursae Majoris A
+big_dipper,Zeta Ursae Majoris A,Alkaid
+little_dipper,Polaris,Delta Ursae Minoris
+little_dipper,Delta Ursae Minoris,Epsilon Ursae Minoris
+little_dipper,Epsilon Ursae Minoris,Zeta Ursae Minoris
+little_dipper,Zeta Ursae Minoris,Beta Ursae Minoris
+little_dipper,Beta Ursae Minoris,Pherkad
+little_dipper,Pherkad,Zeta Ursae Minoris
+cassiopeia,Beta Cassiopeiae,Alpha Cassiopeiae
+cassiopeia,Alpha Cassiopeiae,Gamma Cassiopeiae
+cassiopeia,Gamma Cassiopeiae,Delta Cassiopeiae
+cassiopeia,Delta Cassiopeiae,Epsilon Cassiopeiae
+cygnus,Deneb,Gamma Cygni
+cygnus,Gamma Cygni,Albireo
+cygnus,Delta Cygni,Gamma Cygni
+cygnus,Gamma Cygni,Epsilon Cygni
+cygnus,Epsilon Cygni,Zeta Cygni
+lyra,Vega,Beta Lyrae
+lyra,Beta Lyrae,Gamma Lyrae
+lyra,Gamma Lyrae,Vega
+aquila,Gamma Aquilae,Altair
+aquila,Altair,Theta Aquilae
+aquila,Altair,Delta Aquilae
+aquila,Delta Aquilae,Lambda Aquilae
+aquila,Delta Aquilae,Zeta Aquilae
+summer_triangle,Vega,Altair
+summer_triangle,Altair,Deneb
+summer_triangle,Deneb,Vega
+scorpius,Beta Scorpii,Delta Scorpii
+scorpius,Delta Scorpii,Pi Scorpii
+scorpius,Delta Scorpii,Sigma Scorpii
+scorpius,Sigma Scorpii,Antares
+scorpius,Antares,Tau Scorpii
+scorpius,Tau Scorpii,Epsilon Scorpii
+scorpius,Epsilon Scorpii,Mu1 Scorpii
+scorpius,Mu1 Scorpii,Eta Scorpii
+scorpius,Eta Scorpii,Theta Scorpii
+scorpius,Theta Scorpii,Kappa Scorpii
+scorpius,Kappa Scorpii,Shaula
+scorpius,Shaula,Upsilon Scorpii
+sagittarius,Gamma2 Sagittarii,Delta Sagittarii
+sagittarius,Gamma2 Sagittarii,Epsilon Sagittarii
+sagittarius,Delta Sagittarii,Epsilon Sagittarii
+sagittarius,Delta Sagittarii,Lambda Sagittarii
+sagittarius,Lambda Sagittarii,Phi Sagittarii
+sagittarius,Delta Sagittarii,Phi Sagittarii
+sagittarius,Phi Sagittarii,Sigma Sagittarii
+sagittarius,Sigma Sagittarii,Tau Sagittarii
+sagittarius,Tau Sagittarii,Zeta Sagittarii
+sagittarius,Zeta Sagittarii,Phi Sagittarii
+sagittarius,Zeta Sagittarii,Epsilon Sagittarii
+leo,Regulus,Eta Leonis
+leo,Eta Leonis,Gamma Leonis
+leo,Gamma Leonis,Zeta Leonis
+leo,Zeta Leonis,Mu Leonis
+leo,Mu Leonis,Epsilon Leonis
+leo,Gamma Leonis,Delta Leonis
+leo,Delta Leonis,Denebola
+leo,Denebola,Theta Leonis
+leo,Theta Leonis,Regulus
+bootes,Arcturus,Epsilon Boötis
+bootes,Epsilon Boötis,Delta Boötis
+bootes,Delta Boötis,Beta Boötis
+bootes,Beta Boötis,Gamma Boötis
+bootes,Gamma Boötis,Arcturus
+bootes,Arcturus,Eta Boötis
+gemini,Castor,Pollux
+gemini,Castor,Epsilon Geminorum
+gemini,Epsilon Geminorum,Mu Geminorum
+gemini,Mu Geminorum,Eta Geminorum
+gemini,Pollux,Gamma Geminorum
+taurus,Aldebaran,Beta Tauri
+taurus,Aldebaran,Zeta Tauri
+taurus,Aldebaran,Lambda Tauri
+canis_major,Sirius,Beta Canis Majoris
+canis_major,Sirius,Delta Canis Majoris
+canis_major,Delta Canis Majoris,Adhara
+canis_major,Delta Canis Majoris,Eta Canis Majoris
+pegasus,Alpha Pegasi,Beta Pegasi
+pegasus,Beta Pegasi,Alpha Andromedae
+pegasus,Alpha Andromedae,Gamma Pegasi
+pegasus,Gamma Pegasi,Alpha Pegasi
+crux,Acrux,Gacrux
+crux,Mimosa,Delta Crucis
+centaurus,Alpha Centauri,Beta Centauri
+centaurus,Beta Centauri,Epsilon Centauri
+centaurus,Epsilon Centauri,Gamma Centauri
+centaurus,Gamma Centauri,Delta Centauri
+centaurus,Epsilon Centauri,Zeta Centauri
+centaurus,Zeta Centauri,Eta Centauri
+centaurus,Eta Centauri,Kappa Centauri
+centaurus,Zeta Centauri,Nu Centauri
+centaurus,Nu Centauri,Menkent
+centaurus,Nu Centauri,Iota Centauri

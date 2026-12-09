@@ -55,6 +55,7 @@
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/sky/planets.glsl"
+#include "/lib/sky/star_frame.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/common/look_presets.glsl"
 #include "/lib/common/polarizer.glsl"

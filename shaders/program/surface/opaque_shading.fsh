@@ -107,6 +107,7 @@
 #include "/lib/sky/atmosphere.glsl"
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/sky/planets.glsl"
+#include "/lib/sky/star_frame.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/common/polarizer.glsl"
 #include "/lib/sky/cloud_styles.glsl"

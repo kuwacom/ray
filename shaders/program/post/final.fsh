@@ -14,6 +14,8 @@
 #endif
 #define LOOK_GRADE_PRESET
 #define FINAL_TONEMAP
+// 夜空の重ね表示を描くパス (lib/sky/star_frame.glsl が天球の向きを入れる)
+#define STAR_OVERLAY_PASS
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/light/reflector_near.glsl"
@@ -35,6 +37,9 @@
 //@include "/lib/post/camera_info.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/common/water_waves.glsl"
+#if defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS && (defined STAR_OVERLAY_LINES || defined STAR_OVERLAY_MARKS || defined STAR_OVERLAY_GRID || defined STAR_OVERLAY_DEEP_SKY)
+    //@include "/lib/sky/star_overlay.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -111,6 +116,12 @@
 #include "/lib/post/analog.glsl"
 #include "/lib/post/camera_info.glsl"
 #include "/lib/common/water_waves.glsl"
+#if defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS && (defined STAR_OVERLAY_LINES || defined STAR_OVERLAY_MARKS || defined STAR_OVERLAY_GRID || defined STAR_OVERLAY_DEEP_SKY)
+    #include "/lib/sky/planets.glsl"
+    #include "/lib/sky/star_frame.glsl"
+    #include "/lib/sky/star_overlay_data.glsl"
+    #include "/lib/sky/star_overlay.glsl"
+#endif
 // END GENERATED includes
 
 // アナログの final は colortex8 を読まない (読むのは現像の composite27) ので、毎フレームの余分なミップを作らない
@@ -723,6 +734,10 @@ void main() {
     // CDL はグレーディング用の表示値 (sRGB エンコード後) に掛ける。ASC の想定する扱いに近く、効き方が直感的
     // 既定値では恒等変換 (プリプロセッサで浮動小数の比較ができないので常に掛ける)
     color = saturate(applyCdl(color, vec3(CDL_SLOPE), vec3(CDL_OFFSET), vec3(CDL_POWER), CDL_SATURATION));
+    // 夜空の重ね表示は現像の後の表示値に重ね、露出・ブルーム・トーンマップに混ぜない (星の位置は元画像の座標で求める)
+#if defined SKY_STAR_OVERLAY_GLSL
+    color = applyStarOverlay(color, distort ? lensProjectUv(uv, rhoLens) : uv, depth);
+#endif
 #ifdef FINAL_DEVELOP_PASS
     // 現像 (composite27) はここまで。グレイン・デバッグ表示・ディザは final の記録の段の後で掛ける
     outColor = vec4(color, 1.0);

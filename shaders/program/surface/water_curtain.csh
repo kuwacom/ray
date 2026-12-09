@@ -103,6 +103,7 @@
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/sky/atmosphere.glsl"
 #include "/lib/sky/planets.glsl"
+#include "/lib/sky/star_frame.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/sky/sh.glsl"
 #include "/lib/sky/sky_color.glsl"
