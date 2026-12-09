@@ -1,112 +1,114 @@
-# Ray の星座線 (STAR_OVERLAY_LINES) の元の表。tools/gen_star_overlay.py が shaders/lib/sky/star_overlay_data.glsl にする
-# 線は Ray が星の表 (tools/star_catalog.csv) の星を手でつないだもの。from と to は星の表の name。ほかのソフトの線の表は使っていない
+# Ray の星座線 (STAR_OVERLAY_LINES、Ray 独自線 v1) の元の表。tools/gen_star_overlay.py が shaders/textures/star_overlay.dat にする
+# 線は Ray が星の表 (tools/star_catalog.csv) の星を手でつないだもの。ほかのソフトの線の表は使っていない
+# 端の星は Hipparcos の番号 (from_hip, to_hip。星の表を替えても変わらない同定の番号) と、今の星の表の name (from, to) の両方で書く。
+# 今の生成は name で引く。HIP は Wikidata の項目の Hipparcos 番号 (P528)。項目に番号の無い星 (系の項目など) は主星か、位置の参照先の番号
 # group は線の属する星座や星の並びの名前 (表を読むため。IAU の星座の境界とは別)
-group,from,to
-orion,Meissa,Betelgeuse
-orion,Meissa,Bellatrix
-orion,Betelgeuse,Alnitak
-orion,Bellatrix,Mintaka
-orion,Mintaka,Alnilam
-orion,Alnilam,Alnitak
-orion,Alnitak,Saiph
-orion,Mintaka,Rigel
-orion,Rigel,Saiph
-big_dipper,Dubhe,Merak
-big_dipper,Merak,Phecda
-big_dipper,Phecda,Megrez
-big_dipper,Megrez,Dubhe
-big_dipper,Megrez,Alioth
-big_dipper,Alioth,Zeta Ursae Majoris A
-big_dipper,Zeta Ursae Majoris A,Alkaid
-little_dipper,Polaris,Delta Ursae Minoris
-little_dipper,Delta Ursae Minoris,Epsilon Ursae Minoris
-little_dipper,Epsilon Ursae Minoris,Zeta Ursae Minoris
-little_dipper,Zeta Ursae Minoris,Beta Ursae Minoris
-little_dipper,Beta Ursae Minoris,Pherkad
-little_dipper,Pherkad,Zeta Ursae Minoris
-cassiopeia,Beta Cassiopeiae,Alpha Cassiopeiae
-cassiopeia,Alpha Cassiopeiae,Gamma Cassiopeiae
-cassiopeia,Gamma Cassiopeiae,Delta Cassiopeiae
-cassiopeia,Delta Cassiopeiae,Epsilon Cassiopeiae
-cygnus,Deneb,Gamma Cygni
-cygnus,Gamma Cygni,Albireo
-cygnus,Delta Cygni,Gamma Cygni
-cygnus,Gamma Cygni,Epsilon Cygni
-cygnus,Epsilon Cygni,Zeta Cygni
-lyra,Vega,Beta Lyrae
-lyra,Beta Lyrae,Gamma Lyrae
-lyra,Gamma Lyrae,Vega
-aquila,Gamma Aquilae,Altair
-aquila,Altair,Theta Aquilae
-aquila,Altair,Delta Aquilae
-aquila,Delta Aquilae,Lambda Aquilae
-aquila,Delta Aquilae,Zeta Aquilae
-summer_triangle,Vega,Altair
-summer_triangle,Altair,Deneb
-summer_triangle,Deneb,Vega
-scorpius,Beta Scorpii,Delta Scorpii
-scorpius,Delta Scorpii,Pi Scorpii
-scorpius,Delta Scorpii,Sigma Scorpii
-scorpius,Sigma Scorpii,Antares
-scorpius,Antares,Tau Scorpii
-scorpius,Tau Scorpii,Epsilon Scorpii
-scorpius,Epsilon Scorpii,Mu1 Scorpii
-scorpius,Mu1 Scorpii,Eta Scorpii
-scorpius,Eta Scorpii,Theta Scorpii
-scorpius,Theta Scorpii,Kappa Scorpii
-scorpius,Kappa Scorpii,Shaula
-scorpius,Shaula,Upsilon Scorpii
-sagittarius,Gamma2 Sagittarii,Delta Sagittarii
-sagittarius,Gamma2 Sagittarii,Epsilon Sagittarii
-sagittarius,Delta Sagittarii,Epsilon Sagittarii
-sagittarius,Delta Sagittarii,Lambda Sagittarii
-sagittarius,Lambda Sagittarii,Phi Sagittarii
-sagittarius,Delta Sagittarii,Phi Sagittarii
-sagittarius,Phi Sagittarii,Sigma Sagittarii
-sagittarius,Sigma Sagittarii,Tau Sagittarii
-sagittarius,Tau Sagittarii,Zeta Sagittarii
-sagittarius,Zeta Sagittarii,Phi Sagittarii
-sagittarius,Zeta Sagittarii,Epsilon Sagittarii
-leo,Regulus,Eta Leonis
-leo,Eta Leonis,Gamma Leonis
-leo,Gamma Leonis,Zeta Leonis
-leo,Zeta Leonis,Mu Leonis
-leo,Mu Leonis,Epsilon Leonis
-leo,Gamma Leonis,Delta Leonis
-leo,Delta Leonis,Denebola
-leo,Denebola,Theta Leonis
-leo,Theta Leonis,Regulus
-bootes,Arcturus,Epsilon Boötis
-bootes,Epsilon Boötis,Delta Boötis
-bootes,Delta Boötis,Beta Boötis
-bootes,Beta Boötis,Gamma Boötis
-bootes,Gamma Boötis,Arcturus
-bootes,Arcturus,Eta Boötis
-gemini,Castor,Pollux
-gemini,Castor,Epsilon Geminorum
-gemini,Epsilon Geminorum,Mu Geminorum
-gemini,Mu Geminorum,Eta Geminorum
-gemini,Pollux,Gamma Geminorum
-taurus,Aldebaran,Beta Tauri
-taurus,Aldebaran,Zeta Tauri
-taurus,Aldebaran,Lambda Tauri
-canis_major,Sirius,Beta Canis Majoris
-canis_major,Sirius,Delta Canis Majoris
-canis_major,Delta Canis Majoris,Adhara
-canis_major,Delta Canis Majoris,Eta Canis Majoris
-pegasus,Alpha Pegasi,Beta Pegasi
-pegasus,Beta Pegasi,Alpha Andromedae
-pegasus,Alpha Andromedae,Gamma Pegasi
-pegasus,Gamma Pegasi,Alpha Pegasi
-crux,Acrux,Gacrux
-crux,Mimosa,Delta Crucis
-centaurus,Alpha Centauri,Beta Centauri
-centaurus,Beta Centauri,Epsilon Centauri
-centaurus,Epsilon Centauri,Gamma Centauri
-centaurus,Gamma Centauri,Delta Centauri
-centaurus,Epsilon Centauri,Zeta Centauri
-centaurus,Zeta Centauri,Eta Centauri
-centaurus,Eta Centauri,Kappa Centauri
-centaurus,Zeta Centauri,Nu Centauri
-centaurus,Nu Centauri,Menkent
-centaurus,Nu Centauri,Iota Centauri
+group,from_hip,to_hip,from,to
+orion,26207,27989,Meissa,Betelgeuse
+orion,26207,25336,Meissa,Bellatrix
+orion,27989,26727,Betelgeuse,Alnitak
+orion,25336,25930,Bellatrix,Mintaka
+orion,25930,26311,Mintaka,Alnilam
+orion,26311,26727,Alnilam,Alnitak
+orion,26727,27366,Alnitak,Saiph
+orion,25930,24436,Mintaka,Rigel
+orion,24436,27366,Rigel,Saiph
+big_dipper,54061,53910,Dubhe,Merak
+big_dipper,53910,58001,Merak,Phecda
+big_dipper,58001,59774,Phecda,Megrez
+big_dipper,59774,54061,Megrez,Dubhe
+big_dipper,59774,62956,Megrez,Alioth
+big_dipper,62956,65378A,Alioth,Zeta Ursae Majoris A
+big_dipper,65378A,67301,Zeta Ursae Majoris A,Alkaid
+little_dipper,11767,85822,Polaris,Delta Ursae Minoris
+little_dipper,85822,82080,Delta Ursae Minoris,Epsilon Ursae Minoris
+little_dipper,82080,77055,Epsilon Ursae Minoris,Zeta Ursae Minoris
+little_dipper,77055,72607,Zeta Ursae Minoris,Beta Ursae Minoris
+little_dipper,72607,75097,Beta Ursae Minoris,Pherkad
+little_dipper,75097,77055,Pherkad,Zeta Ursae Minoris
+cassiopeia,746,3179,Beta Cassiopeiae,Alpha Cassiopeiae
+cassiopeia,3179,4427,Alpha Cassiopeiae,Gamma Cassiopeiae
+cassiopeia,4427,6686,Gamma Cassiopeiae,Delta Cassiopeiae
+cassiopeia,6686,8886,Delta Cassiopeiae,Epsilon Cassiopeiae
+cygnus,102098,100453,Deneb,Gamma Cygni
+cygnus,100453,95947,Gamma Cygni,Albireo
+cygnus,97165,100453,Delta Cygni,Gamma Cygni
+cygnus,100453,102488,Gamma Cygni,Epsilon Cygni
+cygnus,102488,104732,Epsilon Cygni,Zeta Cygni
+lyra,91262,92420,Vega,Beta Lyrae
+lyra,92420,93194,Beta Lyrae,Gamma Lyrae
+lyra,93194,91262,Gamma Lyrae,Vega
+aquila,97278,97649,Gamma Aquilae,Altair
+aquila,97649,99473,Altair,Theta Aquilae
+aquila,97649,95501,Altair,Delta Aquilae
+aquila,95501,93805,Delta Aquilae,Lambda Aquilae
+aquila,95501,93747,Delta Aquilae,Zeta Aquilae
+summer_triangle,91262,97649,Vega,Altair
+summer_triangle,97649,102098,Altair,Deneb
+summer_triangle,102098,91262,Deneb,Vega
+scorpius,78820,78401,Beta Scorpii,Delta Scorpii
+scorpius,78401,78265,Delta Scorpii,Pi Scorpii
+scorpius,78401,80112,Delta Scorpii,Sigma Scorpii
+scorpius,80112,80763,Sigma Scorpii,Antares
+scorpius,80763,81266,Antares,Tau Scorpii
+scorpius,81266,82396,Tau Scorpii,Epsilon Scorpii
+scorpius,82396,82514,Epsilon Scorpii,Mu1 Scorpii
+scorpius,82514,84143,Mu1 Scorpii,Eta Scorpii
+scorpius,84143,86228,Eta Scorpii,Theta Scorpii
+scorpius,86228,86670,Theta Scorpii,Kappa Scorpii
+scorpius,86670,85927,Kappa Scorpii,Shaula
+scorpius,85927,85696,Shaula,Upsilon Scorpii
+sagittarius,88635,89931,Gamma2 Sagittarii,Delta Sagittarii
+sagittarius,88635,90185,Gamma2 Sagittarii,Epsilon Sagittarii
+sagittarius,89931,90185,Delta Sagittarii,Epsilon Sagittarii
+sagittarius,89931,90496,Delta Sagittarii,Lambda Sagittarii
+sagittarius,90496,92041,Lambda Sagittarii,Phi Sagittarii
+sagittarius,89931,92041,Delta Sagittarii,Phi Sagittarii
+sagittarius,92041,92855,Phi Sagittarii,Sigma Sagittarii
+sagittarius,92855,93864,Sigma Sagittarii,Tau Sagittarii
+sagittarius,93864,93506,Tau Sagittarii,Zeta Sagittarii
+sagittarius,93506,92041,Zeta Sagittarii,Phi Sagittarii
+sagittarius,93506,90185,Zeta Sagittarii,Epsilon Sagittarii
+leo,49669,49583,Regulus,Eta Leonis
+leo,49583,50583,Eta Leonis,Gamma Leonis
+leo,50583,50335,Gamma Leonis,Zeta Leonis
+leo,50335,48455,Zeta Leonis,Mu Leonis
+leo,48455,47908,Mu Leonis,Epsilon Leonis
+leo,50583,54872,Gamma Leonis,Delta Leonis
+leo,54872,57632,Delta Leonis,Denebola
+leo,57632,54879,Denebola,Theta Leonis
+leo,54879,49669,Theta Leonis,Regulus
+bootes,69673,72105,Arcturus,Epsilon Boötis
+bootes,72105,74666,Epsilon Boötis,Delta Boötis
+bootes,74666,73555,Delta Boötis,Beta Boötis
+bootes,73555,71075,Beta Boötis,Gamma Boötis
+bootes,71075,69673,Gamma Boötis,Arcturus
+bootes,69673,67927,Arcturus,Eta Boötis
+gemini,36850,37826,Castor,Pollux
+gemini,36850,32246,Castor,Epsilon Geminorum
+gemini,32246,30343,Epsilon Geminorum,Mu Geminorum
+gemini,30343,29655,Mu Geminorum,Eta Geminorum
+gemini,37826,31681,Pollux,Gamma Geminorum
+taurus,21421,25428,Aldebaran,Beta Tauri
+taurus,21421,26451,Aldebaran,Zeta Tauri
+taurus,21421,18724,Aldebaran,Lambda Tauri
+canis_major,32349,30324,Sirius,Beta Canis Majoris
+canis_major,32349,34444,Sirius,Delta Canis Majoris
+canis_major,34444,33579,Delta Canis Majoris,Adhara
+canis_major,34444,35904,Delta Canis Majoris,Eta Canis Majoris
+pegasus,113963,113881,Alpha Pegasi,Beta Pegasi
+pegasus,113881,677,Beta Pegasi,Alpha Andromedae
+pegasus,677,1067,Alpha Andromedae,Gamma Pegasi
+pegasus,1067,113963,Gamma Pegasi,Alpha Pegasi
+crux,60718,61084,Acrux,Gacrux
+crux,62434,59747,Mimosa,Delta Crucis
+centaurus,71683,68702,Alpha Centauri,Beta Centauri
+centaurus,68702,66657,Beta Centauri,Epsilon Centauri
+centaurus,66657,61932,Epsilon Centauri,Gamma Centauri
+centaurus,61932,59196,Gamma Centauri,Delta Centauri
+centaurus,66657,68002,Epsilon Centauri,Zeta Centauri
+centaurus,68002,71352,Zeta Centauri,Eta Centauri
+centaurus,71352,73334,Eta Centauri,Kappa Centauri
+centaurus,68002,67464,Zeta Centauri,Nu Centauri
+centaurus,67464,68933,Nu Centauri,Menkent
+centaurus,67464,65109,Nu Centauri,Iota Centauri

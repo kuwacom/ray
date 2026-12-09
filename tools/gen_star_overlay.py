@@ -6,7 +6,8 @@
 天球を立方体の面のセル (FACE_CELLS x FACE_CELLS x 6 面) に分け、線と印をそれが掛かるセルすべてに入れる。
 シェーダーは画素の向きのセルだけを読む (全部の線と印を画素ごとに順に調べると、GTX 1070 の 1280x960 の全面の空で 1 ms を超えた)
 - 先頭の 6 * FACE_CELLS^2 texel: セルごとの (最初の線の texel, 線の数, 最初の印の texel, 印の数)
-- 線 (2 texel): 両端の星の向き。tools/star_overlay_lines.csv の星の名前の組を、星の表 (tools/star_catalog.csv) の向きにする
+- 線 (2 texel): 両端の星の向き。tools/star_overlay_lines.csv の端の星 (HIP の番号と今の星の表の名前) を、
+  星の表 (tools/star_catalog.csv) の名前で引いて向きにする
 - 印 (1 texel): (向き, 0 = 明るい星 (V 等級 BRIGHT_MAX_VMAG 以下) / 正 = 深天体の長径の半分 (rad))
 向きはすべて J2000 の赤道座標の単位ベクトル
 
@@ -35,7 +36,7 @@ MARGIN = 2.5
 SAMPLE_STEP = 0.5
 RING_SAMPLES = 48
 BRIGHT_MAX_VMAG = 1.5
-# 深天体の中心 (J2000、度) と長径 (分角)。M42 は θ1 Ori C (SAO 132314) の位置
+# 深天体の番号 (メシエ番号など、天体の表を替えても引ける同定)、中心 (J2000、度) と長径 (分角)。M42 は θ1 Ori C (SAO 132314) の位置
 # M31・LMC・SMC は RC3 (de Vaucouleurs et al. 1991) の位置と D25、M13 は Harris (1996、2010 版) の位置と半光度半径の 2 倍、
 # M57 は Acker et al. (1992) の位置と径、M27 は Acker の位置、M45・M42・M27・M1 の径と M45・M1 の位置は Sky Catalogue 2000.0 Vol. 2
 DEEP_SKY = (
@@ -114,10 +115,17 @@ def main() -> None:
     segments: list[list[tuple]] = [[] for _ in range(n_cells)]
     points: list[list[tuple]] = [[] for _ in range(n_cells)]
     rows = read_csv(LINES)
+    # HIP と名前は 1 対 1 (星の表を替える時に HIP で引き直すため)
+    hip_of: dict[str, str] = {}
     for row in rows:
-        for name in (row["from"], row["to"]):
+        for name, hip in ((row["from"], row["from_hip"]), (row["to"], row["to_hip"])):
             if name not in stars:
                 raise SystemExit(f"{LINES.name}: {name} が星の表に無い")
+            if hip_of.setdefault(name, hip) != hip:
+                raise SystemExit(f"{LINES.name}: {name} の HIP が {hip_of[name]} と {hip} で食い違う")
+    if len(set(hip_of.values())) != len(hip_of):
+        raise SystemExit(f"{LINES.name}: 同じ HIP の星が 2 つの名前で書かれている")
+    for row in rows:
         a, b = stars[row["from"]]["v"], stars[row["to"]]["v"]
         for c in arc_cells(a, b):
             segments[c] += [(*a, 0.0), (*b, 0.0)]
