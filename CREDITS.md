@@ -103,6 +103,9 @@
 | 木星・土星・天王星の自転軸と木星の System III の自転角 | Archinal et al., "Report of the IAU Working Group on Cartographic Coordinates and Rotational Elements: 2015", Celest. Mech. Dyn. Astr. 130 (2018) | lib/sky/planets.glsl, tools/gen_planet_ephemeris.py |
 | 土星の環の範囲と光学的厚さの代表値 (Ray が滑らかにつないだ分布) | [NASA PDS Ring-Moon Systems Node, "Vital Statistics for Saturn's Rings"](https://pds-rings.seti.org/saturn/saturn_rings_table.html) | lib/sky/planets.glsl |
 | 惑星の円盤の陰影 (Lambert と Lommel-Seeliger を混ぜる Lunar-Lambert 型と、その円盤での積分) | McEwen, "Photometric functions for photoclinometry and other applications", Icarus 92 (1991) | lib/sky/planets.glsl |
+| 望遠鏡の中央遮蔽のある瞳の回折像 (振幅 2J1(x)/x - ε² 2J1(εx)/(εx)) と、支柱の回折の光条 | Born & Wolf, "Principles of Optics" 8.5.2 (円形の開口)、Schroeder, "Astronomical Optics" 2nd ed. (2000) の中央遮蔽と支柱の回折 | lib/post/telescope.glsl |
+| ベッセル関数 J1 の多項式近似 | Abramowitz & Stegun, "Handbook of Mathematical Functions" 9.4.4・9.4.6 | lib/post/telescope.glsl |
+| 望遠鏡の射出瞳と、目で見た時の点と面の明るさ (集光力と、射出瞳が目の瞳より小さい時の面の暗さ) | Clark, "Visual Astronomy of the Deep Sky" (1990) | lib/post/telescope.glsl |
 | 銀河のバルジと円盤の明るさの輪郭 (一般化した Sérsic の輪郭 exp(-r^(1/n))、指数の円盤) と、その平面での積分 2πnΓ(2n) | Sérsic, "Influence of the atmospheric and instrumental dispersion on the brightness distribution in a galaxy", Boletín de la Asociación Argentina de Astronomía 6 (1963)、Freeman, "On the Disks of Spiral and S0 Galaxies", ApJ 160 (1970) | lib/sky/celestial.glsl, tools/gen_star_catalog.py |
 
 ## レンズの処方の出典
