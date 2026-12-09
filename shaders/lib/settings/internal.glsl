@@ -117,6 +117,31 @@ const int noiseTextureResolution = 256;
     #undef WATER_REFLECT_LIGHT
 #endif
 
+/*
+ * 望遠鏡のレンズ (LENS_PRESET 19、lib/post/telescope.glsl)。鏡と直線投影の無収差の光学で、像の広がりは瞳の回折だけにする。
+ * レンズの面の反射・羽根の光条・汚れ・収差・周辺減光は外す (設定の値はほかのレンズのために残す)
+ * 値付きにして Iris のブール設定として拾われないようにする
+ */
+#if LENS_PRESET == 19
+    #define LENS_TELESCOPE 1
+    #undef LENS_FLARE
+    #undef LENS_GHOSTS
+    #undef LENS_SCREEN_FLARE
+    #undef LENS_STARBURST
+    #undef LENS_HALO
+    #undef LENS_DIRT
+    #undef LENS_VEILING_GLARE
+    #undef LENS_DISTORTION
+    #undef LENS_CHROMATIC
+    #undef LENS_AXIAL_CA
+    #undef LENS_SOFT_FOCUS
+    #undef LENS_SWIRL
+    #undef LENS_OPTICAL_VIGNETTING
+    #undef LENS_HALATION
+    #undef VIGNETTE
+    #define VIGNETTE 0.0
+#endif
+
 // 手持ち光源が OFF ならレイ・影も無効
 #ifndef HAND_LIGHT
     #undef HAND_LIGHT_RAYS

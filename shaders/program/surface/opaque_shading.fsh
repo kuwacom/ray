@@ -106,6 +106,7 @@
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
 #include "/lib/common/celestial_shape.glsl"
+#include "/lib/post/telescope.glsl"
 #include "/lib/sky/planets.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/common/polarizer.glsl"

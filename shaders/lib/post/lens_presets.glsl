@@ -768,6 +768,42 @@ const float LP_RI_STOP[9] = float[9](1.000, 0.996, 0.978, 0.951, 0.923, 0.890, 0
 const float LP_FIELD_ZT[9] = float[9](0.000, -0.027, -0.100, -0.193, -0.265, -0.249, -0.037, 0.552, 1.438);
 const float LP_FIELD_ZS[9] = float[9](0.000, -0.023, -0.087, -0.172, -0.247, -0.259, -0.123, 0.330, 1.186);
 
+#elif LENS_PRESET == 19
+/*
+ * 望遠鏡 (lib/post/telescope.glsl)。口径・中央遮蔽・支柱の瞳の回折だけで、収差・ゴースト・羽根は無い
+ * フレア・収差の効果は lib/settings/internal.glsl で外す。ゴーストの表は使わないが、表を読む本文のために既存の番号を置く
+ * F 値は焦点距離 / 口径で倍率とともに変わるので、ここの開放 F 値は収差の効果の基準にしか使わない
+ */
+#define LENS_GHOST_TABLE 3
+#define LENS_BLADES 0
+const float LP_F_OPEN = 1.0;
+const float LP_BLADE_ROUNDNESS = 1.0;
+const float LP_GHOSTS = 0.0;
+const float LP_SCREEN_GHOSTS = 0.0;
+const float LP_STARBURST = 0.0;
+const float LP_STAR_SIZE = 1.0;
+const float LP_HALO = 0.0;
+const float LP_DIRT = 0.0;
+const float LP_DIRT_CONTRAST = 0.0;
+const float LP_VEILING_GLARE = 0.0;
+const float LP_STREAK = 0.0;
+const vec3 LP_STREAK_TINT = vec3(0.4, 0.65, 1.0);
+const float LP_SQUEEZE = 1.0;
+const float LP_K1 = 0.0;
+const float LP_K2 = 0.0;
+const float LP_K3 = 0.0;
+const float LP_CA = 0.0;
+const float LP_AXIAL_CA = 0.0;
+const float LP_SOFT_FOCUS = 0.0;
+const float LP_SWIRL = 0.0;
+const float LP_FIELD_CURVATURE = 0.0;
+const float LP_CATS_EYE = 0.0;
+const float LP_HALATION = 0.0;
+const float LP_BOKEH_RIM = 0.0;
+const float LP_SA_RIM = 0.0;
+const float LP_YELLOWING = 0.0;
+const float LP_RINGING = 0.0;
+
 #else
 // カスタム (LENS_PRESET 0): 個別スライダー (LENS_C_*) をそのまま使う
 #define LENS_GHOST_TABLE (LENS_C_DESIGN * 3 + LENS_C_COATING)

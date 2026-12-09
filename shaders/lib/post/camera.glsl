@@ -12,6 +12,7 @@
 //@include "/lib/post/lens_presets.glsl"
 //@include "/lib/post/post_constants.glsl"
 //@include "/lib/post/camera_exposure.glsl"
+//@include "/lib/post/telescope.glsl"
 
 /*
  * ピントを合わせる距離 (ブロック): composite25 が前フレームに平滑化して書いた値
@@ -31,7 +32,10 @@ float cameraFocalLength() {
  * 絞りの無いレンズは開放 F 値のまま (明るさはシャッター速度と ISO で決める)
  */
 float cameraSetFNumber() {
-#if defined LENS_FIXED_APERTURE
+#if defined LENS_TELESCOPE
+    // 望遠鏡は口径が固定で絞りが無い。F 値は焦点距離 (倍率) とともに変わり、倍率 2 倍で 2 段暗い
+    return telescopeExposureFNumber(cameraFocalLength());
+#elif defined LENS_FIXED_APERTURE
     return LP_F_OPEN;
 #else
     return max(optFNumber, LP_F_OPEN);
@@ -64,7 +68,9 @@ float cameraFocalLength35() {
  * 露出がカメラの時は絞りの決め方に依らず露出の F 値 (cameraFNumber)
  */
 float cameraApertureDiameter() {
-#if defined LENS_FIXED_APERTURE
+#if defined LENS_TELESCOPE
+    return TELESCOPE_DIAMETER;
+#elif defined LENS_FIXED_APERTURE
     return cameraFocalLength() / LP_F_OPEN;
 #elif defined EXPOSURE_CAMERA
     return cameraFocalLength() / cameraFNumber();
@@ -95,6 +101,13 @@ const float CAMERA_BLOCK_TO_MM = 1000.0;
 const float CAMERA_MIN_DIST_RATIO = 1.01; // 距離は焦点距離のこの倍以上にして、(s - f) と (d * (s - f)) を 0 にしない
 
 float circleOfConfusion(float dist, float focus) {
+#ifdef LENS_TELESCOPE
+    /*
+     * 望遠鏡はピントを合わせず無限遠に置く。空の深度 (dof.fsh・final.fsh が far の 4 倍に置く) に合わせ、天体と空のボケを 0 にする。
+     * 手前の物はほぼ c = D f / d でぼける (前ボケ)。オートフォーカスの距離は使わない
+     */
+    focus = far * 4.0;
+#endif
     float f = cameraFocalLength();
     float s = max(focus * CAMERA_BLOCK_TO_MM, f * CAMERA_MIN_DIST_RATIO);
     float d = max(dist * CAMERA_BLOCK_TO_MM, f * CAMERA_MIN_DIST_RATIO);

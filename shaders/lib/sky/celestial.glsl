@@ -14,6 +14,7 @@
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
+//@include "/lib/post/telescope.glsl"
 //@include "/lib/sky/atmosphere.glsl"
 //@include "/lib/sky/planets.glsl"
 
@@ -316,6 +317,14 @@ vec2 starPixelDistance(vec3 dir) {
     return abs((projectAndDivide(gbufferProjection, mat3(gbufferModelView) * dir).xy * 0.5 + 0.5) * viewSize - gl_FragCoord.xy);
 }
 
+#ifdef LENS_TELESCOPE
+// 点 dir から画素への画素のずれ (符号付き。望遠鏡の光条の向きに使う)
+vec2 starPixelOffset(vec3 dir) {
+    vec2 viewSize = vec2(viewWidth, viewHeight);
+    return gl_FragCoord.xy - (projectAndDivide(gbufferProjection, mat3(gbufferModelView) * dir).xy * 0.5 + 0.5) * viewSize;
+}
+#endif
+
 vec4 starCatalogTexel(int i) { return texelFetch(starCatalogTex, ivec2(i % STAR_CATALOG_WIDTH, i / STAR_CATALOG_WIDTH), 0); }
 
 // 立方体の面のセル (tools/gen_star_catalog.py の cell_of と同じ式)
@@ -394,11 +403,18 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
 #endif
     float diagonalStep = sqrt(2.0) * max(planeStep.x, planeStep.y);
     float search = STAR_CORE_RADIUS * diagonalStep;
+#ifdef LENS_TELESCOPE
+    search = telescopeStarReach(planeStep.y);
+    #if STAR_DEVELOPMENT == 0
+        // 肉眼風の現像の明るい星の裾は目のにじみなので、望遠鏡では使わず瞳の回折像にする。点の光は目で覗いた時の倍率
+        float visualGain = telescopeVisualGain().x;
+    #endif
+#endif
     #ifdef STAR_TURBULENCE
         search += STAR_SEEING_MAX_SHIFT;
     #endif
     float searchSq = sqr(search);
-#if STAR_DEVELOPMENT == 0
+#if STAR_DEVELOPMENT == 0 && !defined LENS_TELESCOPE
     float haloSearchSq = sqr(search + STAR_DEVELOPED_HALO_OFFSET * diagonalStep);
 #endif
 
@@ -409,7 +425,7 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
         // cos と内積は望遠でどちらも 1 に丸められるため、弦長の二乗で比べる
         vec3 delta = star.xyz - q;
         float cutoffSq = searchSq;
-    #if STAR_DEVELOPMENT == 0
+    #if STAR_DEVELOPMENT == 0 && !defined LENS_TELESCOPE
         cutoffSq = star.w > STAR_DEVELOPED_HALO_MIN_FLUX ? haloSearchSq : searchSq;
     #endif
         if (dot(delta, delta) > cutoffSq) continue;
@@ -426,13 +442,22 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
         vec3 side = normalize(cross(starDir, vec3(0.0, 1.0, 0.0001)));
         starDir = normalize(starDir + jitterAmp * (side * starTimeNoise(tj, jid, varUnused) + cross(side, starDir) * starTimeNoise(tj, jid + 17u, varUnused)));
     #endif
+    #ifdef LENS_TELESCOPE
+        vec3 weight = telescopeStarWeight(starPixelOffset(starDir), planeStep.y);
+        float flux = star.w;
+        #if STAR_DEVELOPMENT == 0
+        flux = pow(flux * visualGain, STAR_DEVELOPED_FLUX_EXPONENT);
+        float bright = sqrt(star.w * visualGain);
+        #endif
+    #else
         float weight = starPointWeight(starPixelDistance(starDir), star.w);
         float flux = star.w;
-    #if STAR_DEVELOPMENT == 0
+        #if STAR_DEVELOPMENT == 0
         flux = pow(flux, STAR_DEVELOPED_FLUX_EXPONENT);
         float bright = sqrt(star.w);
-    #endif
+        #endif
         if (weight <= 0.0) continue;
+    #endif
     #ifndef STAR_TURBULENCE
         vec4 tint = starCatalogTexel(base + 2 * i + 1);
     #endif
@@ -549,6 +574,21 @@ vec4 planetRadiance(StarFrame f, vec3 dir, vec3 q) {
 #endif
     // 点像の裾 (肉眼風の明るい星の広がりを含む) が届く角度
     float reach = (STAR_CORE_RADIUS + STAR_DEVELOPED_HALO_OFFSET) * sqrt(2.0) * pixelAngle;
+#ifdef LENS_TELESCOPE
+    /*
+     * 惑星と衛星の点は、望遠鏡でも星の回折像でなく画素の配り方だけで描く (芯は画素より小さい)。回折像を星と惑星の 2 か所から呼ぶと、
+     * deferred30 が極限++ で最適化の打ち切りを越えた。光条は星だけ
+     */
+    /*
+     * 目で覗いた時の点の光の倍率。肉眼風の現像の縮め方 (0.75 乗) の前に掛けたのと同じ。
+     * 解像した円盤は掛けない: 肉眼風の現像は円盤の 1 画素の明るさを止めて明るい面への目の順応を表すので、射出瞳による面の暗さもその順応に含める
+     * (面の暗さを掛けると、高い倍率の 80 mm で木星が実視より大幅に暗い茶色になった)
+     */
+    float visual = 1.0;
+    #if STAR_DEVELOPMENT == 0
+    visual = pow(telescopeVisualGain().x, STAR_DEVELOPED_FLUX_EXPONENT);
+    #endif
+#endif
 
     vec4 jupiter = frameData.planetDir[PLANET_JUPITER];
     vec4 result = vec4(0.0);
@@ -575,7 +615,12 @@ vec4 planetRadiance(StarFrame f, vec3 dir, vec3 q) {
     #endif
         float disk = smoothstep(PLANET_DISK_BLEND.x, PLANET_DISK_BLEND.y, 2.0 * body.w / pixelAngle);
         vec3 light = vec3(0.0);
+    #ifdef LENS_TELESCOPE
+        // 肉眼風の明るい点の裾 (目のにじみ) は使わない (flux 0 で芯だけ)
+        if (disk < 1.0) light += color * (flux * starPointWeight(starPixelDistance(planetPlayerDir(f, body.xyz)), 0.0) * (1.0 - disk) * visual);
+    #else
         if (disk < 1.0) light += color * (flux * starPointWeight(starPixelDistance(planetPlayerDir(f, body.xyz)), flux) * (1.0 - disk));
+    #endif
         if (disk > 0.0) {
             // 接平面の座標 (rad) を赤道半径の単位へ。投影の向きは惑星の中心を通る視線
             vec3 east = normalize(cross(vec3(0.0, 0.0, 1.0), body.xyz));
@@ -662,6 +707,10 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
 #if STAR_DEVELOPMENT == 1
     return sum * (STAR_ZERO_MAG_ILLUMINANCE * (PHYSICAL_NIGHT_SKY / STAR_NIGHT_SKY_REFERENCE));
 #else
+    #ifdef LENS_TELESCOPE
+    // 目で覗いた時の面の明るさ。射出瞳が目の瞳より小さい高い倍率で暗くなる
+    sum *= telescopeVisualGain().y;
+    #endif
     // 天体の外では sum が 0 なので、下限は 0 の累乗を避けるだけ
     float pixelFlux = max(luminance(sum) * DEEP_SKY_DEVELOPED_SOLID_ANGLE, 1e-20);
     return sum * (DEEP_SKY_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, STAR_DEVELOPED_FLUX_EXPONENT - 1.0) * STAR_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));

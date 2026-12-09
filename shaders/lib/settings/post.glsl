@@ -26,7 +26,11 @@
   個別の強さ (LENS_C_*) は LENS_PRESET = 0 (カスタム) の時だけ使う
   番号は後ろに足していき、既存の番号は変えない (ユーザーの保存値を保つ)
 */
-#define LENS_PRESET 1 // [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18] 0=カスタム 1=現代の単焦点 2=Helios 44-2 3=Super Takumar 50/1.4 4=Petzval 5=Canon FD 50/1.4 6=アナモルフィック 7=Sonnar 50/1.5 8=Summilux 35/1.4 9=Canon 50/1.2 10=Hologon 15/8 11=Flektogon 20/4 12=Fish-eye Rokkor 16/2.8 13=Gyogyotto 20/8 14=Ultra Wide-Heliar 12/5.6 15=New FD 14/2.8L 16=STF 135/2.8 17=FA 28/2.8 Soft 18=Canon 50/0.95
+#define LENS_PRESET 1 // [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19] 0=カスタム 1=現代の単焦点 2=Helios 44-2 3=Super Takumar 50/1.4 4=Petzval 5=Canon FD 50/1.4 6=アナモルフィック 7=Sonnar 50/1.5 8=Summilux 35/1.4 9=Canon 50/1.2 10=Hologon 15/8 11=Flektogon 20/4 12=Fish-eye Rokkor 16/2.8 13=Gyogyotto 20/8 14=Ultra Wide-Heliar 12/5.6 15=New FD 14/2.8L 16=STF 135/2.8 17=FA 28/2.8 Soft 18=Canon 50/0.95 19=望遠鏡
+// 望遠鏡 (LENS_PRESET = 19 の時だけ有効)。倍率はゲームの視野 (スパイグラス・Zoom MOD) のまま、口径は固定
+#define TELESCOPE_APERTURE 200 // [60 80 100 130 150 200 250 300 400] 口径 (mm)
+#define TELESCOPE_OBSTRUCTION 25 // [0 15 20 25 30 35 40] 副鏡による中央遮蔽の直径の割合 (%)。0 は屈折望遠鏡
+#define TELESCOPE_SPIDER 4 // [0 3 4] 副鏡を支える支柱の本数 (光条は 4 本で十字、3 本で 6 本)
 #define LENS_QUALITY 2 // [0 1 2 3] ゴースト数と波長サンプル数
 #define LENS_GLOW_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0] 明るい物の周りに光が広がる効果 (ブルーム・点像の滲み・フレア・ゴースト・光条・ハロー・グレア・ハレーション・玉ボケの縁) 全体の強さ
 #define LENS_FLARE // 太陽・月のレンズフレア

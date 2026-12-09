@@ -55,6 +55,7 @@
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/common/polarizer.glsl"
+#include "/lib/post/telescope.glsl"
 #include "/lib/sky/planets.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/common/frame_offset.glsl"
@@ -351,6 +352,11 @@ struct CameraExposure {
 };
 
 // 開放 F 値 (レンズプリセット) と最小絞り。絞りの無いレンズは両方とも開放 F 値
+#ifdef LENS_TELESCOPE
+// 望遠鏡は絞りが無く、F 値は焦点距離 / 口径 (倍率で変わる)。P・A・S は SS と ISO で合わせる
+float cameraOpenFNumber() { return cameraSetFNumber(); }
+float cameraClosedFNumber() { return cameraSetFNumber(); }
+#else
 float cameraOpenFNumber() { return LP_F_OPEN; }
 float cameraClosedFNumber() {
 #ifdef LENS_FIXED_APERTURE
@@ -359,6 +365,7 @@ float cameraClosedFNumber() {
     return max(CAMERA_F_CLOSED, LP_F_OPEN);
 #endif
 }
+#endif
 
 // ISO オートの低速限界 (秒)。0 は自動 = 1 / 焦点距離 (35mm 判換算。Canon の [自動] の定義)
 float cameraMinShutter() {

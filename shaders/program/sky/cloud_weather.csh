@@ -48,6 +48,7 @@
 #include "/lib/sky/atmosphere.glsl"
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/noise.glsl"
+#include "/lib/post/telescope.glsl"
 #include "/lib/sky/planets.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/common/look_presets.glsl"

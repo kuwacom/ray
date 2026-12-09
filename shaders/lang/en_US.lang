@@ -1342,6 +1342,17 @@ value.LENS_PRESET.15=Canon New FD 14/2.8L (FOV 72)
 value.LENS_PRESET.16=Minolta STF 135/2.8 [T4.5]
 value.LENS_PRESET.17=Pentax FA 28/2.8 Soft (FOV 40)
 value.LENS_PRESET.18=Canon 50/0.95 (1961)
+value.LENS_PRESET.19=Telescope
+screen.TELESCOPE=Telescope
+screen.TELESCOPE.comment=Only used when Lens is set to Telescope. Magnification follows the game's FOV (spyglass or a zoom mod); the aperture is fixed, so the f-number is focal length / aperture (2x magnification = 2 stops darker). Focus is at infinity and nearby objects blur. No aberrations, ghosts, flares or vignetting; real stars (experimental) become the diffraction pattern of the aperture, central obstruction and spider. With the naked-eye development of real stars, brightness is what the eye sees through the eyepiece (stars brighter by the light the aperture gathers, surfaces dimmer at high magnification)
+option.TELESCOPE_APERTURE=Aperture
+option.TELESCOPE_APERTURE.comment=Diameter of the main mirror (or lens). Larger = brighter stars and a smaller diffraction pattern. The first dark ring of the Airy pattern at 550 nm has a radius of 0.69 arcsec at 200 mm and 1.7 arcsec at 80 mm
+suffix.TELESCOPE_APERTURE= mm
+option.TELESCOPE_OBSTRUCTION=Central Obstruction
+option.TELESCOPE_OBSTRUCTION.comment=Fraction of the diameter hidden by the secondary mirror. Larger = more light moves from the core into the rings. 0 = an unobstructed refractor (no spider either)
+suffix.TELESCOPE_OBSTRUCTION=%
+option.TELESCOPE_SPIDER=Spider Vanes
+option.TELESCOPE_SPIDER.comment=Number of vanes (1 mm wide) holding the secondary mirror. Bright stars get spikes at right angles to the vanes (4 vanes = a cross of 4 spikes, 3 vanes = 6 spikes). None when the central obstruction is 0
 option.LENS_QUALITY=Lens Quality
 option.LENS_QUALITY.comment=Ghost count (8 / 12 / 16 / 24) and wavelength samples for dispersion (3 / 4 / 5 / 7)
 value.LENS_QUALITY.0=Low
