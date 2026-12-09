@@ -31,7 +31,9 @@ NESTED_JARS = ("glsl-transformer", "antlr4-runtime")
 CheckResult = tuple[str, str, str | None, bool]
 
 # NV のアセンブリのループ。回数が分かったループは `REP.S {n, 0, 0, 0};`、分からないものは `REP.S ;`
-REP_RE = re.compile(r"^\s*REP(?:\.\w+)?\s*(\{)?", re.M)
+REP_RE = re.compile(r"^\s*REP(?:\.\w+)?\s*(?:\{\s*(\d+))?", re.M)
+# loop_source が足すループの回数。打ち切りの手前なら asm に `REP.S {64, ...}` として残る
+LOOP_PROBE_COUNT = 64
 # 回数が定数のループ (前処理の後)。打ち切り側では回数の解析が全部外れ、これがあっても REP.S {n} が 0 個になる
 CONST_LOOP_RE = re.compile(r"\bfor\s*\(\s*(?:int|uint)\s+\w+\s*=\s*[-\w.]+\s*;\s*\w+\s*<=?\s*([A-Za-z_]\w*|\d+)u?\s*;")
 
@@ -176,10 +178,29 @@ def pad_source(src: str, stage: str, k: int) -> str | None:
     return src[:m.end()] + "\n" + body + src[m.end():]
 
 
-def loop_marks(asm: str) -> tuple[int, int]:
-    """NV のアセンブリのループの数と、そのうち回数が分かったものの数"""
+def loop_source(src: str, stage: str) -> str | None:
+    """
+    ### loop_source
+    main の先頭に回数が定数のループを 1 本足す。打ち切りの手前なら REP.S {n} が 1 つ増え、打ち切り側なら回数が付かない
+    (本文の定数のループが消える関数・枝の中にしか無いプログラムを、打ち切り側と見分ける)
+
+    @returns 足した本文。main が見つからなければ None
+    """
+    m = MAIN_RE.search(src)
+    if not m:
+        return None
+    pos = "vec2(gl_GlobalInvocationID.xy)" if stage == "comp" else "gl_FragCoord.xy"
+    # 展開されないよう回数を大きくし、前の回の値に依存させる
+    body = (f"float rayLoopSum = 0.0f;\nfor (int rayLoopI = 0; rayLoopI < {LOOP_PROBE_COUNT}; rayLoopI++) {{\n"
+            f"rayLoopSum += sin({pos}.x * float(rayLoopI) + rayLoopSum) * {pos}.y;\n}}\n"
+            "if (rayLoopSum > 1.0E30f) return;\n")
+    return src[:m.end()] + "\n" + body + src[m.end():]
+
+
+def loop_marks(asm: str) -> tuple[int, int, int]:
+    """NV のアセンブリのループの数と、そのうち回数が分かったものの数、回数が LOOP_PROBE_COUNT のものの数"""
     reps = REP_RE.findall(asm)
-    return len(reps), sum(1 for r in reps if r)
+    return len(reps), sum(1 for r in reps if r), sum(1 for r in reps if r == str(LOOP_PROBE_COUNT))
 
 
 def const_loops(pre: str) -> int:

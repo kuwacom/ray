@@ -125,7 +125,7 @@ uv run tools/check_slots.py --intervals --all       # colortex の論理名の�
 | `--change KEY=VALUE` / `--compare-shaders <変更前の shaders>` | 設定または版の違いで、glslang の前処理後の GLSL 本文が変わるプログラムと、有効・無効が変わるプログラムを列挙します。`--time` や `--iris-print` を付けると、変更後に新たにリンクする分だけ測ります。コメントの指令や uniform の値だけの違いは本文の変更に数えません |
 | `--asm` | リンク後の NV のアセンブリの行・一時変数・ループの数を表示します (`--time` なしならアセンブリだけ)。時間は他の負荷で揺れますが、行数は揺れないので、変更の前後の比較に向きます。`--all-stages` で頂点・ジオメトリも数えます |
 | `--ray [PATH]` | 既定値の代わりに保存した設定 (`Ray.txt`) で検証・計測します。PATH を省くと `$RAY_MC_DIR/shaderpacks/Ray.txt` |
-| `--iris-print` | Iris と同じく glsl-transformer で印字し直した本文 (浮動小数に `f`、未使用の関数を消す) で `--asm` を取り、NVIDIA の最適化の打ち切り (回数が定数のループがあるのに `REP.S {n}` が 0 個) を警告します。`--margin N` で、手前のプログラムに無害な式を N 個まで足して越えるまでの余裕も出します。本文・ドライバ・検査条件が同じプログラムの判定を再利用し、`--no-cache` で再検査します。Iris の jar は `RAY_IRIS_JAR` か `$RAY_MC_DIR/mods/iris*.jar`、JDK (javac) は `RAY_JAVA_HOME` か `JAVA_HOME` か PATH から取ります |
+| `--iris-print` | Iris と同じく glsl-transformer で印字し直した本文 (浮動小数に `f`、未使用の関数を消す) で `--asm` を取り、NVIDIA の最適化の打ち切り (回数が定数のループがあるのに `REP.S {n}` が 0 個) を警告します。本文の定数のループが消える関数・枝の中にしか無いと手前でも 0 個になるので、その時は回数 64 のループを 1 本足して、それにも回数が付かない時だけ打ち切り側とします。`--margin N` で、手前のプログラムに無害な式を N 個まで足して越えるまでの余裕も出します。打ち切りが疑わしいプログラムでは、回数 64 のループを足した本文で余裕を測るので、境界の直前では足したループ自体で打ち切り側に動くことがあります。本文・ドライバ・検査条件が同じプログラムの判定を再利用し、`--no-cache` で再検査します。Iris の jar は `RAY_IRIS_JAR` か `$RAY_MC_DIR/mods/iris*.jar`、JDK (javac) は `RAY_JAVA_HOME` か `JAVA_HOME` か PATH から取ります |
 | `--cliff-only` | 開発用。`--iris-print` で元の本文の打ち切りだけを調べ、検出時に失敗にします。余裕は測りません。`--margin` で測る場合も、同じ最終ステージ・追加式の数・GPU/ドライバ・検査の版なら個々の測定を再利用します |
 | `--jobs N` | `--iris-print` ではキャッシュされていないプログラムを別々の GL コンテキストで検査します (直接実行の既定は 1、rig は `check_jobs`)。`--time` のコンパイルとリンクは逐次のままです |
 

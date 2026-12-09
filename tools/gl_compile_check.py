@@ -1030,17 +1030,18 @@ def asm_stats(stages: list[StageSource], all_stages: bool = False, show_errors: 
         temps = sum(len(x.split(",")) for x in re.findall(r"^TEMP (R\d+(?:, R\d+)*);", a, re.M))
         lmem = sum(int(x) for x in re.findall(r"TEMP lmem\d+\[(\d+)\];", a))
         calls = len(re.findall(r"^\s*CAL", a, re.M))
-        rep, rep_n = iris_print.loop_marks(a)
+        rep, rep_n, rep_probe = iris_print.loop_marks(a)
         tex = len(re.findall(r"^\s*(?:TEX|TXL|TXF|TXD|TXG|TXB|LOAD|LDC)", a, re.M))
-        out.append(f"{m.group(1)} lines={a.count(chr(10))} temps={temps} lmem={lmem} CAL={calls} REP={rep} REPn={rep_n} tex={tex}")
+        out.append(f"{m.group(1)} lines={a.count(chr(10))} temps={temps} lmem={lmem} CAL={calls} REP={rep} REPn={rep_n} "
+                   f"REP{iris_print.LOOP_PROBE_COUNT}={rep_probe} tex={tex}")
     return "; ".join(out) or "no-asm"
 
 
-ASM_FIELD_RE = re.compile(r"^(fp|cp) .*?\blmem=(\d+) .*?\bREP=(\d+) REPn=(\d+)")
+ASM_FIELD_RE = re.compile(rf"^(fp|cp) .*?\blmem=(\d+) .*?\bREP=(\d+) REPn=(\d+) REP{iris_print.LOOP_PROBE_COUNT}=(\d+)")
 
 # ASM の採取・集計、余裕の判定、前処理・印字が変わるときは該当するキーの版を上げる
-ASM_PROBE_VERSION = "iris-asm-v1"
-CLIFF_CHECK_VERSION = "iris-cliff-v1"
+ASM_PROBE_VERSION = "iris-asm-v2"
+CLIFF_CHECK_VERSION = "iris-cliff-v2"
 PRINT_INPUT_VERSION = "iris-print-v1"
 
 
@@ -1070,22 +1071,36 @@ def cliff_check(stages: list[StageSource], st: str, margin: int,
         return "", None, False, True
     loops = iris_print.const_loops(main_stage.source)
     rep, rep_n = int(m.group(3)), int(m.group(4))
+    source = main_stage.source
+    # 余裕の測定で見る数。ループを足した本文では、足したループ (REP.S {64}) だけを見る
+    counted = 4
     # 打ち切り側では展開もされないので、ループは本文の定数のループ以上の数が残る (小さなプログラムで全部展開されて回数の分かる REP が無いのと分ける)
     if loops and rep >= loops and not rep_n:
-        return f"cliff (定数のループ {loops}、REP.S {{n}} 0/{rep}、lmem {m.group(2)})", \
-            f"最適化の打ち切り側 (回数が定数のループ {loops} 個があるのに REP.S {{n}} が 0/{rep}、lmem {m.group(2)})", False, True
+        # 本文の定数のループが消える関数・枝の中だけだと、打ち切りの手前でも REP.S {n} が無い (DoF の composite18・22)。ループを足して見分ける
+        source = iris_print.loop_source(source, main_stage.stage)
+        if source is None:
+            return f"打ち切りの確認用の main が見つからない (loops={loops})", None, False, False
+        ls = probe([StageSource(s.path, s.stage, source, []) if s is main_stage else s for s in stages], 0, False)
+        lm = next((ASM_FIELD_RE.match(x) for x in (ls or "").split("; ") if ASM_FIELD_RE.match(x)), None)
+        if lm is None:
+            return f"打ち切りの確認に失敗 (loops={loops})", None, False, False
+        counted = 5
+        rep_n = int(lm.group(counted))
+        if not rep_n:
+            return f"cliff (定数のループ {loops}、REP.S {{n}} 0/{rep}、足したループも REP.S {{64}} なし、lmem {m.group(2)})", \
+                f"最適化の打ち切り側 (回数が定数のループ {loops} 個があり、足した回数 64 のループも REP.S {{64}} にならない、lmem {m.group(2)})", False, True
     if margin <= 0 or not rep_n:
         return f"loops={loops}", None, False, True
     k = 1
     while True:
-        padded = iris_print.pad_source(main_stage.source, main_stage.stage, k)
+        padded = iris_print.pad_source(source, main_stage.stage, k)
         if padded is None:
             return f"余裕の測定用の main が見つからない (loops={loops})", None, False, False
         ps = probe([StageSource(s.path, s.stage, padded, []) if s is main_stage else s for s in stages], k, False)
         pm = next((ASM_FIELD_RE.match(x) for x in (ps or "").split("; ") if ASM_FIELD_RE.match(x)), None)
         if pm is None:
             return f"余裕の測定に失敗 (式 {k} 個)", None, False, False
-        if int(pm.group(4)) == 0:
+        if int(pm.group(counted)) == 0:
             return f"余裕 <{k} (足すと lmem {m.group(2)} -> {pm.group(2)})", None, True, True
         if k == margin:
             return f"余裕 >={margin}", None, False, True
