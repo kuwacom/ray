@@ -22,6 +22,7 @@
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/buffers/images.glsl"
+//@include "/lib/buffers/slots.glsl"
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/surface/gi.glsl"
@@ -177,19 +178,88 @@ const float WATER_REFLECTION_SKY_EXACT = -1.0;
 // 鏡面の SSR を辿る最大距離。遠くの島や岸も映るよう描画距離まで辿る。ステップは画面上で刻むので遠くでも密度は落ちにくい
 float mirrorTraceDistance() { return max(SSR_MAX_DISTANCE, far * 1.5); }
 
+// 当たりの種類 (traceReflectionHit の w)。層は deferred の後に描かれた半透明の層 (colortex4)
+const float SSR_HIT_OPAQUE = 1.0;
+const float SSR_HIT_ATTACHED_LAYER = 2.0; // 不透明の面に同じ深度で重なる層 (旗の模様・看板の文字)
+const float SSR_HIT_FRONT_LAYER = 3.0;    // 不透明の面より手前の層 (プレイヤー・着た防具・ガラス・ネザーポータル)
+// これより薄い層は当たりにしない (水面は色を composite2 で決めるので colortex4 の a が 0)
+const float SSR_LAYER_MIN_ALPHA = 0.02;
+
+/*
+ * traceScreenRay と同じ歩みで、不透明の深度 (depthtex1) に加えて deferred の後に描かれた層 (depthtex0) にも当てる
+ * Iris 26.1 は旗の模様・看板の文字・プレイヤー・着た防具・半透明のブロックを deferred の後に colortex4 へ描くので、
+ * depthtex1 と colortex0 だけを辿ると映らなかった (旗は白い下地だけ映った)
+ * 水面は層にせず、従来どおり奥の水底に当てる。戻り値 w = SSR_HIT_FRONT_LAYER なら層、1 なら不透明
+ */
+vec4 traceReflectionScreenRay(vec3 startView, vec3 dirView, float maxDist, float dither) {
+    float len = maxDist;
+    if (dirView.z > 0.0) len = min(len, (-near * 1.5 - startView.z) / dirView.z);
+    if (len <= 0.0) return vec4(0.0);
+    vec3 endView = startView + dirView * len;
+    vec3 s0 = viewToScreen(startView);
+    vec3 s1 = viewToScreen(endView);
+    vec2 d = s1.xy - s0.xy;
+    float tMax = 1.0;
+    if (d.x != 0.0) tMax = min(tMax, max((d.x > 0.0 ? 1.0 - s0.x : -s0.x) / d.x, 0.0));
+    if (d.y != 0.0) tMax = min(tMax, max((d.y > 0.0 ? 1.0 - s0.y : -s0.y) / d.y, 0.0));
+    float invZ0 = 1.0 / startView.z;
+    float invZ1 = 1.0 / endView.z;
+    float tPrev = 0.0;
+    float tHit = -1.0;
+    bool layer = false;
+    for (int i = 0; i < SSR_STEPS; i++) {
+        float t = pow((float(i) + dither) / float(SSR_STEPS), SCREEN_TRACE_STEP_POWER) * tMax;
+        vec2 uv = mix(s0.xy, s1.xy, t);
+        float rayLin = -1.0 / mix(invZ0, invZ1, t);
+        // depthtex0 は depthtex1 より手前なので、その手前を通る歩み (多くは空の中) は不透明の深度を読まずに進める
+        float frontDepth = texture(depthtex0, uv).r;
+        float frontDiff = rayLin - linearizeDepth(frontDepth);
+        if (frontDiff <= 0.0) { tPrev = t; continue; }
+        float sceneDepth = texture(depthtex1, uv).r;
+        if (isHandDepth(sceneDepth)) { tPrev = t; continue; }
+        float prevLin = -1.0 / mix(invZ0, invZ1, tPrev);
+        float thickness = abs(rayLin - prevLin) * 1.5 + 0.2 + rayLin * 0.015;
+        layer = frontDepth < sceneDepth && frontDiff < thickness && !isHandDepth(frontDepth)
+            && textureLod(TEX_TRANSLUCENT, uv, 0.0).a > SSR_LAYER_MIN_ALPHA;
+        float diff = rayLin - linearizeDepth(sceneDepth);
+        if (layer || (diff > 0.0 && diff < thickness && sceneDepth < 1.0)) { tHit = t; break; }
+        tPrev = t;
+    }
+    if (tHit < 0.0) return vec4(0.0);
+    // 二分探索はループの外に 1 つだけ置く (歩みごとに展開するとリンクが伸びる)
+    float lo = tPrev;
+    float hi = tHit;
+    for (int j = 0; j < SCREEN_TRACE_REFINE; j++) {
+        float mid = 0.5 * (lo + hi);
+        vec2 muv = mix(s0.xy, s1.xy, mid);
+        float mLin = -1.0 / mix(invZ0, invZ1, mid);
+        float mDepth = layer ? texture(depthtex0, muv).r : texture(depthtex1, muv).r;
+        if (mLin > linearizeDepth(mDepth)) hi = mid; else lo = mid;
+    }
+    vec2 huv = mix(s0.xy, s1.xy, hi);
+    float hitDepth = layer ? texture(depthtex0, huv).r : texture(depthtex1, huv).r;
+    return vec4(huv, hitDepth, layer ? SSR_HIT_FRONT_LAYER : SSR_HIT_OPAQUE);
+}
+
 /*
  * 反射の SSR の当たり (composite.csh の半分の解像度と、composite2 の鏡面のフル解像度で共有)
  * viewPos / playerPos: 反射面, Ng: 視線側を向いた幾何法線 (始点を浮かせる), opaque: 不透明面 (自己交差の判定),
  * waterTop: 上から見た水面 (水面より下の物への誤検出の判定)
- * 戻り値 xy = 当たりの UV, z = 画面端の重み, w = 1 なら当たり
+ * 戻り値 xy = 当たりの UV, z = 画面端の重み, w = 当たりの種類 (SSR_HIT_*、0 なら外れ)
  * hitLen は面から当たりまでの距離 (外れは maxDist)。遮り判定で復元済みの深度を使い、反射フォグのために深度を読み直さない
  */
 vec4 traceReflectionHit(vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dist, float maxDist, bool opaque, bool waterTop, float dither, out float hitLen) {
     hitLen = maxDist;
     // 始点は幾何法線で浮かせる (テクスチャ法線で浮かせると傾いた分だけ面に近いまま始まる)
     vec3 start = viewPos + playerToViewDir(Ng) * (0.02 + dist * 0.002);
-    vec4 hit = traceScreenRay(start, playerToViewDir(R), maxDist, SSR_STEPS, dither);
+    vec4 hit = traceReflectionScreenRay(start, playerToViewDir(R), maxDist, dither);
     if (hit.w < 0.5) return vec4(0.0);
+    vec3 hitPlayer = screenToPlayer(hit.xyz);
+    // 手前の層の画素の G バッファは奥の不透明の面なので、裏面と自己交差の判定は掛けない
+    if (hit.w > SSR_HIT_ATTACHED_LAYER) {
+        hitLen = distance(hitPlayer, playerPos);
+        return vec4(hit.xy, screenEdgeFade(hit.xy), hit.w);
+    }
     /*
      * 面の裏側に当たったものは誤検出 (カリングされて裏面は描かれない)。かすめ角の面では深度の勾配が大きく、
      * 光線が自分自身の隣の画素に当たったと判定され、金属の側面に自分の (拡散の無い暗い) 色が映って黒くなっていた
@@ -198,7 +268,6 @@ vec4 traceReflectionHit(vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dis
      */
     ivec2 ht = ivec2(hit.xy * viewSize());
     vec3 hitGeo = octDecode(unpack2x8(texelFetch(colortex2, ht, 0).b));
-    vec3 hitPlayer = screenToPlayer(hit.xyz);
     /*
      * 十字の植物は G バッファの幾何法線を上向きに固定している (gbuffers_solid の isPlant)。上へ出た光線がすべて裏面・同じ平面と
      * みなされ、水たまりや水面に草・花が映らなかった。植物は両面で描かれるので、どちらの判定も掛けない
@@ -215,7 +284,9 @@ vec4 traceReflectionHit(vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dis
     bool belowWater = waterTop && hitPlayer.y < playerPos.y - WATER_REFLECT_HIT_EPS;
     if (backface || selfPlane || belowWater) return vec4(0.0);
     hitLen = distance(hitPlayer, playerPos);
-    return vec4(hit.xy, screenEdgeFade(hit.xy), 1.0);
+    // 旗の模様・看板の文字は白い下地と同じ深度に描かれ、層の当たりにならないので、同じ深度の層もここで重ねる
+    bool attached = textureLod(depthtex0, hit.xy, 0.0).r >= hit.z;
+    return vec4(hit.xy, screenEdgeFade(hit.xy), attached ? SSR_HIT_ATTACHED_LAYER : SSR_HIT_OPAQUE);
 }
 
 vec4 traceReflectionHit(vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dist, float maxDist, bool opaque, bool waterTop, float dither) {
@@ -223,8 +294,21 @@ vec4 traceReflectionHit(vec3 viewPos, vec3 playerPos, vec3 Ng, vec3 R, float dis
     return traceReflectionHit(viewPos, playerPos, Ng, R, dist, maxDist, opaque, waterTop, dither, hitLen);
 }
 
-// 鏡面の当たった画素の放射輝度 (上限は掛けない。REFLECTION_MAX_EXPOSED)
-vec3 reflectionHitRadiance(vec2 uv) { return max(hdrFromStore(textureLod(colortex0, uv, 0.0).rgb), 0.0); }
+// 鏡面の当たった画素の放射輝度 (上限は掛けない。REFLECTION_MAX_EXPOSED)。層の当たりは colortex4 (乗算済み、絶対値) を重ねる
+vec3 reflectionHitRadiance(vec4 hit) {
+    vec3 scene = max(hdrFromStore(textureLod(colortex0, hit.xy, 0.0).rgb), 0.0);
+    if (hit.w < SSR_HIT_ATTACHED_LAYER) return scene;
+    vec4 layer = textureLod(TEX_TRANSLUCENT, hit.xy, 0.0);
+    // 色付きガラスの色は composite2 が透過に掛け、colortex4 には拡散しか無い。同じ表の透過色を奥に掛ける
+    int tint = translucentTintIndex(decodeId8(unpack2x8(texelFetch(colortex5, ivec2(hit.xy * viewSize()), 0).a).y));
+    vec3 transmit = vec3(1.0 - layer.a) * (tint > 0 ? getTint(tint - 1).rgb : vec3(1.0));
+    return scene * transmit + layer.rgb;
+}
+
+// 当たりの画素の発光の像の倍率。手前の層の画素の G バッファは層の奥の面なので掛けない
+float reflectionHitImageGain(vec4 hit, float gain, float hitDist, bool placed, bool dynamicLight) {
+    return hit.w > SSR_HIT_ATTACHED_LAYER ? 1.0 : emissiveScreenImageGain(ivec2(hit.xy * viewSize()), gain, hitDist, placed, dynamicLight);
+}
 
 ivec2 reflectionLowResSize() { return ivec2(viewSize()) / 2; }
 ivec2 reflectionRegion(int frame) { return (frame & 1) == 0 ? ivec2(0) : ivec2(reflectionLowResSize().x, 0); }

@@ -495,10 +495,10 @@ void main() {
         vec3 R0 = reflect(-V, below ? N : waterReflectNormal(N, V));
         if (!below && !side) R0.y = abs(R0.y);
         float reach = mirrorTraceDistance();
-        vec4 hit = traceReflectionHit(surfView, surfPlayer, N, R0, dist, reach, false, !below && !side, dither);
-        float hitLen = hit.w > 0.5 ? distance(screenToPlayer(vec3(hit.xy, texture(depthtex1, hit.xy).r)), surfPlayer) : reach;
+        float hitLen;
+        vec4 hit = traceReflectionHit(surfView, surfPlayer, N, R0, dist, reach, false, !below && !side, dither, hitLen);
         if (hit.w > 0.5) {
-            vec3 hitRadiance = reflectionHitRadiance(hit.xy);
+            vec3 hitRadiance = reflectionHitRadiance(hit);
 #if REFLECTIONS >= 2
             // reflection_trace.csh と同じ倍率。水面の裏では合成が掛けるフレネルを保つ
             if (!side && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
@@ -509,7 +509,7 @@ void main() {
             #endif
                 if (placed || entities) {
                     float gain = below ? EMISSIVE_REFLECTION_STRENGTH : emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), WATER_IOR));
-                    hitRadiance *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), gain, hitLen, placed, entities);
+                    hitRadiance *= reflectionHitImageGain(hit, gain, hitLen, placed, entities);
                 }
             }
 #endif

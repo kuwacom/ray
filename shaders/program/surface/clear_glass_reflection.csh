@@ -225,9 +225,10 @@ void main() {
 #if RAY_BLOCK_REFLECTIONS != 4
     float noise = interleavedGradientNoise(vec2(texel) + 0.5, frameCounter);
 
-    vec4 hit = traceReflectionHit(viewPos, p, N, R, dist, mirrorTraceDistance(), false, false, noise);
+    float screenLen;
+    vec4 hit = traceReflectionHit(viewPos, p, N, R, dist, mirrorTraceDistance(), false, false, noise, screenLen);
     bool found = hit.w > 0.5;
-    float screenLen = found ? distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), p) : fogRenderDistance();
+    if (!found) screenLen = fogRenderDistance();
 #endif
     bool lit = (data & 1u) != 0u;
     bool dynamicLit = dist < REFLECT_LIGHT_RECEIVER_RANGE && dynamicReflectionAvailable();
@@ -248,11 +249,11 @@ void main() {
     float coverage = voxel.a;
 #endif
 #else
-    vec3 refl = hit.z > 0.0 ? reflectionHitRadiance(hit.xy) * hit.z : vec3(0.0);
+    vec3 refl = hit.z > 0.0 ? reflectionHitRadiance(hit) * hit.z : vec3(0.0);
 #ifdef RAY_GLASS_ANY_MIRROR
     float coverage = hit.z;
 #endif
-    if ((lit || dynamicLit) && hit.z > 0.0) refl *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), imageGain, screenLen, lit, dynamicLit);
+    if ((lit || dynamicLit) && hit.z > 0.0) refl *= reflectionHitImageGain(hit, imageGain, screenLen, lit, dynamicLit);
     float rayLen = screenLen;
     if (lit || dynamicLit) {
         vec3 origin = voxelRayOrigin(p, N);

@@ -183,9 +183,11 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
     if (water && !beaconMayReflect(playerPos, R, reach, dist)) return vec4(0.0);
 #if RAY_HAS_VOXEL_ONLY_REFLECTIONS
     bool voxelMirror = water ? REFLECTIONS == 4 : RAY_BLOCK_REFLECTIONS == 4;
-    vec4 hit = voxelMirror ? vec4(0.0) : traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass && !water, waterTop, dither);
+    float hitLen = reach;
+    vec4 hit = voxelMirror ? vec4(0.0) : traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass && !water, waterTop, dither, hitLen);
 #else
-    vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass && !water, waterTop, dither);
+    float hitLen;
+    vec4 hit = traceReflectionHit(viewPos, playerPos, Ng, R, dist, reach, !glass && !water, waterTop, dither, hitLen);
 #endif
 #if defined FIREWORK_LIGHT && defined FIREWORK_GLOW
     bool firework = !water && hasFireworkLight() && fireworkLight.sparkDraw.x != 0u;
@@ -204,10 +206,10 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
     }
 #endif
     if (hit.w > 0.5 && (glass || puddle || beam || firework)) {
-        len = distance(screenToPlayer(vec3(hit.xy, textureLod(depthtex1, hit.xy, 0.0).r)), playerPos);
+        len = hitLen;
     }
     if (hit.z > 0.0 && !water) {
-        vec3 radiance = reflectionHitRadiance(hit.xy);
+        vec3 radiance = reflectionHitRadiance(hit);
 #if RAY_BLOCK_REFLECTIONS >= 2
         if ((glass || puddle) && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
             bool placed = emissiveReflectionReceiver(dist, blockLm);
@@ -223,7 +225,7 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
 #else
                 float gain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), glass ? GLASS_IOR : WATER_IOR));
 #endif
-                radiance *= emissiveScreenImageGain(ivec2(hit.xy * viewSize()), gain, len, placed, dynamicLight);
+                radiance *= reflectionHitImageGain(hit, gain, len, placed, dynamicLight);
             }
         }
 #endif

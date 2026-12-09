@@ -390,10 +390,10 @@ void main() {
         }
 #endif
         if (edge > 0.0) {
-            vec3 screenRadiance = hdrFromStore(textureLod(colortex0, hit.xy, 0.0).rgb);
+            vec3 screenRadiance = reflectionHitRadiance(hit);
 #if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
             if (emissive || dynamicEmissive) {
-                float hitGain = emissiveScreenImageGain(ivec2(hit.xy * viewSize()), imageGain, screenLen, emissive, dynamicEmissive);
+                float hitGain = reflectionHitImageGain(hit, imageGain, screenLen, emissive, dynamicEmissive);
                 screenRadiance *= hitGain;
                 clampGain = max(clampGain, hitGain);
             }
