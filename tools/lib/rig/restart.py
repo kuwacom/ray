@@ -9,7 +9,7 @@ from pathlib import Path
 
 import psutil
 
-from .store import read_json, write_bytes
+from .store import locked, read_json, write_bytes
 
 AUTORUN_BACKUP = "minescript-config.before-restart"
 RESTART_TIMEOUT = 600
@@ -34,8 +34,9 @@ def find_client(directory: Path) -> Client | None:
             if "--gameDir" not in args or Path(args[args.index("--gameDir") + 1]).resolve() != directory:
                 continue
             # 表示名や前回のワールドでなく、今この JVM がロックしているセーブを開き直す
-            worlds = {path.parent.name for file in process.open_files() if (path := Path(file.path)).name == "session.lock"
-                      and path.parent.parent == saves}
+            # psutil の open_files はゲームの JVM で GIL を持ったまま戻らないことがあり、sched.lock を持つ実行役ごと止まった (#769)
+            # ゲームのフォルダは JVM ごとに別なので、そのセーブの session.lock が取れないかで見る
+            worlds = {lock.parent.name for lock in saves.glob("*/session.lock") if locked(lock)}
             if len(worlds) == 1:
                 return Client(process.pid, process.create_time(), worlds.pop())
         except (psutil.NoSuchProcess, psutil.AccessDenied):
