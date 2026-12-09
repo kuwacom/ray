@@ -44,6 +44,15 @@ float glassVolumePath(int id, vec3 local, ivec3 cell, vec3 ray) {
     return min(GLASS_VOLUME_MAX_PATH, minOf(exitT));
 }
 
+#if TRANSLUCENT_BLOCK_MATERIAL == 2
+// 2x2 テクセルの区画の平均。区画を固定すると、画素が 1 テクセルより粗い所でも同じ位置は毎フレーム同じ値になる
+float glassVolumeCoarseBubble(int i, ivec2 t) {
+    ivec2 a = t & ~1;
+    return 0.25 * (glassSpriteBubble(glassSpriteWord(i, a)) + glassSpriteBubble(glassSpriteWord(i, a + ivec2(1, 0)))
+        + glassSpriteBubble(glassSpriteWord(i, a + ivec2(0, 1))) + glassSpriteBubble(glassSpriteWord(i, a + 1)));
+}
+#endif
+
 float glassVolumeSunVisibility(vec3 center, vec3 sunDir) {
 #ifdef HAS_SUN_SHADOWS
     // 自分の透過は吸収の式で求めるので、影マップは不透明物だけを 1 回読む
@@ -93,7 +102,9 @@ vec4 shadeGlassVolume(int id, vec3 position, vec3 voxel, vec3 face, vec3 normal,
     const float bubbleTexel = 1.0 / float(GLASS_SPRITE_SIDE);
     const float bubbleScatter = 0.55;
     float bubbleDetail = id == BLOCK_ICE ? 1.0 - smoothstep(sqr(0.4 * bubbleTexel), sqr(bubbleTexel), footprint2) : 0.0;
-    // 模様を読まなくなる距離でも泡の濁りの総量は変えない。平均へ寄せないと遠くの氷だけ素通しになる
+    // 1 テクセルの模様が画素に潰れた後も、2x2 テクセルの平均の模様を残してから平均の濁りへ移す
+    // 平均へ寄せないと遠くの氷だけ素通しになる
+    float bubbleCoarse = id == BLOCK_ICE ? 1.0 - smoothstep(sqr(1.5 * bubbleTexel), sqr(3.0 * bubbleTexel), footprint2) : 0.0;
     float bubbleMean = id == BLOCK_ICE ? glassSpriteMeanBubble(GLASS_ICE_SPRITE) : 0.0;
     vec3 U = face.y != 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(face.z, 0.0, -face.x);
     vec3 W = cross(U, face);
@@ -106,13 +117,15 @@ vec4 shadeGlassVolume(int id, vec3 position, vec3 voxel, vec3 face, vec3 normal,
         float sigmaS = baseScatter;
 #if TRANSLUCENT_BLOCK_MATERIAL == 2
         float bubble = bubbleMean;
-        if (bubbleDetail > 0.0) {
+        if (bubbleCoarse > 0.0) {
             vec2 p = uv + uvRay * distance;
             if (layer == 0) p += vec2(0.14, 0.29);
             else if (layer == 1) p = vec2(-p.y, p.x) + vec2(0.37, 0.61);
             else p = -p + vec2(0.71, 0.24);
-            uint word = glassSpriteWord(GLASS_ICE_SPRITE, glassSpriteTexel(fract(p)));
-            bubble = mix(bubbleMean, glassSpriteBubble(word), bubbleDetail);
+            ivec2 texel = glassSpriteTexel(fract(p));
+            float pattern = bubbleDetail < 1.0 ? glassVolumeCoarseBubble(GLASS_ICE_SPRITE, texel) : 0.0;
+            if (bubbleDetail > 0.0) pattern = mix(pattern, glassSpriteBubble(glassSpriteWord(GLASS_ICE_SPRITE, texel)), bubbleDetail);
+            bubble = mix(bubbleMean, pattern, bubbleCoarse);
         }
         sigmaS += bubbleScatter * bubble;
 #endif
