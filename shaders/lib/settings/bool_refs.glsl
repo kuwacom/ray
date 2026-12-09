@@ -198,6 +198,8 @@
 #endif
 #ifdef STAR_CATALOG
 #endif
+#ifdef STAR_FAINT
+#endif
 #ifdef STAR_TURBULENCE
 #endif
 #ifdef CLOUD_TEMPORAL

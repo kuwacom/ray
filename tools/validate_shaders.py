@@ -193,6 +193,8 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     # 実在の星 (実験的。プロファイルに入れない)。またたきあり・なしと、現実の光の比 (カメラの露出)
     "STAR_CATALOG": {"STAR_CATALOG": "true", "STAR_TURBULENCE": "true"},
     "STAR_CATALOG_STILL_CAMERA": {"STAR_CATALOG": "true", "STAR_TURBULENCE": "false", "STAR_DEVELOPMENT": "1", "EXPOSURE_MODE": "3"},
+    # 統計で置く暗い星なし (天の川は元の面の光だけ)
+    "STAR_CATALOG_NO_FAINT": {"STAR_CATALOG": "true", "STAR_FAINT": "false"},
     # 望遠鏡のレンズ: 反射望遠鏡 (支柱 4 本) の肉眼風の現像と、屈折望遠鏡 (支柱なし) のカメラ S、星の表なし
     "TELESCOPE": {"LENS_PRESET": "19", "STAR_CATALOG": "true", "STAR_TURBULENCE": "true"},
     "TELESCOPE_REFRACTOR_CAMERA": {"LENS_PRESET": "19", "STAR_CATALOG": "true", "TELESCOPE_OBSTRUCTION": "0", "STAR_DEVELOPMENT": "1", "EXPOSURE_MODE": "6"},

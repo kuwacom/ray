@@ -130,7 +130,8 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 18c | deferred14.csh | surface | 面の間接光の周囲 3x3 を共有指数つきの 3 行にまとめる。屈折の画素ごとに隣接面のキーを探さず、必要な 2 行から 4 面を補間する | SSBO6 の面の照度 | SSBO6 の補間用の行 | (64,1,1)、local 64 | deferred10_b が動き、WATER_OFFSCREEN_GI_QUALITY 1 の時 |
 | 19 | deferred20.vsh/fsh | sky | 体積雲レイマーチ (低解像度 + チェッカーボード。CLOUD_RES 1 の CLOUD_CHECKERBOARD はチェッカーの片方を横に詰めて描き、deferred21 が 3x3 の描いた画素で埋める) | weather, skyView | colortex14 (左上 1/CLOUD_RES) | 画面 (範囲外は早期終了) | CLOUDS>=2, world0 |
 | 20 | deferred21.vsh/fsh | sky | 雲の時間アップスケール (CLOUD_MOTION 1 は、カメラの平行移動で履歴がずれる画素ほど今フレームの重みを上げ、履歴は Catmull-Rom で読む。詳しくは雲の行) | colortex14, 履歴 | colortex11 | 画面 | 同上 |
-| 20a | deferred29.vsh/fsh | surface | 半透明の地形のうち輪郭を除いた色を持つ面を初期化。不透明のシェーダーの出力を増やさないよう分ける | - | colortex8 (履歴の反対側) | 画面 | ガラスの輪郭 (2/3) と屈折、ボクセルが有効 |
+| 20a | deferred28.vsh/fsh | sky | 統計で置く暗い星 (STAR_FAINT) と天の川を空の画素に描く (`program/sky/faint_stars.fsh`)。星の候補の探索と天の川の模様は、最適化の打ち切りの限度に近い deferred30 から外した | depthtex0, star_catalog.dat, SSBO0 (露出) | colortex14 (TEX_FAINT_STARS、空の画素だけ、P 倍) | 画面 (空でない画素は捨てる) | STAR_CATALOG・STAR_FAINT・STARS、world0 |
+| 20b | deferred29.vsh/fsh | surface | 半透明の地形のうち輪郭を除いた色を持つ面を初期化。不透明のシェーダーの出力を増やさないよう分ける | - | colortex8 (履歴の反対側) | 画面 | ガラスの輪郭 (2/3) と屈折、ボクセルが有効 |
 | 21 | deferred30.vsh/fsh | surface | 不透明シェーディング (平面の反射光・光子のコースティクス・水底の詳細なコースティクスを含む) + 空の描画 | G バッファ, colortex6/9/11, SSBO0, SSBO3 (コースティクス), blockLightRawImg | colortex0, colortex14 (0。TEX_WATER_BEHIND の初期化) | 画面 | 常時 |
 | 22 | gbuffers_water / hand_water / particles_translucent / weather / clouds | surface (weather・clouds は sky) | 半透明の前方シェーディング (clouds は CLOUDS=1 のバニラの雲。deferred の後に描かれるので前方で色を決め、colortex4 だけに書く) | アトラス, 影, flood | colortex4 (乗算済み), colortex5, colortex14 (gbuffers_water のガラスなど水以外の層だけ。colortex4 と同じブレンド) | 画面 | 常時 |
 | 23 | composite.csh | surface | 水面とブロックの映り込み (SSR / ラフ / ボクセル補完 / ボクセルのみ) | colortex0/2/3/5, voxel | reflectionImg | local 8², 0.5 | REFLECTIONS>0 または RAY_BLOCK_REFLECTIONS>0 |
@@ -198,7 +199,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 11 | RGBA16F | sky: 雲 (フル解像度, 時間蓄積。rgb は P 倍) | sky | surface (sky の関数経由), sky | 永続 |
 | 12 | RGBA16F | sky: VL / フォグ (低解像度) rgb 内散乱 (P 倍), a 透過率 | sky | sky | 永続 |
 | 13 | RGBA16F | post: TAA 履歴 (rgb は P 倍) | post | post | 永続 |
-| 14 | RGBA16F | sky: 雲 (低解像度、deferred20 -> 21) rgb 散乱 (P 倍), a 透過率。surface: 水の奥の半透明の層 (deferred30 が 0 にし、gbuffers_water がガラスなどを colortex4 と同じブレンドで重ね、composite1 が屈折した位置で読む。colortex4 と同じ絶対値。colortex4 だけでは水より先に描かれた奥の層と後の雨・パーティクルを分けられず、奥のガラスが屈折しなかった。確かめ方: 水の中の色付きガラスを波のある水面越しに見て、水底と同じだけ揺れるか。読む位置は屈折した光線をボクセルで辿って最初に入る半透明のブロックの点で決め、水底の屈折先では読まない (深い海では水底の屈折先が遠く、水面のすぐ下の氷の沈んだ所が消えた。確かめ方: 深い海に半分浸かった氷を斜めに見下ろす))。surface: 水の屈折先の色 (rgb、吸収の前、P 倍) + 水の中の経路長 (a) (composite1 -> 2。水の画素だけ書き、composite2 も水の画素だけ読む)。surface: 半透明の透過率 (rgb、composite2 -> composite20_a。a は通常の透過率、ガラスは負値。光芒・ビーコンの光線・火花・フォグが読む)。post: ブルームタイル (composite23 -> final、P 倍) (と画面のフレア (P 倍)、LOCAL_TONEMAP > 0 の時は局所トーンマップの 1/32 タイル) | sky, surface, post | sky, surface, post | 毎フレーム |
+| 14 | RGBA16F | sky: 雲 (低解像度、deferred20 -> 21) rgb 散乱 (P 倍), a 透過率。sky: 統計の星と天の川 (deferred28 -> 30、空の画素だけ、P 倍)。surface: 水の奥の半透明の層 (deferred30 が 0 にし、gbuffers_water がガラスなどを colortex4 と同じブレンドで重ね、composite1 が屈折した位置で読む。colortex4 と同じ絶対値。colortex4 だけでは水より先に描かれた奥の層と後の雨・パーティクルを分けられず、奥のガラスが屈折しなかった。確かめ方: 水の中の色付きガラスを波のある水面越しに見て、水底と同じだけ揺れるか。読む位置は屈折した光線をボクセルで辿って最初に入る半透明のブロックの点で決め、水底の屈折先では読まない (深い海では水底の屈折先が遠く、水面のすぐ下の氷の沈んだ所が消えた。確かめ方: 深い海に半分浸かった氷を斜めに見下ろす))。surface: 水の屈折先の色 (rgb、吸収の前、P 倍) + 水の中の経路長 (a) (composite1 -> 2。水の画素だけ書き、composite2 も水の画素だけ読む)。surface: 半透明の透過率 (rgb、composite2 -> composite20_a。a は通常の透過率、ガラスは負値。光芒・ビーコンの光線・火花・フォグが読む)。post: ブルームタイル (composite23 -> final、P 倍) (と画面のフレア (P 倍)、LOCAL_TONEMAP > 0 の時は局所トーンマップの 1/32 タイル) | sky, surface, post | sky, surface, post | 毎フレーム |
 | 15 | RGBA16F | 速度: rg = 前フレーム UV - 今の UV, a = 1 なら有効 (エンティティ・手)。a = 0 の金属の防具の画素だけ rgb = 環境光の鏡面の重み x 1e-4 (gbuffers_entities_translucent -> composite2。双線形で読まれても速度がずれないよう小さくする) | surface (gbuffers, post の関数) | post | 毎フレーム |
 
 - gbuffers では colortex0-3 を読めない (Iris の仕様)
@@ -217,6 +218,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_VELOCITY | colortex15 | gbuffers -> final (速度 rg/a、半透明の装備の鏡面 rgb) |
 | TEX_WATER_GLINT_ALPHA / TEX_WATER_GLINT_GAIN | colortex8.a / colortex15.b | composite2_a -> composite2 (水の画素だけ。白飛びの履歴・速度・装備の鏡面を保つ) |
 | TEX_CLOUD_LOW | colortex14 | deferred20 -> deferred21 |
+| TEX_FAINT_STARS | colortex14 | deferred28 -> deferred30 (空の画素だけ。統計の星と天の川、P 倍) |
 | TEX_WATER_BEHIND | colortex14 | deferred30 -> composite2_c / composite2_e。方式 D 以外は composite1 で屈折先に替え、composite2_f が経路長を読む |
 | TEX_WATER_REFR / TEX_GLASS_MIRROR / STORE_WATER_REFR_UNSPLIT | colortex14 | composite1 -> composite2 (方式 D 以外。P 倍) |
 | TEX_WATER_REFR_SPLIT / STORE_WATER_REFR | colortex7 | composite1 -> composite2 (方式 D。履歴の反対側。水の屈折とガラスの鏡面 SSR は画素ごとに排他。P 倍) |

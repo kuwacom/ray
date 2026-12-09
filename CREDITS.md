@@ -93,6 +93,7 @@
 | B-V から星の有効温度 | Ballesteros, "New insights into black bodies", EPL 97 (2012) | tools/gen_star_catalog.py |
 | CIE 1931 の等色関数の解析近似 | Wyman, Sloan, Shirley, "Simple Analytic Approximations to the CIE XYZ Color Matching Functions", JCGT 2(2) (2013) | tools/gen_star_catalog.py |
 | 肉眼の星の色と星数の大まかな分布 | Bright Star Catalogue と HYG の全天の統計を参考に、背景星の位置・色・等級を生成 (個々のレコードは未使用) | tools/gen_star_catalog.py |
+| 統計で置く暗い星 (6.5〜15.5 等) の等級と銀緯ごとの星の数 | Allen, "Astrophysical Quantities" 3rd ed. (1973) §117 Star Numbers の V の星数 (1 平方度あたりの m 等より明るい星の数、銀緯ごとの経度の平均) を、Ray が等級の帯ごとに log10 A = a + c (1 - abs(sin b)^0.8) へ当てはめた係数。星の位置と明るさは天球に固定したハッシュで置いたもので、実在の星ではない | tools/gen_star_catalog.py, lib/sky/celestial.glsl, textures/star_catalog.dat |
 | エアマス | Kasten & Young, "Revised optical air mass tables and approximation formula", Applied Optics 28 (1989) | lib/sky/celestial.glsl |
 | またたきの強さの天頂距離への依存 ((cos z)^(-11/6)) と対数正規の強度 | Osborn et al., "Atmospheric scintillation in astronomical photometry", MNRAS 452 (2015) §3 | lib/sky/celestial.glsl |
 | 太陽の赤経の低精度の式 | U.S. Naval Observatory, "Approximate Solar Coordinates" | lib/sky/celestial.glsl |

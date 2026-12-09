@@ -395,6 +395,9 @@ void main() {
 
     if (depth >= 1.0) {
         vec3 dir = normalize(viewToPlayerDir(screenToView(vec3(texcoord, 1.0))));
+    #ifdef SKY_FAINT_STARS
+        skyFaintStored = hdrFromStore(texelFetch(TEX_FAINT_STARS, texel, 0).rgb);
+    #endif
         vec3 sky = renderSky(dir, texelFetch(colortex0, texel, 0).rgb);
         vec4 clouds = getCloudLayer(texel);
         outColor = vec4(hdrToStore(sky * clouds.a + clouds.rgb), 1.0);

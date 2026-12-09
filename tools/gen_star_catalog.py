@@ -17,6 +17,7 @@
   (中心の単位ベクトル xyz, 光の届く範囲の角度 rad), (最初の成分の texel, 成分の数, 模様の周波数 1/rad, 0)、
   続いて成分ごとに 3 texel (中心からのずれ 東・北 rad, 長軸の位置角 rad, 長軸の向きの尺度 h rad), (短軸 / 長軸, 1 / Sérsic の指数, 輪の半径 h 単位, 模様の振幅),
   (立体角あたりの最大の照度 RGB。負は塵の光学的厚さ, 0)
+- FAINT_FIRST_TEXEL から統計で置く暗い星の帯ごとに 1 texel (log10 の数の切片 a, 銀緯の係数 c, 1 等あたりの星の数の比の log2, 格子の面あたりの分割数)
 
 使い方: uv run tools/gen_star_catalog.py
 """
@@ -282,6 +283,92 @@ DEEP_SKY_MODEL = {
 }
 
 
+"""
+統計で置く暗い星 (STAR_FAINT) の帯の表。FAINT_FIRST_TEXEL から帯ごとに 1 texel (a, c, 帯の中の 1 等あたりの星の数の比の log2, 格子の面あたりの分割数)
+星の数は Allen, Astrophysical Quantities (3 版 1973) §117 の V の log N(<m) (1 平方度あたりの m 等より明るい星の数、銀緯 |b| ごと、経度の平均) を、
+帯ごとに log10 A = a + c (1 - |sin b|^0.8) (A は帯の 1 平方度あたりの数) へ当てはめる
+"""
+STAR_COUNT_LATITUDES = (0.0, 5.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 90.0)
+STAR_COUNT_LOG_N = {  # 等級: |b| ごとの log10 N(<m)
+    5: (-1.08, -1.16, -1.23, -1.36, -1.49, -1.56, -1.60, -1.63, -1.69),
+    6: (-0.60, -0.68, -0.75, -0.88, -1.00, -1.07, -1.12, -1.15, -1.20),
+    7: (-0.16, -0.23, -0.30, -0.43, -0.54, -0.61, -0.66, -0.69, -0.74),
+    8: (0.29, 0.23, 0.15, 0.02, -0.08, -0.16, -0.21, -0.24, -0.30),
+    9: (0.78, 0.69, 0.61, 0.48, 0.38, 0.30, 0.25, 0.20, 0.14),
+    10: (1.25, 1.16, 1.08, 0.94, 0.82, 0.74, 0.68, 0.63, 0.55),
+    11: (1.73, 1.63, 1.53, 1.38, 1.26, 1.17, 1.10, 1.05, 0.96),
+    12: (2.18, 2.07, 1.93, 1.80, 1.67, 1.57, 1.49, 1.42, 1.33),
+    13: (2.60, 2.49, 2.37, 2.20, 2.08, 1.94, 1.84, 1.77, 1.69),
+    14: (3.02, 2.91, 2.78, 2.60, 2.44, 2.28, 2.18, 2.09, 2.01),
+    15: (3.42, 3.30, 3.18, 2.95, 2.78, 2.61, 2.50, 2.40, 2.27),
+    16: (3.78, 3.71, 3.54, 3.30, 3.09, 2.91, 2.78, 2.68, 2.54),
+    17: (4.13, 4.08, 3.90, 3.60, 3.37, 3.19, 3.05, 2.94, 2.78),
+}
+STAR_COUNT_LOG_N_MEAN = {5: -1.41, 6: -0.93, 7: -0.46, 8: 0.00, 9: 0.45, 10: 0.91, 11: 1.34, 12: 1.76, 13: 2.17, 14: 2.56,
+                         15: 2.94, 16: 3.29, 17: 3.64}
+# シェーダーの STAR_FAINT_* と揃える
+FAINT_FIRST_TEXEL = DEEP_SKY_FIRST_TEXEL - 16
+FAINT_FIRST_MAG = 6.5
+FAINT_BAND_WIDTH = 1.5
+FAINT_BANDS = 6
+FAINT_LATITUDE_POWER = 0.8
+FAINT_SLOTS = 4
+# 銀緯 FAINT_REFERENCE_LATITUDE 度の面の中央のセルの星の数の期待値。格子の細かさをここから決める。
+# 銀河面で 1 個を超える分はシェーダーがセルに枠を足す (STAR_FAINT_SLOTS)。銀河面で 1 個にすると、銀河面の外でセルが細かすぎて点にできる倍率が上がる
+FAINT_OCCUPANCY = 0.9
+FAINT_REFERENCE_LATITUDE = 20.0
+DEG2_PER_SR = (180.0 / math.pi) ** 2
+
+
+def faint_star_bands() -> tuple[list[tuple[float, float, float, float]], list[float]]:
+    """帯ごとの (a, c, 1 等あたりの星の数の比の log2, 分割数) と、全部の帯の光 (1 平方度あたり、V 0 等の比) の log10 を
+    g = 1 - |sin b|^0.8 の 2 次式にした係数 (1, g, g^2)"""
+    mags = sorted(STAR_COUNT_LOG_N)
+    table = np.array([STAR_COUNT_LOG_N[m] for m in mags])
+    g = 1.0 - np.abs(np.sin(np.radians(STAR_COUNT_LATITUDES))) ** FAINT_LATITUDE_POWER
+
+    def n_below(m: float) -> np.ndarray:
+        return 10.0 ** np.array([np.interp(m, mags, table[:, j]) for j in range(len(g))])
+
+    def n_mean(m: float) -> float:
+        return 10.0 ** np.interp(m, mags, [STAR_COUNT_LOG_N_MEAN[k] for k in mags])
+
+    bands, light_terms = [], []
+    for band in range(FAINT_BANDS):
+        lo = FAINT_FIRST_MAG + FAINT_BAND_WIDTH * band
+        mid, hi = lo + 0.5 * FAINT_BAND_WIDTH, lo + FAINT_BAND_WIDTH
+        a, c = np.linalg.lstsq(np.stack([np.ones_like(g), g], axis=1), np.log10(n_below(hi) - n_below(lo)), rcond=None)[0]
+        # 帯の中は星の数が等級の指数で増えるとし、前半と後半の数の比から 1 等あたりの比を決める (シェーダーはこの分布で等級を引く)
+        slope = math.log2((n_mean(hi) - n_mean(mid)) / (n_mean(mid) - n_mean(lo))) / (0.5 * FAINT_BAND_WIDTH)
+        flux_slope = slope - 0.4 * math.log2(10.0)
+        mean_flux = (10.0 ** (-0.4 * lo) * slope / (2.0 ** (slope * FAINT_BAND_WIDTH) - 1.0)
+                     * (2.0 ** (flux_slope * FAINT_BAND_WIDTH) - 1.0) / flux_slope)
+        g_ref = 1.0 - math.sin(math.radians(FAINT_REFERENCE_LATITUDE)) ** FAINT_LATITUDE_POWER
+        resolution = math.ceil(0.5 * math.pi * math.sqrt(10.0 ** (a + c * g_ref) * DEG2_PER_SR / FAINT_OCCUPANCY))
+        if 10.0 ** (c * (1.0 - g_ref)) * FAINT_OCCUPANCY > FAINT_SLOTS:
+            raise SystemExit(f"{lo} 等の帯は銀河面でセルの星の枠 ({FAINT_SLOTS}) を超える")
+        bands.append((float(a), float(c), slope, float(resolution)))
+        light_terms.append((a, c, mean_flux))
+    gs = np.linspace(0.0, 1.0, 101)
+    light = sum(10.0 ** (a + c * gs) * f for a, c, f in light_terms)
+    return bands, [float(v) for v in np.polyfit(gs, np.log10(light), 2)[::-1]]
+
+
+def check_faint_star_bands(glsl: str) -> list[tuple[float, float, float, float]]:
+    """シェーダーの帯の定数と、全部の帯の光の係数 STAR_FAINT_LIGHT が計算と合うか。合わなければ正しい値を出して止める"""
+    bands, light = faint_star_bands()
+    m = re.search(r"const vec3 STAR_FAINT_LIGHT = vec3\(([^)]*)\);", glsl)
+    found = [float(x) for x in m.group(1).split(",")] if m else []
+    if len(found) != 3 or any(abs(x - y) > 1e-4 for x, y in zip(found, light)):
+        raise SystemExit(f"{SHADER.name} の STAR_FAINT_LIGHT が計算と違う: vec3({light[0]:.5f}, {light[1]:.5f}, {light[2]:.5f})")
+    for name, value in (("STAR_FAINT_FIRST_TEXEL", FAINT_FIRST_TEXEL - DEEP_SKY_FIRST_TEXEL), ("STAR_FAINT_FIRST_MAG", FAINT_FIRST_MAG),
+                        ("STAR_FAINT_BAND_WIDTH", FAINT_BAND_WIDTH), ("STAR_FAINT_BANDS", FAINT_BANDS), ("STAR_FAINT_SLOTS", FAINT_SLOTS)):
+        m = re.search(rf"const (?:int|float) {name} = (?:DEEP_SKY_FIRST_TEXEL )?([-+ \d.]+);", glsl)
+        if not m or float(m.group(1).replace(" ", "")) != value:
+            raise SystemExit(f"{SHADER.name} の {name} が {value} でない")
+    return bands
+
+
 def profile_integral(n: float, ring: float) -> float:
     """exp(-|r - ring| ^ (1 / n)) の平面での積分 (半径 1 の尺度、軸の比 1)"""
     if ring == 0.0:
@@ -397,8 +484,8 @@ def build(stars: list[dict]) -> np.ndarray:
         data[c] = (cursor, len(idx), 0.0, 0.0)
         for i in idx:
             s = stars[i]
-            if cursor + 2 > DEEP_SKY_FIRST_TEXEL:
-                raise SystemExit(f"星が深天体の前 ({DEEP_SKY_FIRST_TEXEL} texel) に入らない。HEIGHT と shaders.properties を増やす")
+            if cursor + 2 > FAINT_FIRST_TEXEL:
+                raise SystemExit(f"星が暗い星の帯の表の前 ({FAINT_FIRST_TEXEL} texel) に入らない。HEIGHT と shaders.properties を増やす")
             data[cursor] = (*s["v"], s["flux"])
             data[cursor + 1] = (*s["color"], seed_of(s["key"]))
             cursor += 2
@@ -414,6 +501,7 @@ def main() -> None:
         m = re.search(rf"const (?:int|float) {name} = ([\d.]+);", glsl)
         if not m or float(m.group(1)) != value:
             raise SystemExit(f"{SHADER.name} の {name} が {value} でない")
+    faint_bands = check_faint_star_bands(glsl)
     catalog = load()
     # 深天体に属する星を足しても背景の星の並びを変えない
     members = {key for model in DEEP_SKY_MODEL.values() for key in model.get("members", ())}
@@ -421,6 +509,7 @@ def main() -> None:
     print(f"実在 {len(catalog)} 星、背景 {len(background)} 星")
     data = build(catalog + background)
     build_deep_sky(data, catalog)
+    data[FAINT_FIRST_TEXEL:FAINT_FIRST_TEXEL + FAINT_BANDS] = np.array(faint_bands)
     OUT_DAT.write_bytes(data.astype("<f4").tobytes())
 
 
