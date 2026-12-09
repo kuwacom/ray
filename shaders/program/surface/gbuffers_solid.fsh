@@ -518,6 +518,8 @@ void main() {
     // 水たまりの濁りの色 (線形) と、その色が地面を隠す割合
     vec3 siltAlbedo = vec3(0.0);
     float siltCover = 0.0;
+    // 雨に打たれた雪の色 (線形に掛ける)
+    vec3 wetTint = vec3(1.0);
 #if defined RAIN_PUDDLES && defined HAS_SKY && defined GBUF_TERRAIN
     /*
      * 線路は地面より上に浮いた薄い板なので水たまりは溜めず、金属と枕木を濡らすだけにする
@@ -528,9 +530,11 @@ void main() {
     // 微分は分岐の外で取る
     float skyWidth = fwidth(lmcoord.y);
     #endif
-    if (rainWetness > RAIN_WET_MIN && biome_precipitation == 1 && (!isPlant || isRail)) {
+    // 降水のあるバイオームなら、プレイヤーの所が雪でも低い所は雨になりうるので、画素の高さで雨か雪かを決める
+    if (rainWetness > RAIN_WET_MIN && biome_precipitation != 0 && (!isPlant || isRail)) {
         float footprint = waterFootprint(length(playerPos), abs(dot(geoN, -viewDirPlayer)));
         vec3 worldPos = playerPos + cameraPosition;
+        float climate = rainClimate(worldPos.y);
     #if RAIN_WET_MODE == 1
         // 細かい模様は屋根の境のむら・破片・水膜の斑・水たまりの底の起伏で共有する (別々に引くと雨の地面の全画素で勾配ノイズが増える)
         float fine = puddleFineNoise(worldPos.xz);
@@ -547,6 +551,7 @@ void main() {
     #else
         float exposure = smoothstep(0.88, 0.97, lmcoord.y);
     #endif
+        exposure *= climate;
         wetAmount = rainWetness * exposure;
         if (wetAmount > 0.0) {
             float wetStrength = saturate(wetAmount * RAIN_WETNESS);
@@ -558,7 +563,8 @@ void main() {
     #else
             float puddleArea = smoothstep(0.7, 0.95, geoN.y) * smoothstep(PUDDLE_SKYLIGHT.x, PUDDLE_SKYLIGHT.y, lmcoord.y) * growth;
     #endif
-            if (materialId == MAT_LEAVES || materialId == MAT_LAVA || isRail) puddleArea = 0.0;
+            // 雪の上の雨は雪に染み込んでべちょべちょの雪になり、鏡の水面は張らない
+            if (materialId == MAT_LEAVES || materialId == MAT_LAVA || materialId == MAT_SNOW || isRail) puddleArea = 0.0;
             float fringe = 0.0;
             float nearPuddle = 0.0;
             // 雨の波紋を入れる水の量 (破片に入れない設定のときは主な水たまりだけ)
@@ -625,6 +631,9 @@ void main() {
         #endif
             float film = exposure * smoothstep(onset, onset + RAIN_FILM_RISE, W) * cap * (1.0 - puddle);
             film *= mix(RAIN_FILM_WALL, 1.0, saturate(geoN.y));
+            // 雪には膜が張らず、水は雪の中に染み込む (下のべちょべちょの雪)
+            bool snow = materialId == MAT_SNOW;
+            if (snow) film = 0.0;
             float filmSpec = saturate(film * optRainWetReflectance);
             float soakDark = 1.0 - RAIN_SOAK_DARKEN * sqrt(sp.porosity * RAIN_SOAK_POROSITY_REF) * soak;
             // 水たまりの周りと底は隙間が満ちきっている。底は水面で返る光をもう一度吸ってさらに少し暗い (灰色を足して暗くはしない)
@@ -647,6 +656,17 @@ void main() {
             // 膜は細かい凹凸を埋めるので、自動法線の傾きを面へ寄せる (全部は消さず、下の模様を残す)
             normal = normalize(mix(normal, geoNormal, RAIN_FILM_FLATTEN * filmSpec));
             if (dielectric) wetFilm = filmSpec;
+            if (snow) {
+                // 雨に打たれた雪: 粒が丸く粗く (ザラメ) なり、隙間の水で散乱が減って少し暗く青灰色で半透明に見える。
+                // 水の染みた所は斑に暗く、粒の表面の水が細かく光る。鏡や波紋は出さない
+                float slush = soak * mix(SLUSH_PATCH_MIN, 1.0, smoothstep(-SLUSH_PATCH_RANGE, SLUSH_PATCH_RANGE, filmNoise));
+                float grain = detail * rainDetailResolved(footprint);
+                wetTint = mix(vec3(1.0), SLUSH_TINT * (1.0 - SLUSH_GRAIN_CONTRAST * grain), slush);
+                sp.sss = mix(sp.sss, SLUSH_SSS, slush);
+                sp.smoothness = mix(sp.smoothness, SLUSH_SMOOTHNESS, slush);
+                sp.f0 = mix(sp.f0, RAIN_FILM_F0, slush);
+                wetFilm = slush * SLUSH_GLINT;
+            }
     #else
             // 水たまりの底は空隙が水で満ちきっているので、多孔度によらず暗くする (暗い底の上に空が映って水たまりが見える)
             // 周りの帯は水がしみて少し暗い (水たまりの縁が地面からいきなり切り替わらないように)
@@ -688,7 +708,7 @@ void main() {
     // 微分がテクセルの境目の 2x2 だけ大きくなり、ジッターでその画素の粗さが毎フレーム変わってちらつきが増える
 
     GBufferData g = gbufferDefault();
-    g.albedo = mix(srgbToLinear(albedo.rgb) * wetDarkLinear, siltAlbedo, siltCover);
+    g.albedo = mix(srgbToLinear(albedo.rgb) * wetDarkLinear * wetTint, siltAlbedo, siltCover);
 #ifdef GBUF_TERRAIN
     if (COLOR_ALBEDO_ACTIVE && isColorAlbedoBlock(blockBase)) {
         g.albedo = applyColorBlockAlbedo(blockBase, g.albedo, isPatternAlbedoBlock(blockBase) ? colorBlockMeanMax(blockBase) : 0.0);

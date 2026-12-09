@@ -32,7 +32,8 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer PuddleBinsBuffer {
 #define PUDDLE_REFLECT_ENTRY(index) puddleBins.data[uint(index)]
 #endif
 
-bool puddleReflectWet() { return biome_precipitation == 1 && rainWetness > PUDDLE_GROWTH.x && PUDDLE_AMOUNT > 0.0; }
+// 雪のバイオームでも低い所は雨になる (gbuffers_solid.fsh が画素の高さで決める) ので、降水があれば調べる
+bool puddleReflectWet() { return biome_precipitation != 0 && rainWetness > PUDDLE_GROWTH.x && PUDDLE_AMOUNT > 0.0; }
 
 #ifdef PUDDLE_REFLECT_MARK
 void markPuddleReflectCell(ivec3 cell) {

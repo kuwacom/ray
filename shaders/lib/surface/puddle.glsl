@@ -25,6 +25,22 @@ const vec2 PUDDLE_SKYLIGHT = vec2(0.93, 0.965); // スカイライト 15 (0.97) 
 const float PUDDLE_F0 = 0.2;
 
 #if defined RAIN_PUDDLES && defined HAS_SKY
+/*
+ * 高さで雨が雪に変わる割合 (1 = 雨)。Minecraft は海面 + 17 (y 80) より上で 40 ブロックに 0.05 気温を下げ、0.15 未満は雪を降らせる
+ * (Biome.getHeightAdjustedTemperature。高さに足す +-8 ブロックの揺らぎは幅で近似する)
+ * biome_precipitation はプレイヤーの居る所の 1 点なので、山の下は雨・上は雪の時に画面全体が同じ判定になっていた
+ * 気温はプレイヤーのバイオームのもの。隣の別のバイオームの地面は分からない
+ */
+const float RAIN_SNOW_TEMPERATURE = 0.15;
+const float RAIN_SNOW_LAPSE_START = 80.0;
+const float RAIN_SNOW_LAPSE = 0.05 / 40.0;
+const float RAIN_SNOW_BLUR = 8.0 * RAIN_SNOW_LAPSE;
+
+float rainClimate(float worldY) {
+    float t = temperature - max(worldY - RAIN_SNOW_LAPSE_START, 0.0) * RAIN_SNOW_LAPSE;
+    return smoothstep(RAIN_SNOW_TEMPERATURE - RAIN_SNOW_BLUR, RAIN_SNOW_TEMPERATURE + RAIN_SNOW_BLUR, t);
+}
+
 // 2D の勾配ノイズ (格子点ごとにランダムな向きの勾配)。値ノイズより格子に沿った角が出にくく、水たまりの輪郭が丸くなる
 float puddleGradientNoise(vec2 p, uint seed) {
     vec2 i = floor(p);

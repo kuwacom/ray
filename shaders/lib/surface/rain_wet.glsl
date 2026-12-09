@@ -167,6 +167,18 @@ const float PUDDLE_SILT_DARKEN = 0.7;        // 濁りの色の暗さ (濡れた
 const float PUDDLE_BED_DARKEN = 0.85;
 const float PUDDLE_WATER_F0 = 0.02;          // 水面の F0 (水膜と同じ。斜めから見るとフレネルで強く映る)
 
+/*
+ * 雨に打たれた雪 (MAT_SNOW)。乾いた新雪の可視の反射率 0.9-0.97 に対し、水を含んで粒が丸く大きくなった雪は 0.65-0.8、
+ * 汚れて水を含んだ雪は 0.4 ほどまで下がる (Warren 1982、Malinka ほか 2022 の融けた雪の 0.95 -> 0.65)。雨の 1 回で 0.07-0.12 下がる観測もある
+ * 隙間に水が入ると氷と水の屈折率が近いので粒の境の散乱が減り、光が深く入って半透明に、水の赤の吸収で少し青灰色に見える
+ */
+const vec3 SLUSH_TINT = vec3(0.72, 0.76, 0.8);  // 水を含みきった雪の色の倍率 (線形)
+const float SLUSH_PATCH_MIN = 0.55;          // 水の染みの薄い所の割合 (染みの濃い所が 1)
+const float SLUSH_PATCH_RANGE = 0.6;         // 染みの斑の模様の範囲 (水膜のむらの模様)
+const float SLUSH_GRAIN_CONTRAST = 0.12;     // ザラメの粒のかたまりの明暗 (模様は rainDetail)
+const float SLUSH_SSS = 0.8;                 // 半透明 (表面下の散乱)
+const float SLUSH_SMOOTHNESS = 0.55;         // 粒の表面の水の艶 (鏡にはしない)
+const float SLUSH_GLINT = 0.6;               // 粒の表面の水のきらめき (水膜の量として渡す)
 #endif
 
 #endif
