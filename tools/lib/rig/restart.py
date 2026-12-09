@@ -9,7 +9,7 @@ from pathlib import Path
 
 import psutil
 
-from .store import locked, read_json, write_bytes
+from .store import read_json, write_bytes
 
 AUTORUN_BACKUP = "minescript-config.before-restart"
 RESTART_TIMEOUT = 600
@@ -20,6 +20,17 @@ class Client:
     pid: int
     started: float
     world: str
+
+
+def world_in_use(lock: Path) -> bool:
+    # Minecraft は session.lock の全体を排他でロックするので、開いているワールドの分は読めない
+    # 試しにロックを取ると、同時に調べる別のスレッドや実行役には空きのワールドも使用中に見える
+    try:
+        with lock.open("rb") as stream:
+            stream.read(1)
+    except PermissionError:
+        return True
+    return False
 
 
 def find_client(directory: Path) -> Client | None:
@@ -35,8 +46,8 @@ def find_client(directory: Path) -> Client | None:
                 continue
             # 表示名や前回のワールドでなく、今この JVM がロックしているセーブを開き直す
             # psutil の open_files はゲームの JVM で GIL を持ったまま戻らないことがあり、sched.lock を持つ実行役ごと止まった (#769)
-            # ゲームのフォルダは JVM ごとに別なので、そのセーブの session.lock が取れないかで見る
-            worlds = {lock.parent.name for lock in saves.glob("*/session.lock") if locked(lock)}
+            # ゲームのフォルダは JVM ごとに別なので、そのセーブの session.lock が読めないかで見る
+            worlds = {lock.parent.name for lock in saves.glob("*/session.lock") if world_in_use(lock)}
             if len(worlds) == 1:
                 return Client(process.pid, process.create_time(), worlds.pop())
         except (psutil.NoSuchProcess, psutil.AccessDenied):
