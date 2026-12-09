@@ -774,7 +774,7 @@ vec4 traceDynamicReflection(vec3 originPlayer, vec3 originVoxel, vec3 dir, inout
         const float ENTITY_IMAGE_BOUND = 0.85;
         float bound = hand ? REFLECT_ITEM_SCALE : ENTITY_IMAGE_BOUND;
         if (along <= 0.0 || along > t + bound || dot(delta, delta) - along * along > sqr(bound)) continue;
-        float weight = emissiveReflectionOwnership(length(delta));
+        float weight = emissiveReflectionOwnership(length(delta)) * emissiveReceiverOwnership(length(originPlayer));
         if (weight <= 0.0) continue;
         vec4 sourceColor = vec4(0.0);
         mat3 basis = mat3(1.0);
@@ -800,14 +800,13 @@ vec4 traceDynamicReflection(vec3 originPlayer, vec3 originVoxel, vec3 dir, inout
 }
 #endif
 
-// SSR が画面の発光画素に当たった時の像の倍率 (gain = emissiveImageGain)。ローブを渡す距離の外は従来どおり (ローブと二重にしない)
-float emissiveHitGain(ivec2 t, float gain, float hitDist) {
-    return readGBufferEmission(t) > 0.0 ? mix(1.0, gain, emissiveReflectionOwnership(hitDist)) : 1.0;
-}
-
-float emissiveScreenImageGain(ivec2 texel, float gain, float hitDist, bool placed, bool dynamicLight) {
+/*
+ * SSR が画面の発光画素に当たった時の像の倍率 (gain = emissiveImageGain)。画面に見えている光源のローブは距離によらず像へ渡すので
+ * (lib/light/blocklight.glsl の emissiveScreenOwnership)、ここも距離で弱めない
+ */
+float emissiveScreenImageGain(ivec2 texel, float gain, bool placed, bool dynamicLight) {
     // 手持ちで照らした面に対しても、設置光源の倍率の条件 (ライトマップ) は変えない
-    if (placed || (dynamicLight && isMovingEntityMaterial(readMaterialId(texel)))) return emissiveHitGain(texel, gain, hitDist);
+    if ((placed || (dynamicLight && isMovingEntityMaterial(readMaterialId(texel)))) && readGBufferEmission(texel) > 0.0) return gain;
     return 1.0;
 }
 
@@ -903,7 +902,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         // 中心と色で同じ表を展開すると、形の増えた極限の反射 compute が打ち切りに近づく
         int light = getBlockLightIndex(hitBlock);
         LightDef def = getLightDef(light);
-        float weight = emissiveReflectionOwnership(distance(vec3(hitCell) + def.shape.xyz, originVoxel));
+        float weight = emissiveReflectionOwnership(distance(vec3(hitCell) + def.shape.xyz, originVoxel)) * emissiveReceiverOwnership(length(originPlayer));
         // 細い物では同じ平面だけでは隣のブロックの画素を借り得る。セルも一致した画面色だけを使う
         if (onScreen
                 && all(equal(playerToVoxelCell(scenePlayer - hitNormal * VOXEL_HIT_INSET), hitCell))) {

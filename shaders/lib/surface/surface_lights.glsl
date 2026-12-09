@@ -309,7 +309,7 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
             int slot = 0;
             for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) if (j == u) slot = topIdx[j];
             LightInstance B = lightBinLight(bin, uint(slot));
-            float scale = specScale * blockSpecularImageScale(bin, uint(slot), B.posRadius.xyz, voxelPos, p.emissiveReflection, p.dynamicReflection);
+            float scale = specScale * blockSpecularImageScale(bin, uint(slot), B.posRadius.xyz, voxelPos, p.geoNormal, p.emissiveReflection, p.dynamicReflection);
             if (scale <= 0.0) continue;
             cur = blockSpecularSample(B, voxelPos, scale);
             target = B.posRadius.xyz;
@@ -424,7 +424,7 @@ int getBlockLightSpecularOccluded(SurfacePoint p, out LightSample s[BLOCKLIGHT_S
             if (topIdx[j] < 0) break;
             uint slot = uint(topIdx[j]);
             LightInstance source = lightBinLight(bin, slot);
-            s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, p.emissiveReflection, p.dynamicReflection));
+            s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, p.geoNormal, p.emissiveReflection, p.dynamicReflection));
             count++;
         }
         // ビンの光源が 1 つなら比がその光源の可視率なのでトレースしない (LIGHT_SPECULAR_COUNT = 1 でもビンに別の光源があればトレースする)

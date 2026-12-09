@@ -278,6 +278,7 @@ void main() {
 #if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
     bool emissive = false;
     bool dynamicEmissive = false;
+    bool shapeTrace = true;
     // 像の倍率 (emissiveImageGain) と、それを掛けた当たりだけ上げる粗い反射の明るさの上限
     float imageGain = EMISSIVE_REFLECTION_STRENGTH;
     float clampGain = 1.0;
@@ -306,10 +307,11 @@ void main() {
         bool found = hit.w > 0.5;
         float edge = hit.z;
 #if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
+        // 上から見た水面は SSR の像にどの距離でも倍率を掛ける。形のトレースは REFLECT_LIGHT_WATER_RANGE まで
 #if RAY_BLOCK_REFLECTIONS != REFLECTIONS
-        if (reflectionMode >= 2 && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
+        if (reflectionMode >= 2 && (waterTop || dist < REFLECT_LIGHT_RECEIVER_RANGE)) {
 #else
-        if (dist < REFLECT_LIGHT_RECEIVER_RANGE) {
+        if (waterTop || dist < REFLECT_LIGHT_RECEIVER_RANGE) {
 #endif
             bool receiver = false;
 #if RAY_BLOCK_REFLECTIONS == 4
@@ -317,7 +319,14 @@ void main() {
 #endif
             if (s.translucent) {
                 receiver = waterTop || s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS || s.materialId == MAT_ICE;
-                emissive = (receiver || waterSurface) && unpack2x8(texelFetch(colortex5, texel, 0).b).x > 0.0;
+                bool lit = unpack2x8(texelFetch(colortex5, texel, 0).b).x > 0.0;
+                // 上から見た水面は composite2 がローブを光源ごとに像へ渡すので、SSR の倍率はこの画素のライトマップで絞らない
+                emissive = (receiver || waterSurface) && (waterTop || lit);
+                /*
+                 * 形のトレースは画面の外を向く反射 (画面の外の光源を映しうる) と、近くの明るい所 (SSR が細い光源を取りこぼす) だけ。
+                 * 画面に見えている光源は SSR が像を拾い、全部の水面で辿ると夜の湖で 0.5 ms を超えた
+                 */
+                if (waterTop) shapeTrace = dist < REFLECT_LIGHT_WATER_RANGE && (!reflectDirOnScreen(R) || (lit && dist < REFLECT_LIGHT_RECEIVER_RANGE));
             } else if (s.perceptualRoughness < MIRROR_ROUGHNESS) {
                 float pomShadow, puddle;
                 readSurfaceExtra(texel, pomShadow, puddle);
@@ -350,7 +359,7 @@ void main() {
 #else
         const bool shadeWorld = false;
 #endif
-        if (shadeWorld || emissive || dynamicEmissive) {
+        if (shadeWorld || ((emissive || dynamicEmissive) && shapeTrace)) {
             /*
              * 鏡面で反射の向きが画面の外を指す時は体積の端まで辿る。64 ブロックで止めると、湖の向こうの山が画面の上へ外れた所
              * (下を向いた時の手前の水面) で空に化けて映り込みが消えた。向きが画面の中なら遠くは SSR が描画距離まで拾っている
@@ -393,7 +402,7 @@ void main() {
             vec3 screenRadiance = reflectionHitRadiance(hit);
 #if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
             if (emissive || dynamicEmissive) {
-                float hitGain = reflectionHitImageGain(hit, imageGain, screenLen, emissive, dynamicEmissive);
+                float hitGain = reflectionHitImageGain(hit, imageGain, emissive, dynamicEmissive);
                 screenRadiance *= hitGain;
                 clampGain = max(clampGain, hitGain);
             }

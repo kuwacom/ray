@@ -253,7 +253,7 @@ void main() {
 #ifdef RAY_GLASS_ANY_MIRROR
     float coverage = hit.z;
 #endif
-    if ((lit || dynamicLit) && hit.z > 0.0) refl *= reflectionHitImageGain(hit, imageGain, screenLen, lit, dynamicLit);
+    if ((lit || dynamicLit) && hit.z > 0.0) refl *= reflectionHitImageGain(hit, imageGain, lit, dynamicLit);
     float rayLen = screenLen;
     if (lit || dynamicLit) {
         vec3 origin = voxelRayOrigin(p, N);

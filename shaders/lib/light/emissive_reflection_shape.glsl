@@ -13,9 +13,13 @@ const uint REFLECT_LIGHT_BODY = 1u;
 const uint REFLECT_LIGHT_FRAME = 2u;
 const uint REFLECT_LIGHT_BOX = 3u;
 
-const float REFLECT_LIGHT_NEAR = 10.0;
-const float REFLECT_LIGHT_RANGE = 12.0;
+// 画面の外の光源は、映す点から光源までの距離のこの間で像からローブへ渡す (ボクセルの形のトレースもここまで)。2 ブロックの間で渡すと、歩くと像が急に白い円盤に変わった
+const float REFLECT_LIGHT_NEAR = 16.0;
+const float REFLECT_LIGHT_RANGE = 24.0;
 const float REFLECT_LIGHT_RECEIVER_RANGE = 24.0;
+// 水面はカメラから映す点までの距離のこの間で像からローブへ渡す (ガラス・水たまりは REFLECT_LIGHT_RECEIVER_RANGE で切る)
+const float REFLECT_LIGHT_WATER_NEAR = 32.0;
+const float REFLECT_LIGHT_WATER_RANGE = 48.0;
 const float REFLECT_LIGHT_SSR_TOLERANCE = 0.08;
 const float REFLECT_LIGHT_MIN_FRESNEL = 0.01;
 
@@ -25,6 +29,24 @@ bool emissiveReflectionReceiver(float dist, float blockLm) {
 
 float emissiveReflectionOwnership(float lightDist) {
     return 1.0 - smoothstep(REFLECT_LIGHT_NEAR, REFLECT_LIGHT_RANGE, lightDist);
+}
+
+// ガラス・水たまりの受け面は REFLECT_LIGHT_RECEIVER_RANGE より手前だけなので、水面の帯で弱めても変わらない
+float emissiveReceiverOwnership(float receiverDist) {
+    return 1.0 - smoothstep(REFLECT_LIGHT_WATER_NEAR, REFLECT_LIGHT_WATER_RANGE, receiverDist);
+}
+
+/*
+ * ボクセルの形のトレースで映す光源のローブを像へ渡す割合。受け面の平面でカメラが光源を映す点 (光源の鏡像とカメラを結ぶ線と平面の交点) の距離で決める
+ * 像は映す点の画素にしか出ないが、粗さのローブは映す点の周りに広がる。画素ごとの光源までの距離で渡すと、ローブの裾
+ * (かすめ角ではカメラ側へ長く伸びる) が渡す距離の外に残り、像の手前に白い照り返しが二重に光った
+ */
+float emissiveMirrorOwnership(vec3 source, vec3 receiver, vec3 normal, vec3 camera) {
+    float sourceHeight = max(dot(source - receiver, normal), 0.0);
+    float cameraHeight = max(dot(camera - receiver, normal), 0.0);
+    vec3 image = source - 2.0 * sourceHeight * normal;
+    vec3 mirrorPoint = camera + (image - camera) * (cameraHeight / max(cameraHeight + sourceHeight, 1e-4));
+    return emissiveReflectionOwnership(distance(source, mirrorPoint)) * emissiveReceiverOwnership(distance(camera, mirrorPoint));
 }
 
 /*

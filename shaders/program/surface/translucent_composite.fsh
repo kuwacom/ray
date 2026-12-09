@@ -704,12 +704,15 @@ void main() {
     lp.texel = texel;
     lp.dither = dither;
 #if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
-    lp.dynamicReflection = dist < REFLECT_LIGHT_RECEIVER_RANGE && (matT == MAT_GLASS || matT == MAT_STAINED_GLASS
-        || matT == MAT_ICE || (matT == MAT_WATER && isEyeInWater != 1 && abs(N.y) >= 0.5));
+    bool waterImage = matT == MAT_WATER && isEyeInWater != 1 && abs(N.y) >= 0.5;
+    lp.dynamicReflection = dist < (waterImage ? REFLECT_LIGHT_WATER_RANGE : REFLECT_LIGHT_RECEIVER_RANGE)
+        && (matT == MAT_GLASS || matT == MAT_STAINED_GLASS || matT == MAT_ICE || waterImage);
 #if (REFLECTIONS >= 2) != (RAY_BLOCK_REFLECTIONS >= 2)
+    waterImage = waterImage && REFLECTIONS >= 2;
     lp.dynamicReflection = lp.dynamicReflection && (matT == MAT_WATER ? REFLECTIONS >= 2 : RAY_BLOCK_REFLECTIONS >= 2);
 #endif
-    lp.emissiveReflection = lp.dynamicReflection && emissiveReflectionReceiver(dist, lmT.x);
+    // 水面は光源ごとに映す点で像へ渡す (lib/light/blocklight.glsl)。この画素の距離やライトマップで絞ると、映す点から伸びたローブの裾が像と二重に残る
+    lp.emissiveReflection = waterImage || (lp.dynamicReflection && emissiveReflectionReceiver(dist, lmT.x));
 #endif
     vec2 handScale = handReflectionSpecularScale(surfPlayer, lp.dynamicReflection);
 #ifdef FIREWORK_LIGHT

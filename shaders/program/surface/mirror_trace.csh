@@ -225,7 +225,7 @@ vec4 traceMirror(vec2 uv, float depth, float dither, bool glass, bool water, vec
 #else
                 float gain = emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), glass ? GLASS_IOR : WATER_IOR));
 #endif
-                radiance *= reflectionHitImageGain(hit, gain, len, placed, dynamicLight);
+                radiance *= reflectionHitImageGain(hit, gain, placed, dynamicLight);
             }
         }
 #endif

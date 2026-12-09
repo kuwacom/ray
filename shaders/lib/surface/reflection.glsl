@@ -306,8 +306,8 @@ vec3 reflectionHitRadiance(vec4 hit) {
 }
 
 // 当たりの画素の発光の像の倍率。手前の層の画素の G バッファは層の奥の面なので掛けない
-float reflectionHitImageGain(vec4 hit, float gain, float hitDist, bool placed, bool dynamicLight) {
-    return hit.w > SSR_HIT_ATTACHED_LAYER ? 1.0 : emissiveScreenImageGain(ivec2(hit.xy * viewSize()), gain, hitDist, placed, dynamicLight);
+float reflectionHitImageGain(vec4 hit, float gain, bool placed, bool dynamicLight) {
+    return hit.w > SSR_HIT_ATTACHED_LAYER ? 1.0 : emissiveScreenImageGain(ivec2(hit.xy * viewSize()), gain, placed, dynamicLight);
 }
 
 ivec2 reflectionLowResSize() { return ivec2(viewSize()) / 2; }

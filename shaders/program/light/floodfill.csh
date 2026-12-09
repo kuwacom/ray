@@ -234,7 +234,7 @@ void registerLight(vec3 voxelPos, float range, vec3 emission, float power, float
     globalLights.lights[slot].colorSize = vec4(emission, size);
     globalLights.lightPower[slot] = power;
 #if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && defined ENTITY_LIGHTS
-    if (reflectionLight != LIGHT_NONE && distance(voxelPos, playerToVoxel(vec3(0.0))) < REFLECT_LIGHT_RECEIVER_RANGE + REFLECT_LIGHT_RANGE) {
+    if (reflectionLight != LIGHT_NONE && distance(voxelPos, playerToVoxel(vec3(0.0))) < REFLECT_LIGHT_WATER_RANGE + REFLECT_LIGHT_RANGE) {
         uint imageSlot = atomicAdd(frameData.entityReflectionCount, 1u);
         // 形を登録できた光源だけ旧ローブを外す
         if (imageSlot < uint(ENTITY_REFLECTION_MAX)) {

@@ -123,8 +123,9 @@ vec2 handReflectionSpecularScale(vec3 playerPos, bool receiver) {
     if (receiver) {
         vec4 right = frameData.handReflection[0];
         vec4 left = frameData.handReflection[1];
-        if (right.w > 0.0) scale.x -= emissiveReflectionOwnership(distance(right.xyz, playerPos));
-        if (left.w > 0.0) scale.y -= emissiveReflectionOwnership(distance(left.xyz, playerPos));
+        float receiver = emissiveReceiverOwnership(length(playerPos));
+        if (right.w > 0.0) scale.x -= emissiveReflectionOwnership(distance(right.xyz, playerPos)) * receiver;
+        if (left.w > 0.0) scale.y -= emissiveReflectionOwnership(distance(left.xyz, playerPos)) * receiver;
     }
 #endif
     return scale;

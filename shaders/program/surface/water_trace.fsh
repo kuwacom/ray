@@ -501,15 +501,16 @@ void main() {
             vec3 hitRadiance = reflectionHitRadiance(hit);
 #if REFLECTIONS >= 2
             // reflection_trace.csh と同じ倍率。水面の裏では合成が掛けるフレネルを保つ
-            if (!side && dist < REFLECT_LIGHT_RECEIVER_RANGE) {
-                bool placed = lmT.x > 0.0;
+            if (!side && (!below || dist < REFLECT_LIGHT_RECEIVER_RANGE)) {
+                // 上から見た水面は距離とライトマップで絞らない (composite2 は画面に見えている光源のローブを全部像へ渡す)
+                bool placed = !below || lmT.x > 0.0;
                 bool entities = false;
             #ifdef ENTITY_LIGHTS
                 entities = !below && frameData.entityReflectionCount != 0u;
             #endif
                 if (placed || entities) {
                     float gain = below ? EMISSIVE_REFLECTION_STRENGTH : emissiveImageGain(fresnelDielectric(saturate(dot(N, V)), WATER_IOR));
-                    hitRadiance *= reflectionHitImageGain(hit, gain, hitLen, placed, entities);
+                    hitRadiance *= reflectionHitImageGain(hit, gain, placed, entities);
                 }
             }
 #endif
