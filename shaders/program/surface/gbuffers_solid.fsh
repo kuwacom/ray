@@ -515,6 +515,9 @@ void main() {
     // 水膜の濡れの線形の暗さ (srgbToLinear の後に掛ける) と、後段のきらめきへ渡す膜の量
     float wetDarkLinear = 1.0;
     float wetFilm = 0.0;
+    // 水たまりの濁りの色 (線形) と、その色が地面を隠す割合
+    vec3 siltAlbedo = vec3(0.0);
+    float siltCover = 0.0;
 #if defined RAIN_PUDDLES && defined HAS_SKY && defined GBUF_TERRAIN
     /*
      * 線路は地面より上に浮いた薄い板なので水たまりは溜めず、金属と枕木を濡らすだけにする
@@ -527,20 +530,25 @@ void main() {
     #endif
     if (rainWetness > RAIN_WET_MIN && biome_precipitation == 1 && (!isPlant || isRail)) {
         float footprint = waterFootprint(length(playerPos), abs(dot(geoN, -viewDirPlayer)));
+        vec3 worldPos = playerPos + cameraPosition;
     #if RAIN_WET_MODE == 1
+        // 細かい模様は屋根の境のむら・破片・水膜の斑・水たまりの底の起伏で共有する (別々に引くと雨の地面の全画素で勾配ノイズが増える)
+        float fine = puddleFineNoise(worldPos.xz);
         #if RAIN_WET_EXPOSURE_MODE == 0
         float exposure = smoothstep(0.88, 0.97, lmcoord.y);
         #elif RAIN_WET_EXPOSURE_MODE == 1
-        float exposure = rainSkyExposure(lmcoord.y, skyWidth);
+        float exposure = rainSkyExposure(lmcoord.y, skyWidth, fine);
         #else
-        float exposure = rainRoofExposure(playerPos, geoN, footprint, rainSkyExposure(lmcoord.y, skyWidth));
+        float exposure = rainRoofExposure(playerPos, geoN, footprint, rainSkyExposure(lmcoord.y, skyWidth, fine), fine);
         #endif
+        float detail = rainDetail(worldPos.xz);
+        // 屋根の下の帯は、外に落ちた雨の跳ねの点々
+        if (exposure > 0.0 && exposure < 1.0) exposure = rainSpeckle(detail, exposure, footprint);
     #else
         float exposure = smoothstep(0.88, 0.97, lmcoord.y);
     #endif
         wetAmount = rainWetness * exposure;
         if (wetAmount > 0.0) {
-            vec3 worldPos = playerPos + cameraPosition;
             float wetStrength = saturate(wetAmount * RAIN_WETNESS);
             // 水たまりは真上が空の所 (スカイライト 15) の上向きの面だけ。葉・溶岩の上には溜めない
             float growth = smoothstep(PUDDLE_GROWTH.x, PUDDLE_GROWTH.y, rainWetness);
@@ -556,20 +564,34 @@ void main() {
             // 雨の波紋を入れる水の量 (破片に入れない設定のときは主な水たまりだけ)
             float rippleArea = 0.0;
     #if RAIN_WET_MODE == 1
-            // 細かい模様は破片と水膜の斑で共有する (別々に引くと雨の地面の全画素で勾配ノイズが 2 つ増えた)
-            float fine = puddleFineNoise(worldPos.xz);
             // 水膜の斑: 細かい模様に、主な模様の低さ (水たまりの多い窪地ほど濡れる) を足す
             float filmNoise = RAIN_FILM_FINE * fine;
+            float puddleDepth = 0.0;
+            int groundKind = blockColorKind(blockBase);
     #endif
             if (puddleArea > 0.0) {
                 // 降り始めは模様の一番低い所 (ノイズの山) から溜まり、雨が続くほど PUDDLE_AMOUNT まで広がる。乾く時はその逆。POM の窪みには先に溜まる
                 float n = puddleNoise(worldPos.xz) + pomDepth * 0.15;
+    #if RAIN_WET_MODE == 1
+                // 砂・砂利・草は水が染み込み、普通の雨ではほとんど溜まらない
+                float hold = groundKind == COLOR_KIND_PERMEABLE ? PUDDLE_PERMEABLE_GROUND * 0.01 : 1.0;
+                float th = puddleThreshold(PUDDLE_AMOUNT * growth * hold);
+                float depth = n - th + PUDDLE_BOTTOM_RELIEF * fine;
+                float shore = PUDDLE_EDGE * PUDDLE_EDGE_SOFTNESS;
+                depth += PUDDLE_GRIT * rainDetailResolved(footprint) * detail;
+    #else
                 float th = puddleThreshold(PUDDLE_AMOUNT * growth);
+    #endif
+    #if RAIN_WET_MODE == 1
+                puddle = smoothstep(-0.5 * shore, 0.5 * shore, depth) * puddleArea;
+                fringe = smoothstep(-PUDDLE_FRINGE - 0.5 * shore, 0.0, depth) * puddleArea;
+                nearPuddle = smoothstep(-2.0 * PUDDLE_FRINGE, -PUDDLE_FRINGE, depth) * puddleArea;
+                puddleDepth = max(depth, 0.0) * (PUDDLE_DEPTH_PER_SIGMA / PUDDLE_NOISE_SIGMA) * puddleArea;
+                filmNoise += RAIN_FILM_LOW * (n - 0.5) / PUDDLE_NOISE_SIGMA;
+    #else
                 puddle = smoothstep(th - PUDDLE_EDGE * 0.5, th + PUDDLE_EDGE * 0.5, n) * puddleArea;
                 fringe = smoothstep(th - PUDDLE_FRINGE, th, n) * puddleArea;
                 nearPuddle = smoothstep(th - 2.0 * PUDDLE_FRINGE, th - PUDDLE_FRINGE, n) * puddleArea;
-    #if RAIN_WET_MODE == 1
-                filmNoise += RAIN_FILM_LOW * (n - 0.5) / PUDDLE_NOISE_SIGMA;
     #endif
                 rippleArea = puddle;
     #if PUDDLE_SHARD_AMOUNT > 0
@@ -589,23 +611,39 @@ void main() {
             bool dielectric = labPbrMetalId(sp.f0) == METAL_NONE;
             float W = saturate(rainWetness * RAIN_WETNESS);
             // 吸水: 雨が当たる所の隙間は多孔度によらず同じ速さで満ち、満ちた時の暗さが多孔度で決まる
-            float soak = exposure * smoothstep(0.0, RAIN_SOAK_FULL, W);
+            // 降り始めは滴の跡が点々と付き、点が増えて一様に濡れる
+            float soak = smoothstep(0.0, RAIN_SOAK_FULL, W);
+            if (soak < 1.0) soak = rainSpeckle(detail, soak, footprint);
+            soak *= exposure;
             // 水膜: 張り始めは多孔度で遅れ、張れる量はむらと水たまりへの近さで斑になる
             float onset = mix(RAIN_FILM_ONSET.x, RAIN_FILM_ONSET.y, sp.porosity) - RAIN_FILM_ONSET_NOISE * filmNoise;
             float cap = RAIN_FILM_CAP * smoothstep(RAIN_FILM_PATCH.x, RAIN_FILM_PATCH.y, filmNoise + RAIN_FILM_NEAR_PUDDLE * nearPuddle);
+        #if RAIN_WET_FULL_TIME > 0
+            // 降り続くと斑の切れ目にも膜が張り、一面に濡れる。むらの濃淡は膜の厚さとして残す
+            float fullCap = RAIN_FILM_CAP * mix(RAIN_FILM_FULL_MIN, 1.0, smoothstep(-RAIN_FILM_FULL_RANGE, RAIN_FILM_FULL_RANGE, filmNoise));
+            cap = mix(cap, max(cap, fullCap), smoothstep(PUDDLE_GROWTH.x, PUDDLE_GROWTH.y, rainSaturation));
+        #endif
             float film = exposure * smoothstep(onset, onset + RAIN_FILM_RISE, W) * cap * (1.0 - puddle);
             film *= mix(RAIN_FILM_WALL, 1.0, saturate(geoN.y));
             float filmSpec = saturate(film * optRainWetReflectance);
-            // 水たまりと周りの帯は旧の sRGB の暗さを線形に直して、吸水の暗さと強い方を使う
-            float puddleDark = pow(mix(1.0, WET_DARKEN, max(fringe * PUDDLE_FRINGE_SOAK, puddle * PUDDLE_SOAK)), 2.2);
             float soakDark = 1.0 - RAIN_SOAK_DARKEN * sqrt(sp.porosity * RAIN_SOAK_POROSITY_REF) * soak;
+            // 水たまりの周りと底は隙間が満ちきっている。底は水面で返る光をもう一度吸ってさらに少し暗い (灰色を足して暗くはしない)
+            float bedDark = 1.0 - RAIN_SOAK_DARKEN * sqrt(sp.porosity * RAIN_SOAK_POROSITY_REF);
+            float puddleDark = mix(mix(1.0, bedDark, fringe), bedDark * PUDDLE_BED_DARKEN, puddle);
             // 光っている画素は水の下でも光って見えるので暗くしない (艶と水面の法線は掛ける)
             wetDarkLinear = mix(1.0, min(soakDark, puddleDark), 1.0 - dryEmission);
+            // 土の水たまりは泥で濁り、深い所ほど地面の模様が濁りの一様な色に隠れる (往復の透過で混ぜる)。石や砂の水は澄んでいる
+            if (PUDDLE_DEPTH_SHADE > 0.0 && puddleDepth > 0.0 && groundKind == COLOR_KIND_SOIL) {
+                vec3 silt = srgbToLinear(textureLod(gtexture, uv, PUDDLE_SILT_LOD).rgb * glcolor.rgb) * (bedDark * PUDDLE_SILT_DARKEN);
+                siltAlbedo = silt;
+                siltCover = (1.0 - exp(-2.0 * PUDDLE_TURBIDITY * PUDDLE_DEPTH_SHADE * puddleDepth)) * (1.0 - dryEmission);
+            }
             // 膜は乾いた面より滑らかにするだけ (元から鋭い面を粗くしない)。F0 は誘電体だけ水へ寄せる
             sp.smoothness = mix(sp.smoothness, max(sp.smoothness, railMirror ? RAIL_WET_SMOOTHNESS : RAIN_FILM_SMOOTHNESS), filmSpec);
             sp.smoothness = mix(sp.smoothness, max(sp.smoothness, WET_SMOOTHNESS), fringe * PUDDLE_FRINGE_GLOSS);
             sp.smoothness = mix(sp.smoothness, PUDDLE_SMOOTHNESS, puddle);
-            if (dielectric) sp.f0 = mix(mix(sp.f0, RAIN_FILM_F0, filmSpec), PUDDLE_F0, puddle);
+            // 水面の F0 は水そのもの (0.02)。旧の 0.2 は真上から見ても空を 2 割映し、水たまりが灰色の板に見えた
+            if (dielectric) sp.f0 = mix(mix(sp.f0, RAIN_FILM_F0, filmSpec), PUDDLE_WATER_F0, puddle);
             // 膜は細かい凹凸を埋めるので、自動法線の傾きを面へ寄せる (全部は消さず、下の模様を残す)
             normal = normalize(mix(normal, geoNormal, RAIN_FILM_FLATTEN * filmSpec));
             if (dielectric) wetFilm = filmSpec;
@@ -650,7 +688,7 @@ void main() {
     // 微分がテクセルの境目の 2x2 だけ大きくなり、ジッターでその画素の粗さが毎フレーム変わってちらつきが増える
 
     GBufferData g = gbufferDefault();
-    g.albedo = srgbToLinear(albedo.rgb) * wetDarkLinear;
+    g.albedo = mix(srgbToLinear(albedo.rgb) * wetDarkLinear, siltAlbedo, siltCover);
 #ifdef GBUF_TERRAIN
     if (COLOR_ALBEDO_ACTIVE && isColorAlbedoBlock(blockBase)) {
         g.albedo = applyColorBlockAlbedo(blockBase, g.albedo, isPatternAlbedoBlock(blockBase) ? colorBlockMeanMax(blockBase) : 0.0);
