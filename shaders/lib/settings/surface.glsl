@@ -216,13 +216,14 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define RAIN_WET_GLINT_STRENGTH 50 // [0 10 20 35 50 75 100] 濡れた地面のきらめき: 水膜の細かい面が太陽・灯りを映す点の強さ (%、水膜のとき。金属のキラキラとは別)
 #define PUDDLE_RIPPLE_MODE 1 // [0 1] 水たまりの波紋の描き方。0=定型 (セルに 2 つの輪) 1=解析 (着水ごとに位置を変え、量・速さ・距離を設定で変える)
 #define PUDDLE_RIPPLE_COUNT 2 // [0 1 2 3 4] 波紋の量 (解析のとき)。同じ広さに落ちる雨粒の数の倍率
-#define PUDDLE_RIPPLE_SPEED 1.15 // [0.75 1.0 1.1 1.15 1.2 1.25 1.5] 波紋が広がる速さの倍率 (解析のとき)
-#define PUDDLE_RIPPLE_REACH 2.0 // [1.0 1.5 2.0 2.5 3.0] 波紋が弱まるまでの距離の倍率 (解析のとき)。大きいほど重い
+#define PUDDLE_RIPPLE_SPEED 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0] 波紋が広がる速さの倍率 (解析のとき)。1.0 は水深 5 mm の毛管重力波の速さ
+#define PUDDLE_RIPPLE_REACH 1.0 // [0.5 0.75 1.0 1.5 2.0] 波紋が弱まるまでの距離の倍率 (解析のとき)。大きいほど重い
 #define PUDDLE_RIPPLE_WAVELENGTH 1.0 // [0.5 0.75 1.0 1.25 1.5] 波紋の輪の間隔の倍率 (解析のとき)
 #define PUDDLE_RIPPLE_DAMPING 1.0 // [0.5 0.75 1.0 1.5 2.0] 波紋の弱まり方 (解析のとき)。大きいほど広がる途中で早く薄くなる
 #define PUDDLE_CLUSTER_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0] 水たまりの集まり方 (分散度)。小さいほど地面に均等に散り、大きいほど所々にまとまる
-#define PUDDLE_SHARD_AMOUNT 3 // [0 1 2 3 4 5 8 12] 細かい水たまり (破片) が覆う地面の割合 (%)。主な水たまりの周りの窪みに多い
+#define PUDDLE_SHARD_AMOUNT 0 // [0 1 2 3 4 5 8 12] 細かい水たまり (破片) が覆う地面の割合 (%)。主な水たまりの周りの窪みに多い
 #define PUDDLE_SHARD_SIZE 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0] 細かい水たまりの大きさの倍率
+//#define PUDDLE_SHARD_RIPPLES // 細かい水たまりにも雨の波紋を入れる
 // 濡れ (rainWetness) の半減期 (秒)。shaders.properties のカスタム uniform が読む。雨の雲とフォグもこの濡れに従う
 #define RAIN_WET_HALFLIFE 30 // [5 10 15 20 30 40 60 90 120] 降り始めてから濡れが半分まで進む時間
 #define RAIN_DRY_HALFLIFE 40 // [5 10 15 20 30 40 60 90 120] 止んでから濡れが半分まで乾く時間

@@ -553,6 +553,8 @@ void main() {
             if (materialId == MAT_LEAVES || materialId == MAT_LAVA || isRail) puddleArea = 0.0;
             float fringe = 0.0;
             float nearPuddle = 0.0;
+            // 雨の波紋を入れる水の量 (破片に入れない設定のときは主な水たまりだけ)
+            float rippleArea = 0.0;
     #if RAIN_WET_MODE == 1
             // 細かい模様は破片と水膜の斑で共有する (別々に引くと雨の地面の全画素で勾配ノイズが 2 つ増えた)
             float fine = puddleFineNoise(worldPos.xz);
@@ -569,6 +571,7 @@ void main() {
     #if RAIN_WET_MODE == 1
                 filmNoise += RAIN_FILM_LOW * (n - 0.5) / PUDDLE_NOISE_SIGMA;
     #endif
+                rippleArea = puddle;
     #if PUDDLE_SHARD_AMOUNT > 0
         #if RAIN_WET_MODE != 1
                 float fine = puddleFineNoise(worldPos.xz);
@@ -576,6 +579,9 @@ void main() {
                 // 細かい水たまりは浅いので、主な水たまりと同じく育ちに合わせて現れる
                 float shard = puddleShard(fine, n - th, th, PUDDLE_SHARD_AMOUNT * 0.01 * growth, footprint);
                 puddle = max(puddle, shard * puddleArea);
+        #ifdef PUDDLE_SHARD_RIPPLES
+                rippleArea = puddle;
+        #endif
     #endif
             }
 
@@ -617,15 +623,17 @@ void main() {
             if (labPbrMetalId(sp.f0) == METAL_NONE) sp.f0 = mix(sp.f0, PUDDLE_F0, puddle);
     #endif
             if (puddle > 0.0) {
+                vec2 ripple = puddleWaveGradient(worldPos.xz, footprint);
+                // 破片は水深が 1-2 mm しかなく、底の摩擦で輪が広がる前に消えるので、既定では雨の輪を入れない
+                if (rippleArea > 0.0) {
     #if PUDDLE_RIPPLE_MODE == 1
         #if PUDDLE_RIPPLE_COUNT > 0
-                vec2 ripple = puddleRainGradient(worldPos.xz, footprint) + puddleWaveGradient(worldPos.xz, footprint);
-        #else
-                vec2 ripple = puddleWaveGradient(worldPos.xz, footprint);
+                    ripple += puddleRainGradient(worldPos.xz, footprint);
         #endif
     #else
-                vec2 ripple = rainRipples(worldPos.xz, rainStrength * PUDDLE_RIPPLES) + puddleWaveGradient(worldPos.xz, footprint);
+                    ripple += rainRipples(worldPos.xz, rainStrength * PUDDLE_RIPPLES);
     #endif
+                }
                 vec3 puddleNormal = normalize(vec3(-ripple.x, 1.0, -ripple.y));
                 // 縁の半分から内側は自動法線の凹凸を残さない (映り込みがテクセルごとに散ってマットに見えた)
                 normal = normalize(mix(normal, puddleNormal, saturate(puddle * 2.0)));
