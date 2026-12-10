@@ -228,12 +228,14 @@ const float STAR_EPOCH_DAYS = 9496.5;
 const float STAR_CORE_RADIUS = 1.5;
 #if STAR_DEVELOPMENT == 1 && !defined LENS_TELESCOPE
 /*
- * 写真の点像 (カメラのレンズ・追尾・画素の大きさ・現像の補間を合わせたガウス、画素の単位)。ESO/S. Brunier の全天のパノラマ (eso0932a) の
- * 星の点像を元の画素の刻みで測った値。1 画素の鋭い点では、暗い星が写真にない塩と胡椒の粒になった。表の星と統計の星で同じ点像にする。
+ * 写真の点像 (カメラのレンズ・追尾・画素の大きさ・現像の補間を合わせたガウス、画素の単位)。σ 1.0 は FWHM 2.35 画素で、ピントを合わせた
+ * カメラのレンズの星の FWHM (約 2 画素、AAVSO の測光の手引きと議論) と、星像を 2 画素以上で写す目安に合わせた。
+ * 1 画素の鋭い点では、暗い星が写真にない塩と胡椒の粒になった。σ 0.8 では 10 倍で峰の隣が峰の 3 割未満の鋭い点が 15 % 残り、
+ * ESO/S. Brunier の全天のパノラマで測った 1.6 (縮めた画像のぼけを含む) では等倍でピントが外れたように見えた。表の星と統計の星で同じ点像にする。
  * 点像の届く範囲は STAR_CAMERA_PSF_REACH 標準偏差で切り、切った分は重みを割って戻す (光の和を変えない)。
  * 届く範囲 (4 画素) は、表の星をセルへ入れる余白 (生成側の MARGIN 1 度) より、ふつうの画面の画素の角度でずっと狭い
  */
-const float STAR_CAMERA_PSF_SIGMA = 1.6;
+const float STAR_CAMERA_PSF_SIGMA = 1.0;
 const float STAR_CAMERA_PSF_REACH = 2.5;
 const float STAR_CAMERA_PSF_NORM = 1.0 / (TAU * STAR_CAMERA_PSF_SIGMA * STAR_CAMERA_PSF_SIGMA * (1.0 - exp(-0.5 * STAR_CAMERA_PSF_REACH * STAR_CAMERA_PSF_REACH)));
 
