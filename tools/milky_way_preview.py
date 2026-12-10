@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from gen_milky_way import allen_band_counts
 from gen_star_catalog import faint_star_bands, star_color, star_bands
 from lib import milky_way_table as table
 from lib.paths import CACHE, ROOT
@@ -40,8 +41,14 @@ OUT = CACHE / "milky_way" / "preview"
 # ゲームの実露光で 1 S10 の放射 (lib/sky/celestial.glsl の MILKY_WAY_S10 x 0 等の放射、現実の光の比の既定) と、露出 (秒ごと)
 RADIANCE_PER_S10 = 1.0178e-10
 EXPOSURES = {"0.25s": 1.18e4, "2s": 9.4e4, "15s": 7.05e5}
-# AgX の対数の範囲 (lib/post/tonemap.glsl の AGX_MIN_EV・AGX_MAX_EV)
+# AgX の対数の範囲と入出力の行列 (lib/post/tonemap.glsl。GLSL の列優先の並びを行に直したもの)
 AGX_MIN_EV, AGX_MAX_EV = -10.18, 2.82
+AGX_INSET = np.array([[0.842479062253094, 0.0423282422610123, 0.0423756549057051],
+                      [0.0784335999999992, 0.878468636469772, 0.0784336],
+                      [0.0792237451477643, 0.0791661274605434, 0.879142973793104]]).T
+AGX_OUTSET = np.array([[1.19687900512017, -0.0528968517574562, -0.0529716355144438],
+                       [-0.0980208811401368, 1.15190312990417, -0.0980434501171241],
+                       [-0.0990297440797205, -0.0989611768448433, 1.15107367264116]]).T
 # 現実の明るさの天の川と組にする大気光 (天頂 約 170 S10、色は lib/sky/celestial.glsl の大気光)
 AIRGLOW_S10 = 172.7 * np.array([0.40, 1.0, 0.55])
 # 肉眼風: 暗所視の量を同じ暗所視の白 (5800 K の黒体の S/P) の輝度に直し、色はほぼ灰にする
@@ -300,21 +307,32 @@ def equatorial(ra: float, dec: float) -> np.ndarray:
     return np.array([math.cos(d) * math.cos(r), math.cos(d) * math.sin(r), math.sin(d)])
 
 
-def develop(s10: np.ndarray, exposure: float) -> np.ndarray:
-    """ゲームの写真と同じ露出で、AgX の対数の範囲に S 字を足した表示 (目安)"""
-    x = np.maximum((s10 + AIRGLOW_S10) * RADIANCE_PER_S10 * exposure, 2.0 ** -20)
-    v = np.clip((np.log2(x) - AGX_MIN_EV) / (AGX_MAX_EV - AGX_MIN_EV), 0.0, 1.0)
-    return v * v * (3.0 - 2.0 * v)
+def agx(x: np.ndarray) -> np.ndarray:
+    """ゲームのトーンマップ (lib/post/tonemap.glsl の tonemapAgx、ルックなし)。ホワイトバランスの既定 (WHITE_BALANCE 6500) は
+    D65 のままで何も掛けないので、ゲームの色は測色の線形 Rec.709 をこの AgX に通したもの。出力は 2.2 乗の表示の値"""
+    v = np.maximum(x, 0.0) @ AGX_INSET.T
+    v = np.clip(np.log2(np.maximum(v, 1e-10)), AGX_MIN_EV, AGX_MAX_EV)
+    v = (v - AGX_MIN_EV) / (AGX_MAX_EV - AGX_MIN_EV)
+    v2 = v * v
+    v4 = v2 * v2
+    v = np.clip(15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232, 0.0, 1.0)
+    return np.clip(v @ AGX_OUTSET.T, 0.0, 1.0)
 
 
-def eye(s10: np.ndarray, scot: np.ndarray) -> np.ndarray:
+def develop(s10: np.ndarray, exposure: float, airglow: bool = True) -> np.ndarray:
+    """ゲームの写真と同じ露出の放射を AgX で表示に"""
+    return agx((s10 + (AIRGLOW_S10 if airglow else 0.0)) * RADIANCE_PER_S10 * exposure)
+
+
+def eye(s10: np.ndarray, scot: np.ndarray, airglow: bool = True) -> np.ndarray:
     """肉眼風: 暗所視の量を同じ暗所視の白の輝度に直し、色はほぼ灰にする (大気光は白の S/P とみなす)"""
-    total = s10 + AIRGLOW_S10
+    glow = AIRGLOW_S10 if airglow else np.zeros(3)
+    total = s10 + glow
     y = total @ LUM
-    y_eye = (scot + float(AIRGLOW_S10 @ LUM) * EYE_WHITE_SP) / EYE_WHITE_SP
+    y_eye = (scot + float(glow @ LUM) * EYE_WHITE_SP) / EYE_WHITE_SP
     gray = np.repeat(y_eye[..., None], 3, axis=-1)
     color = total * (y_eye / np.maximum(y, 1e-30))[..., None]
-    return develop(gray * (1.0 - EYE_SATURATION) + color * EYE_SATURATION - AIRGLOW_S10, EYE_EXPOSURE)
+    return develop(gray * (1.0 - EYE_SATURATION) + color * EYE_SATURATION, EYE_EXPOSURE, airglow=False)
 
 
 def save(path: Path, v: np.ndarray) -> None:
@@ -446,6 +464,24 @@ def point_counts(gray: np.ndarray, view: str, dl: float, db: float, half_deg: fl
     return np.histogram(rest[peaks], EDGES)[0] / area
 
 
+def psf_sigma(gray: np.ndarray) -> float:
+    """明るく孤立した点 (9 画素の中央値からの高さ 0.25 以上で、5 画素以内に同じ高さの点がない) の 2 次のモーメントから点像のガウスの σ (画素)"""
+    from scipy.ndimage import maximum_filter, median_filter
+
+    rest = gray - median_filter(gray, 9)
+    peaks = (rest == maximum_filter(rest, 11)) & (rest >= 0.25)
+    peaks[:6, :] = peaks[-6:, :] = False
+    peaks[:, :6] = peaks[:, -6:] = False
+    yy, xx = np.mgrid[-3:4, -3:4]
+    sig = []
+    for y, x in zip(*np.nonzero(peaks)):
+        w = np.clip(rest[y - 3:y + 4, x - 3:x + 4], 0.0, None)
+        m = w.sum()
+        cy, cx = (w * yy).sum() / m, (w * xx).sum() / m
+        sig.append(math.sqrt(max(((w * ((yy - cy) ** 2 + (xx - cx) ** 2)).sum() / m) / 2.0, 0.0)))
+    return float(np.median(sig)) if sig else 1.0
+
+
 def spearman(a: np.ndarray, b: np.ndarray) -> float:
     ra = np.argsort(np.argsort(a))
     rb = np.argsort(np.argsort(b))
@@ -471,7 +507,8 @@ def color_checks(eso_lin: np.ndarray, ours: np.ndarray, high: dict, l: np.ndarra
     res = []
     for img in (eso_lin, ours):
         res.append(ratio(img, bulge, 0, 1) - ratio(img, cyg, 0, 1))
-    out.append(f"  (1) バルジの窓の R/G - はくちょう座の R/G: ESO {res[0]:+.3f} / Ray {res[1]:+.3f} -> {'同じ符号' if res[0] * res[1] > 0 else '符号が違う'}")
+    # (1) は物理の向き (古い星と赤化でバルジの方が赤い) を合格にする。ESO は Hα と現像の彩度ではくちょう座が赤紫に寄るので参考
+    out.append(f"  (1) バルジの窓の R/G - はくちょう座の R/G: Ray {res[1]:+.3f} -> {'正 (合格)' if res[1] > 0 else '負 (不合格)'} (ESO {res[0]:+.3f}、参考)")
     for name, l0, b0, r in (("Barnard's Loop", 207.0, -17.0, 7.0), ("Gum", 258.0, -2.0, 18.0)):
         d = angular(l, b, l0, b0)
         inner = (d > r - 1.5) & (d < r)
@@ -543,7 +580,8 @@ def main() -> None:
         ours = match_luminance(sky, eso_lum, weight)
         save(out / "allsky_eso.png", eso_small[::4, ::4] / 255.0)
         save(out / "allsky_ray_matched.png", ours)
-        sheet = np.concatenate([eso_small[::4, ::4] / 255.0, np.clip(ours, 0, 1)], axis=0)
+        ours_game = match_luminance(develop(sky, EXPOSURES["15s"], airglow=False), eso_lum, weight)
+        sheet = np.concatenate([eso_small[::4, ::4] / 255.0, np.clip(ours, 0, 1), np.clip(ours_game, 0, 1)], axis=0)
         save(out / "sheet_allsky.png", sheet)
         mean, high_b, lines = profile_score(eso_lum, ours @ LUM, l, b)
         report.append(f"== 銀緯の輪郭 (9 つの銀経の窓 x 19 の銀緯の中央値、順位合わせ): 平均の差 {mean:.4f}、|b| 10 度以上 {high_b:.4f} "
@@ -556,7 +594,9 @@ def main() -> None:
         report.extend(color_checks(eso_lin / eso_tint, sky / tint, high, l, b))
 
     # 主な向き
-    grain_rows, point_rows = [], []
+    from scipy.ndimage import gaussian_filter
+
+    grain_rows, point_rows, psf_sigmas = [], [], []
     for name, (l0, b0, fov) in VIEWS.items():
         vl, vb, pixel = view_lb(l0, b0, fov, VIEW_W, VIEW_H)
         surface, p, scot = surface_radiance(high, star, meta, vl, vb, pixel, points=True)
@@ -566,17 +606,29 @@ def main() -> None:
         scot = scot + (pts @ LUM) * meta["scotopic_fit"]["star"][0]
         for tag, e in EXPOSURES.items():
             save(out / f"{name}_ray_{tag}.png", develop(img, e))
+            save(out / f"{name}_ray_{tag}_noairglow.png", develop(img, e, airglow=False))
         save(out / f"{name}_ray_eye.png", eye(img, scot))
+        save(out / f"{name}_ray_eye_noairglow.png", eye(img, scot, airglow=False))
         if eso is None:
             continue
         ref = eso_lookup(eso, vl, vb)
         matched = match_luminance(img, (ref / 255.0) @ LUM)
+        # ゲームの色 (既定のホワイトバランスと AgX) で表示した 15 秒 (大気光なし) の輝度を、ESO の表示の輝度の順位に合わせる
+        game = develop(img, EXPOSURES["15s"], airglow=False)
+        game_matched = match_luminance(game, (ref / 255.0) @ LUM)
         save(out / f"{name}_eso.png", ref / 255.0)
         save(out / f"{name}_ray_matched.png", matched)
-        row = [ref / 255.0, np.clip(matched, 0, 1), develop(img, EXPOSURES["15s"]), develop(img, EXPOSURES["2s"]),
-               develop(img, EXPOSURES["0.25s"]), eye(img, scot)]
+        save(out / f"{name}_ray_matched_game.png", game_matched)
+        row = [ref / 255.0, np.clip(matched, 0, 1), np.clip(game_matched, 0, 1),
+               develop(img, EXPOSURES["15s"]), develop(img, EXPOSURES["15s"], airglow=False), eye(img, scot, airglow=False)]
         save(out / f"sheet_{name}.png", np.concatenate([np.concatenate(row[:3], axis=1), np.concatenate(row[3:], axis=1)], axis=0))
+        exposures = [develop(img, e, airglow=glow) for glow in (True, False) for e in EXPOSURES.values()]
+        save(out / f"sheet_{name}_exposures.png", np.concatenate([np.concatenate(exposures[:3], axis=1), np.concatenate(exposures[3:], axis=1)], axis=0))
         gray_e, gray_r = (ref / 255.0) @ LUM, matched @ LUM
+        # 写真の点像の太さに合わせて Ray をぼかしてから順位を合わせた版 (点の数の差が星の数か点像の形かを分ける)
+        sigma = psf_sigma(gray_e)
+        psf_sigmas.append(sigma)
+        gray_rb = match_luminance(np.stack([gaussian_filter(img[..., c], sigma) for c in range(3)], axis=-1), gray_e) @ LUM
         for box_name, view, dl, db in (("center 帯 b-5", "center", 0.0, -5.0), ("center 帯 b+6", "center", 0.0, 6.0),
                                        ("cygnus 帯 b+1", "cygnus", 0.0, -1.0), ("carina 帯", "carina", 0.0, 0.0),
                                        ("anticenter 帯", "anticenter", 0.0, 0.0)):
@@ -592,17 +644,29 @@ def main() -> None:
                                              ("コールサックの中", "carina", -14.0, -0.5, 1.0), ("コールサックの外", "carina", -14.0, -6.0, 1.0)):
             if view == name:
                 ce, cr = point_counts(gray_e, view, dl, db, half), point_counts(gray_r, view, dl, db, half)
+                cb = point_counts(gray_rb, view, dl, db, half)
                 ratio = np.where(ce > 0, cr / np.maximum(ce, 1e-9), np.nan)
-                point_rows.append((box_name, ce, cr, ratio))
+                ratio_b = np.where(ce > 0, cb / np.maximum(ce, 1e-9), np.nan)
+                # 箱の中心の表の帯ごとの件数と Allen の件数 (経度の平均、同じ銀緯) の比 (log10)
+                ys, xs, _ = box_of(view, dl, db, half)
+                cl, cbb = float(vl[(ys.start + ys.stop) // 2, (xs.start + xs.stop) // 2]), float(vb[(ys.start + ys.stop) // 2, (xs.start + xs.stop) // 2])
+                table_n = np.array([float(table.sample(star["band_n"][k], cl, cbb)) for k in range(table.BANDS)])
+                allen = allen_band_counts(abs(cbb))
+                point_rows.append((box_name, ce, cr, ratio, cb, ratio_b, np.log10(np.maximum(table_n, 1e-9) / allen)))
     if grain_rows:
         report.append("== 塵の統計 (塵の後の画像、帯の 5 つの窓): 合格は MAD の比 0.8〜1.25、傾きの差 ±0.3 ==")
         report.extend(grain_rows)
     if point_rows:
         report.append("== 星の粒 (9 画素の中央値からの高さの段 " + " ".join(f"{a:.2f}-{c:.2f}" for a, c in zip(EDGES, EDGES[1:])) + "、/ 平方度) ==")
-        for box_name, ce, cr, ratio in point_rows:
+        report.append(f"  (Ray は今の点像。「ぼかし」は写真の点像 (σ {np.median(psf_sigmas):.2f} 画素) に合わせてぼかした Ray。"
+                      "「表/Allen」は箱の中心の表の 6 帯の件数と Allen の同じ銀緯の件数の比 (log10、6.5〜15.5 等の順))")
+        for box_name, ce, cr, ratio, cb, ratio_b, vs_allen in point_rows:
             report.append(f"  {box_name:16} ESO " + " ".join(f"{v:7.1f}" for v in ce) + " | Ray " + " ".join(f"{v:7.1f}" for v in cr)
                           + " | 比 " + " ".join("   -" if np.isnan(v) else f"{v:4.2f}" for v in ratio))
-        rows = {r[0]: r for r in point_rows}
+            report.append(f"  {'':16} ぼかし " + " ".join(f"{v:7.1f}" for v in cb) + " | 比 "
+                          + " ".join("   -" if np.isnan(v) else f"{v:4.2f}" for v in ratio_b)
+                          + " | 表/Allen " + " ".join(f"{v:+.2f}" for v in vs_allen))
+        rows = {r[0]: r[:4] for r in point_rows}
         for cloud in ("パイプ星雲", "コールサック"):
             inside, outside = rows.get(f"{cloud}の中"), rows.get(f"{cloud}の外")
             if inside and outside:

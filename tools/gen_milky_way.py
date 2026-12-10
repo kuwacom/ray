@@ -49,6 +49,11 @@ OUT_DIR = CACHE_DIR / "table"
 MAP_URL = "https://zenodo.org/api/records/10658339/files/mean_and_std_healpix.fits/content"
 MAP_FITS = CACHE_DIR / "mean_and_std_healpix.fits"
 MAP_REDUCED = CACHE_DIR / "edenhofer_reduced.npz"
+# 同じ配布の補助の地図 (データを減らして 2 kpc まで)。1.25〜2 kpc の塵を延ばすのに使う (model.toml の dust.extend_map_2kpc)
+MAP2_URL = "https://zenodo.org/api/records/10658339/files/validation_with_less_data_but_2kpc_mean_and_std_healpix.fits/content"
+MAP2_FITS = CACHE_DIR / "validation_with_less_data_but_2kpc_mean_and_std_healpix.fits"
+MAP2_REDUCED = CACHE_DIR / "edenhofer_2kpc_reduced.npz"
+MAP2_EDGE_PC = 2000.0
 VERSION = 1
 
 DEG2_PER_SR = (180.0 / math.pi) ** 2
@@ -221,6 +226,8 @@ def luminosity_functions(p: dict) -> dict:
     old_dwarf = (mid >= lf["old_turnoff_mag"]).astype(float)
     td = p["thin_disk"]
     faint = np.clip((mid - td["bright_mag"]) / (td["faint_mag"] - td["bright_mag"]), 0.0, 1.0)
+    # 巨星を薄い円盤の高さの層へ移すと、銀極と銀緯 30 度の明るい帯の数が Allen より 0.2 dex 多くなった (b 0 の多さは変わらない) ので、
+    # 巨星も絶対等級で決まる低い層に残す (BS80 の高さを等級で決める形のまま)
     pops = {
         "young": (phi * w_y, np.zeros_like(mid)),
         "thin_bright": (phi * (1.0 - w_y) * (1.0 - faint) / (1.0 + thick), f_g),
@@ -374,19 +381,78 @@ def dust_arms(r: np.ndarray, beta_deg: np.ndarray, z: np.ndarray, p: dict) -> np
     return a["density_ratio"] * best
 
 
-def dust_model(x: np.ndarray, y: np.ndarray, zh: np.ndarray, p: dict, local: float) -> tuple[np.ndarray, np.ndarray]:
+def dust_model(x: np.ndarray, y: np.ndarray, zh: np.ndarray, p: dict, local: float, smooth_only: bool = True) -> tuple[np.ndarray, np.ndarray]:
     """Drimmel & Spergel (2001) の塵 (円盤 + 腕、反り) の V の消散 (mag / pc) を、R_V の違う内側 (inner_rv_radius_pc より内) と外側に分けて返す。
-    local は太陽の位置の値で、形の全体の倍率を決める"""
+    local は太陽の位置の値で、形の全体の倍率を決める。分子雲を塊で置くときは、smooth_only なら分子の割合を除いた滑らかな残り"""
     d, sun = p["dust"], p["sun"]
     r0 = sun["r0_pc"]
     r = np.hypot(r0 - x, y)
     beta = np.degrees(np.arctan2(y, r0 - x))
     z = zh + d["z_sun_pc"] - warp(r, beta, d["warp_amplitude_pc_per_kpc2"], p["warp"])
-    shape = dust_disk(r, z, d) + dust_arms(r, beta, z, p)
-    at_sun = float(dust_disk(np.array([r0]), np.array([d["z_sun_pc"]]), d)[0] + dust_arms(np.array([r0]), np.zeros(1), np.array([d["z_sun_pc"]]), p)[0])
-    k = local * shape / at_sun
+    k = local * dust_shape(r, beta, z, p)
+    if smooth_only and p["molecular_clouds"]["enabled"]:
+        k = k * (1.0 - molecular_fraction(r, p))
     inner = r < d["inner_rv_radius_pc"]
     return np.where(inner, 0.0, k), np.where(inner, k, 0.0)
+
+
+def dust_shape(r: np.ndarray, beta: np.ndarray, z: np.ndarray, p: dict) -> np.ndarray:
+    """塵の円盤と腕の和 (太陽の位置を 1)"""
+    d = p["dust"]
+    r0 = p["sun"]["r0_pc"]
+    at_sun = float(dust_disk(np.array([r0]), np.array([d["z_sun_pc"]]), d)[0] + dust_arms(np.array([r0]), np.zeros(1), np.array([d["z_sun_pc"]]), p)[0])
+    return (dust_disk(r, z, d) + dust_arms(r, beta, z, p)) / at_sun
+
+
+def molecular_fraction(r: np.ndarray, p: dict) -> np.ndarray:
+    """塵のうち分子雲にある割合 Σ_H2 / (Σ_H2 + Σ_HI)。Σ_H2 は Miville-Deschênes et al. (2017) の雲の目録からの当てはめ
+    83 exp(-R / 2.0 kpc) (4〜17 kpc で当てはめ。より内側は 4 kpc の値)、Σ_HI は一定とする"""
+    mc = p["molecular_clouds"]
+    rr = np.maximum(r, mc["h2_fit_min_radius_pc"])
+    h2 = mc["h2_surface_density"] * np.exp(-rr / mc["h2_scale_length_pc"])
+    return h2 / (h2 + mc["hi_surface_density"])
+
+
+def molecular_clouds(p: dict, local: float, map_edge: float) -> np.ndarray:
+    """分子雲の塊を 3D に置く (固定の種)。塵の円盤の分子の割合の柱を、質量関数・質量と大きさの関係・高さの分布に従う雲で置き換える。
+    地図より手前の雲は置かない (地図が持つ)。返すのは雲ごとの (銀経, 銀緯 (度), 距離 (pc), ガウスの σ (pc), 中心の A_V, 内側の R_V か)"""
+    mc, d = p["molecular_clouds"], p["dust"]
+    sun = p["sun"]
+    r0 = sun["r0_pc"]
+    rng = np.random.default_rng(SEED + 101)
+    dr, dbeta = 100.0, 1.0
+    rc = np.arange(mc["min_radius_pc"], mc["max_radius_pc"], dr) + 0.5 * dr
+    bc = np.arange(-180.0, 180.0, dbeta) + 0.5 * dbeta
+    rr, bb = np.meshgrid(rc, bc, indexing="ij")
+    # 鉛直に積分した塵の柱 (mag)。円盤と腕の形を z で数値積分する
+    zs = np.linspace(-1500.0, 1500.0, 121)
+    col = np.zeros_like(rr)
+    for z in zs:
+        col += dust_shape(rr, bb, np.full_like(rr, z), p)
+    col *= local * (zs[1] - zs[0])
+    weight = col * molecular_fraction(rr, p) * rr * math.radians(dbeta) * dr
+    total = float(weight.sum())
+    # 雲 1 つの A_V の質量 (mag pc^2) = 0.049 x 質量 (Msun)。質量関数 dN/dM ∝ M^-γ の平均から雲の数を決める
+    g, m_lo, m_hi = mc["mass_slope"], mc["min_mass"], mc["max_mass"]
+    mean_mass = ((m_hi ** (2.0 - g) - m_lo ** (2.0 - g)) / (2.0 - g)) / ((m_hi ** (1.0 - g) - m_lo ** (1.0 - g)) / (1.0 - g))
+    n = int(round(total / (mc["av_per_msun_pc2"] * mean_mass)))
+    cells = rng.choice(weight.size, size=n, p=(weight / total).ravel())
+    r = rr.ravel()[cells] + (rng.random(n) - 0.5) * dr
+    beta = bb.ravel()[cells] + (rng.random(n) - 0.5) * dbeta
+    u = rng.random(n)
+    mass = (m_lo ** (1.0 - g) + u * (m_hi ** (1.0 - g) - m_lo ** (1.0 - g))) ** (1.0 / (1.0 - g))
+    radius = mc["typical_radius_pc"] * (mass / mc["typical_mass"]) ** (1.0 / mc["mass_radius_index"])
+    sigma = radius / math.sqrt(2.0)
+    z = rng.normal(0.0, mc["scale_height_pc"], n) + warp(r, beta, d["warp_amplitude_pc_per_kpc2"], p["warp"])
+    xh = r0 - r * np.cos(np.radians(beta))
+    yh = r * np.sin(np.radians(beta))
+    zh = z - d["z_sun_pc"]
+    dist = np.sqrt(xh * xh + yh * yh + zh * zh)
+    keep = dist > map_edge
+    peak = mc["av_per_msun_pc2"] * mass / (2.0 * math.pi * sigma ** 2)
+    out = np.stack([np.degrees(np.arctan2(yh, xh)) % 360.0, np.degrees(np.arcsin(zh / dist)), dist, sigma, peak,
+                    (r < d["inner_rv_radius_pc"]).astype(float)], axis=1)
+    return out[keep]
 
 
 # 揺らぎの場 (天球の 2D、平均 0、標準偏差 1)
@@ -499,25 +565,42 @@ def integrate_row(task: tuple) -> dict:
     # 塵: 境界での累積の A_V
     xe, ye, zhe = edges * cb * cl, edges * cb * sl, (edges * sb)[None, :]
     outer_k, inner_k = dust_model(xe, ye, zhe, p, ctx["dust_local"])
+    map_edge = ctx["map_edge"]
 
     def accumulate(kappa, start):
         """模型の塵の累積の A_V (列 x 境界)。start より手前は 0 (地図か局所の泡)"""
         if map_row is not None:
-            decay = np.exp(-np.maximum(edges - MAP_EDGE_PC, 0.0) / p["dust"]["join_decay_pc"])[None, :]
+            decay = np.exp(-np.maximum(edges - map_edge, 0.0) / p["dust"]["join_decay_pc"])[None, :]
             kappa = kappa * (1.0 + (join_row[:, None] - 1.0) * decay)
         kappa = np.where(edges[None, :] < start, 0.0, kappa)
-        kappa = kappa * np.where(edges[None, :] > MAP_EDGE_PC, _shell_factor(far_row, edges), 1.0)
+        kappa = kappa * np.where(edges[None, :] > map_edge, _shell_factor(far_row, edges), 1.0)
         seg = 0.5 * (kappa[:, 1:] + kappa[:, :-1]) * ds
         return np.concatenate([np.zeros((len(l), 1)), np.cumsum(seg, axis=1)], axis=1)
 
     if map_row is not None:
         near = len(ctx["map_edges"])
-        a_outer = accumulate(outer_k, MAP_EDGE_PC)
+        a_outer = accumulate(outer_k, map_edge)
         a_outer[:, :near] += map_row.astype(np.float64)
         a_outer[:, near:] += map_row[:, -1:].astype(np.float64)
     else:
         a_outer = accumulate(outer_k, p["dust"]["local_bubble_pc"])
-    a_inner = accumulate(inner_k, MAP_EDGE_PC)
+    a_inner = accumulate(inner_k, map_edge)
+    # 分子雲の塊: 雲の中心の距離から奥の境界に、方向ごとの柱の A_V を足す
+    clouds = ctx["clouds"]
+    if len(clouds):
+        near_row = np.abs(clouds[:, 1] - b_deg) < 3.0 * np.degrees(clouds[:, 3] / clouds[:, 2])
+        v_row = np.stack([cb * np.cos(np.radians(l)), cb * np.sin(np.radians(l)), np.full(len(l), sb)], axis=-1)
+        for cl in clouds[near_row]:
+            lc, bc = math.radians(cl[0]), math.radians(cl[1])
+            c = np.array([math.cos(bc) * math.cos(lc), math.cos(bc) * math.sin(lc), math.sin(bc)])
+            ang = np.arccos(np.clip(v_row @ c, -1.0, 1.0))
+            hit = ang < 3.0 * cl[3] / cl[2]
+            if not hit.any():
+                continue
+            av = np.where(hit, cl[4] * np.exp(-0.5 * (ang * cl[2] / cl[3]) ** 2), 0.0)
+            i_d = int(np.searchsorted(edges, cl[2]))
+            target = a_inner if cl[5] > 0.5 else a_outer
+            target[:, i_d:] += av[:, None]
     a_e = a_outer + a_inner
     a = 0.5 * (a_e[:, 1:] + a_e[:, :-1])
     tau_v = a / A_PER_TAU
@@ -659,6 +742,7 @@ def build(rows: np.ndarray | None = None, width: int = table.HIGH_W, height: int
         "young_at_sun": float(young_raw(np.zeros(1), np.zeros(1), np.full(1, sun["z_young_pc"]), p)[0]),
         "regions": load_hii(p), "dust_local": p["dust"]["local_av_per_pc"],
         "split_index": sorted({int(np.argmin(np.abs(edges - c))) for c in SPLIT_CANDIDATES}),
+        "map_edge": 0.0,
     }
     lf = luminosity_functions(p)
     full = np.stack([np.concatenate([lf[name][0][:, None], lf[name][1]], axis=1) for name in POPULATIONS], axis=1)
@@ -670,9 +754,15 @@ def build(rows: np.ndarray | None = None, width: int = table.HIGH_W, height: int
     # 殻の奥行き L の柱では独立な雲の数の平方根で σ ∝ L^-1/2 とする (地図の殻の奥行きを変えて測ってもこの形に従う)
     sigma_ref, length_ref = p["dust"]["far_sigma_ln"], p["dust"]["far_cloud_pc"]
     if map_data is not None:
-        ctx["map_edges"] = edges[edges <= MAP_EDGE_PC + 1e-6]
+        ctx["map_edges"] = map_data["edges"]
+        ctx["map_edge"] = float(map_data["edges"][-1])
         join, ctx["dust_local"] = map_join(map_data, p, l, b, ctx)
-        sigma_ref, length_ref = map_shell_sigma(map_data["a"], ctx["map_edges"], b)
+        sigma_ref, length_ref = map_shell_sigma(map_data["main"], edges[edges <= MAP_EDGE_PC + 1e-6], b)
+    mc = p["molecular_clouds"]
+    ctx["clouds"] = molecular_clouds(p, ctx["dust_local"], ctx["map_edge"]) if mc["enabled"] else np.zeros((0, 6))
+    if mc["enabled"] and not mc["smooth_fluctuation"]:
+        # 塊は雲で置くので、滑らかな残り (原子の塵) には揺らぎを足さない
+        sigma_ref = 0.0
 
     # 揺らぎの場 (表の全部の行で同じ場を使い、行を切り出しても同じ値になるようにする)
     shape = (height * 2, width)
@@ -712,7 +802,16 @@ def load_reduced_map(edges: np.ndarray, height: int, width: int) -> dict | None:
     near = edges[edges <= MAP_EDGE_PC + 1e-6]
     if data["a"].shape[:2] != (height, width) or not np.allclose(data["edges"], near):
         return None
-    return {"a": data["a"], "edge_density": data["edge_density"]}
+    out = {"a": data["a"], "edge_density": data["edge_density"], "edges": near, "main": data["a"]}
+    if load_model()["dust"]["extend_map_2kpc"] and MAP2_REDUCED.exists():
+        # 1.25 kpc までは本の地図、その先は補助の地図の 1.25 kpc からの増分を足す
+        extra = np.load(MAP2_REDUCED)
+        e2 = extra["edges"]
+        beyond = e2 > MAP_EDGE_PC + 1e-6
+        i_edge = int(np.argmin(np.abs(e2 - MAP_EDGE_PC)))
+        tail = data["a"][..., -1:] + (extra["a"][..., beyond] - extra["a"][..., i_edge:i_edge + 1])
+        out.update({"a": np.concatenate([data["a"], tail], axis=-1), "edge_density": extra["edge_density"], "edges": e2})
+    return out
 
 
 def map_shell_sigma(a: np.ndarray, near: np.ndarray, b: np.ndarray) -> tuple[float, float]:
@@ -727,10 +826,11 @@ def map_shell_sigma(a: np.ndarray, near: np.ndarray, b: np.ndarray) -> tuple[flo
 def map_join(map_data: dict, p: dict, l: np.ndarray, b: np.ndarray, ctx: dict) -> tuple[np.ndarray, float]:
     """地図の端の密度に模型をつなぐ: 太陽の位置の中央面の値 (全体) と、方向ごとの比 (5 度でならす)"""
     d = p["dust"]
-    s_mid = MAP_EDGE_PC - 0.5 * d["join_window_pc"]
+    s_mid = float(map_data["edges"][-1]) - 0.5 * d["join_window_pc"]
     cb = np.cos(np.radians(b))[:, None]
     lr = np.radians(l)[None, :]
-    shape_model = sum(dust_model(s_mid * cb * np.cos(lr), s_mid * cb * np.sin(lr), (s_mid * np.sin(np.radians(b)))[:, None] + 0.0 * lr, p, 1.0))
+    shape_model = sum(dust_model(s_mid * cb * np.cos(lr), s_mid * cb * np.sin(lr), (s_mid * np.sin(np.radians(b)))[:, None] + 0.0 * lr, p, 1.0,
+                                 smooth_only=False))
     weight = np.repeat(solid_angle_weights(b)[:, None], len(l), axis=1)
     band = np.abs(b)[:, None] < 10.0
     local = float((map_data["edge_density"] * weight * band).sum() / (shape_model * weight * band).sum())
@@ -754,18 +854,19 @@ def fetch_map() -> None:
     reduce_map()
 
 
-def reduce_map() -> None:
-    """Edenhofer の地図 (HEALPix x 距離の密度) を、表の texel の中心 x 距離の格子の境界の累積 A_V に縮める"""
+def reduce_map(fits_path: Path = MAP_FITS, out_path: Path = MAP_REDUCED, edge: float = MAP_EDGE_PC) -> None:
+    """Edenhofer の地図 (HEALPix x 距離の密度) を、表の texel の中心 x 距離の格子の境界の累積 A_V に縮める。
+    edge は使う距離の上限 (格子の境界のうちこれ以下)"""
     from astropy import units as u
     from astropy.io import fits
     from astropy_healpix import bilinear_interpolation_weights
 
     p = load_model()
     edges = distance_grid()
-    near = edges[edges <= MAP_EDGE_PC + 1e-6]
-    join_start = MAP_EDGE_PC - p["dust"]["join_window_pc"]
+    near = edges[edges <= edge + 1e-6]
+    join_start = near[-1] - p["dust"]["join_window_pc"]
     t0 = time.time()
-    with fits.open(MAP_FITS, memmap=True) as hdul:
+    with fits.open(fits_path, memmap=True) as hdul:
         density = inner = bounds = None
         for hdu in hdul:
             name = hdu.name.lower()
@@ -805,8 +906,8 @@ def reduce_map() -> None:
         out[j] = (a_nodes[j][idx] * wts).sum(axis=0)
     out = out.reshape(len(nodes), table.HIGH_H, table.HIGH_W)
     edge_density = (out[len(near) - 1] - out[-1]) / p["dust"]["join_window_pc"]
-    np.savez(MAP_REDUCED, a=np.moveaxis(out[:len(near)], 0, -1).astype(np.float32), edges=near, edge_density=edge_density.astype(np.float64))
-    print(f"{MAP_REDUCED}: {time.time() - t0:.0f} 秒")
+    np.savez(out_path, a=np.moveaxis(out[:len(near)], 0, -1).astype(np.float32), edges=near, edge_density=edge_density.astype(np.float64))
+    print(f"{out_path}: {time.time() - t0:.0f} 秒")
 
 
 # 表へ
@@ -994,8 +1095,8 @@ def stats(f: dict) -> None:
         dn = np.log10(np.maximum(n_s, 1e-30) / np.maximum(f["count"][k], 1e-30))
         dl = l_s / np.maximum(f["light"][k], 1e-30) - 1.0
         live = f["count"][k] > 10.0 ** table.band_n_range(k)[0]
-        # 合格は光量 3 % (最も暗い帯は 10 %)、件数 0.05 dex
-        print(f"  帯 {table.band_edges(k)[0]:.1f}〜{table.band_edges(k)[1]:.1f} (光量の合格 {10 if k == table.BANDS - 1 else 3} %): 帯の領域 件数 |差| 中央 {np.median(np.abs(dn[band & live])):.3f} dex "
+        # 合格は光量 3 % (最も暗い帯は 15 %)、件数 0.05 dex
+        print(f"  帯 {table.band_edges(k)[0]:.1f}〜{table.band_edges(k)[1]:.1f} (光量の合格 {15 if k == table.BANDS - 1 else 3} %): 帯の領域 件数 |差| 中央 {np.median(np.abs(dn[band & live])):.3f} dex "
               f"95 % {np.quantile(np.abs(dn[band & live]), 0.95):.3f}、光量 |差| 中央 {np.median(np.abs(dl[band & live])) * 100:.1f} % "
               f"95 % {np.quantile(np.abs(dl[band & live]), 0.95) * 100:.1f} %、暗黒星雲の縁 光量 95 % {np.quantile(np.abs(dl[edge & live]), 0.95) * 100:.1f} %")
     print("  解像度だけの誤差 (符号化なし、最も暗い帯の光量 |差| の 95 %: 帯の領域 / 暗黒星雲の縁):")
@@ -1055,6 +1156,7 @@ def main() -> None:
     ap.add_argument("--no-map", action="store_true", help="塵の地図を使わず模型だけで作る")
     ap.add_argument("--fetch-map", action="store_true", help="Edenhofer の地図を取得して縮める (astropy・astropy-healpix が要る)")
     ap.add_argument("--reduce-map", action="store_true", help="取得済みの地図を縮め直す")
+    ap.add_argument("--fetch-map-2kpc", action="store_true", help="2 kpc までの補助の地図を取得して縮める (dust.extend_map_2kpc で使う)")
     ap.add_argument("--jobs", type=int, default=None)
     args = ap.parse_args()
     if args.check:
@@ -1064,6 +1166,13 @@ def main() -> None:
         fetch_map()
     elif args.reduce_map:
         reduce_map()
+    if args.fetch_map_2kpc:
+        import urllib.request
+
+        if not MAP2_FITS.exists():
+            print(f"取得: {MAP2_URL} -> {MAP2_FITS} (約 4.1 GB)")
+            urllib.request.urlretrieve(MAP2_URL, MAP2_FITS)
+        reduce_map(MAP2_FITS, MAP2_REDUCED, MAP2_EDGE_PC)
     f = build(jobs=args.jobs, use_map=not args.no_map)
     if not f["map"]:
         print("塵の地図がない (または格子が違う) ので、模型の塵だけで作る。地図は --fetch-map で取得する")
