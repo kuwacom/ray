@@ -805,11 +805,16 @@ def load_reduced_map(edges: np.ndarray, height: int, width: int) -> dict | None:
     out = {"a": data["a"], "edge_density": data["edge_density"], "edges": near, "main": data["a"]}
     if load_model()["dust"]["extend_map_2kpc"] and MAP2_REDUCED.exists():
         # 1.25 kpc までは本の地図、その先は補助の地図の 1.25 kpc からの増分を足す
+        # 補助の地図は遠い所の細かい構造に注意が要る (配布の説明) ので、増分を smooth_deg のガウスでならした低周波だけを使う
         extra = np.load(MAP2_REDUCED)
         e2 = extra["edges"]
         beyond = e2 > MAP_EDGE_PC + 1e-6
         i_edge = int(np.argmin(np.abs(e2 - MAP_EDGE_PC)))
-        tail = data["a"][..., -1:] + (extra["a"][..., beyond] - extra["a"][..., i_edge:i_edge + 1])
+        b = table.table_b(height)
+        sigma = load_model()["dust"]["map_2kpc_smooth_deg"]
+        increment = extra["a"][..., beyond] - extra["a"][..., i_edge:i_edge + 1]
+        increment = np.stack([smooth_sphere(increment[..., k].astype(np.float64), b, sigma) for k in range(increment.shape[-1])], axis=-1)
+        tail = data["a"][..., -1:] + np.maximum(increment, 0.0)
         out.update({"a": np.concatenate([data["a"], tail], axis=-1), "edge_density": extra["edge_density"], "edges": e2})
     return out
 

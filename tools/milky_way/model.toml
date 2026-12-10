@@ -162,6 +162,9 @@ warp_amplitude_pc_per_kpc2 = { value = 72.8, min = 65.8, max = 79.8, source = "d
 local_av_per_pc = { value = 0.00062, min = 0.0005, max = 0.0018, source = "drimmel2001", status = "confirmed", note = "1.0857 x 0.0180 x 1098 exp(-8 / 2.26) / kpc" }
 # 同じ配布の補助の地図 (データを減らして 2 kpc まで) で、1.25〜2 kpc の塵を延ばす (取得していなければ使わない)
 extend_map_2kpc = true
+# 補助の地図は「データを減らした再構成で、遠い所の細かい構造は注意して読む」と配布の説明にあるので、1.25 kpc からの増分を
+# このガウスの σ (度) でならした低周波だけを使う (1 度は 1.6 kpc で約 30 pc、雲の典型の半径。値は Ray の選択)
+map_2kpc_smooth_deg = 1.0
 # 地図があるとき、全体の倍率を地図の端の平均に合わせる (偽なら上の論文の値のまま。方向ごとのつなぎの比はどちらでも掛ける)
 normalize_to_map = false
 # 内側の塵の R_V。Nataf et al. (2013) はバルジへの視線で R_V ≈ 2.5 (ばらつき 0.2)。視線のどこの塵かは分からないので、
