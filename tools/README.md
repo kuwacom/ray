@@ -36,6 +36,8 @@ uv sync
 | `gen_blue_noise.py` | `shaders/textures/blue_noise.png` |
 | `gen_cloud_noise.py` | `shaders/textures/cloud_*.dat` |
 | `gen_water_waves.py` | `shaders/textures/water_waves.dat` |
+| `gen_milky_way.py` | 天の川の空の表 `milky_way.dat` (2048x512) と `milky_way_stars.dat` (512x5x256) (並びは `tools/lib/milky_way_table.py`)。銀河の 3D の模型 (`tools/milky_way/model.toml`・`hii_regions.csv`、出典は `sources.csv`) と Edenhofer et al. (2024) の 3D の塵の地図を太陽から視線積分する。シェーダーを載せ替えるまでは `tools/.cache/milky_way/table/` に書く。地図の取得と縮めは初回だけ `uv run --group milky-way tools/gen_milky_way.py --fetch-map` (約 3.3 GB をキャッシュへ)。`--stats` で検証の数値、`--check` で入力との一致 |
+| `milky_way_preview.py` | 天の川の表をゲームなしで描く (全天と主な向き、実露光 0.25 / 2 / 15 秒と肉眼風)。ESO/S. Brunier の全天 (CC BY 4.0、キャッシュに取得、リポジトリに入れない) と同じ写像で並べ、設計の合格条件の数値を出す。`uv run --group milky-way tools/milky_way_preview.py` |
 | `gen_star_catalog.py` | `shaders/textures/star_catalog.dat` (`STAR_CATALOG` の実在の星と暗い背景星)。実在の星の元の表は `tools/star_catalog.csv` (出典は `CREDITS.md`) |
 | `gen_planet_ephemeris.py` | `shaders/textures/planet_ephemeris.dat` (`STAR_CATALOG` の惑星と木星の衛星の暦)。近似のケプラー要素は `tools/planet_elements.csv`、2026-2050 年の補正は JPL Horizons から取得して当てはめる (応答は `tools/.cache/horizons/`) |
 | `gen_lens_textures.py` | `shaders/textures/lens_starburst.dat`, `lens_dirt.png` |
