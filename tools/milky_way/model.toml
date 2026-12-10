@@ -195,8 +195,10 @@ power_beta = { value = 2.7, min = 2.6, max = 2.8, source = "mivilledeschenes2010
 
 [dust_arms]
 # 塵の腕 (式 15-17)。密度は表 2 の吸収の当てはめの 61 MJy/sr/kpc を円盤の中心の密度 1098 で割った比、幅と高さと切れは表 1。
-# 腕の位置は D&S の Taylor & Cordes (1993) の 4 本の代わりに、Reid et al. (2019) の主な 4 本を使う (推測の置き換え)
-arms = ["Norma", "Sct-Cen", "Sgr-Car", "Perseus"]
+# 腕の位置は D&S と同じ Taylor & Cordes (1993) の表 1 の点 (下の [[dust_arms.tc93]]) を 3 次スプラインでつなぐ。Sag-Car は腕 3
+sgr_car_arm = "3"
+# 表 1 の距離の前提の太陽の銀河中心距離
+tc93_r0_pc = 8500.0
 density_ratio = { value = 0.0556, min = 0.041, max = 0.070, source = "drimmel2001", status = "confirmed", note = "61 ± 16 / 1098" }
 width_coeff_pc_per_kpc = { value = 64.1, min = 55.3, max = 72.9, source = "drimmel2001", status = "confirmed" }
 base_height_pc = { value = 80.0, min = 80.0, max = 80.0, source = "drimmel2001", status = "confirmed" }
@@ -233,6 +235,24 @@ scale_height_pc = { value = 50.0, min = 40.0, max = 80.0, source = "ray", status
 av_per_msun_pc2 = { value = 0.049, min = 0.049, max = 0.049, source = "bohlin1978", status = "secondary" }
 min_radius_pc = 2000.0
 max_radius_pc = 16000.0
+
+# Taylor & Cordes (1993) の表 1: 腕ごとの 7 つの点 (θ は銀河中心を頂点に、銀河中心から太陽と反対の向きから反時計回り、r は kpc)
+[[dust_arms.tc93]]
+name = "1"
+theta_deg = [164.0, 200.0, 240.0, 280.0, 290.0, 315.0, 330.0]
+r_kpc = [3.53, 3.76, 4.44, 5.24, 5.36, 5.81, 5.81]
+[[dust_arms.tc93]]
+name = "2"
+theta_deg = [63.0, 120.0, 160.0, 200.0, 220.0, 250.0, 288.0]
+r_kpc = [3.76, 4.56, 4.79, 5.70, 6.49, 7.29, 8.20]
+[[dust_arms.tc93]]
+name = "3"
+theta_deg = [52.0, 120.0, 170.0, 180.0, 200.0, 220.0, 252.0]
+r_kpc = [4.90, 6.27, 6.49, 6.95, 8.20, 8.89, 9.57]
+[[dust_arms.tc93]]
+name = "4"
+theta_deg = [20.0, 70.0, 100.0, 160.0, 180.0, 200.0, 223.0]
+r_kpc = [5.92, 7.06, 7.86, 9.68, 10.37, 11.39, 12.08]
 
 [warp]
 # 反り (Drimmel & Spergel 2001 の式 30-31 と表 1・表 2): R > start で a (R - start)^2 sin(φ - phase)。星の振幅は表 2

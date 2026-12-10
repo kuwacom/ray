@@ -366,25 +366,69 @@ def dust_disk(r: np.ndarray, z: np.ndarray, d: dict) -> np.ndarray:
     return radial / np.cosh(z / height(r)) ** 2
 
 
+def natural_spline(x: np.ndarray, y: np.ndarray, xs: np.ndarray) -> np.ndarray:
+    """自然な 3 次スプライン (両端の 2 階微分 0) で xs の値"""
+    n = len(x)
+    h = np.diff(x)
+    a = np.zeros((n, n))
+    rhs = np.zeros(n)
+    a[0, 0] = a[-1, -1] = 1.0
+    for i in range(1, n - 1):
+        a[i, i - 1], a[i, i], a[i, i + 1] = h[i - 1], 2.0 * (h[i - 1] + h[i]), h[i]
+        rhs[i] = 6.0 * ((y[i + 1] - y[i]) / h[i] - (y[i] - y[i - 1]) / h[i - 1])
+    m = np.linalg.solve(a, rhs)
+    i = np.clip(np.searchsorted(x, xs) - 1, 0, n - 2)
+    t0, t1 = x[i + 1] - xs, xs - x[i]
+    return (m[i] * t0 ** 3 + m[i + 1] * t1 ** 3) / (6.0 * h[i]) + (y[i] / h[i] - m[i] * h[i] / 6.0) * t0 + (y[i + 1] / h[i] - m[i + 1] * h[i] / 6.0) * t1
+
+
+def tc93_arm_curves(p: dict) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    """Taylor & Cordes (1993) の表 1 の腕の点を 3 次スプラインでつないだ曲線 (腕の名前, 方位角 β (度、密に), 半径 (pc))。
+    表の θ は銀河中心を頂点に、銀河中心から太陽と反対の向きから反時計回り (銀経 90 度の側へ) なので β = 180 - θ。
+    表の距離は R0 = 8.5 kpc での値なので、太陽の銀河中心距離の比で直す"""
+    scale = p["sun"]["r0_pc"] / p["dust_arms"]["tc93_r0_pc"]
+    out = []
+    for arm in p["dust_arms"]["tc93"]:
+        theta = np.asarray(arm["theta_deg"], dtype=float)
+        dense = np.arange(theta[0], theta[-1] + 1e-9, 0.25)
+        r = natural_spline(theta, np.asarray(arm["r_kpc"], dtype=float), dense) * 1000.0 * scale
+        out.append((arm["name"], 180.0 - dense[::-1], r[::-1]))
+    return out
+
+
 def dust_arms(r: np.ndarray, beta_deg: np.ndarray, z: np.ndarray, p: dict) -> np.ndarray:
-    """塵の腕 (式 15-17)。腕の位置は Reid et al. (2019) の主な 4 本で代える (D&S の Taylor & Cordes の腕の表は手元にない)。
+    """塵の腕 (式 15-17)。腕の位置は D&S と同じ Taylor & Cordes (1993) の表 1 の 4 本。
     中心の密度を 1 とした塵の円盤と同じ単位"""
     a = p["dust_arms"]
-    ext = p["young_disk"]["arm_extension_deg"]
-    best = np.zeros_like(r)
-    for arm in p["arms"]:
-        if arm["name"] not in a["arms"]:
-            continue
-        inside = (beta_deg >= arm["beta_min"] - ext) & (beta_deg <= arm["beta_max"] + ext)
-        psi = np.radians(np.where(beta_deg < arm["beta_kink"], arm["psi_inner"], arm["psi_outer"]))
-        ra = arm["r_kink_kpc"] * 1000.0 * np.exp(-np.radians(beta_deg - arm["beta_kink"]) * np.tan(psi))
-        shrink = a["sgr_car_reduction"] if arm["name"] == "Sgr-Car" else 1.0
-        width = a["width_coeff_pc_per_kpc"] * ra / 1000.0 * shrink
+    r, beta_deg, z = np.broadcast_arrays(r, beta_deg, z)
+    best = np.zeros(r.shape)
+    # 腕の幅のこの倍より遠い点は寄与が e^-9 未満なので計算しない (生成の時間の大半がこの関数)
+    reach = 3.0
+
+    def width_of(ra, shrink):
+        return a["width_coeff_pc_per_kpc"] * ra / 1000.0 * shrink
+
+    def profile(ra, dist2, zz, shrink):
+        width = width_of(ra, shrink)
         height = (a["base_height_pc"] + a["flare_coeff_pc_per_kpc2"] * (np.maximum(ra - a["flare_radius_pc"], 0.0) / 1000.0) ** 2) * shrink
         cut = np.where(ra > a["cutoff_radius_pc"], np.exp(-((ra - a["cutoff_radius_pc"]) / a["cutoff_length_pc"]) ** 2), 1.0)
-        dist = (r - ra) * np.cos(psi)
-        v = np.where(inside, cut * np.exp(-(dist / width) ** 2 - (z / height) ** 2), 0.0)
-        best = np.maximum(best, v)
+        return cut * np.exp(-dist2 / (width * width) - (zz / height) ** 2)
+
+    for name, beta_c, r_c in tc93_arm_curves(p):
+        shrink = a["sgr_car_reduction"] if name == a["sgr_car_arm"] else 1.0
+        # 腕の半径は方位角について 1 価なので、点の方位角での腕の半径と、そこでの傾き (ピッチ) から腕までの距離を近似する
+        beta = (beta_deg - beta_c[0]) % 360.0 + beta_c[0]
+        inside = beta <= beta_c[-1]
+        ra = np.interp(beta, beta_c, r_c)
+        i = np.nonzero(inside & (np.abs(r - ra) < reach * width_of(ra, shrink)))
+        slope = np.interp(beta[i], beta_c, np.gradient(r_c, np.radians(beta_c)))
+        psi = np.arctan(np.abs(slope) / np.maximum(ra[i], 1.0))
+        best[i] = np.maximum(best[i], profile(ra[i], ((r[i] - ra[i]) * np.cos(psi)) ** 2, z[i], shrink))
+        # D&S は腕の一番近い点を数値で探すので、腕の端より先は端の点からの距離で薄れる (切り口で密度が飛ばない)
+        for be, re in ((beta_c[0], r_c[0]), (beta_c[-1], r_c[-1])):
+            i = np.nonzero(~inside & (np.abs(r - re) < reach * width_of(re, shrink)))
+            gap2 = r[i] ** 2 + re * re - 2.0 * r[i] * re * np.cos(np.radians(beta_deg[i] - be))
+            best[i] = np.maximum(best[i], profile(np.float64(re), gap2, z[i], shrink))
     return a["density_ratio"] * best
 
 
