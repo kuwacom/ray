@@ -813,18 +813,26 @@ const vec3 STAR_FAINT_COLOR_RED = vec3(1.4188, 0.9239, 0.5202);
 // 露出の後の明るさの峰が AgX の黒の下限 (tonemap.glsl の AGX_MIN_EV) のこの割合に届かない帯は点を読まない (面の光は残る)
 const float STAR_FAINT_BLACK = 8.6234e-4; // 2^-10.18
 const float STAR_FAINT_CULL = 0.01;
+    #ifndef LENS_TELESCOPE
+/*
+ * 写真の点像 (カメラのレンズ・追尾・画素の大きさ・現像の補間を合わせたガウス、画素の単位)。ESO/S. Brunier の全天のパノラマ (eso0932a) の
+ * 星の点像を元の画素の刻みで測った値。1 画素の鋭い点では、暗い星が写真にない塩と胡椒の粒になった。
+ * 点像の届く範囲は STAR_CAMERA_PSF_REACH 標準偏差で切り、切った分は重みを割って戻す (光の和を変えない)
+ */
+const float STAR_CAMERA_PSF_SIGMA = 1.6;
+const float STAR_CAMERA_PSF_REACH = 2.5;
+const float STAR_CAMERA_PSF_NORM = 1.0 / (TAU * STAR_CAMERA_PSF_SIGMA * STAR_CAMERA_PSF_SIGMA * (1.0 - exp(-0.5 * STAR_CAMERA_PSF_REACH * STAR_CAMERA_PSF_REACH)));
+// 点像の峰の重み
+const float STAR_FAINT_PEAK_WEIGHT = STAR_CAMERA_PSF_NORM;
+/*
+ * 点にする帯の、点像の届く範囲のセルの単位の上限と、そこから点を淡くして面へ移す幅 (帯の点の有無が天球の線で切り替わらないように)。
+ * 範囲がセルより広い帯は読むセルが各軸 3〜4 個になる。それより細かい帯は点像の中に星が多く入り、写真でもほぼなめらかな面になる
+ */
+const float STAR_CAMERA_SPAN = 1.5;
+const float STAR_CAMERA_SPAN_FADE = 0.25;
+    #else
 const float STAR_FAINT_PEAK_WEIGHT = 0.64;
-/*
- * B スプラインの点像では読めない細かい帯 (広角の 11 等より暗い星) は、星の向きが入った 1 画素だけに光を入れる点にする (各軸 0.5 画素、斜めを含む)。
- * 写真の暗い星は 1 画素ほどの粒で、面の光にすると帯がなめらかな雲に見えるため。画素の範囲は画面を隙間なく分けるので光の和は変わらない
- */
-const float STAR_FAINT_BOX_REACH = 0.5 * 1.41421356;
-/*
- * 1 画素の点にする帯の、セルの単位の範囲の上限と、そこから点を淡くして面へ移す幅 (帯の点の有無が天球の線で切り替わらないように)。
- * 上限を半セル (0.5) にすると 1080p の広角で 11〜12.5 等の帯まで読んで、写真の広角が +1.16 ms 重かった
- */
-const float STAR_FAINT_BOX_SPAN = 0.45;
-const float STAR_FAINT_BOX_FADE = 0.1;
+    #endif
 #else
 // 肉眼の限界等級。肉眼風の現像の点は、目で覗いた時の集光で限界の等級より明るくなった星だけ見せる (1 等で消える)
 const float STAR_FAINT_EYE_LIMIT = 6.5;
@@ -855,6 +863,8 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     float xStep = PI * TELESCOPE_DIAMETER * sqrt(solidAngle) / TELESCOPE_WAVELENGTH.g;
     float variance = sqr(TELESCOPE_CORE_SIGMA / xStep) + TELESCOPE_PIXEL_VARIANCE;
     reach = STAR_FAINT_GAUSS_REACH * sqrt(variance);
+#elif STAR_DEVELOPMENT == 1
+    reach = STAR_CAMERA_PSF_REACH * STAR_CAMERA_PSF_SIGMA;
 #endif
     float pixelStep = max(planeStep.x, planeStep.y) * inversesqrt(planeLengthSq);
     reach *= pixelStep;
@@ -912,17 +922,11 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
         float cellAngle = HALF_PI / resolution;
         // 点像の届く範囲 (セルの単位)。半セル以下ならセルの縁の星も隣のセルを読んで欠けない。1/3 セルまでで面から点へ移る
         vec2 span = reach / (cellAngle * axisScale);
-        float resolved = saturate(1.0 / maxOf(span) - 2.0);
     #if STAR_DEVELOPMENT == 1 && !defined LENS_TELESCOPE
-        /*
-         * 写真では、点像で読み切れない分を 1 画素の点にする (半セルに収まらない細かい帯は面のまま)。
-         * 面のままだと広角の写真で 10 等より暗い帯が点にならず、帯の外まで明るい点だけがまばらに散り、帯はなめらかな雲に見えた
-         */
-        float spline = resolved;
-        vec2 boxSpan = STAR_FAINT_BOX_REACH * pixelStep / (cellAngle * axisScale);
-        float box = (1.0 - spline) * saturate((STAR_FAINT_BOX_SPAN - maxOf(boxSpan)) / STAR_FAINT_BOX_FADE);
-        resolved = spline + box;
-        span = spline > 0.0 ? span : boxSpan;
+        // 写真の点像はセルより広くてよい (読むセルを各軸 4 個まで増やす)
+        float resolved = saturate((STAR_CAMERA_SPAN - maxOf(span)) / STAR_CAMERA_SPAN_FADE);
+    #else
+        float resolved = saturate(1.0 / maxOf(span) - 2.0);
     #endif
         // 帯が細かくなるほどセルは狭いので、ここで止まれば暗い帯も点にできない
         if (resolved <= 0.0) break;
@@ -978,12 +982,12 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
                 #ifdef LENS_TELESCOPE
                     // 暗い星の環と光条は見えないので、回折像は芯のガウスだけ (光条の割合は芯から除いたまま)
                     float weight = exp(-0.5 * dot(d, d) / variance) / (TAU * variance) * (1.0 - TELESCOPE_SPIKE_SHARE);
+                #elif STAR_DEVELOPMENT == 1
+                    float r2 = dot(d, d) / sqr(STAR_CAMERA_PSF_SIGMA);
+                    float weight = r2 < sqr(STAR_CAMERA_PSF_REACH) ? exp(-0.5 * r2) * STAR_CAMERA_PSF_NORM : 0.0;
                 #else
                     vec2 w = starSplineWeight(d);
                     float weight = w.x * w.y;
-                    #if STAR_DEVELOPMENT == 1
-                    weight = weight * spline + (d.x < 0.5 && d.y < 0.5 ? box : 0.0);
-                    #endif
                 #endif
                 #if STAR_DEVELOPMENT == 0
                     // 肉眼風の現像と同じ等級差の縮め方と、暗い星ほど色が淡く見えること
@@ -991,11 +995,7 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
                     color = max(mix(vec3(1.0), color, mix(0.30, 1.45, smoothstep(0.18, 0.63, sqrt(flux)))), vec3(0.0));
                     flux = pow(flux, STAR_DEVELOPED_FLUX_EXPONENT);
                 #endif
-                #if STAR_DEVELOPMENT == 1 && !defined LENS_TELESCOPE
-                    points += color * (flux * weight);
-                #else
                     points += color * (flux * weight * resolved);
-                #endif
                 }
             }
         }
