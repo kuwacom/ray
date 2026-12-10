@@ -807,6 +807,12 @@ const float STAR_FAINT_PEAK_WEIGHT = 0.64;
  * 写真の暗い星は 1 画素ほどの粒で、面の光にすると帯がなめらかな雲に見えるため。画素の範囲は画面を隙間なく分けるので光の和は変わらない
  */
 const float STAR_FAINT_BOX_REACH = 0.5 * 1.41421356;
+/*
+ * 1 画素の点にする帯の、セルの単位の範囲の上限と、そこから点を淡くして面へ移す幅 (帯の点の有無が天球の線で切り替わらないように)。
+ * 上限を半セル (0.5) にすると 1080p の広角で 11〜12.5 等の帯まで読んで、写真の広角が +1.16 ms 重かった
+ */
+const float STAR_FAINT_BOX_SPAN = 0.45;
+const float STAR_FAINT_BOX_FADE = 0.1;
 #else
 // 肉眼の限界等級。肉眼風の現像の点は、目で覗いた時の集光で限界の等級より明るくなった星だけ見せる (1 等で消える)
 const float STAR_FAINT_EYE_LIMIT = 6.5;
@@ -903,7 +909,7 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
          */
         float spline = resolved;
         vec2 boxSpan = STAR_FAINT_BOX_REACH * pixelStep / (cellAngle * axisScale);
-        float box = maxOf(boxSpan) <= 0.5 ? 1.0 - spline : 0.0;
+        float box = (1.0 - spline) * saturate((STAR_FAINT_BOX_SPAN - maxOf(boxSpan)) / STAR_FAINT_BOX_FADE);
         resolved = spline + box;
         span = spline > 0.0 ? span : boxSpan;
     #endif
