@@ -391,6 +391,22 @@ vec3 starScintillation(float seed, float altitudeSin) {
     return result;
 }
 
+#if defined SKY_FAINT_STARS && STAR_DEVELOPMENT == 0 && !defined LENS_TELESCOPE
+/*
+ * 肉眼風の現像で、通常のレンズの拡大をスパイグラス (小口径の屈折望遠鏡) として見た時の点の光の倍率。
+ * 口径は帆船の時代の真鍮の望遠鏡や今の 25x30 の単眼鏡の 30 mm。望遠鏡のレンズと同じく、射出瞳が目の瞳より大きい低い倍率では倍率^2 まで
+ */
+const float STAR_SPYGLASS_APERTURE = 30.0;
+const float STAR_SPYGLASS_EYE_PUPIL = 7.0;
+// 倍率 1 の画角 (縦 70 度) の tan(35 度)
+const float STAR_SPYGLASS_REFERENCE_TAN = 0.70020754;
+
+float starSpyglassGain() {
+    float magnification = max(gbufferProjection[1][1] * STAR_SPYGLASS_REFERENCE_TAN, 1.0);
+    return min(sqr(STAR_SPYGLASS_APERTURE / STAR_SPYGLASS_EYE_PUPIL), sqr(magnification));
+}
+#endif
+
 /*
  * 画素 dir に届く実在の星の放射 (大気の外。消散・夜の度合いは呼ぶ側が掛ける)
  * 星を探すのは画素の向きのセルだけ。生成側が星を MARGIN の範囲のセルすべてに入れてある
@@ -420,6 +436,8 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
         // 肉眼風の現像の明るい星の裾は目のにじみなので、望遠鏡では使わず瞳の回折像にする。点の光は目で覗いた時の倍率
         float visualGain = telescopeVisualGain().x;
     #endif
+#elif defined SKY_FAINT_STARS && STAR_DEVELOPMENT == 0
+    float spyglassGain = starSpyglassGain();
 #endif
     #ifdef STAR_TURBULENCE
         search += STAR_SEEING_MAX_SHIFT;
@@ -464,8 +482,14 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
         float weight = starPointWeight(starPixelDistance(starDir), star.w);
         float flux = star.w;
         #if STAR_DEVELOPMENT == 0
+            #if defined SKY_FAINT_STARS
+        // 統計の星と同じスパイグラスの集光で、等級の順を保つ
+        flux = pow(flux * spyglassGain, STAR_DEVELOPED_FLUX_EXPONENT);
+        float bright = sqrt(star.w * spyglassGain);
+            #else
         flux = pow(flux, STAR_DEVELOPED_FLUX_EXPONENT);
         float bright = sqrt(star.w);
+            #endif
         #endif
         if (weight <= 0.0) continue;
     #endif
@@ -822,6 +846,8 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     float gain = 1.0;
     #ifdef LENS_TELESCOPE
     gain = telescopeVisualGain().x;
+    #else
+    gain = starSpyglassGain();
     #endif
     // 集光で明るくなった分だけ限界が暗い等級へ動く
     float eyeLimit = STAR_FAINT_EYE_LIMIT + 2.5 * log2(gain) / STAR_FAINT_LOG2_10;
