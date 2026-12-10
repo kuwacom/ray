@@ -320,7 +320,9 @@ def densities(x: np.ndarray, y: np.ndarray, zh: np.ndarray, ctx: dict) -> dict[s
     sun, thin, thick = p["sun"], p["thin_disk"], p["thick_disk"]
     r0 = sun["r0_pc"]
     r = np.hypot(r0 - x, y)
-    z = zh + sun["z_old_pc"]
+    # 星の円盤の反り (D&S の星の振幅)。バルジと棒は反りの始まる半径より内側
+    zw = warp(r, np.degrees(np.arctan2(y, r0 - x)), p["warp"]["stellar_amplitude_pc_per_kpc2"], p["warp"])
+    z = zh + sun["z_old_pc"] - zw
     radial = -(r - r0) / thin["scale_length_pc"]
     rho_thin = np.exp(radial - (np.abs(z) - sun["z_old_pc"]) / thin["scale_height_pc"])
     rho_thin_bright = np.exp(radial - (np.abs(z) - sun["z_old_pc"]) / thin["bright_scale_height_pc"])
@@ -329,24 +331,62 @@ def densities(x: np.ndarray, y: np.ndarray, zh: np.ndarray, ctx: dict) -> dict[s
     bulge = ctx["bulge_norm"] * bulge_shape(xb, yb, z, p["bar"]) + ctx["long_bar_norm"] * long_bar_shape(xb, yb, z, p["bar"])
     # 古い種族の光度関数は薄い円盤と同じ数の単位 (どちらも Φ / (1 + 厚い円盤の比)) なので、厚い円盤は局所の比を掛けて足す
     rho_old = thick["local_ratio"] * rho_thick + bulge
-    rho_young = young_raw(x, y, zh + sun["z_young_pc"], p) / ctx["young_at_sun"]
+    rho_young = young_raw(x, y, zh + sun["z_young_pc"] - zw, p) / ctx["young_at_sun"]
     return {"young": rho_young, "thin_bright": rho_thin_bright, "thin": rho_thin, "old": rho_old}
 
 
-def dust_model(x: np.ndarray, y: np.ndarray, zh: np.ndarray, p: dict, local: float) -> np.ndarray:
-    """塵の円盤の V の消散 (mag / pc)。local は太陽の位置の中央面の値"""
-    d, sun = p["dust"], p["sun"]
-    r0 = sun["r0_pc"]
-    r = np.hypot(r0 - x, y)
-    z = zh + sun["z_old_pc"]
+def warp(r: np.ndarray, beta_deg: np.ndarray, amplitude: float, w: dict) -> np.ndarray:
+    """Drimmel & Spergel (2001) の式 30-31 の反り Z_w = a_w (r - r_w)^2 sin(φ - φ_w) (pc)。φ は回転の向きの方位角 (太陽が 0)"""
+    reach = np.maximum(r - w["start_pc"], 0.0) / 1000.0
+    return amplitude * reach ** 2 * np.sin(np.radians(beta_deg - w["phase_deg"]))
 
+
+def dust_disk(r: np.ndarray, z: np.ndarray, d: dict) -> np.ndarray:
+    """塵の円盤 (式 13-14 と中心の穴) の形。中心の密度を 1"""
     def height(rr):
         return d["scale_height_pc"] + d["flare_slope"] * np.maximum(rr - d["flare_start_pc"], 0.0)
 
-    k = local * np.exp(-(r - r0) / d["scale_length_pc"]) / np.cosh(z / height(r)) ** 2 * np.cosh(sun["z_old_pc"] / height(r0)) ** 2
-    if d["inner_hole_pc"] > 0.0:
-        k = k * (1.0 - np.exp(-(r / d["inner_hole_pc"]) ** 4))
-    return k
+    hole = d["hole_radius_pc"]
+    radial = np.where(r < hole, math.exp(-hole / d["scale_length_pc"]) * np.exp(-((r - hole) / d["hole_width_pc"]) ** 2),
+                      np.exp(-r / d["scale_length_pc"]))
+    return radial / np.cosh(z / height(r)) ** 2
+
+
+def dust_arms(r: np.ndarray, beta_deg: np.ndarray, z: np.ndarray, p: dict) -> np.ndarray:
+    """塵の腕 (式 15-17)。腕の位置は Reid et al. (2019) の主な 4 本で代える (D&S の Taylor & Cordes の腕の表は手元にない)。
+    中心の密度を 1 とした塵の円盤と同じ単位"""
+    a = p["dust_arms"]
+    ext = p["young_disk"]["arm_extension_deg"]
+    best = np.zeros_like(r)
+    for arm in p["arms"]:
+        if arm["name"] not in a["arms"]:
+            continue
+        inside = (beta_deg >= arm["beta_min"] - ext) & (beta_deg <= arm["beta_max"] + ext)
+        psi = np.radians(np.where(beta_deg < arm["beta_kink"], arm["psi_inner"], arm["psi_outer"]))
+        ra = arm["r_kink_kpc"] * 1000.0 * np.exp(-np.radians(beta_deg - arm["beta_kink"]) * np.tan(psi))
+        shrink = a["sgr_car_reduction"] if arm["name"] == "Sgr-Car" else 1.0
+        width = a["width_coeff_pc_per_kpc"] * ra / 1000.0 * shrink
+        height = (a["base_height_pc"] + a["flare_coeff_pc_per_kpc2"] * (np.maximum(ra - a["flare_radius_pc"], 0.0) / 1000.0) ** 2) * shrink
+        cut = np.where(ra > a["cutoff_radius_pc"], np.exp(-((ra - a["cutoff_radius_pc"]) / a["cutoff_length_pc"]) ** 2), 1.0)
+        dist = (r - ra) * np.cos(psi)
+        v = np.where(inside, cut * np.exp(-(dist / width) ** 2 - (z / height) ** 2), 0.0)
+        best = np.maximum(best, v)
+    return a["density_ratio"] * best
+
+
+def dust_model(x: np.ndarray, y: np.ndarray, zh: np.ndarray, p: dict, local: float) -> tuple[np.ndarray, np.ndarray]:
+    """Drimmel & Spergel (2001) の塵 (円盤 + 腕、反り) の V の消散 (mag / pc) を、R_V の違う内側 (inner_rv_radius_pc より内) と外側に分けて返す。
+    local は太陽の位置の値で、形の全体の倍率を決める"""
+    d, sun = p["dust"], p["sun"]
+    r0 = sun["r0_pc"]
+    r = np.hypot(r0 - x, y)
+    beta = np.degrees(np.arctan2(y, r0 - x))
+    z = zh + d["z_sun_pc"] - warp(r, beta, d["warp_amplitude_pc_per_kpc2"], p["warp"])
+    shape = dust_disk(r, z, d) + dust_arms(r, beta, z, p)
+    at_sun = float(dust_disk(np.array([r0]), np.array([d["z_sun_pc"]]), d)[0] + dust_arms(np.array([r0]), np.zeros(1), np.array([d["z_sun_pc"]]), p)[0])
+    k = local * shape / at_sun
+    inner = r < d["inner_rv_radius_pc"]
+    return np.where(inner, 0.0, k), np.where(inner, k, 0.0)
 
 
 # 揺らぎの場 (天球の 2D、平均 0、標準偏差 1)
@@ -458,22 +498,31 @@ def integrate_row(task: tuple) -> dict:
 
     # 塵: 境界での累積の A_V
     xe, ye, zhe = edges * cb * cl, edges * cb * sl, (edges * sb)[None, :]
-    kappa = dust_model(xe, ye, zhe, p, ctx["dust_local"])
-    if map_row is not None:
-        near = len(ctx["map_edges"])
-        far_k = kappa[:, near - 1:]
-        decay = np.exp(-(edges[near - 1:] - MAP_EDGE_PC) / p["dust"]["join_decay_pc"])[None, :]
-        far_k = far_k * (1.0 + (join_row[:, None] - 1.0) * decay)
-        far_k = far_k * _shell_factor(far_row, edges[near - 1:])
-        seg = 0.5 * (far_k[:, 1:] + far_k[:, :-1]) * np.diff(edges[near - 1:])
-        a_e = np.concatenate([map_row.astype(np.float64), map_row[:, -1:].astype(np.float64) + np.cumsum(seg, axis=1)], axis=1)
-    else:
-        kappa = np.where(edges[None, :] < p["dust"]["local_bubble_pc"], 0.0, kappa)
+    outer_k, inner_k = dust_model(xe, ye, zhe, p, ctx["dust_local"])
+
+    def accumulate(kappa, start):
+        """模型の塵の累積の A_V (列 x 境界)。start より手前は 0 (地図か局所の泡)"""
+        if map_row is not None:
+            decay = np.exp(-np.maximum(edges - MAP_EDGE_PC, 0.0) / p["dust"]["join_decay_pc"])[None, :]
+            kappa = kappa * (1.0 + (join_row[:, None] - 1.0) * decay)
+        kappa = np.where(edges[None, :] < start, 0.0, kappa)
         kappa = kappa * np.where(edges[None, :] > MAP_EDGE_PC, _shell_factor(far_row, edges), 1.0)
         seg = 0.5 * (kappa[:, 1:] + kappa[:, :-1]) * ds
-        a_e = np.concatenate([np.zeros((len(l), 1)), np.cumsum(seg, axis=1)], axis=1)
+        return np.concatenate([np.zeros((len(l), 1)), np.cumsum(seg, axis=1)], axis=1)
+
+    if map_row is not None:
+        near = len(ctx["map_edges"])
+        a_outer = accumulate(outer_k, MAP_EDGE_PC)
+        a_outer[:, :near] += map_row.astype(np.float64)
+        a_outer[:, near:] += map_row[:, -1:].astype(np.float64)
+    else:
+        a_outer = accumulate(outer_k, p["dust"]["local_bubble_pc"])
+    a_inner = accumulate(inner_k, MAP_EDGE_PC)
+    a_e = a_outer + a_inner
     a = 0.5 * (a_e[:, 1:] + a_e[:, :-1])
     tau_v = a / A_PER_TAU
+    tau_in = 0.5 * (a_inner[:, 1:] + a_inner[:, :-1]) / A_PER_TAU
+    tau_out = tau_v - tau_in
     mu = 5.0 * np.log10(s / 10.0)[None, :]
     ext = 10.0 ** (-0.4 * a)
 
@@ -512,8 +561,8 @@ def integrate_row(task: tuple) -> dict:
     all_light = all_light.sum(axis=1) * S10_PER_FLUX_SR
 
     # 2 層: 塵の後の光 j_ch e^(-τ k_ch) の累積から、分け目ごとの手前と奥を作る
-    k_ch = ctx["k_ch"]
-    att = np.exp(-tau_v[..., None] * k_ch[None, None, :])
+    k_ch, k_in = ctx["k_ch"], ctx["k_ch_inner"]
+    att = np.exp(-tau_out[..., None] * k_ch[None, None, :] - tau_in[..., None] * k_in[None, None, :])
     seen = surface * att
     cum = np.concatenate([np.zeros((len(l), 1, 4)), np.cumsum(seen, axis=1)], axis=1)
     total = cum[:, -1]
@@ -537,7 +586,9 @@ def integrate_row(task: tuple) -> dict:
     idx = np.arange(len(l))
     front = cum[idx, best]
     tau_mid = tau_e[idx, best]
-    back0 = (total - front) * np.exp(tau_mid[:, None] * k_ch[None, :])
+    # 奥の光は分け目の手前の塵を戻した値。内側の R_V の塵が手前にあればその曲線で戻す (実行時は R_V 3.1 の曲線で近似)
+    tau_mid_in = a_inner[idx, best] / A_PER_TAU
+    back0 = (total - front) * np.exp((tau_mid - tau_mid_in)[:, None] * k_ch[None, :] + tau_mid_in[:, None] * k_in[None, :])
 
     # 輝線: WIM と HII 領域。赤の群と青緑の群をそれぞれの波長の塵で減らす
     w = p["wim"]
@@ -546,8 +597,11 @@ def integrate_row(task: tuple) -> dict:
     z = zh + p["sun"]["z_old_pc"]
     e_wim = ctx["wim_e0"] * np.exp(-np.abs(z) / w["scale_height_pc"] - (r - r0) / w["scale_length_pc"]) * ds[None, :]
     e_wim = e_wim * wim_row[:, None]
-    lines = (e_wim * np.exp(-tau_v * ctx["k_red"])).sum(axis=1)[:, None] * ctx["wim_red"][None, :]
-    lines += (e_wim * np.exp(-tau_v * ctx["k_blue"])).sum(axis=1)[:, None] * ctx["wim_blue"][None, :]
+    def line_att(t_out, t_in, group):
+        return np.exp(-t_out * ctx["k_" + group] - t_in * ctx["k_" + group + "_inner"])
+
+    lines = (e_wim * line_att(tau_out, tau_in, "red")).sum(axis=1)[:, None] * ctx["wim_red"][None, :]
+    lines += (e_wim * line_att(tau_out, tau_in, "blue")).sum(axis=1)[:, None] * ctx["wim_blue"][None, :]
     v = np.stack([cb * np.cos(np.radians(l)), cb * np.sin(np.radians(l)), np.full(len(l), sb)], axis=-1)
     for reg in ctx["regions"]:
         if abs(b_deg - reg["b_deg"]) > reg["radius_deg"] * 1.05:
@@ -560,8 +614,9 @@ def integrate_row(task: tuple) -> dict:
         i_d = int(np.searchsorted(edges, reg["distance"]))
         f = (reg["distance"] - edges[i_d - 1]) / (edges[i_d] - edges[i_d - 1])
         tau_d = (a_e[:, i_d - 1] * (1.0 - f) + a_e[:, i_d] * f) / A_PER_TAU
-        lines += (prof * np.exp(-tau_d * ctx["k_red"]))[:, None] * reg["red"][None, :]
-        lines += (prof * np.exp(-tau_d * ctx["k_blue"]))[:, None] * reg["blue"][None, :]
+        tau_d_in = (a_inner[:, i_d - 1] * (1.0 - f) + a_inner[:, i_d] * f) / A_PER_TAU
+        lines += (prof * line_att(tau_d - tau_d_in, tau_d_in, "red"))[:, None] * reg["red"][None, :]
+        lines += (prof * line_att(tau_d - tau_d_in, tau_d_in, "blue"))[:, None] * reg["blue"][None, :]
 
     return {"count": count, "light": light, "a_pts": a_weight / np.maximum(light.sum(axis=0) / S10_PER_FLUX_SR, 1e-300),
             "front": front, "back0": back0, "tau_mid": tau_mid, "split": edges[best], "split_err": best_err,
@@ -595,6 +650,9 @@ def build(rows: np.ndarray | None = None, width: int = table.HIGH_W, height: int
     ctx = {
         "model": p, "l": l, "edges": edges, "lf": None, "k_ch": k_ch, "k_y": float(table.luminance(k_ch[:3])),
         "k_red": float(ccm(np.array([LINE_HA]), r_v)[0]), "k_blue": float(ccm(np.array([LINE_HB]), r_v)[0]),
+        "k_ch_inner": dust_channels(p["dust"]["r_v_inner"]),
+        "k_red_inner": float(ccm(np.array([LINE_HA]), p["dust"]["r_v_inner"])[0]),
+        "k_blue_inner": float(ccm(np.array([LINE_HB]), p["dust"]["r_v_inner"])[0]),
         "wim_red": wim_red, "wim_blue": wim_blue,
         "wim_e0": p["wim"]["halpha_sin_b_r"] / p["wim"]["scale_height_pc"] * math.exp(sun["z_old_pc"] / p["wim"]["scale_height_pc"]),
         "bulge_norm": bulge_norm, "long_bar_norm": long_bar_norm,
@@ -606,6 +664,16 @@ def build(rows: np.ndarray | None = None, width: int = table.HIGH_W, height: int
     full = np.stack([np.concatenate([lf[name][0][:, None], lf[name][1]], axis=1) for name in POPULATIONS], axis=1)
     ctx["lf"] = (full.reshape(len(full), -1).astype(np.float32), np.ascontiguousarray(full[..., :2]).reshape(len(full), -1).astype(np.float32))
 
+    map_data = load_reduced_map(edges, height, width) if use_map else None
+    join = np.ones((height, width))
+    # 模型の塵の揺らぎは地図と同じ統計にする: 地図の奥の殻の柱の ln の揺らぎ (5 度より大きい規模を引いた値) を測り、
+    # 殻の奥行き L の柱では独立な雲の数の平方根で σ ∝ L^-1/2 とする (地図の殻の奥行きを変えて測ってもこの形に従う)
+    sigma_ref, length_ref = p["dust"]["far_sigma_ln"], p["dust"]["far_cloud_pc"]
+    if map_data is not None:
+        ctx["map_edges"] = edges[edges <= MAP_EDGE_PC + 1e-6]
+        join, ctx["dust_local"] = map_join(map_data, p, l, b, ctx)
+        sigma_ref, length_ref = map_shell_sigma(map_data["a"], ctx["map_edges"], b)
+
     # 揺らぎの場 (表の全部の行で同じ場を使い、行を切り出しても同じ値になるようにする)
     shape = (height * 2, width)
     beta = p["dust"]["power_beta"]
@@ -614,19 +682,12 @@ def build(rows: np.ndarray | None = None, width: int = table.HIGH_W, height: int
         mid = math.sqrt(FAR_SHELLS[k] * FAR_SHELLS[k + 1])
         largest = max(math.degrees(math.atan(p["dust"]["far_cloud_pc"] / mid)), 2.0 * FIELD_FINEST_DEG)
         g = sample_field(gaussian_field(shape, largest, FIELD_FINEST_DEG, beta, SEED + k), b)
-        # 雲 1 つの柱の揺らぎ (far_sigma_ln) を、殻の奥行きに並ぶ独立な雲の数の平方根で割る (殻の中で同じ 2D の場を使うため)
-        clouds = max((FAR_SHELLS[k + 1] - FAR_SHELLS[k]) / p["dust"]["far_cloud_pc"], 1.0)
-        sig = p["dust"]["far_sigma_ln"] / math.sqrt(clouds)
+        sig = sigma_ref * math.sqrt(length_ref / (FAR_SHELLS[k + 1] - FAR_SHELLS[k]))
         far.append(np.exp(sig * g - 0.5 * sig * sig))
     far = np.stack(far, axis=-1)
+    ctx["far_sigma"] = (sigma_ref, length_ref)
     sig = p["wim"]["sigma_ln"]
     wim = np.exp(sig * sample_field(gaussian_field(shape, p["wim"]["largest_deg"], FIELD_FINEST_DEG, beta, SEED + 17), b) - 0.5 * sig * sig)
-
-    map_data = load_reduced_map(edges, height, width) if use_map else None
-    join = np.ones((height, width))
-    if map_data is not None:
-        ctx["map_edges"] = edges[edges <= MAP_EDGE_PC + 1e-6]
-        join, ctx["dust_local"] = map_join(map_data, p, l, b, ctx)
     tasks = [(float(b[i]), None if map_data is None else map_data["a"][i], far[i], wim[i], join[i]) for i in rows]
     t0 = time.time()
     jobs = jobs or min(os.cpu_count() or 1, 12)
@@ -639,7 +700,7 @@ def build(rows: np.ndarray | None = None, width: int = table.HIGH_W, height: int
     fields = {key: np.stack([r[key] for r in results], axis=-2 if results[0][key].ndim == 2 and key in ("count", "light") else 0)
               for key in results[0]}
     fields.update({"l": l, "b": b[rows], "rows": rows, "seconds": time.time() - t0, "k_ch": k_ch, "map": map_data is not None,
-                   "dust_local": ctx["dust_local"], "lf": lf, "model": p, "edges": edges})
+                   "dust_local": ctx["dust_local"], "far_sigma": ctx["far_sigma"], "lf": lf, "model": p, "edges": edges})
     return fields
 
 
@@ -654,16 +715,27 @@ def load_reduced_map(edges: np.ndarray, height: int, width: int) -> dict | None:
     return {"a": data["a"], "edge_density": data["edge_density"]}
 
 
+def map_shell_sigma(a: np.ndarray, near: np.ndarray, b: np.ndarray) -> tuple[float, float]:
+    """地図の奥の半分 (地図の端の半分の距離〜端) の殻の柱の ln の揺らぎ (|b| < 5、5 度でならした傾向を引いた標準偏差) と殻の奥行き"""
+    i0 = int(np.argmin(np.abs(near - 0.5 * MAP_EDGE_PC)))
+    col = np.log(np.maximum(a[..., -1] - a[..., i0], 1e-3))
+    band = np.abs(b) < 5.0
+    rest = (col - smooth_sphere(col, b, 5.0))[band]
+    return float(rest.std()), float(MAP_EDGE_PC - near[i0])
+
+
 def map_join(map_data: dict, p: dict, l: np.ndarray, b: np.ndarray, ctx: dict) -> tuple[np.ndarray, float]:
     """地図の端の密度に模型をつなぐ: 太陽の位置の中央面の値 (全体) と、方向ごとの比 (5 度でならす)"""
     d = p["dust"]
     s_mid = MAP_EDGE_PC - 0.5 * d["join_window_pc"]
     cb = np.cos(np.radians(b))[:, None]
     lr = np.radians(l)[None, :]
-    shape_model = dust_model(s_mid * cb * np.cos(lr), s_mid * cb * np.sin(lr), (s_mid * np.sin(np.radians(b)))[:, None] + 0.0 * lr, p, 1.0)
+    shape_model = sum(dust_model(s_mid * cb * np.cos(lr), s_mid * cb * np.sin(lr), (s_mid * np.sin(np.radians(b)))[:, None] + 0.0 * lr, p, 1.0))
     weight = np.repeat(solid_angle_weights(b)[:, None], len(l), axis=1)
     band = np.abs(b)[:, None] < 10.0
     local = float((map_data["edge_density"] * weight * band).sum() / (shape_model * weight * band).sum())
+    if not d["normalize_to_map"]:
+        local = d["local_av_per_pc"]
     sm_map = smooth_sphere(map_data["edge_density"], b, d["join_smooth_deg"])
     sm_model = smooth_sphere(shape_model * local, b, d["join_smooth_deg"])
     return np.clip(sm_map / np.maximum(sm_model, 1e-12), 0.2, 5.0), local
@@ -877,15 +949,19 @@ def stats(f: dict) -> None:
     print(f"  最大の差 {worst:.3f} dex (合格 0.1 以下)")
 
     print("== 積分光: 模型の全部の星の光 (塵の後) の経度の平均 / Roach & Gordon 25 + 250 exp(-|b|/20) ==")
-    rows = []
+    # R&G の当てはめが含む等級の範囲は未確認なので、全部の星と 6.5 等より暗い星の両方で比べる
+    rows, rows_faint = [], []
     faint = table.luminance((f["front"] + f["back0"] * np.exp(-f["tau_mid"][..., None] * f["k_ch"]))[..., :3])
     for b_abs in (0.0, 5.0, 10.0, 20.0, 30.0, 50.0, 90.0):
         model = float(longitude_mean_at(f, f["all_light"], b_abs))
+        model_faint = float(longitude_mean_at(f, faint, b_abs))
         rg = 25.0 + 250.0 * math.exp(-b_abs / 20.0)
         rows.append(model / rg)
-        print(f"  |b| {b_abs:4.0f}: 模型 {model:7.1f} S10 / {rg:6.1f} = {model / rg:.2f} (6.5 等より明るい星の分 "
-              f"{1.0 - float(longitude_mean_at(f, faint, b_abs)) / model:.0%})")
-    print(f"  比の範囲 {min(rows):.2f}〜{max(rows):.2f} (合格 0.75〜1.25)")
+        rows_faint.append(model_faint / rg)
+        print(f"  |b| {b_abs:4.0f}: R&G {rg:6.1f} S10、全部の星 {model:7.1f} ({model / rg:.2f})、6.5 等より暗い星 {model_faint:7.1f} ({model_faint / rg:.2f})")
+    for name, r in (("全部の星", rows), ("6.5 等より暗い星", rows_faint)):
+        dev = float(np.mean(np.abs(np.log(r))))
+        print(f"  {name}: 比の範囲 {min(r):.2f}〜{max(r):.2f}、対数の平均の差 {dev:.3f} (合格 0.75〜1.25)")
 
     print("== 代表の向き: 6.5 等より暗い星 + 輝線 (塵の後)、等級 / 平方秒角 ==")
     seen = f["front"] + f["back0"] * np.exp(-f["tau_mid"][..., None] * f["k_ch"])
@@ -918,7 +994,8 @@ def stats(f: dict) -> None:
         dn = np.log10(np.maximum(n_s, 1e-30) / np.maximum(f["count"][k], 1e-30))
         dl = l_s / np.maximum(f["light"][k], 1e-30) - 1.0
         live = f["count"][k] > 10.0 ** table.band_n_range(k)[0]
-        print(f"  帯 {table.band_edges(k)[0]:.1f}〜{table.band_edges(k)[1]:.1f}: 帯の領域 件数 |差| 中央 {np.median(np.abs(dn[band & live])):.3f} dex "
+        # 合格は光量 3 % (最も暗い帯は 10 %)、件数 0.05 dex
+        print(f"  帯 {table.band_edges(k)[0]:.1f}〜{table.band_edges(k)[1]:.1f} (光量の合格 {10 if k == table.BANDS - 1 else 3} %): 帯の領域 件数 |差| 中央 {np.median(np.abs(dn[band & live])):.3f} dex "
               f"95 % {np.quantile(np.abs(dn[band & live]), 0.95):.3f}、光量 |差| 中央 {np.median(np.abs(dl[band & live])) * 100:.1f} % "
               f"95 % {np.quantile(np.abs(dl[band & live]), 0.95) * 100:.1f} %、暗黒星雲の縁 光量 95 % {np.quantile(np.abs(dl[edge & live]), 0.95) * 100:.1f} %")
     print("  解像度だけの誤差 (符号化なし、最も暗い帯の光量 |差| の 95 %: 帯の領域 / 暗黒星雲の縁):")
@@ -949,7 +1026,8 @@ def stats(f: dict) -> None:
     print(f"  輝線 S/P: 中央 {np.median(sp[live]):.2f}、5〜95 % {np.quantile(sp[live], 0.05):.2f}〜{np.quantile(sp[live], 0.95):.2f}")
     sc = seen[..., 3] / np.maximum(y_total, 1e-30)
     print(f"  連続光 S/P: 中央 {np.median(sc):.2f}、5〜95 % {np.quantile(sc, 0.05):.2f}〜{np.quantile(sc, 0.95):.2f}")
-    print(f"== 塵 == 太陽の位置の中央面の消散 {f['dust_local'] * 1000:.2f} mag/kpc、チャンネルの A/A_V (R, G, B, S) {np.round(f['k_ch'], 3)}")
+    print(f"== 塵 == 太陽の位置の消散 {f['dust_local'] * 1000:.2f} mag/kpc、チャンネルの A/A_V (R, G, B, S) {np.round(f['k_ch'], 3)}、"
+          f"模型の塵の揺らぎ σ_ln {f['far_sigma'][0]:.2f} (奥行き {f['far_sigma'][1]:.0f} pc の殻、L^-1/2 で殻ごとに)")
     i0, j0 = int(np.argmin(np.abs(f["b"]))), 0
     print(f"  銀河中心の向き (b {f['b'][i0]:.2f}) の A_V {f['tau_total'][i0, j0] * A_PER_TAU:.1f}")
 

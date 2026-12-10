@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from gen_star_catalog import FAINT_STARS_COLOR_BANDS, faint_star_bands, star_color, star_bands
+from gen_star_catalog import faint_star_bands, star_color, star_bands
 from lib import milky_way_table as table
 from lib.paths import CACHE, ROOT
 
@@ -48,6 +48,8 @@ AIRGLOW_S10 = 172.7 * np.array([0.40, 1.0, 0.55])
 EYE_WHITE_SP = 2.32
 EYE_SATURATION = 0.15
 EYE_EXPOSURE = 9.4e4
+# 統計の星の B-V の範囲 (lib/sky/celestial.glsl の STAR_FAINT_COLOR_BLUE〜RED の B-V)
+POINT_BV = (0.15, 1.4)
 # 1 画素の点にする等級 (これより明るい星は 2 次の B スプラインの点像)。シェーダーの広角の写真と同じ境
 BOX_POINT_MAG = 11.0
 # 透視投影の向き (名前: 銀経, 銀緯, 縦の視野 (度))
@@ -246,7 +248,8 @@ def star_points(star: dict, meta: dict, l: np.ndarray, b: np.ndarray, l0: float,
     bands, _ = faint_star_bands()
     a_pts = table.sample(star["a_pts"], l, b)
     k = np.array(meta["dust_channels_rgbs"][:3])
-    colors = np.array([star_color(0.5 * (lo + hi)) for lo, hi in FAINT_STARS_COLOR_BANDS])
+    # 統計の星の色はシェーダーと同じ: B-V を POINT_BV の範囲で一様に引き、表の A_pts で赤くする
+    colors = np.array([star_color(bv) for bv in np.linspace(*POINT_BV, 32)])
     for kb in range(table.BANDS):
         n = table.sample(star["band_n"][kb], l, b)
         light = table.sample(star["band_light"][kb], l, b)
@@ -533,10 +536,11 @@ def main() -> None:
         # 4x4 の中央値で星を外す
         eso_lum = np.median(eso_lum4.reshape(ALLSKY_H, 4, ALLSKY_W, 4).transpose(0, 2, 1, 3).reshape(ALLSKY_H, ALLSKY_W, 16), axis=-1)
         eso_lin = np.median(eso_lin4.reshape(ALLSKY_H, 4, ALLSKY_W, 4, 3).transpose(0, 2, 1, 3, 4).reshape(ALLSKY_H, ALLSKY_W, 16, 3), axis=2)
-        # 比べは大気光を足さない (写真は空の背景を引いてから伸ばしているので)。色は Ray の暗い空 (高銀緯の星の光) を灰にそろえる
+        # 比べは大気光を足さない (写真は空の背景を引いてから伸ばしているので)。Ray の色は測色のまま (暗い空を灰にそろえると、
+        # 高銀緯の星の光が赤いので全体が青くなる)。色の合格条件は比の符号と順位なので、そろえ方に依らない
         weight = np.cos(np.radians(b))
-        tint = neutral_tint(sky)
-        ours = match_luminance(sky / tint, eso_lum, weight)
+        tint = np.ones(3)
+        ours = match_luminance(sky, eso_lum, weight)
         save(out / "allsky_eso.png", eso_small[::4, ::4] / 255.0)
         save(out / "allsky_ray_matched.png", ours)
         sheet = np.concatenate([eso_small[::4, ::4] / 255.0, np.clip(ours, 0, 1)], axis=0)
@@ -566,8 +570,7 @@ def main() -> None:
         if eso is None:
             continue
         ref = eso_lookup(eso, vl, vb)
-        tint = neutral_tint(img) if name == "center" else tint
-        matched = match_luminance(img / tint, (ref / 255.0) @ LUM)
+        matched = match_luminance(img, (ref / 255.0) @ LUM)
         save(out / f"{name}_eso.png", ref / 255.0)
         save(out / f"{name}_ray_matched.png", matched)
         row = [ref / 255.0, np.clip(matched, 0, 1), develop(img, EXPOSURES["15s"]), develop(img, EXPOSURES["2s"]),

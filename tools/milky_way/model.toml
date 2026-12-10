@@ -145,19 +145,30 @@ source = "pecaut2013"
 status = "approx"
 
 [dust]
-# 塵の円盤 (Drimmel & Spergel 2001 の式 13-14・表 1): exp(-R/h_r) sech^2(z / h_d(R))。h_d は R > flare_start で flare_slope ずつ増える
+# 塵 (Drimmel & Spergel 2001 の 3.2 節・表 1・表 2)。円盤 exp(-R/h_r) sech^2(z / h_d(R)) で、h_d は R > flare_start で flare_slope ずつ増え、
+# R < hole_radius では R = hole_radius の値に exp(-((R - hole_radius) / hole_width)^2) を掛ける (中心の穴)。長さは論文の R0 = 8 kpc での値
 scale_length_pc = { value = 2420.0, min = 2100.0, max = 2420.0, source = "drimmel2001", status = "confirmed" }
-scale_height_pc = { value = 134.4, min = 134.4, max = 134.4, source = "drimmel2001", status = "confirmed" }
+scale_height_pc = { value = 134.4, min = 125.9, max = 142.9, source = "drimmel2001", status = "confirmed" }
 flare_start_pc = { value = 4400.0, min = 4400.0, max = 4400.0, source = "drimmel2001", status = "confirmed" }
-flare_slope = { value = 0.0148, min = 0.0148, max = 0.0148, source = "drimmel2001", status = "confirmed", note = "1 kpc ごとに 14.8 pc" }
-# 地図がないときの太陽の位置の中央面の V の消散 (mag / pc)。地図があれば地図の端 (1.0〜1.25 kpc) の平均に合わせて置き換える
-local_av_per_pc = { value = 0.0007, min = 0.0005, max = 0.0018, source = "ray", status = "approx", note = "銀河面の平均の消散 0.7〜1.8 mag/kpc の下の側 (推測)" }
-# 銀河中心の近くの塵の穴 (半径)。Drimmel & Spergel の模型は 0.35 R0 より内側を決めていない (題の "beyond 0.35 R_sun")。
-# 指数円盤をそのまま中心まで延ばすと銀河中心の向きの A_V が 100 を超える (観測は約 30) ので、内側を落とす (推測)
-inner_hole_pc = { value = 3000.0, min = 0.0, max = 3000.0, source = "ray", status = "approx" }
+flare_slope = { value = 0.0148, min = 0.0049, max = 0.0247, source = "drimmel2001", status = "confirmed", note = "1 kpc ごとに 14.8 ± 9.9 pc" }
+hole_radius_pc = { value = 4000.0, min = 4000.0, max = 4000.0, source = "drimmel2001", status = "confirmed", note = "0.5 R0" }
+hole_width_pc = { value = 2000.0, min = 2000.0, max = 2000.0, source = "drimmel2001", status = "confirmed", note = "0.25 R0" }
+# 塵の模型の太陽の高さ (表 2 の近赤外の当てはめ)
+z_sun_pc = { value = 14.6, min = 12.3, max = 16.9, source = "drimmel2001", status = "confirmed" }
+# 反り (式 30-31) の塵の振幅
+warp_amplitude_pc_per_kpc2 = { value = 72.8, min = 65.8, max = 79.8, source = "drimmel2001", status = "confirmed" }
+# 地図がないときの太陽の位置の V の消散 (mag / pc)。地図があれば地図の端 (1.125〜1.25 kpc) の平均に合わせて置き換える。
+# 参考: 表 1・表 2 の値 (円盤の中心 1098 MJy/sr/kpc、κ_V 0.0180) からは太陽の位置の円盤だけで約 0.6 mag/kpc
+local_av_per_pc = { value = 0.00062, min = 0.0005, max = 0.0018, source = "drimmel2001", status = "confirmed", note = "1.0857 x 0.0180 x 1098 exp(-8 / 2.26) / kpc" }
+# 地図があるとき、全体の倍率を地図の端の平均に合わせる (偽なら上の論文の値のまま。方向ごとのつなぎの比はどちらでも掛ける)
+normalize_to_map = false
+# 内側の塵の R_V。Nataf et al. (2013) はバルジへの視線で R_V ≈ 2.5 (ばらつき 0.2)。視線のどこの塵かは分からないので、
+# 塵の円盤の穴の半径 (0.5 R0) より内側の塵だけに使う (推測)
+r_v_inner = { value = 2.5, min = 2.3, max = 2.7, source = "nataf2013", status = "confirmed" }
+inner_rv_radius_pc = { value = 4000.0, min = 3000.0, max = 6000.0, source = "ray", status = "approx" }
 # 局所の泡: 地図の始まりより内側の塵 (地図がないとき)
 local_bubble_pc = { value = 69.0, min = 69.0, max = 69.0, source = "edenhofer2024", status = "confirmed" }
-# R_V (全部の塵で同じ)
+# R_V (内側の塵より外)
 r_v = { value = 3.1, min = 3.1, max = 3.1, source = "draine2003", status = "confirmed" }
 # 地図の単位 (Zhang, Green & Rix 2023 の消散) から A_V へ
 map_to_av = { value = 2.8, min = 2.8, max = 2.8, source = "edenhofer2024", status = "confirmed" }
@@ -165,13 +176,33 @@ map_to_av = { value = 2.8, min = 2.8, max = 2.8, source = "edenhofer2024", statu
 join_window_pc = { value = 125.0, min = 125.0, max = 125.0, source = "ray", status = "approx", note = "地図の端の手前 10 %" }
 join_smooth_deg = { value = 5.0, min = 5.0, max = 5.0, source = "ray", status = "approx" }
 join_decay_pc = { value = 250.0, min = 250.0, max = 1000.0, source = "ray", status = "approx" }
-# 模型の所 (地図より遠く) に足す柱密度の揺らぎ (平均 1 の対数正規、ln の標準偏差)。値は雲 1 つの柱の幅で、
-# 距離の殻ごとの場は奥行きに並ぶ独立な雲の数 (殻の奥行き / far_cloud_pc) の平方根で割る
-far_sigma_ln = { value = 0.5, min = 0.3, max = 0.8, source = "kainulainen2009", status = "secondary" }
+# 模型の所 (地図より遠く) に足す柱密度の揺らぎ (平均 1 の対数正規、ln の標準偏差)。奥行き far_cloud_pc の柱の値で、
+# 奥行き L の殻の場は σ (far_cloud_pc / L)^1/2。地図があれば地図の奥の殻で測った値で置き換える (地図では 359・615・940 pc の殻で
+# 0.90・0.64・0.52 と L^-1/2 にほぼ従い、100 pc に直すと約 1.6)。地図がないときの値は Kainulainen et al. (2009) の雲の対数正規の幅
+far_sigma_ln = { value = 0.5, min = 0.3, max = 1.6, source = "kainulainen2009", status = "secondary" }
 # 揺らぎの一番大きな雲の大きさ (pc)。角の大きさは距離で変わる
 far_cloud_pc = { value = 100.0, min = 50.0, max = 200.0, source = "ray", status = "approx" }
 # 塵の放射のパワースペクトルの傾き (2D)
 power_beta = { value = 2.7, min = 2.6, max = 2.8, source = "mivilledeschenes2010", status = "confirmed" }
+
+[dust_arms]
+# 塵の腕 (式 15-17)。密度は表 2 の吸収の当てはめの 61 MJy/sr/kpc を円盤の中心の密度 1098 で割った比、幅と高さと切れは表 1。
+# 腕の位置は D&S の Taylor & Cordes (1993) の 4 本の代わりに、Reid et al. (2019) の主な 4 本を使う (推測の置き換え)
+arms = ["Norma", "Sct-Cen", "Sgr-Car", "Perseus"]
+density_ratio = { value = 0.0556, min = 0.041, max = 0.070, source = "drimmel2001", status = "confirmed", note = "61 ± 16 / 1098" }
+width_coeff_pc_per_kpc = { value = 64.1, min = 55.3, max = 72.9, source = "drimmel2001", status = "confirmed" }
+base_height_pc = { value = 80.0, min = 80.0, max = 80.0, source = "drimmel2001", status = "confirmed" }
+flare_radius_pc = { value = 5480.0, min = 5350.0, max = 5610.0, source = "drimmel2001", status = "confirmed" }
+flare_coeff_pc_per_kpc2 = { value = 14.6, min = 13.2, max = 16.0, source = "drimmel2001", status = "confirmed" }
+cutoff_radius_pc = { value = 6710.0, min = 6230.0, max = 7190.0, source = "drimmel2001", status = "confirmed" }
+cutoff_length_pc = { value = 2070.0, min = 1850.0, max = 2290.0, source = "drimmel2001", status = "confirmed" }
+sgr_car_reduction = { value = 0.407, min = 0.371, max = 0.443, source = "drimmel2001", status = "confirmed" }
+
+[warp]
+# 反り (Drimmel & Spergel 2001 の式 30-31 と表 1・表 2): R > start で a (R - start)^2 sin(φ - phase)。星の振幅は表 2
+start_pc = { value = 6993.0, min = 6947.0, max = 7039.0, source = "drimmel2001", status = "confirmed" }
+phase_deg = { value = -0.12, min = -0.57, max = 0.33, source = "drimmel2001", status = "confirmed" }
+stellar_amplitude_pc_per_kpc2 = { value = 27.4, min = 24.9, max = 29.9, source = "drimmel2001", status = "confirmed" }
 
 [wim]
 # 拡散した電離ガス: Hα の放射率は exp(-|z| / scale_height) exp(-(R - R0) / scale_length)。
@@ -206,6 +237,6 @@ finest_arcsec = 30.0
 "thin_disk.scale_length_pc" = "2600 -> 3120: 銀河中心の向きの高銀緯が明るすぎ、反中心が暗すぎる (銀緯の輪郭)"
 "thick_disk.scale_length_pc" = "3600 -> 4320: 同上"
 "bar.bulge_z0_pc" = "430 -> 380: バルジの南 (b -10〜-20) が ESO より明るい"
-"dust.scale_length_pc" = "2260 -> 2420: 銀河中心の向きの銀河面の近く (|b| < 5) が ESO より暗く、Baade の窓の A_V が 4.0 (文献は約 1.5)"
-"dust.inner_hole_pc" = "2850 -> 3000: 同上"
+"dust.normalize_to_map" = "true -> false: 地図の端の平均 (0.78 mag/kpc) に合わせると銀河中心の向きの |b| 2〜4 度の A_V が近赤外の観測の約 2 倍 (b -3.9 で 3.5)。論文の表の値 (0.62 mag/kpc) にする (方向ごとのつなぎの比は残す)"
+"dust.scale_length_pc" = "2260 -> 2420: 同上 (論文の誤差の範囲の上)"
 "dust.join_decay_pc" = "500 -> 250: 地図の端の雲が模型の遠くの塵に長く伸び、Baade の窓の A_V が文献の約 1.5 を大きく超える (4.1)"
