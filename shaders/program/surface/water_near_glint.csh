@@ -164,11 +164,15 @@ void main() {
     if (maxOf(sunSpecVis) <= 0.0) return;
 
     WaterSea sea = waterSeaState(lm.y);
-    // 移行帯の端でも全重力波の層が解像されるので、法線に描かれない表面張力波だけを粗さへ回す
+    /*
+     * 移行帯の端でも全重力波の層が解像されるので、法線に描かれない表面張力波だけを点にする
+     * 画素より大きい表面張力波の傾きは画素の中で平均されず、画素ごとに別の向きで太陽を返すので全部の傾きを使う。合成と同じく
+     * WATER_CAPILLARY_NEAR_ROUGH まで減らすと、残りの傾きの照り返しが消えて光る範囲が遠くより狭まり、波の斜面が滑らかな白い塊になった
+     */
     vec2 capTiles = vec2(waterCapillaryTile(0), waterCapillaryTile(1));
     vec2 resolved = vec2(waterTileResolved(capTiles.x, footprint), waterTileResolved(capTiles.y, footprint));
     vec2 capAmplitude2 = vec2(sqr(sea.capAmp[0]), sqr(sea.capAmp[1]));
-    vec2 unresolved = vec2(dot(capAmplitude2, 1.0 - (1.0 - WATER_CAPILLARY_NEAR_ROUGH) * resolved * resolved),
+    vec2 unresolved = vec2(capAmplitude2.x + capAmplitude2.y,
         dot(capAmplitude2, vec2(sqr(TAU * WATER_BAND_CENTER / capTiles.x), sqr(TAU * WATER_BAND_CENTER / capTiles.y))));
     float dt = min(frameTime, WATER_EXPOSURE_MAX_DT) * WATER_EXPOSURE_SHUTTER;
     float baseAlpha2 = sqr(WATER_SUN_ROUGHNESS);
@@ -242,7 +246,13 @@ void main() {
     imageStore(STORE_TRANSLUCENT, texel, translucent);
 
     // 白飛びは屈折先の分と同じ経路を通る。合成が掛け直す水中の減衰とフレネルだけ先に割り戻す
-    float excess = luminance(sparkleExcess(spec, getExposure())) * nearWeight;
+    /*
+     * 点ごとに強い光条が見えないよう、線形の履歴を通ってポストに届く白飛びの取り分を抑える。点を置く割合を GLINT_KEEP から
+     * 減らした分だけ 1 つが明るくなるので、その比も割り戻し、1 つの点がポストへ渡す量を GLINT_KEEP で置いた時にそろえる
+     * GLINT_WORLD_SIZE_MIN で置かない小さい点の分は割り戻さず、残る大きい点のブルームへ寄せる
+     */
+    const float nearGlintExcessWeight = 0.35 * GLINT_WORLD_KEEP / GLINT_KEEP;
+    float excess = luminance(sparkleExcess(spec, getExposure())) * (nearWeight * nearGlintExcessWeight);
     if (excess > 0.0 && transmission > 0.0) {
         const float excessMax = 60000.0;
         float throughput = transmission * luminance(exp(-ext * max(pathLen, 0.0)));
