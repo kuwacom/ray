@@ -146,7 +146,7 @@ status = "approx"
 
 [dust]
 # 塵の円盤 (Drimmel & Spergel 2001 の式 13-14・表 1): exp(-R/h_r) sech^2(z / h_d(R))。h_d は R > flare_start で flare_slope ずつ増える
-scale_length_pc = { value = 2260.0, min = 2100.0, max = 2420.0, source = "drimmel2001", status = "confirmed" }
+scale_length_pc = { value = 2420.0, min = 2100.0, max = 2420.0, source = "drimmel2001", status = "confirmed" }
 scale_height_pc = { value = 134.4, min = 134.4, max = 134.4, source = "drimmel2001", status = "confirmed" }
 flare_start_pc = { value = 4400.0, min = 4400.0, max = 4400.0, source = "drimmel2001", status = "confirmed" }
 flare_slope = { value = 0.0148, min = 0.0148, max = 0.0148, source = "drimmel2001", status = "confirmed", note = "1 kpc ごとに 14.8 pc" }
@@ -154,7 +154,7 @@ flare_slope = { value = 0.0148, min = 0.0148, max = 0.0148, source = "drimmel200
 local_av_per_pc = { value = 0.0007, min = 0.0005, max = 0.0018, source = "ray", status = "approx", note = "銀河面の平均の消散 0.7〜1.8 mag/kpc の下の側 (推測)" }
 # 銀河中心の近くの塵の穴 (半径)。Drimmel & Spergel の模型は 0.35 R0 より内側を決めていない (題の "beyond 0.35 R_sun")。
 # 指数円盤をそのまま中心まで延ばすと銀河中心の向きの A_V が 100 を超える (観測は約 30) ので、内側を落とす (推測)
-inner_hole_pc = { value = 2850.0, min = 0.0, max = 3000.0, source = "ray", status = "approx" }
+inner_hole_pc = { value = 3000.0, min = 0.0, max = 3000.0, source = "ray", status = "approx" }
 # 局所の泡: 地図の始まりより内側の塵 (地図がないとき)
 local_bubble_pc = { value = 69.0, min = 69.0, max = 69.0, source = "edenhofer2024", status = "confirmed" }
 # R_V (全部の塵で同じ)
@@ -206,4 +206,6 @@ finest_arcsec = 30.0
 "thin_disk.scale_length_pc" = "2600 -> 3120: 銀河中心の向きの高銀緯が明るすぎ、反中心が暗すぎる (銀緯の輪郭)"
 "thick_disk.scale_length_pc" = "3600 -> 4320: 同上"
 "bar.bulge_z0_pc" = "430 -> 380: バルジの南 (b -10〜-20) が ESO より明るい"
+"dust.scale_length_pc" = "2260 -> 2420: 銀河中心の向きの銀河面の近く (|b| < 5) が ESO より暗く、Baade の窓の A_V が 4.0 (文献は約 1.5)"
+"dust.inner_hole_pc" = "2850 -> 3000: 同上"
 "dust.join_decay_pc" = "500 -> 250: 地図の端の雲が模型の遠くの塵に長く伸び、Baade の窓の A_V が文献の約 1.5 を大きく超える (4.1)"
