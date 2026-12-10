@@ -6,7 +6,7 @@
 - 位置は ICRS/J2000 の軸の赤経・赤緯 (度)、明るさは Johnson V 等級、色は B-V
 - 色は B-V から有効温度 (Ballesteros 2012) を求め、黒体の放射を CIE 1931 の等色関数 (Wyman ら 2013 の解析近似) で
   XYZ にして、線形 sRGB (D65 白) に直し、輝度 Y = 1 に正規化する (明るさは V 等級だけが決める)
-- 3.5 等から 6.5 等の背景は同じ等級と色の表現で生成する。座標は銀河面に多く分布する乱数
+- 3.5 等から 6.5 等の背景星は、統計で置く暗い星 (シェーダーの STAR_FAINT) と同じ格子・ハッシュ・Allen の星数の密度で置き、同じ等級と色の表現で表に入れる (実在の星ではない)
 - 代表の深天体は tools/deep_sky.csv の事実 (中心・積分の V・径・位置角) と、下の DEEP_SKY_MODEL (Ray の見え方の模型) から作る
 
 生データの並び (texel は RGBA の float32、x が最速で幅 WIDTH)
@@ -46,8 +46,9 @@ BRIGHT_MARGIN_MIN_FLUX = 0.04
 MARGIN_SAMPLES = 48
 MILKY_WAY_POLE = np.array([-0.86767, -0.19806, 0.45598])
 FAINT_STARS_FIRST_MAG = 3.5
-FAINT_STARS_COUNT_RATIO = 3.2
-FAINT_STARS_FIRST_COUNT = 570
+# 背景星は 1.5 等ごとの 2 帯 (3.5〜5.0、5.0〜6.5)。統計の星の帯と同じ幅で、ハッシュの種を分ける
+BACKGROUND_BANDS = 2
+BACKGROUND_SEED = 0x6B47
 FAINT_STARS_CATALOG_CLEARANCE = math.cos(math.radians(0.25))
 # 肉眼で見える星の色の大まかな割合。青白い星と K 型の巨星の両方が多い
 FAINT_STARS_COLOR_BANDS = ((-0.3, 0.0), (0.0, 0.4), (0.4, 0.8), (0.8, 1.4), (1.4, 1.85))
@@ -155,32 +156,58 @@ def load() -> list[dict]:
     return stars
 
 
+def pcg_hash(v: np.ndarray) -> np.ndarray:
+    """シェーダーの pcgHash (lib/common/noise.glsl) と同じ 32 bit のハッシュ"""
+    v = v.astype(np.uint64) & 0xFFFFFFFF
+    state = (v * 747796405 + 2891336453) & 0xFFFFFFFF
+    word = (((state >> ((state >> 28) + 4)) ^ state) * 277803737) & 0xFFFFFFFF
+    return (word >> 22) ^ word
+
+
+# 立方体の面の (法線, u 軸, v 軸)。シェーダーの starFaintRadiance と同じ並び
+CUBE_FACES = tuple((np.array(n, float), np.array(u, float), np.array(v, float)) for n, u, v in (
+    ((1, 0, 0), (0, 1, 0), (0, 0, 1)), ((-1, 0, 0), (0, 1, 0), (0, 0, 1)),
+    ((0, 1, 0), (1, 0, 0), (0, 0, 1)), ((0, -1, 0), (1, 0, 0), (0, 0, 1)),
+    ((0, 0, 1), (1, 0, 0), (0, 1, 0)), ((0, 0, -1), (1, 0, 0), (0, 1, 0)),
+))
+
+
 def generate_background(catalog: list[dict]) -> list[dict]:
-    """等級帯ごとの星数から実在分を引き、銀河面に多い背景星を補う"""
-    rng = np.random.default_rng(0x736B79)
+    """肉眼の帯 (3.5〜6.5 等) の背景星。統計の星 (シェーダーの STAR_FAINT) と同じ等角の立方体の格子・ハッシュ・Allen の密度の式で置き、
+    表に入れて実在の星と同じ描き方 (回折像・またたき) にする。実在の星の近く (FAINT_STARS_CATALOG_CLEARANCE) には置かない"""
     catalog_positions = np.stack([star["v"] for star in catalog])
+    bands, _ = star_bands(FAINT_STARS_FIRST_MAG, BACKGROUND_BANDS)
+    cumulative = np.cumsum(FAINT_STARS_COLOR_WEIGHTS)
     stars = []
-    for band in range(3):
-        first_mag = FAINT_STARS_FIRST_MAG + band
-        bright_flux = 10.0 ** (-0.4 * first_mag)
-        faint_flux = 10.0 ** (-0.4 * (first_mag + 1.0))
-        real = sum(faint_flux < star["flux"] <= bright_flux for star in catalog)
-        count = round(FAINT_STARS_FIRST_COUNT * FAINT_STARS_COUNT_RATIO ** band) - real
-        for _ in range(count):
-            while True:
-                z = rng.uniform(-1.0, 1.0)
-                longitude = rng.uniform(0.0, math.tau)
-                radius = math.sqrt(1.0 - z * z)
-                v = np.array([radius * math.cos(longitude), radius * math.sin(longitude), z])
-                plane = float(MILKY_WAY_POLE @ v)
-                # 一定の全天密度を残し、既存の星と同じ幅で銀河面の密度を上げる
-                density = 1.0 + 1.5 * math.exp(-25.0 * plane * plane)
-                if rng.uniform(0.0, 2.5) < density and np.max(catalog_positions @ v) < FAINT_STARS_CATALOG_CLEARANCE:
-                    break
-            mag = first_mag + math.log1p(rng.random() * (FAINT_STARS_COUNT_RATIO - 1.0)) / math.log(FAINT_STARS_COUNT_RATIO)
-            color_band = rng.choice(len(FAINT_STARS_COLOR_BANDS), p=FAINT_STARS_COLOR_WEIGHTS)
-            bv = rng.uniform(*FAINT_STARS_COLOR_BANDS[color_band])
-            stars.append({"key": f"background-{len(stars)}", "v": v, "flux": 10.0 ** (-0.4 * mag), "color": star_color(bv)})
+    for band, (a, c, slope, resolution) in enumerate(bands):
+        lo = FAINT_STARS_FIRST_MAG + FAINT_BAND_WIDTH * band
+        cells = int(resolution)
+        cell_angle = 0.5 * math.pi / resolution
+        cy, cx, slot = np.meshgrid(np.arange(cells), np.arange(cells), np.arange(FAINT_SLOTS), indexing="ij")
+        for face, (axis_n, axis_u, axis_v) in enumerate(CUBE_FACES):
+            key = ((((face + 6 * band) * cells + cy) * cells + cx) << 2) + slot + BACKGROUND_SEED
+            h = pcg_hash(key)
+            chance = h.astype(np.float64) / 4294967295.0 + slot
+            h = pcg_hash(h)
+            jitter = np.stack([(h >> 16), (h & 0xFFFF)], axis=-1).astype(np.float64) / 65536.0
+            position = np.stack([cx, cy], axis=-1) + jitter
+            uv = np.tan(position * (0.5 * math.pi / resolution) - 0.25 * math.pi)
+            direction = axis_n + uv[..., 0:1] * axis_u + uv[..., 1:2] * axis_v
+            direction /= np.linalg.norm(direction, axis=-1, keepdims=True)
+            uv2 = 1.0 + uv * uv
+            radius2 = uv2[..., 0] + uv2[..., 1] - 1.0
+            latitude = 1.0 - np.abs(direction @ MILKY_WAY_POLE) ** FAINT_LATITUDE_POWER
+            occupancy = 10.0 ** (a + c * latitude) * DEG2_PER_SR * cell_angle ** 2 * uv2[..., 0] * uv2[..., 1] / (radius2 * np.sqrt(radius2))
+            keep = (chance < occupancy) & (np.max(direction @ catalog_positions.T, axis=-1) < FAINT_STARS_CATALOG_CLEARANCE)
+            h = pcg_hash(h)
+            mag = lo + np.log2(1.0 + (h >> 16).astype(np.float64) / 65536.0 * (2.0 ** (slope * FAINT_BAND_WIDTH) - 1.0)) / slope
+            pick = (h & 0xFFFF).astype(np.float64) / 65536.0
+            for index in zip(*np.nonzero(keep)):
+                color_band = int(np.searchsorted(cumulative, pick[index] * cumulative[-1], side="right"))
+                within = (pick[index] * cumulative[-1] - (cumulative[color_band - 1] if color_band else 0.0)) / FAINT_STARS_COLOR_WEIGHTS[color_band]
+                low, high = FAINT_STARS_COLOR_BANDS[color_band]
+                stars.append({"key": "background-{}-{}-{}-{}-{}".format(band, face, *index), "v": direction[index],
+                              "flux": 10.0 ** (-0.4 * mag[index]), "color": star_color(low + (high - low) * within)})
     return stars
 
 
@@ -290,6 +317,9 @@ DEEP_SKY_MODEL = {
 """
 STAR_COUNT_LATITUDES = (0.0, 5.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 90.0)
 STAR_COUNT_LOG_N = {  # 等級: |b| ごとの log10 N(<m)
+    # 3 等は表の 0 度 (-2.14) と 90 度 (-2.6) の間を 4 等の形で補った値 (推測)
+    3: (-2.14, -2.20, -2.25, -2.33, -2.42, -2.47, -2.52, -2.55, -2.60),
+    4: (-1.55, -1.63, -1.68, -1.81, -1.96, -2.05, -2.10, -2.12, -2.20),
     5: (-1.08, -1.16, -1.23, -1.36, -1.49, -1.56, -1.60, -1.63, -1.69),
     6: (-0.60, -0.68, -0.75, -0.88, -1.00, -1.07, -1.12, -1.15, -1.20),
     7: (-0.16, -0.23, -0.30, -0.43, -0.54, -0.61, -0.66, -0.69, -0.74),
@@ -304,7 +334,7 @@ STAR_COUNT_LOG_N = {  # 等級: |b| ごとの log10 N(<m)
     16: (3.78, 3.71, 3.54, 3.30, 3.09, 2.91, 2.78, 2.68, 2.54),
     17: (4.13, 4.08, 3.90, 3.60, 3.37, 3.19, 3.05, 2.94, 2.78),
 }
-STAR_COUNT_LOG_N_MEAN = {5: -1.41, 6: -0.93, 7: -0.46, 8: 0.00, 9: 0.45, 10: 0.91, 11: 1.34, 12: 1.76, 13: 2.17, 14: 2.56,
+STAR_COUNT_LOG_N_MEAN = {3: -2.43, 4: -1.90, 5: -1.41, 6: -0.93, 7: -0.46, 8: 0.00, 9: 0.45, 10: 0.91, 11: 1.34, 12: 1.76, 13: 2.17, 14: 2.56,
                          15: 2.94, 16: 3.29, 17: 3.64}
 # シェーダーの STAR_FAINT_* と揃える
 FAINT_FIRST_TEXEL = DEEP_SKY_FIRST_TEXEL - 16
@@ -321,8 +351,13 @@ DEG2_PER_SR = (180.0 / math.pi) ** 2
 
 
 def faint_star_bands() -> tuple[list[tuple[float, float, float, float]], list[float]]:
-    """帯ごとの (a, c, 1 等あたりの星の数の比の log2, 分割数) と、全部の帯の光 (1 平方度あたり、V 0 等の比) の log10 を
-    g = 1 - |sin b|^0.8 の 2 次式にした係数 (1, g, g^2)"""
+    """統計の星 (シェーダーの STAR_FAINT) の帯"""
+    return star_bands(FAINT_FIRST_MAG, FAINT_BANDS)
+
+
+def star_bands(first_mag: float, count: int) -> tuple[list[tuple[float, float, float, float]], list[float]]:
+    """first_mag から FAINT_BAND_WIDTH 等ごとの count 帯の (a, c, 1 等あたりの星の数の比の log2, 分割数) と、
+    全部の帯の光 (1 平方度あたり、V 0 等の比) の log10 を g = 1 - |sin b|^0.8 の 2 次式にした係数 (1, g, g^2)"""
     mags = sorted(STAR_COUNT_LOG_N)
     table = np.array([STAR_COUNT_LOG_N[m] for m in mags])
     g = 1.0 - np.abs(np.sin(np.radians(STAR_COUNT_LATITUDES))) ** FAINT_LATITUDE_POWER
@@ -334,8 +369,8 @@ def faint_star_bands() -> tuple[list[tuple[float, float, float, float]], list[fl
         return 10.0 ** np.interp(m, mags, [STAR_COUNT_LOG_N_MEAN[k] for k in mags])
 
     bands, light_terms = [], []
-    for band in range(FAINT_BANDS):
-        lo = FAINT_FIRST_MAG + FAINT_BAND_WIDTH * band
+    for band in range(count):
+        lo = first_mag + FAINT_BAND_WIDTH * band
         mid, hi = lo + 0.5 * FAINT_BAND_WIDTH, lo + FAINT_BAND_WIDTH
         a, c = np.linalg.lstsq(np.stack([np.ones_like(g), g], axis=1), np.log10(n_below(hi) - n_below(lo)), rcond=None)[0]
         # 帯の中は星の数が等級の指数で増えるとし、前半と後半の数の比から 1 等あたりの比を決める (シェーダーはこの分布で等級を引く)
