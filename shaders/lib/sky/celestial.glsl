@@ -52,6 +52,7 @@ const float MOON_PHOTO_EARTHSHINE = 0.0003;
 const float STAR_GRID = 110.0;          // 天球を刻む格子の細かさ (セル 1 つに星は最大 1 個)
 const float STAR_DENSITY = 0.055;       // 星があるセルの割合
 const float STAR_RADIANCE = 0.03 * PHYSICAL_NIGHT_SKY;       // 最も明るい星の中心の放射
+const float MILKY_WAY_RADIANCE = 4e-4 * PHYSICAL_NIGHT_SKY;
 const float AIRGLOW_RADIANCE = 6e-5 * PHYSICAL_NIGHT_SKY;
 #ifdef SKY_USE_STAR_CATALOG
 // 実在の星では天の川も J2000 の赤道座標に置く。銀河の北極 (192.85948, +27.12825) と中心 (266.40500, -28.93617) (ERFA icrs2g)
@@ -174,15 +175,24 @@ vec3 skyStarField(vec3 c, vec3 dir) {
     return color * brightness * twinkle * profile * STAR_RADIANCE;
 }
 
-// 統計の星のない設定の天の川 (lib/sky/milky_way.glsl の表)。星の光は全部面に残す
-vec3 skyMilkyWay(vec3 c) {
 #ifdef SKY_USE_STAR_CATALOG
-    vec3 galactic = milkyWayGalactic(c, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE);
-#else
-    vec3 galactic = milkyWayGalactic(c, MILKY_WAY_POLE, MILKY_WAY_CORE);
-#endif
-    return milkyWayRadiance(milkyWaySurface(galactic, c, skyPixelAngle()), 0.0);
+// 実在の星の表の天の川 (lib/sky/milky_way.glsl の表)。統計の星を描かない呼び出しなので、星の光は全部面に残す
+vec3 skyMilkyWay(vec3 c) {
+    return milkyWayRadiance(milkyWaySurface(milkyWayGalactic(c, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE), c, skyPixelAngle()), 0.0);
 }
+#else
+vec3 skyMilkyWay(vec3 c) {
+    float latitude = dot(c, MILKY_WAY_POLE);
+    float band = exp(-latitude * latitude / 0.03);
+    if (band < 0.01) return vec3(0.0);
+    float core = exp((dot(c, MILKY_WAY_CORE) - 1.0) * 2.5);
+    float cloud = skyFbm3(c * 6.0, 4);
+    // 中心線に沿った暗黒帯 (星間塵)
+    float dust = smoothstep(0.42, 0.68, skyFbm3(c * 13.0 + 5.0, 3)) * exp(-latitude * latitude / 0.004);
+    vec3 color = mix(vec3(0.72, 0.80, 1.0), vec3(1.0, 0.86, 0.66), core);
+    return color * band * (0.25 + cloud) * (1.0 + 2.5 * core) * (1.0 - 0.8 * dust) * MILKY_WAY_RADIANCE;
+}
+#endif
 
 // 大気光 (上空の酸素の化学発光)。地平線から少し上の緑の帯で、夜空が真っ黒にならない下地を作る
 vec3 skyAirglow(vec3 dir) {

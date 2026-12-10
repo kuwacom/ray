@@ -10,11 +10,15 @@
 //@include "/lib/settings.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/common/color.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/post/telescope.glsl"
 
+// 実在の星の表を使う夜空 (celestial.glsl の SKY_USE_STAR_CATALOG と同じ条件) だけで使う。
+// 使わない組の本文を変えない (使われない宣言でもドライバのバイナリが変わる)
+#if !defined SKY_SKIP_BACKGROUND && defined SKY_DRAW_BACKGROUND && defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS
 uniform sampler2D milkyWayTex;
 uniform sampler2D milkyWayStarTex;
 
@@ -64,14 +68,14 @@ const float MW_DETAIL_NOISE_SCALE = 5.41;
 const float MW_EYE_WHITE_SP = 2.32;
 const float MW_EYE_SATURATION = 0.15;
 // 肉眼風の現像 (celestial.glsl の DEEP_SKY_DEVELOPED_SOLID_ANGLE・STAR_DEVELOPED_ZERO_MAG・STAR_DEVELOPED_FLUX_EXPONENT と同じ値。
-// 実在の星の表がない設定でも使うのでここに持つ)
+// celestial.glsl より先に読むのでここに持つ)
 const float MW_DEVELOPED_SOLID_ANGLE = 1.68e-6;
 const float MW_DEVELOPED_ZERO_MAG = 4.2;
 const float MW_DEVELOPED_FLUX_EXPONENT = 0.75;
 // V 10 等星 1 個を 1 平方度に広げた明るさの、V 0 等の星 1 個を 1 sr に広げた明るさに対する比 (10^-4 x 平方度 / sr)
 const float MW_S10_PER_ZERO_MAG_SR = 1e-4 * 3282.806;
 // V 0 等の星 1 個を 1 sr に広げた放射を PHYSICAL_NIGHT_SKY で割った値 (celestial.glsl の STAR_ZERO_MAG_ILLUMINANCE / STAR_NIGHT_SKY_REFERENCE。
-// 実在の星の表がない設定でも使うのでここに持つ)
+// celestial.glsl より先に読むのでここに持つ)
 const float MW_ZERO_MAG_SR = 2.54e-6 / 8192.0 * 256.0;
 // 帯の中の星 1 個の光を、V 10 等 = 1 から V 0 等 = 1 の単位へ
 const float MW_S10_TO_ZERO_MAG = 1e-4;
@@ -253,5 +257,6 @@ vec3 milkyWayRadiance(MilkyWaySurface s, float pointShare) {
     return v * (MW_ZERO_MAG_SR * MW_S10_PER_ZERO_MAG_SR * PHYSICAL_NIGHT_SKY);
 #endif
 }
+#endif
 
 #endif
