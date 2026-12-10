@@ -528,7 +528,7 @@ vec3 planetPlayerDir(StarFrame f, vec3 v) { return f.x * v.x + f.y * v.y + f.z *
 /*
  * 解像した円盤と環の、画素の重み (総和が 1 になる配り方) の色。cover は後ろの星を隠す割合
  * o: 視線が惑星の中心を通る面を切る点 (赤道半径の単位)、pixel: 1 画素の幅 (同じ単位)
- * deferred30 は最適化の打ち切りの限度に近いので、同じ関数を呼ぶ所を増やさない (土星の環とノイズは 1 か所から呼ぶ)
+ * 夜空を描いていた deferred30 は最適化の打ち切りの限度に近かったので、同じ関数を呼ぶ所を増やさない (土星の環とノイズは 1 か所から呼ぶ)
  */
 vec3 planetDisk(int p, vec3 o, vec3 n, float pixel, out float cover) {
     vec4 sun = frameData.planetSun[p];
@@ -693,7 +693,7 @@ const int DEEP_SKY_DETAIL_OCTAVES = 4;
 /*
  * 天体の模様 (固定した天球の fBm、平均 0.5)。p は模様の最も粗い波長を 1 とする接平面の座標、footprint は同じ単位の画素の幅
  * 画素より細かい段は平均に寄せるので、広角では粗い段だけになり、拡大しても平均の明るさは変わらない
- * valueNoise3d は 1 か所から呼ぶ (夜空を描く deferred30 は最適化の打ち切りの限度に近い)
+ * valueNoise3d は 1 か所から呼ぶ (夜空を描いていた deferred30 は最適化の打ち切りの限度に近かった)
  */
 float deepSkyDetail(vec2 p, float footprint, float seed) {
     float sum = 0.5;
@@ -756,11 +756,20 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
 
 #ifdef SKY_FAINT_STARS
 /*
- * 統計の星と天の川の放射 (大気の外、P 倍を戻した値)。deferred30 の空の分岐が deferred28 (program/sky/faint_stars.fsh) の出力から入れる。
+ * 表の星を除く夜空の天体 (深天体・統計の星と天の川・惑星) の放射 (大気の外、P 倍を戻した値)。deferred30 の空の分岐が deferred28 (program/sky/faint_stars.fsh) の出力から入れる。
  * 星の候補の探索と天の川の模様は、最適化の打ち切りの限度に近い deferred30 から外して前のパスで描く
- * (deferred30 に入れると極限++ と望遠鏡で打ち切り側になった)
+ * (deferred30 に入れると極限++ と望遠鏡で打ち切り側になった)。
+ * 深天体・惑星も、コードが deferred30 にあるだけでレジスタが増えて夜の広角が重かったので、同じパスで描く
  */
 vec3 skyFaintStored = vec3(0.0);
+// 惑星の円盤と環が後ろの表の星を透かす割合
+float skyCelestialKeep = 1.0;
+/*
+ * 明るい星と惑星は、拡大や長い露出で P 倍の値が hdrToStore の上限を越える。越える画素は 2 の冪で縮めて段の数の 2 倍を a に足し
+ * (a の 0〜1 は skyCelestialKeep)、deferred30 が戻す。最後の hdrToStore で切るので、切る所は天体を deferred30 で描いていた時と同じ
+ * (2 の冪なので fp16 の丸めも変わらない)
+ */
+const float SKY_CELESTIAL_STORE_MAX = 32768.0;
 #endif
 
 #ifdef SKY_FAINT_STARS_PASS
@@ -999,6 +1008,18 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     return result * saturate(1.0 - luminance(surface) * resolvedLight / luminance(result)) + points * (scale * clear);
 #endif
 }
+
+/*
+ * 画素 dir の表の星を除く夜空の天体 (深天体・統計の星と天の川・惑星) の放射 (rgb、大気の外) と、惑星が後ろの表の星を透かす割合 (a)。
+ * 月の被覆・大気・夜の度合いと表の星は deferred30 の skyNightSky が足す
+ * 惑星の円盤と環の後ろの星・深天体・天の川は透かさない
+ * faint は starFaintRadiance (統計の星と天の川)
+ */
+vec4 skyCelestialRadiance(StarFrame f, vec3 dir, vec3 q, vec3 faint) {
+    vec4 planets = planetRadiance(f, dir, q);
+    float keep = 1.0 - planets.a;
+    return vec4((deepSkyRadiance(q, skyPixelAngle()) + faint) * keep + planets.rgb, keep);
+}
 #endif
 #endif
 
@@ -1006,21 +1027,17 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
 vec3 skyNightSky(vec3 dir, vec3 viewT) {
     float night = skyNightFactor();
     if (night <= 0.0) return vec3(0.0);
-#ifdef SKY_USE_STAR_CATALOG
-    StarFrame frame = starFrame();
-    vec3 c = starToEquatorial(frame, dir);
-#else
+#ifndef SKY_USE_STAR_CATALOG
     vec3 c = toCelestial(dir);
 #endif
     vec3 result = vec3(0.0);
 #ifdef SKY_USE_STAR_CATALOG
-    // 惑星の円盤と環の後ろの星・深天体・天の川は透かさない
-    vec4 planets = planetRadiance(frame, dir, c);
-    #ifdef SKY_FAINT_STARS
-    result += (starCatalogRadiance(frame, dir, c) + deepSkyRadiance(c, skyPixelAngle()) + skyFaintStored) * (1.0 - planets.a) + planets.rgb;
-    #else
-    result += (starCatalogRadiance(frame, dir, c) + deepSkyRadiance(c, skyPixelAngle()) + skyMilkyWay(c)) * (1.0 - planets.a) + planets.rgb;
-    #endif
+    /*
+     * 表の星のほかは deferred28 (skyCelestialRadiance) が描いた。表の星は、deferred28 で描くとゲームで一部の星の芯の画素の明るさが
+     * 変わった (原因は未確認) ので、ここで描く
+     */
+    StarFrame frame = starFrame();
+    result += starCatalogRadiance(frame, dir, starToEquatorial(frame, dir)) * skyCelestialKeep + skyFaintStored;
     #if SUN_MOON_STYLE >= 1
         // 明るい側と暗い側は同じ円盤なので、地球照だけの部分にも背景の星を通さない
         float moonCoverage = saturate((MOON_DISK_RADIUS - length(dir - getMoonDir())) / skyPixelAngle() + 0.5);

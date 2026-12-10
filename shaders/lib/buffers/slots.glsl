@@ -21,7 +21,7 @@
 #define TEX_GI            TEX_GI_HIST // deferred11 -> composite2 / final (今フレームの出力と次フレームの履歴は同じ値。final は DEBUG_VIEW=6)
 #define TEX_GI_HIST       colortex9   // deferred11 (永続) (GI_DENOISE 3 以上は deferred12 / 13 が均して書き直す) -> deferred10 / composite
 #define TEX_CLOUD_LOW     colortex14  // deferred20 -> deferred21
-#define TEX_FAINT_STARS   colortex14  // deferred28 -> deferred30 (空の画素だけ。統計の星と天の川、P 倍)
+#define TEX_FAINT_STARS   colortex14  // deferred28 -> deferred30 (空の画素だけ。深天体・惑星・統計の星と天の川、P 倍。a は惑星が表の星を透かす割合)
 #define TEX_BLOOM         colortex14  // composite23 -> final
 #define TEX_GODRAYS       colortex4   // composite12 -> composite19 (左上 1/GODRAYS_RES、scale.composite12-14)
 #define TEX_SPARKLE_HIST  colortex8   // composite20 (永続) -> final

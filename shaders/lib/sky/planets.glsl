@@ -104,7 +104,7 @@ float planetBehindVisibility(vec3 p, vec3 dir, vec3 pole, float flattening, floa
 }
 /*
  * 帯の縁を波打たせるノイズ。x = 粗い 2 段の和 (平均 0.75)、y = 細かい濃淡 (平均 0.5)
- * valueNoise3d は 1 か所から呼ぶ (夜空を描く deferred30 は最適化の打ち切りの限度に近く、呼ぶ所ごとの展開を増やさない)
+ * valueNoise3d は 1 か所から呼ぶ (夜空を描いていた deferred30 は最適化の打ち切りの限度に近く、呼ぶ所ごとの展開を増やさない)
  */
 vec2 planetNoise(vec3 p) {
     float n[3];

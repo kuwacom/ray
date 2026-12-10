@@ -1,7 +1,9 @@
 /*
- * deferred28: 統計で置く暗い星 (STAR_FAINT) と天の川を空の画素に描く (sky モジュール)。STAR_FAINT が OFF の時は点を外した面の光だけ
- * 出力: TEX_FAINT_STARS (colortex14) の空の画素。大気の外の放射 (P 倍)。惑星と月の被覆・大気・夜の度合いは deferred30 の skyNightSky が掛ける
- * 星の候補の探索と天の川の模様は、最適化の打ち切りの限度に近い deferred30 から外してこのパスで描く
+ * deferred28: 表の星を除く夜空の天体 (深天体・統計で置く暗い星 (STAR_FAINT) と天の川・惑星) を空の画素に描く (sky モジュール)。STAR_FAINT が OFF の時は点を外した面の光だけ
+ * 出力: TEX_FAINT_STARS (colortex14) の空の画素。rgb は大気の外の放射 (P 倍)、a は惑星が表の星を透かす割合と縮めた段 (SKY_CELESTIAL_STORE_MAX)。
+ * 表の星・月の被覆・大気・夜の度合いは deferred30 の skyNightSky が足す
+ * 星の候補の探索と天の川の模様は、最適化の打ち切りの限度に近い deferred30 から外してこのパスで描く。
+ * 深天体・惑星の円盤も、deferred30 にコードがあるだけで夜の広角が重かったので、ここで描く
  */
 #define SKY_DRAW_BACKGROUND
 #define SKY_FAINT_STARS_PASS
@@ -54,8 +56,15 @@ void main() {
     if (night <= 0.0) discard;
     vec3 dir = normalize(viewToPlayerDir(screenToView(vec3(texcoord, 1.0))));
     StarFrame frame = starFrame();
-    // 点を読む帯の判定には大気の透過を入れない (広く読むだけで、見た目は変わらない)
-    outFaintStars = vec4(hdrToStore(starFaintRadiance(frame, dir, starToEquatorial(frame, dir), night * (1.0 - 0.9 * rainStrength))), 1.0);
+    vec3 q = starToEquatorial(frame, dir);
+    /*
+     * 点を読む帯の判定には大気の透過を入れない (広く読むだけで、見た目は変わらない)。統計の星と天の川は前と同じく hdrToStore の上限で切ってから足す
+     * (ほかの天体は deferred30 の最後で切る。P は 2 の冪なので戻しても値は変わらない)
+     */
+    vec3 faint = hdrFromStore(hdrToStore(starFaintRadiance(frame, dir, q, night * (1.0 - 0.9 * rainStrength))));
+    vec4 celestial = skyCelestialRadiance(frame, dir, q, faint);
+    float stops = max(ceil(log2(maxOf(celestial.rgb) * preExposure() / SKY_CELESTIAL_STORE_MAX)), 0.0);
+    outFaintStars = vec4(hdrToStore(celestial.rgb * exp2(-stops)), celestial.a + 2.0 * stops);
 #else
     discard;
 #endif
