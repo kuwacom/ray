@@ -114,7 +114,7 @@ long_bar_scale_height_pc = { value = 180.0, min = 150.0, max = 210.0, source = "
 long_bar_width_pc = { value = 500.0, min = 400.0, max = 700.0, source = "ray", status = "approx" }
 # 星の質量 (太陽質量)。バルジ・棒は数の密度が質量に比例するとして、円盤との比で正規化する
 bulge_mass = { value = 1.4e10, min = 1.4e10, max = 1.7e10, source = "blandhawthorn2016", status = "secondary" }
-long_bar_mass = { value = 0.5e10, min = 0.3e10, max = 0.7e10, source = "blandhawthorn2016", status = "approx" }
+long_bar_mass = { value = 0.7e10, min = 0.3e10, max = 0.7e10, source = "blandhawthorn2016", status = "approx" }
 disk_mass = { value = 4.1e10, min = 3.1e10, max = 5.1e10, source = "blandhawthorn2016", status = "secondary", note = "薄い円盤 3.5e10 + 厚い円盤 0.6e10" }
 
 [luminosity_function]
@@ -267,6 +267,7 @@ finest_arcsec = 30.0
 "thin_disk.scale_length_pc" = "2600 -> 3120: 銀河中心の向きの高銀緯が明るすぎ、反中心が暗すぎる (銀緯の輪郭)"
 "thick_disk.scale_length_pc" = "3600 -> 4320: 同上"
 "bar.bulge_z0_pc" = "430 -> 380: バルジの南 (b -10〜-20) が ESO より明るい"
+"bar.long_bar_mass" = "0.5e10 -> 0.7e10: いて座の大星雲 (b -2〜-4) が ESO より暗く、バルジの光が b -5〜-8 に寄る (薄い長い棒の光を増やす)"
 "dust.normalize_to_map" = "true -> false: 地図の端の平均 (0.78 mag/kpc) に合わせると銀河中心の向きの |b| 2〜4 度の A_V が近赤外の観測の約 2 倍 (b -3.9 で 3.5)。論文の表の値 (0.62 mag/kpc) にする (方向ごとのつなぎの比は残す)"
 "dust.scale_length_pc" = "2260 -> 2420: 同上 (論文の誤差の範囲の上)"
 "dust.join_decay_pc" = "500 -> 250: 地図の端の雲が模型の遠くの塵に長く伸び、Baade の窓の A_V が文献の約 1.5 を大きく超える (4.1)"
