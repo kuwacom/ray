@@ -38,6 +38,7 @@
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/post/telescope.glsl"
+#include "/lib/sky/milky_way.glsl"
 #include "/lib/sky/planets.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/common/look_presets.glsl"

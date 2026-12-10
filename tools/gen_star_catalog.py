@@ -390,12 +390,8 @@ def star_bands(first_mag: float, count: int) -> tuple[list[tuple[float, float, f
 
 
 def check_faint_star_bands(glsl: str) -> list[tuple[float, float, float, float]]:
-    """シェーダーの帯の定数と、全部の帯の光の係数 STAR_FAINT_LIGHT が計算と合うか。合わなければ正しい値を出して止める"""
-    bands, light = faint_star_bands()
-    m = re.search(r"const vec3 STAR_FAINT_LIGHT = vec3\(([^)]*)\);", glsl)
-    found = [float(x) for x in m.group(1).split(",")] if m else []
-    if len(found) != 3 or any(abs(x - y) > 1e-4 for x, y in zip(found, light)):
-        raise SystemExit(f"{SHADER.name} の STAR_FAINT_LIGHT が計算と違う: vec3({light[0]:.5f}, {light[1]:.5f}, {light[2]:.5f})")
+    """シェーダーの帯の定数が計算と合うか。帯の星の数と光は天の川の表 (tools/gen_milky_way.py) から読むので、ここでは格子と帯の中の分布だけ"""
+    bands, _ = faint_star_bands()
     for name, value in (("STAR_FAINT_FIRST_TEXEL", FAINT_FIRST_TEXEL - DEEP_SKY_FIRST_TEXEL), ("STAR_FAINT_FIRST_MAG", FAINT_FIRST_MAG),
                         ("STAR_FAINT_BAND_WIDTH", FAINT_BAND_WIDTH), ("STAR_FAINT_BANDS", FAINT_BANDS), ("STAR_FAINT_SLOTS", FAINT_SLOTS)):
         m = re.search(rf"const (?:int|float) {name} = (?:DEEP_SKY_FIRST_TEXEL )?([-+ \d.]+);", glsl)

@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from gen_milky_way import MAP_REDUCED, allen_band_counts
+from gen_milky_way import MAP_REDUCED, OUT_DIR, allen_band_counts, meta_path
 from gen_star_catalog import faint_star_bands, star_color, star_bands
 from lib import milky_way_table as table
 from lib.paths import CACHE, ROOT
@@ -75,7 +75,7 @@ GAL_POLE = np.array([-0.86767, -0.19806, 0.45598])
 
 def load_tables(folder: Path) -> tuple[dict, dict, dict]:
     high, star = table.unpack((folder / "milky_way.dat").read_bytes(), (folder / "milky_way_stars.dat").read_bytes())
-    meta = json.loads((folder / "milky_way.json").read_text(encoding="utf-8"))
+    meta = json.loads(meta_path(folder).read_text(encoding="utf-8"))
     return high, star, meta
 
 
@@ -604,7 +604,7 @@ def color_checks(eso_lin: np.ndarray, ours: np.ndarray, l: np.ndarray, b: np.nda
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--tables", type=Path, default=CACHE / "milky_way" / "table")
+    ap.add_argument("--tables", type=Path, default=OUT_DIR)
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--no-eso", action="store_true", help="ESO の写真との比べをしない")
     args = ap.parse_args()

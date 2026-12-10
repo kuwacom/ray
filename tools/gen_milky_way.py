@@ -29,6 +29,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import time
 import tomllib
 from concurrent.futures import ProcessPoolExecutor
@@ -45,7 +46,10 @@ MODEL_TOML = INPUT_DIR / "model.toml"
 HII_CSV = INPUT_DIR / "hii_regions.csv"
 DEEP_SKY_CSV = ROOT / "tools" / "deep_sky.csv"
 CACHE_DIR = CACHE / "milky_way"
-OUT_DIR = CACHE_DIR / "table"
+OUT_DIR = ROOT / "shaders" / "textures"
+# 表の入力の要約と、シェーダーの定数に写す値 (--check とプレビューが読む)。配布の表の隣に置かないよう tools 側に書く
+META_JSON = INPUT_DIR / "table.json"
+SHADER = ROOT / "shaders" / "lib" / "sky" / "milky_way.glsl"
 MAP_URL = "https://zenodo.org/api/records/10658339/files/mean_and_std_healpix.fits/content"
 MAP_FITS = CACHE_DIR / "mean_and_std_healpix.fits"
 MAP_REDUCED = CACHE_DIR / "edenhofer_reduced.npz"
@@ -1074,7 +1078,8 @@ def write(f: dict, out_dir: Path) -> dict:
     meta = {"version": VERSION, "inputs": input_digest(), "map": f["map"], "dust_channels_rgbs": [round(float(v), 5) for v in f["k_ch"]],
             "dust_local_av_per_pc": f["dust_local"], "detail": detail_sigma(f), "scotopic_fit": scotopic_fit(f),
             "seconds": round(f["seconds"], 1)}
-    (out_dir / "milky_way.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    meta_path(out_dir).write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    check_shader(meta)
     print(f"{out_dir}: milky_way.dat {len(hi_bytes) / 2 ** 20:.2f} MiB + milky_way_stars.dat {len(star_bytes) / 2 ** 20:.2f} MiB "
           f"(積分 {f['seconds']:.0f} 秒、地図 {'あり' if f['map'] else 'なし (模型だけ)'})")
     return meta
@@ -1243,11 +1248,45 @@ def stats(f: dict) -> None:
     print(f"  銀河中心の向き (b {f['b'][i0]:.2f}) の A_V {f['tau_total'][i0, j0] * A_PER_TAU:.1f}")
 
 
+def meta_path(out_dir: Path) -> Path:
+    """表の要約の置き場。配布の表 (shaders/textures) の要約は tools 側、それ以外 (試しの出力) は表の隣"""
+    return META_JSON if out_dir.resolve() == OUT_DIR.resolve() else out_dir / "milky_way.json"
+
+
+def check_shader(meta: dict) -> None:
+    """シェーダー (lib/sky/milky_way.glsl) の表の並び・符号化の定数と、生成で決まる値が表と同じか。違えば正しい値を出して止める"""
+    glsl = SHADER.read_text(encoding="utf-8")
+
+    def const(name: str) -> list[float]:
+        m = re.search(rf"const (?:float|vec2|vec3) {name} = (?:vec[23]\()?([^;]*?)\)?;", glsl)
+        if not m:
+            raise SystemExit(f"{SHADER.name} に {name} がない")
+        return [float(x) for x in m.group(1).split(",")]
+
+    k = meta["dust_channels_rgbs"][:3]
+    expected = {
+        "MW_HIGH_SIZE": [table.HIGH_W, table.HIGH_H], "MW_STAR_SIZE": [table.STAR_W, table.STAR_SEG_H],
+        "MW_STAR_SEGMENTS": [table.STAR_SEGMENTS], "MW_LATITUDE_STRETCH": [table.LATITUDE_STRETCH],
+        "MW_SURFACE_LOG2": list(table.SURFACE_LOG2), "MW_LINE_LOG2": list(table.LINE_LOG2), "MW_TAU_MAX": [table.TAU_MAX],
+        "MW_CHROMA_LOG2": list(table.CHROMA_LOG2), "MW_A_PTS_MAX": [table.A_PTS_MAX], "MW_STARS_LOG2": list(table.STARS_LOG2),
+        "MW_BAND_LOG10_N_MAX_LOW": list(table.BAND_LOG10_N_MAX[:3]), "MW_BAND_LOG10_N_MAX_HIGH": list(table.BAND_LOG10_N_MAX[3:]),
+        "MW_BAND_LOG10_N_SPAN": [table.BAND_LOG10_N_SPAN], "MW_FIRST_MAG": [table.FIRST_MAG], "MW_BAND_WIDTH": [table.BAND_WIDTH],
+        "MW_DUST_K": k, "MW_DETAIL_SIGMA0": [meta["detail"]["sigma0_ln"]], "MW_DETAIL_SIGMA_TOTAL": [meta["detail"]["sigma_total_ln"]],
+        "MW_DETAIL_RATIO": [meta["detail"]["octave_ratio"]],
+        "MW_SCOTOPIC_STAR": meta["scotopic_fit"]["star"], "MW_SCOTOPIC_LINE": meta["scotopic_fit"]["line"],
+    }
+    bad = [f"const {name} = {', '.join(f'{v:g}' for v in want)}" for name, want in expected.items()
+           if len(const(name)) != len(want) or any(abs(a - b) > 1e-5 * max(1.0, abs(b)) for a, b in zip(const(name), want))]
+    if bad:
+        raise SystemExit(f"{SHADER.name} の定数が表と違う:\n  " + "\n  ".join(bad))
+
+
 def check(out_dir: Path) -> None:
-    meta_path = out_dir / "milky_way.json"
-    if not meta_path.exists():
-        raise SystemExit(f"{meta_path} がない。uv run tools/gen_milky_way.py で生成する")
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    path = meta_path(out_dir)
+    if not path.exists():
+        raise SystemExit(f"{path} がない。uv run tools/gen_milky_way.py で生成する")
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    check_shader(meta)
     now = input_digest()
     stale = [k for k in now if meta["inputs"].get(k) != now[k]]
     sizes = {"milky_way.dat": table.HIGH_W * table.HIGH_H * 4,

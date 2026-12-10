@@ -38,6 +38,7 @@
 #include "/lib/common/phase.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/sky/atmosphere.glsl"
+#include "/lib/sky/milky_way.glsl"
 #include "/lib/sky/planets.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/buffers/slots.glsl"
