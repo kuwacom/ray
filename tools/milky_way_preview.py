@@ -635,8 +635,10 @@ def main() -> None:
             if view == name:
                 me, se = grain_stats(gray_e, view, dl, db)
                 mr, sr = grain_stats(gray_r, view, dl, db)
+                mb, sb_ = grain_stats(gray_rb, view, dl, db)
                 grain_rows.append(f"  {box_name}: MAD/明るさ ESO {me:.3f} / Ray {mr:.3f} (比 {mr / max(me, 1e-9):.2f})、"
-                                  f"傾き ESO {se:.2f} / Ray {sr:.2f} (差 {sr - se:+.2f})")
+                                  f"傾き ESO {se:.2f} / Ray {sr:.2f} (差 {sr - se:+.2f})。写真の点像でぼかした Ray: MAD 比 "
+                                  f"{mb / max(me, 1e-9):.2f}、傾きの差 {sb_ - se:+.2f}")
         for box_name, view, dl, db, half in (("center 帯 b-5", "center", 0.0, -5.0, 4.0), ("cygnus 帯 b+1", "cygnus", 0.0, -1.0, 4.0),
                                              ("carina 帯", "carina", 0.0, 0.0, 4.0), ("anticenter 帯", "anticenter", 0.0, 0.0, 4.0),
                                              ("center 外 b-20", "center", 0.0, -20.0, 4.0), ("sgr 20 度 帯 b-5", "sgr_zoom", 0.0, -3.0, 1.5),

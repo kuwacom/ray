@@ -148,7 +148,7 @@ status = "approx"
 # 塵 (Drimmel & Spergel 2001 の 3.2 節・表 1・表 2)。円盤 exp(-R/h_r) sech^2(z / h_d(R)) で、h_d は R > flare_start で flare_slope ずつ増え、
 # R < hole_radius では R = hole_radius の値に exp(-((R - hole_radius) / hole_width)^2) を掛ける (中心の穴)。長さは論文の R0 = 8 kpc での値
 scale_length_pc = { value = 2420.0, min = 2100.0, max = 2420.0, source = "drimmel2001", status = "confirmed" }
-scale_height_pc = { value = 134.4, min = 125.9, max = 142.9, source = "drimmel2001", status = "confirmed" }
+scale_height_pc = { value = 125.9, min = 125.9, max = 142.9, source = "drimmel2001", status = "confirmed", note = "Marshall et al. (2006) の内側の銀河の sech^2 の 125 (+17/-7) pc とも合う" }
 flare_start_pc = { value = 4400.0, min = 4400.0, max = 4400.0, source = "drimmel2001", status = "confirmed" }
 flare_slope = { value = 0.0148, min = 0.0049, max = 0.0247, source = "drimmel2001", status = "confirmed", note = "1 kpc ごとに 14.8 ± 9.9 pc" }
 hole_radius_pc = { value = 4000.0, min = 4000.0, max = 4000.0, source = "drimmel2001", status = "confirmed", note = "0.5 R0" }
@@ -165,6 +165,9 @@ extend_map_2kpc = true
 # 補助の地図は「データを減らした再構成で、遠い所の細かい構造は注意して読む」と配布の説明にあるので、1.25 kpc からの増分を
 # このガウスの σ (度) でならした低周波だけを使う (1 度は 1.6 kpc で約 30 pc、雲の典型の半径。値は Ray の選択)
 map_2kpc_smooth_deg = 1.0
+# 補助の地図の端 (約 1.96 kpc) から 2.8 kpc までを Dharmawardena et al. (2024) の地図の増分で延ばす (同じ σ の低周波だけ)。
+# いて座の窓 (b -1〜-3 度の 2 kpc より先の塵の切れ目) を観測で入れるため (取得していなければ使わない)
+extend_map_dharmawardena = true
 # 地図があるとき、全体の倍率を地図の端の平均に合わせる (偽なら上の論文の値のまま。方向ごとのつなぎの比はどちらでも掛ける)
 normalize_to_map = false
 # 内側の塵の R_V。Nataf et al. (2013) はバルジへの視線で R_V ≈ 2.5 (ばらつき 0.2)。視線のどこの塵かは分からないので、
@@ -271,6 +274,7 @@ finest_arcsec = 30.0
 "thick_disk.scale_length_pc" = "3600 -> 4320: 同上"
 "bar.bulge_z0_pc" = "430 -> 380: バルジの南 (b -10〜-20) が ESO より明るい"
 "bar.long_bar_mass" = "0.5e10 -> 0.7e10: いて座の大星雲 (b -2〜-4) が ESO より暗く、バルジの光が b -5〜-8 に寄る (薄い長い棒の光を増やす)"
+"dust.scale_height_pc" = "134.4 -> 125.9: いて座の大星雲の b -1〜-3 度が ESO より暗い (2.7 kpc より遠くの塵の円盤)。D&S の誤差の下端で、Marshall et al. (2006) の 125 pc と一致"
 "dust.normalize_to_map" = "true -> false: 地図の端の平均 (0.78 mag/kpc) に合わせると銀河中心の向きの |b| 2〜4 度の A_V が近赤外の観測の約 2 倍 (b -3.9 で 3.5)。論文の表の値 (0.62 mag/kpc) にする (方向ごとのつなぎの比は残す)"
 "dust.scale_length_pc" = "2260 -> 2420: 同上 (論文の誤差の範囲の上)"
 "dust.join_decay_pc" = "500 -> 250: 地図の端の雲が模型の遠くの塵に長く伸び、Baade の窓の A_V が文献の約 1.5 を大きく超える (4.1)"

@@ -54,6 +54,13 @@ MAP2_URL = "https://zenodo.org/api/records/10658339/files/validation_with_less_d
 MAP2_FITS = CACHE_DIR / "validation_with_less_data_but_2kpc_mean_and_std_healpix.fits"
 MAP2_REDUCED = CACHE_DIR / "edenhofer_2kpc_reduced.npz"
 MAP2_EDGE_PC = 2000.0
+# Dharmawardena et al. (2024) の 2.8 kpc までの地図 (l 0.41 度 x b 約 0.42 度 x d 1.7 pc の格子の累積の A_0 (550 nm))。
+# 2 kpc より先の増分だけを使う (model.toml の dust.extend_map_dharmawardena)
+DHARMA_URL = "https://zenodo.org/api/records/11448780/files/{}/content"
+DHARMA_FILES = ("Ext_Median_lbd.pkl.npy", "lbdGrid_l_bounds.pkl.npy", "lbdGrid_b_bounds.pkl.npy", "lbdGrid_d_bounds.pkl.npy")
+DHARMA_PREFIX = "dharma_"
+DHARMA_REDUCED = CACHE_DIR / "dharmawardena_reduced.npz"
+DHARMA_EDGE_PC = 2790.0
 VERSION = 1
 
 DEG2_PER_SR = (180.0 / math.pi) ** 2
@@ -816,6 +823,15 @@ def load_reduced_map(edges: np.ndarray, height: int, width: int) -> dict | None:
         increment = np.stack([smooth_sphere(increment[..., k].astype(np.float64), b, sigma) for k in range(increment.shape[-1])], axis=-1)
         tail = data["a"][..., -1:] + np.maximum(increment, 0.0)
         out.update({"a": np.concatenate([data["a"], tail], axis=-1), "edge_density": extra["edge_density"], "edges": e2})
+        if load_model()["dust"]["extend_map_dharmawardena"] and DHARMA_REDUCED.exists():
+            # 補助の地図の端から先は Dharmawardena の地図の増分 (同じく低周波だけ)
+            third = np.load(DHARMA_REDUCED)
+            e3 = third["edges"]
+            inc = third["a"][..., 1:] - third["a"][..., :1]
+            inc = np.stack([smooth_sphere(inc[..., k].astype(np.float64), b, sigma) for k in range(inc.shape[-1])], axis=-1)
+            tail3 = out["a"][..., -1:] + np.maximum(inc, 0.0)
+            out.update({"a": np.concatenate([out["a"], tail3], axis=-1), "edge_density": third["edge_density"],
+                        "edges": np.concatenate([e2, e3[1:]])})
     return out
 
 
@@ -857,6 +873,50 @@ def fetch_map() -> None:
         print(f"取得: {MAP_URL} -> {MAP_FITS} (約 3.3 GB)")
         urllib.request.urlretrieve(MAP_URL, MAP_FITS)
     reduce_map()
+
+
+def reduce_dharma() -> None:
+    """Dharmawardena の地図 (l x b x d の累積の A_0) を、表の texel の中心 x 距離の格子の境界 (補助の地図の端より先) の累積に縮める。
+    numpy だけで読む (配布は .npy)"""
+    p = load_model()
+    load = lambda name: np.load(CACHE_DIR / (DHARMA_PREFIX + name), mmap_mode="r", allow_pickle=False)  # noqa: E731
+    ext = load(DHARMA_FILES[0])
+    lb, bb, db = (np.asarray(load(f), dtype=np.float64) for f in DHARMA_FILES[1:])
+    d_mid = 0.5 * (db[1:] + db[:-1])
+    edges = distance_grid()
+    start = float(edges[edges <= MAP2_EDGE_PC + 1e-6][-1])
+    nodes = edges[(edges >= start - 1e-6) & (edges <= d_mid[-1])]
+    nodes = np.concatenate([nodes, [nodes[-1] - p["dust"]["join_window_pc"]]])
+    i1 = np.clip(np.searchsorted(d_mid, nodes), 1, len(d_mid) - 1)
+    w = (nodes - d_mid[i1 - 1]) / (d_mid[i1] - d_mid[i1 - 1])
+    t0 = time.time()
+    a_nodes = np.zeros((len(nodes), ext.shape[0], ext.shape[1]))
+    chunk = 40
+    for i in range(0, ext.shape[0], chunk):
+        block = np.asarray(ext[i:i + chunk], dtype=np.float64)
+        a_nodes[:, i:i + chunk] = np.moveaxis(block[..., i1 - 1] * (1.0 - w) + block[..., i1] * w, -1, 0)
+    print(f"Dharmawardena の地図: {ext.shape}、距離 {db[0]:.0f}〜{db[-1]:.0f} pc、読み {time.time() - t0:.0f} 秒")
+    # 表の texel の中心へ (経度は繰り返し、緯度は格子の中心で線形)
+    l, b = table.table_l(table.HIGH_W), table.table_b(table.HIGH_H)
+    lc, bc = 0.5 * (lb[1:] + lb[:-1]), 0.5 * (bb[1:] + bb[:-1])
+    x = (l - lc[0]) / (lc[1] - lc[0])
+    x0 = np.floor(x).astype(int)
+    fx = x - x0
+    x0 %= len(lc)
+    x1 = (x0 + 1) % len(lc)
+    y = np.interp(b, bc, np.arange(len(bc)))
+    y0 = np.minimum(np.floor(y).astype(int), len(bc) - 2)
+    fy = (y - y0)[:, None]
+    out = np.zeros((len(nodes), table.HIGH_H, table.HIGH_W), dtype=np.float32)
+    for j in range(len(nodes)):
+        a = a_nodes[j]
+        top = a[x0][:, y0].T * (1.0 - fx) + a[x1][:, y0].T * fx
+        bottom = a[x0][:, y0 + 1].T * (1.0 - fx) + a[x1][:, y0 + 1].T * fx
+        out[j] = top * (1.0 - fy) + bottom * fy
+    near = nodes[:-1]
+    edge_density = (out[len(near) - 1] - out[-1]) / p["dust"]["join_window_pc"]
+    np.savez(DHARMA_REDUCED, a=np.moveaxis(out[:len(near)], 0, -1), edges=near, edge_density=edge_density.astype(np.float64))
+    print(f"{DHARMA_REDUCED}: {time.time() - t0:.0f} 秒")
 
 
 def reduce_map(fits_path: Path = MAP_FITS, out_path: Path = MAP_REDUCED, edge: float = MAP_EDGE_PC) -> None:
@@ -955,8 +1015,9 @@ def to_tables(f: dict) -> tuple[dict, dict]:
 def input_digest() -> dict:
     files = [MODEL_TOML, HII_CSV, INPUT_DIR / "sources.csv", DEEP_SKY_CSV, Path(__file__), ROOT / "tools" / "lib" / "milky_way_table.py"]
     out = {f.name: hashlib.sha256(f.read_bytes()).hexdigest()[:16] for f in files}
-    if MAP_REDUCED.exists():
-        out["map"] = f"{MAP_REDUCED.stat().st_size}"
+    for key, path in (("map", MAP_REDUCED), ("map_2kpc", MAP2_REDUCED), ("map_dharmawardena", DHARMA_REDUCED)):
+        if path.exists():
+            out[key] = f"{path.stat().st_size}"
     return out
 
 
@@ -1162,6 +1223,8 @@ def main() -> None:
     ap.add_argument("--fetch-map", action="store_true", help="Edenhofer の地図を取得して縮める (astropy・astropy-healpix が要る)")
     ap.add_argument("--reduce-map", action="store_true", help="取得済みの地図を縮め直す")
     ap.add_argument("--fetch-map-2kpc", action="store_true", help="2 kpc までの補助の地図を取得して縮める (dust.extend_map_2kpc で使う)")
+    ap.add_argument("--fetch-map-dharmawardena", action="store_true",
+                    help="Dharmawardena et al. (2024) の 2.8 kpc までの地図を取得して縮める (約 3.1 GB、dust.extend_map_dharmawardena で使う)")
     ap.add_argument("--jobs", type=int, default=None)
     args = ap.parse_args()
     if args.check:
@@ -1178,6 +1241,15 @@ def main() -> None:
             print(f"取得: {MAP2_URL} -> {MAP2_FITS} (約 4.1 GB)")
             urllib.request.urlretrieve(MAP2_URL, MAP2_FITS)
         reduce_map(MAP2_FITS, MAP2_REDUCED, MAP2_EDGE_PC)
+    if args.fetch_map_dharmawardena:
+        import urllib.request
+
+        for name in DHARMA_FILES:
+            path = CACHE_DIR / (DHARMA_PREFIX + name)
+            if not path.exists():
+                print(f"取得: {DHARMA_URL.format(name)} -> {path}")
+                urllib.request.urlretrieve(DHARMA_URL.format(name), path)
+        reduce_dharma()
     f = build(jobs=args.jobs, use_map=not args.no_map)
     if not f["map"]:
         print("塵の地図がない (または格子が違う) ので、模型の塵だけで作る。地図は --fetch-map で取得する")
