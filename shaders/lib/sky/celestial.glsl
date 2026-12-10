@@ -226,6 +226,23 @@ const float STAR_DEVELOPED_HALO_OFFSET = 1.5;
 const float STAR_EPOCH_DAYS = 9496.5;
 // 2 次 B スプラインの支持域の片幅 (画素)
 const float STAR_CORE_RADIUS = 1.5;
+#if STAR_DEVELOPMENT == 1 && !defined LENS_TELESCOPE
+/*
+ * 写真の点像 (カメラのレンズ・追尾・画素の大きさ・現像の補間を合わせたガウス、画素の単位)。ESO/S. Brunier の全天のパノラマ (eso0932a) の
+ * 星の点像を元の画素の刻みで測った値。1 画素の鋭い点では、暗い星が写真にない塩と胡椒の粒になった。表の星と統計の星で同じ点像にする。
+ * 点像の届く範囲は STAR_CAMERA_PSF_REACH 標準偏差で切り、切った分は重みを割って戻す (光の和を変えない)。
+ * 届く範囲 (4 画素) は、表の星をセルへ入れる余白 (生成側の MARGIN 1 度) より、ふつうの画面の画素の角度でずっと狭い
+ */
+const float STAR_CAMERA_PSF_SIGMA = 1.6;
+const float STAR_CAMERA_PSF_REACH = 2.5;
+const float STAR_CAMERA_PSF_NORM = 1.0 / (TAU * STAR_CAMERA_PSF_SIGMA * STAR_CAMERA_PSF_SIGMA * (1.0 - exp(-0.5 * STAR_CAMERA_PSF_REACH * STAR_CAMERA_PSF_REACH)));
+
+// 写真の点像の重み (d は点の中心からの画素の距離。画面の全画素での和が 1)
+float starCameraWeight(vec2 d) {
+    float r2 = dot(d, d) / sqr(STAR_CAMERA_PSF_SIGMA);
+    return r2 < sqr(STAR_CAMERA_PSF_REACH) ? exp(-0.5 * r2) * STAR_CAMERA_PSF_NORM : 0.0;
+}
+#endif
 
 /*
  * またたき (シンチレーション)。強さの分散は小口径で (cos z)^(-11/6) に比例する (Osborn et al. 2015 Eq. 6)。
@@ -417,6 +434,9 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
 #endif
     float diagonalStep = sqrt(2.0) * max(planeStep.x, planeStep.y);
     float search = STAR_CORE_RADIUS * diagonalStep;
+#if STAR_DEVELOPMENT == 1 && !defined LENS_TELESCOPE
+    search = STAR_CAMERA_PSF_REACH * STAR_CAMERA_PSF_SIGMA * max(planeStep.x, planeStep.y);
+#endif
 #ifdef LENS_TELESCOPE
     search = telescopeStarReach(planeStep.y);
     #if STAR_DEVELOPMENT == 0
@@ -466,7 +486,11 @@ vec3 starCatalogRadiance(StarFrame f, vec3 dir, vec3 q) {
         float bright = sqrt(star.w * visualGain);
         #endif
     #else
+        #if STAR_DEVELOPMENT == 1
+        float weight = starCameraWeight(starPixelDistance(starDir));
+        #else
         float weight = starPointWeight(starPixelDistance(starDir), star.w);
+        #endif
         float flux = star.w;
         #if STAR_DEVELOPMENT == 0
             #if defined SKY_FAINT_STARS
@@ -820,14 +844,6 @@ const vec3 STAR_FAINT_COLOR_RED = vec3(1.4188, 0.9239, 0.5202);
 const float STAR_FAINT_BLACK = 8.6234e-4; // 2^-10.18
 const float STAR_FAINT_CULL = 0.01;
     #ifndef LENS_TELESCOPE
-/*
- * 写真の点像 (カメラのレンズ・追尾・画素の大きさ・現像の補間を合わせたガウス、画素の単位)。ESO/S. Brunier の全天のパノラマ (eso0932a) の
- * 星の点像を元の画素の刻みで測った値。1 画素の鋭い点では、暗い星が写真にない塩と胡椒の粒になった。
- * 点像の届く範囲は STAR_CAMERA_PSF_REACH 標準偏差で切り、切った分は重みを割って戻す (光の和を変えない)
- */
-const float STAR_CAMERA_PSF_SIGMA = 1.6;
-const float STAR_CAMERA_PSF_REACH = 2.5;
-const float STAR_CAMERA_PSF_NORM = 1.0 / (TAU * STAR_CAMERA_PSF_SIGMA * STAR_CAMERA_PSF_SIGMA * (1.0 - exp(-0.5 * STAR_CAMERA_PSF_REACH * STAR_CAMERA_PSF_REACH)));
 // 点像の峰の重み
 const float STAR_FAINT_PEAK_WEIGHT = STAR_CAMERA_PSF_NORM;
 /*
@@ -989,8 +1005,7 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
                     // 暗い星の環と光条は見えないので、回折像は芯のガウスだけ (光条の割合は芯から除いたまま)
                     float weight = exp(-0.5 * dot(d, d) / variance) / (TAU * variance) * (1.0 - TELESCOPE_SPIKE_SHARE);
                 #elif STAR_DEVELOPMENT == 1
-                    float r2 = dot(d, d) / sqr(STAR_CAMERA_PSF_SIGMA);
-                    float weight = r2 < sqr(STAR_CAMERA_PSF_REACH) ? exp(-0.5 * r2) * STAR_CAMERA_PSF_NORM : 0.0;
+                    float weight = starCameraWeight(d);
                 #else
                     vec2 w = starSplineWeight(d);
                     float weight = w.x * w.y;
