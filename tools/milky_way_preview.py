@@ -152,44 +152,86 @@ def transmission(tau: np.ndarray, sigma2: float) -> np.ndarray:
     return (np.exp(-tau[..., None] * g) * w).sum(axis=-1) / math.sqrt(math.pi)
 
 
-def value_noise(p: np.ndarray, seed: int) -> np.ndarray:
-    i = np.floor(p).astype(np.int64)
+"""
+表より細かい塵の細部 (段 3 のシェーダーと同じ式。値ノイズはシェーダーの milkyWayNoise と同じ並び)
+- τ = τ_mid g。ln g は値ノイズの段の和で、段 i の標準偏差 σ_i = σ_0 r^i (r = 2^-(β-2)/2 = 0.785、β 2.7)、波長は 14 分角 (地図の標本の間隔) から半分ずつ
+- 段の重み w_i = saturate(log2(波長 / (DETAIL_PIXELS x 画素の角))) で、画素より細かい段は解像しない
+- 解像した段: g_r = exp(Σ w_i σ_i n_i - Σ w_i^2 σ_i^2 / 2) (n_i は平均 0・分散 1 に直した値ノイズ)。解像していない分散
+  σ_u^2 = σ_total^2 - Σ w_i^2 σ_i^2 は、画素の平均の透過 T(τ_mid g_r k, σ_u^2) で入れる (どの倍率でも画素の平均の光が同じ)
+- T(t, v) は 3 点のガウス・エルミート (z = -√3, 0, √3、重み 1/6, 2/3, 1/6) で E[exp(-t g)]、g = exp(√v z - v / 2)。
+  v ≤ 0.2、t ≤ 5 で 24 点の値との差 0.5 % 以内 (2 次のキュムラントの式は v 0.05・t 5 で 13 % ずれたので使わない)
+"""
+DETAIL_WAVELENGTH = math.radians(14.0 / 60.0)
+DETAIL_OCTAVES = 5
+DETAIL_PIXELS = 1.5
+DETAIL_LACUNARITY = 2.0
+DETAIL_OFFSET = 17.1
+# 値ノイズ (milkyWayNoise) の標準偏差の逆数 (一様な乱数を smoothstep の 3 線形で補間した値。下の noise_scale() で測った値)
+DETAIL_NOISE_SCALE = 5.41
+
+
+def pcg_hash(v: np.ndarray) -> np.ndarray:
+    """lib/common/noise.glsl の pcgHash (uint32)"""
+    state = v * np.uint32(747796405) + np.uint32(2891336453)
+    word = ((state >> ((state >> np.uint32(28)) + np.uint32(4))) ^ state) * np.uint32(277803737)
+    return (word >> np.uint32(22)) ^ word
+
+
+def milky_way_noise(p: np.ndarray) -> np.ndarray:
+    """lib/sky/celestial.glsl の milkyWayNoise と同じ値ノイズ (0〜1)"""
+    i = np.floor(p)
     f = p - i
     f = f * f * (3.0 - 2.0 * f)
-    out = np.zeros(p.shape[:-1])
-    for dx in (0, 1):
-        for dy in (0, 1):
-            for dz in (0, 1):
-                c = (i + np.array([dx, dy, dz])) & 0xFFFFF
-                h = (c[..., 0] * 73856093 ^ c[..., 1] * 19349663 ^ c[..., 2] * 83492791 ^ seed) & 0xFFFFFFFF
-                h = (h * 747796405 + 2891336453) & 0xFFFFFFFF
-                h = ((h >> ((h >> 28) + 4)) ^ h) * 277803737 & 0xFFFFFFFF
-                n = ((h >> 22) ^ h) & 0xFFFFFF
-                w = (f[..., 0] if dx else 1 - f[..., 0]) * (f[..., 1] if dy else 1 - f[..., 1]) * (f[..., 2] if dz else 1 - f[..., 2])
-                out += w * n / float(1 << 24)
-    return out
+    c = (i.astype(np.int64) + 32768).astype(np.uint32) * np.array([73856093, 19349663, 83492791], dtype=np.uint32)
+    x = (c[..., 0], c[..., 0] + np.uint32(73856093))
+    y = (c[..., 1], c[..., 1] + np.uint32(19349663))
+    z = (c[..., 2], c[..., 2] + np.uint32(83492791))
+    scale = 1.0 / 4294967295.0
+    with np.errstate(over="ignore"):
+        n = {(a, bb, cc): pcg_hash(x[a] ^ y[bb] ^ z[cc]).astype(np.float64) * scale for a in (0, 1) for bb in (0, 1) for cc in (0, 1)}
+    xy = {}
+    for a in (0, 1):
+        for bb in (0, 1):
+            xy[a, bb] = n[a, bb, 0] * (1.0 - f[..., 2]) + n[a, bb, 1] * f[..., 2]
+    e0 = xy[0, 0] * (1.0 - f[..., 0]) + xy[1, 0] * f[..., 0]
+    e1 = xy[0, 1] * (1.0 - f[..., 0]) + xy[1, 1] * f[..., 0]
+    return e0 * (1.0 - f[..., 1]) + e1 * f[..., 1]
 
 
-def detail_field(l: np.ndarray, b: np.ndarray, pixel_rad: float, detail: dict) -> tuple[np.ndarray, float]:
-    """表より細かい塵の細部: 画素で解像した段の ln g (平均 1 になるよう分散を引いた値) と、解像していない段の分散"""
-    texel = math.radians(360.0 / table.HIGH_W)
-    wavelength = 2.0 * texel
+def noise_scale(samples: int = 400000) -> float:
+    rng = np.random.default_rng(1)
+    return float(1.0 / milky_way_noise(rng.random((samples, 3)) * 1000.0).std())
+
+
+def detail_field(l: np.ndarray, b: np.ndarray, pixel_rad: float, detail: dict) -> tuple[np.ndarray, np.ndarray]:
+    """解像した段の ln g (平均 1 にした値) と、解像していない段の分散 (画素ごと)"""
+    lr, br = np.radians(l), np.radians(b)
+    q = np.stack([np.cos(br) * np.cos(lr), np.cos(br) * np.sin(lr), np.sin(br)], axis=-1)
     sigma = detail["sigma0_ln"]
     ratio = detail["octave_ratio"]
-    lr, br = np.radians(l), np.radians(b)
-    d = np.stack([np.cos(br) * np.cos(lr), np.cos(br) * np.sin(lr), np.sin(br)], axis=-1)
-    ln_g = np.zeros(l.shape)
-    var_r = 0.0
     var_total = detail["sigma_total_ln"] ** 2
-    for o in range(int(math.ceil(detail["octaves_to_finest"]))):
-        if wavelength < 2.0 * pixel_rad:
+    ln_g = np.zeros(l.shape)
+    var_r = np.zeros(l.shape)
+    wavelength = DETAIL_WAVELENGTH
+    for i in range(DETAIL_OCTAVES):
+        w = float(np.clip(math.log2(wavelength / (DETAIL_PIXELS * pixel_rad)), 0.0, 1.0))
+        if w <= 0.0:
             break
-        # 値ノイズの標準偏差は約 0.2 なので、段の標準偏差が sigma になるように 5 倍する
-        ln_g += sigma * 5.0 * (value_noise(d / wavelength + 17.1 * o, SEED + 31 * o) - 0.5)
-        var_r += sigma * sigma
+        n = (milky_way_noise(q / wavelength + DETAIL_OFFSET * i) - 0.5) * DETAIL_NOISE_SCALE
+        ln_g += w * sigma * n
+        var_r += (w * sigma) ** 2
         sigma *= ratio
-        wavelength *= 0.5
-    return ln_g - 0.5 * var_r, max(var_total - var_r, 0.0)
+        wavelength /= DETAIL_LACUNARITY
+    return ln_g - 0.5 * var_r, np.maximum(var_total - var_r, 0.0)
+
+
+def detail_transmission(t: np.ndarray, var: np.ndarray) -> np.ndarray:
+    """段 3 の T(t, v) (上の説明の 3 点のガウス・エルミート)"""
+    root = np.sqrt(var)
+    out = np.zeros(np.broadcast(t, var).shape)
+    for z, w in ((-math.sqrt(3.0), 1.0 / 6.0), (0.0, 2.0 / 3.0), (math.sqrt(3.0), 1.0 / 6.0)):
+        out += w * np.exp(-t * np.exp(root * z - 0.5 * var))
+    return out
 
 
 def sp_fit(coef: list[float], rgb: np.ndarray, log: bool) -> np.ndarray:
@@ -216,7 +258,7 @@ def surface_radiance(high: dict, star: dict, meta: dict, l: np.ndarray, b: np.nd
     c_b = table.sample(star["rgb_back0"], l, b)
     c_l = table.sample(star["rgb_line"], l, b)
     ln_g, var_u = detail_field(l, b, pixel_rad, meta["detail"])
-    t = np.stack([transmission(tau * np.exp(ln_g) * kc, var_u) for kc in k], axis=-1)
+    t = np.stack([detail_transmission(tau * np.exp(ln_g) * kc, var_u) for kc in k], axis=-1)
     stars = y_f[..., None] * c_f + y_b[..., None] * c_b * t
     p = np.zeros(l.shape)
     if points:
