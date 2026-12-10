@@ -390,6 +390,9 @@ float screenHitEmission(GBufferData h, vec3 hitPlayer) {
 // 画面に映らないボクセルのヒットで分かる登録外の発光は溶岩だけ (G バッファの推定値 0.12-0.3 の中ほど)
 const float LAVA_HIT_EMISSION = 0.2;
 
+// CIE の曇天の空の天頂への倍率 (1 + 2 sinθ) の、水平面の照度を一様な空とそろえる係数 (∫(1 + 2 sinθ) cosθ dω = 7π/3)
+const float RAIN_SKY_CIE_NORM = 3.0 / 7.0;
+
 /*
  * 反射が何にも当たらなかった時の空 (太陽円盤なし)
  * 下向きの反射は地面に遮られる (Kappa の horizon 減衰)、スカイライトの低い所は空を映さない
@@ -401,10 +404,17 @@ vec3 skyReflectionFallback(vec3 dir, float skyLm, float perceptualRoughness) {
     vec3 sharp = getSkyRadiance(dir);
     // 反射の空は照度ではなく放射輝度なので gatherSurfaceLights では集めない
     vec3 blurry = getSkyIrradiance(dir) * (RCP_PI * SH_LOOK_UNDO);
-    vec3 sky = mix(sharp, blurry, saturate(perceptualRoughness * 1.5));
+    float blur = saturate(perceptualRoughness * 1.5);
+    vec3 sky = mix(sharp, blurry, blur);
 #ifdef CLOUD_RAIN_KEEPS_SHAPE
-    // 雨の日は、雲のバッファの空 (雲の向こうを雨雲の層の下面の灰色に置き換えたもの) と同じ灰色にそろえる (晴れは割合 0)
-    sky = mix(sky, frameData.skyParams[6].rgb, frameData.skyParams[6].a);
+    /*
+     * 雨の日は、雲のバッファの空 (雲の向こうを雨雲の層の下面の灰色に置き換えたもの) と同じ灰色にそろえる (晴れは割合 0)
+     * 一様な灰色では水面の傾きで映る明るさが変わらず、雨の輪が映らなかった。曇天の空は天頂が地平線の約 3 倍明るい
+     * (CIE の曇天の空 L ∝ (1 + 2 sinθ)、Moon & Spencer 1942) ので、水平面の照度が一様な灰色と同じになるよう 3/7 を掛けて入れる。
+     * 粗い面は広い範囲の平均なので差を弱める
+     */
+    float overcast = mix(RAIN_SKY_CIE_NORM * (1.0 + 2.0 * max(dir.y, 0.0)), 1.0, blur);
+    sky = mix(sky, frameData.skyParams[6].rgb * overcast, frameData.skyParams[6].a);
 #endif
     return sky * horizon * skylightCurve(skyLm);
 #else
