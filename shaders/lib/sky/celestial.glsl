@@ -175,12 +175,8 @@ vec3 skyStarField(vec3 c, vec3 dir) {
     return color * brightness * twinkle * profile * STAR_RADIANCE;
 }
 
-#ifdef SKY_USE_STAR_CATALOG
-// 実在の星の表の天の川 (lib/sky/milky_way.glsl の表)。統計の星を描かない呼び出しなので、星の光は全部面に残す
-vec3 skyMilkyWay(vec3 c) {
-    return milkyWayRadiance(milkyWaySurface(milkyWayGalactic(c, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE), c, skyPixelAngle()), 0.0);
-}
-#else
+// 実在の星の表のない設定の天の川。表のある設定は deferred28 の starFaintRadiance が lib/sky/milky_way.glsl の表で描く
+#ifndef SKY_USE_STAR_CATALOG
 vec3 skyMilkyWay(vec3 c) {
     float latitude = dot(c, MILKY_WAY_POLE);
     float band = exp(-latitude * latitude / 0.03);
