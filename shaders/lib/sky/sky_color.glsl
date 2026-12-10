@@ -343,6 +343,11 @@ vec3 getSkyRadiance(vec3 dir) {
 vec3 fogVoidTransmittance(vec3 dir, float groundDist);
 vec3 fogAirSkyDir(vec3 dir, float mu);
 float fogRenderDistance();
+#ifdef SKY_USE_STAR_CATALOG
+// 描く空から外した夜の下限。地平線より下の遠くの霞と海の映り込みからも同じだけ外す (外さないと地平線に明るさの段ができた)。
+// フォグなどほかの呼び出しでは 0
+vec3 skyHazeFloorRemove = vec3(0.0);
+#endif
 vec3 skyBelowHorizon(vec3 dir, vec3 sky) {
 #if defined HAS_SKY
     float horizonMu = atmoHorizonMu(atmoViewerRadius());
@@ -357,6 +362,9 @@ vec3 skyBelowHorizon(vec3 dir, vec3 sky) {
     // 夕方の海で水面の端と地平線の間に灰色の線が出た
     float shadowedHaze = SKY_SHADOWED_HAZE * lowSun * smoothstep(0.0, SKY_SHADOWED_HAZE_FADE_MU, below);
     horizon = mix(horizon, getSkyRadiance(fogAirSkyDir(dir, SKY_SHADOWED_HAZE_MU)), shadowedHaze);
+    #ifdef SKY_USE_STAR_CATALOG
+    horizon = max(horizon - skyHazeFloorRemove, 0.0);
+    #endif
     float height = max(cameraPosition.y - SKY_SEA_LEVEL, SKY_DISTANT_GROUND_MIN_HEIGHT);
     float dist = height / max(below, 1e-4);
     // 描画距離の中の地形と同じフォグの式で、仮想の地面まで積む (描画距離の端で地形と継ぎ目が出ない)
@@ -368,6 +376,9 @@ vec3 skyBelowHorizon(vec3 dir, vec3 sky) {
     vec3 ground = irradiance * (albedo * RCP_PI);
     // 海: 同じ方位で地平線から同じ角度だけ上の空を映す
     vec3 mirrored = getSkyRadiance(vec3(dir.x, horizonMu + below, dir.z));
+    #ifdef SKY_USE_STAR_CATALOG
+    mirrored = max(mirrored - skyHazeFloorRemove, 0.0);
+    #endif
     vec3 sea = mirrored * SKY_DISTANT_OCEAN_REFLECTANCE;
     ground = mix(ground, sea, saturate(distantOcean));
     vec3 result = mix(horizon, ground, transmittance);
@@ -401,6 +412,7 @@ vec3 renderSky(vec3 dir, vec3 vanillaSky) {
     // 実在の星の表のある夜空は大気光・星・天の川・黄道光を別に現実の明るさで描くので、それらの代わりの夜の下限を描く空から外す
     // (環境光・GI・フォグ・雲・反射の下限は getSkyRadiance のまま)
     sky -= SKY_NIGHT_FLOOR * SKY_BRIGHTNESS;
+    skyHazeFloorRemove = SKY_NIGHT_FLOOR * SKY_BRIGHTNESS;
     #endif
     float r = atmoViewerRadius();
     // 地平線より下は描画距離の外の霞んだ地面にして、虚空が明るく見えないようにする
