@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from gen_milky_way import allen_band_counts
+from gen_milky_way import MAP_REDUCED, allen_band_counts
 from gen_star_catalog import faint_star_bands, star_color, star_bands
 from lib import milky_way_table as table
 from lib.paths import CACHE, ROOT
@@ -38,6 +38,8 @@ ESO_DL = -3.25
 ESO_TILT = 2.1
 ESO_NODE = 240.0
 OUT = CACHE / "milky_way" / "preview"
+# 色 (3) の雲の縁を決める塵の深さ。へびつかい座 ρ とパイプ星雲 (約 140 pc) を含み、奥の雲を含まない
+CLOUD_DEPTH_PC = 250.0
 # ゲームの実露光で 1 S10 の放射 (lib/sky/celestial.glsl の MILKY_WAY_S10 x 0 等の放射、現実の光の比の既定) と、露出 (秒ごと)
 RADIANCE_PER_S10 = 1.0178e-10
 EXPOSURES = {"0.25s": 1.18e4, "2s": 9.4e4, "15s": 7.05e5}
@@ -536,7 +538,7 @@ def angular(l: np.ndarray, b: np.ndarray, l0: float, b0: float) -> np.ndarray:
     return np.degrees(np.arccos(np.clip(c, -1, 1)))
 
 
-def color_checks(eso_lin: np.ndarray, ours: np.ndarray, high: dict, l: np.ndarray, b: np.ndarray) -> list[str]:
+def color_checks(eso_lin: np.ndarray, ours: np.ndarray, l: np.ndarray, b: np.ndarray) -> list[str]:
     """色の合格条件 (1)〜(4)。どちらも線形で、R/G・B/G の比を比べる"""
     out = []
 
@@ -557,14 +559,25 @@ def color_checks(eso_lin: np.ndarray, ours: np.ndarray, high: dict, l: np.ndarra
         outer = (d > r + 1.0) & (d < r + 3.0)
         res = [ratio(img, inner, 0, 2) - ratio(img, outer, 0, 2) for img in (eso_lin, ours)]
         out.append(f"  (2) {name} の縁の R/B - 2 度外の輪: ESO {res[0]:+.3f} / Ray {res[1]:+.3f} -> {'同じ符号' if res[0] * res[1] > 0 else '符号が違う'}")
-    tau = table.sample(high["tau_mid"], l, b)
-    for name, l0, b0 in (("へびつかい座 ρ", 353.0, 17.0), ("パイプ星雲", 357.0, 6.0)):
-        # 雲の縁と外は、表の τ_mid の 4 度以内の分布の位置で決める (縁は 50〜80 %、外は下の 25 %)
+    if not MAP_REDUCED.exists():
+        out.append("  (3) 塵の地図がないので雲の縁を取れない")
+        cloud_av = None
+    else:
+        # 雲の縁と外は、塵の地図の CLOUD_DEPTH_PC までの A_V (雲の距離の塵だけ) で決める。模型や表によらない固定の領域なので、
+        # 版を変えても ESO の値が同じになる (表の τ で決めると、遠くの塵の模型を変えるたびに ESO の領域も動いた)
+        reduced = np.load(MAP_REDUCED)
+        k = int(np.argmin(np.abs(reduced["edges"] - CLOUD_DEPTH_PC)))
+        cloud_av = table.sample(reduced["a"][..., k].astype(np.float64), l, b)
+    # 中心と半径は、地図の 250 pc までの A_V 1 以上の重心 (へびつかい座 ρ 354.1, +16.9、パイプ星雲は鉢 1, +4 と柄 357, +7 の中ほど)
+    for name, l0, b0 in (("へびつかい座 ρ", 354.0, 17.0), ("パイプ星雲", 358.5, 5.5)):
+        if cloud_av is None:
+            break
+        # 4 度以内の A_V の分布の位置で、縁は 50〜80 %、外は下の 25 %
         d = angular(l, b, l0, b0)
         near = d < 4.0
-        q = np.quantile(tau[near], [0.25, 0.5, 0.8])
-        edge = near & (tau > q[1]) & (tau < q[2])
-        outside = near & (tau < q[0])
+        q = np.quantile(cloud_av[near], [0.25, 0.5, 0.8])
+        edge = near & (cloud_av > q[1]) & (cloud_av < q[2])
+        outside = near & (cloud_av < q[0])
         if edge.sum() < 5 or outside.sum() < 5:
             out.append(f"  (3) {name}: 表の τ で縁を取れない (縁 {edge.sum()}、外 {outside.sum()} 画素)")
             continue
@@ -633,7 +646,7 @@ def main() -> None:
         report.append(f"== 塵の位置 (|b|<15、1 度でならして 5 度のぼかしを引いた地図の相関): {corr:.3f} (合格 0.6 以上) ==")
         eso_tint = neutral_tint(eso_lin)
         report.append("== 色 (線形、暗い空を灰にそろえた比) ==")
-        report.extend(color_checks(eso_lin / eso_tint, sky / tint, high, l, b))
+        report.extend(color_checks(eso_lin / eso_tint, sky / tint, l, b))
 
     # 主な向き
     from scipy.ndimage import gaussian_filter
