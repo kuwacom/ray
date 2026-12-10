@@ -365,7 +365,7 @@ DISABLED: list[Disable] = [
             " || !defined REFLECTOR_BLOCKLIGHT || REFLECTOR_CAUSTIC_LIGHTS == 0", ("world-1",),
             "Keep the compute sequence contiguous when glass reflection caustics are active"),
     Disable(("deferred20", "deferred21", "prepare2"), "#if CLOUDS < 2", ("world0",)),
-    Disable(("deferred28",), "#if !defined STAR_CATALOG || !defined STAR_FAINT || !defined STARS", ("world0",)),
+    Disable(("deferred28",), "#if !defined STAR_CATALOG || !defined STARS", ("world0",)),
     Disable(("deferred28",), None, ("world-1", "world1"), "Statistical faint stars belong to the real Overworld sky"),
     Disable(("setup1", "setup2", "prepare", "prepare2", "deferred20", "deferred21"), None, ("world-1", "world1"),
             "Dimensions without a sky skip the atmosphere LUTs and clouds"),

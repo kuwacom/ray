@@ -1,5 +1,5 @@
 /*
- * deferred28: 統計で置く暗い星 (STAR_FAINT) と天の川を空の画素に描く (sky モジュール)
+ * deferred28: 統計で置く暗い星 (STAR_FAINT) と天の川を空の画素に描く (sky モジュール)。STAR_FAINT が OFF の時は点を外した面の光だけ
  * 出力: TEX_FAINT_STARS (colortex14) の空の画素。大気の外の放射 (P 倍)。惑星と月の被覆・大気・夜の度合いは deferred30 の skyNightSky が掛ける
  * 星の候補の探索と天の川の模様は、最適化の打ち切りの限度に近い deferred30 から外してこのパスで描く
  */

@@ -29,9 +29,8 @@ float moonPhaseAngle() { return float(moonPhase) * (PI / 4.0); }
 #ifndef SKY_SKIP_BACKGROUND
 #if defined SKY_DRAW_BACKGROUND && defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS
     #define SKY_USE_STAR_CATALOG
-    #ifdef STAR_FAINT
-        #define SKY_FAINT_STARS
-    #endif
+    // 天の川と暗い星の光の面は STAR_FAINT が OFF でも同じ模型で描き、OFF は点だけを外す (光の和を ON と同じにする)
+    #define SKY_FAINT_STARS
 #endif
 // 太陽と月の円盤の放射を照度から決める時の周縁減光 (I(mu) = 1 - u (1 - mu)) の係数
 const float SUN_LIMB_DARKENING = 0.6;
@@ -821,6 +820,9 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     float zeroMag = STAR_ZERO_MAG_ILLUMINANCE * (PHYSICAL_NIGHT_SKY / STAR_NIGHT_SKY_REFERENCE);
     vec3 surface = STAR_FAINT_COLOR_MEAN * (zeroMag * clear);
     vec3 result = max(milkyWay, surface * (exp2(STAR_FAINT_LOG2_10 * dot(STAR_FAINT_LIGHT, vec3(1.0, latitude, sqr(latitude)))) * STAR_FAINT_DEG2_PER_SR));
+#ifndef STAR_FAINT
+    return result;
+#endif
 
     vec2 viewSize = vec2(viewWidth, viewHeight);
     vec2 planeStep = 2.0 / (viewSize * vec2(gbufferProjection[0][0], gbufferProjection[1][1]));
