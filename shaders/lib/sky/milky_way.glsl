@@ -8,10 +8,12 @@
 #define SKY_MILKY_WAY_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
+//@include "/lib/post/telescope.glsl"
 
 uniform sampler2D milkyWayTex;
 uniform sampler2D milkyWayStarTex;
@@ -61,6 +63,11 @@ const float MW_DETAIL_NOISE_SCALE = 5.41;
 // 肉眼風: 暗所視の量を同じ暗所視の量の白 (5,800 K の黒体の S/P) の輝度に直し、色はこの割合だけ残す
 const float MW_EYE_WHITE_SP = 2.32;
 const float MW_EYE_SATURATION = 0.15;
+// 肉眼風の現像 (celestial.glsl の DEEP_SKY_DEVELOPED_SOLID_ANGLE・STAR_DEVELOPED_ZERO_MAG・STAR_DEVELOPED_FLUX_EXPONENT と同じ値。
+// 実在の星の表がない設定でも使うのでここに持つ)
+const float MW_DEVELOPED_SOLID_ANGLE = 1.68e-6;
+const float MW_DEVELOPED_ZERO_MAG = 4.2;
+const float MW_DEVELOPED_FLUX_EXPONENT = 0.75;
 // V 10 等星 1 個を 1 平方度に広げた明るさの、V 0 等の星 1 個を 1 sr に広げた明るさに対する比 (10^-4 x 平方度 / sr)
 const float MW_S10_PER_ZERO_MAG_SR = 1e-4 * 3282.806;
 // V 0 等の星 1 個を 1 sr に広げた放射を PHYSICAL_NIGHT_SKY で割った値 (celestial.glsl の STAR_ZERO_MAG_ILLUMINANCE / STAR_NIGHT_SKY_REFERENCE。
@@ -231,11 +238,20 @@ vec3 milkyWayGalactic(vec3 c, vec3 pole, vec3 core) { return vec3(dot(c, core), 
  */
 vec3 milkyWayRadiance(MilkyWaySurface s, float pointShare) {
 #if STAR_DEVELOPMENT == 0
-    vec3 v = milkyWayEye(s.stars, s.lines);
+    /*
+     * 肉眼風は深天体の面 (celestial.glsl の deepSkyRadiance) と同じ現像: 基準の 1 画素の立体角の光を星と同じ式で縮め、露出で割る。
+     * 現実の明るさのままの面は、夜の自動露出では大気光より暗く沈んで見えなかった
+     */
+    vec3 v = milkyWayEye(s.stars, s.lines) * MW_S10_PER_ZERO_MAG_SR;
+    #ifdef LENS_TELESCOPE
+    v *= telescopeVisualGain().y;
+    #endif
+    float pixelFlux = max(luminance(v) * MW_DEVELOPED_SOLID_ANGLE, 1e-20);
+    return v * (MW_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, MW_DEVELOPED_FLUX_EXPONENT - 1.0) * MW_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
 #else
     vec3 v = s.stars * (1.0 - pointShare) + s.lines;
-#endif
     return v * (MW_ZERO_MAG_SR * MW_S10_PER_ZERO_MAG_SR * PHYSICAL_NIGHT_SKY);
+#endif
 }
 
 #endif
