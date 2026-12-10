@@ -38,12 +38,18 @@ const vec2 DROP_RING_LENGTH = DROP_RING_WAVELENGTH * PUDDLE_RIPPLE_WAVELENGTH;
 const vec2 DROP_RING_DURATION = DROP_RING_LIFE * PUDDLE_RIPPLE_REACH / PUDDLE_RIPPLE_SPEED;
 // 減衰が標準のとき振幅は 10^-(経過 / 寿命) で、寿命で 1 割から 0 へ落とす
 const float DROP_RING_FLOOR = pow(0.1, PUDDLE_RIPPLE_DAMPING);
-// セルは輪の届く範囲 (外の縁 + 1 波長) の半分にし、隣の 5x5 セルで届く輪を全部拾う。
-// 届く範囲を 1 セルにして 3x3 を見るより候補が 36 -> 25 に減り、波紋だけの描画が 3 割ほど軽い (同じ着水の数)
-const int DROP_RING_SIDE = 5;
-const float DROP_RING_CELL = (DROP_RING_OUTER * PUDDLE_RIPPLE_SPEED * DROP_RING_DURATION.y + DROP_RING_LENGTH.y) / float(DROP_RING_SIDE / 2);
+// 振幅が出始めの 5% ほどまで落ちた古い輪は描かない。届く範囲が縮み、下の 4x4 のセルで足りる
+const float DROP_RING_AGE_CUT = 0.85;
+const float DROP_RING_MAX_AGE = DROP_RING_DURATION.y * DROP_RING_AGE_CUT;
+/*
+ * セルは輪の届く範囲 (外の縁 + 1 波長) の 1/1.5 にし、画素がセルのどちら半分に居るかで隣の 4x4 のセルを選ぶと届く輪を全部拾える
+ * (届く範囲を 1 セルにして 3x3 x 4 列を見るより候補が 36 -> 16 に減る。同じ着水の数)
+ */
+const int DROP_RING_SIDE = 4;
+const float DROP_RING_REACH_CELLS = 1.5;
+const float DROP_RING_CELL = (DROP_RING_OUTER * PUDDLE_RIPPLE_SPEED * DROP_RING_MAX_AGE + DROP_RING_LENGTH.y) / DROP_RING_REACH_CELLS;
 // 1 セルの着水の列の数。1 列は周期ごとに 1 滴落とすので、周期を寿命以上にとって列の数を整数に切り上げ、着水の数を設定どおりにする
-const int DROP_RING_STREAMS = max(1, int(ceil(DROP_RING_RATE * DROP_RING_DURATION.y * DROP_RING_CELL * DROP_RING_CELL)));
+const int DROP_RING_STREAMS = max(1, int(ceil(DROP_RING_RATE * DROP_RING_MAX_AGE * DROP_RING_CELL * DROP_RING_CELL)));
 const float DROP_RING_PERIOD = float(DROP_RING_STREAMS) / (DROP_RING_RATE * DROP_RING_CELL * DROP_RING_CELL);
 const float DROP_RING_GOLDEN = 0.6180340;
 const float DROP_RING_SIZE_HASH = 61.0;           // 間引きの乱数から粒の大きさを取る倍率 (間引きと相関しないように細かく折り返す)
@@ -60,6 +66,8 @@ vec2 puddleRainGradient(vec2 xz, float footprint) {
     vec2 p = xz / DROP_RING_CELL;
     ivec2 base = ivec2(floor(p));
     vec2 local = fract(p);
+    // 届く範囲は ±1.5 セルなので、セルの左半分なら -2..1、右半分なら -1..2
+    ivec2 first = ivec2(step(0.5, local)) - 2;
     vec2 g = vec2(0.0);
     /*
      * 1 重のループにし、輪の計算も中に書く。二重ループだと NVIDIA がセルごとに着水の処理を展開し、地形のリンクが重くなる
@@ -68,7 +76,7 @@ vec2 puddleRainGradient(vec2 xz, float footprint) {
     for (int candidate = 0; candidate < DROP_RING_SIDE * DROP_RING_SIDE * DROP_RING_STREAMS; candidate++) {
         int tile = candidate / DROP_RING_STREAMS;
         int stream = candidate % DROP_RING_STREAMS;
-        ivec2 offset = ivec2(tile % DROP_RING_SIDE, tile / DROP_RING_SIDE) - DROP_RING_SIDE / 2;
+        ivec2 offset = ivec2(tile % DROP_RING_SIDE, tile / DROP_RING_SIDE) + first;
         uvec2 key = uvec2(base + offset);
         // 列ごとに落ちる時刻をずらし、同じセルの着水を時間に均等に散らす
         uint phaseBits = (key.x * 0x9e3779b1u) ^ (key.y * 0x85ebca77u);
@@ -84,7 +92,7 @@ vec2 puddleRainGradient(vec2 xz, float footprint) {
         vec2 delta = (local - vec2(offset) - drop.xy) * DROP_RING_CELL;
         float r2 = dot(delta, delta);
         // 帯の内外は距離の二乗で弾き、振幅と勾配は帯が届く画素だけ求める
-        if (spent >= 1.0 || r2 >= outer * outer || r2 <= inner * inner || drop.z >= rainStrength) continue;
+        if (spent >= 1.0 || age >= DROP_RING_MAX_AGE || r2 >= outer * outer || r2 <= inner * inner || drop.z >= rainStrength) continue;
         float r = sqrt(r2);
         float u = (r - inner) / (outer - inner);
         float window = smoothstep(0.0, DROP_RING_RISE, u) * sqr(1.0 - u);
