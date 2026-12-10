@@ -101,6 +101,7 @@
 #include "/lib/post/telescope.glsl"
 #include "/lib/sky/milky_way.glsl"
 #include "/lib/sky/planets.glsl"
+#include "/lib/sky/zodiacal_light.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/sky/sh.glsl"
 #include "/lib/sky/sky_color.glsl"

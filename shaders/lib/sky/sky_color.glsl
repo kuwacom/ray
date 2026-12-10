@@ -397,6 +397,11 @@ vec3 skyBelowHorizon(vec3 dir, vec3 sky) {
 vec3 renderSky(vec3 dir, vec3 vanillaSky) {
 #if defined HAS_SKY
     vec3 sky = getSkyRadiance(dir);
+    #ifdef SKY_USE_STAR_CATALOG
+    // 実在の星の表のある夜空は大気光・星・天の川・黄道光を別に現実の明るさで描くので、それらの代わりの夜の下限を描く空から外す
+    // (環境光・GI・フォグ・雲・反射の下限は getSkyRadiance のまま)
+    sky -= SKY_NIGHT_FLOOR * SKY_BRIGHTNESS;
+    #endif
     float r = atmoViewerRadius();
     // 地平線より下は描画距離の外の霞んだ地面にして、虚空が明るく見えないようにする
     sky = skyBelowHorizon(dir, sky);

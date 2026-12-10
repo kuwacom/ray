@@ -18,6 +18,7 @@
 //@include "/lib/sky/atmosphere.glsl"
 //@include "/lib/sky/milky_way.glsl"
 //@include "/lib/sky/planets.glsl"
+//@include "/lib/sky/zodiacal_light.glsl"
 
 const vec3 END_SKY_COLOR = vec3(0.045, 0.030, 0.070) * PHYSICAL_DIMENSION;
 
@@ -190,12 +191,32 @@ vec3 skyMilkyWay(vec3 c) {
 }
 #endif
 
+#ifdef SKY_USE_STAR_CATALOG
+/*
+ * 大気光 (上空の酸素・ナトリウムなどの化学発光、大気の外の天頂の値に高さの形を掛ける)。実在の星の表のある夜空は現実の明るさ:
+ * 天頂 (大気の減光の後) 約 150 S10 (Masana et al. 2021 表 4 の 165 nW m^-2 sr^-1)。高さの形は厚さのない発光層 (87 km) を斜めに見る
+ * van Rhijn の式 (Leinert et al. 1998、Masana et al. 2021 式 19)。色は Leinert et al. (1998) 表 13 の天頂の強さ ([OI] 557.7 nm 250 R、
+ * NaD 30〜100 R の中ほど 65 R、[OI] 630.0 / 636.4 nm 60 / 20 R、400〜700 nm の擬連続光 0.3 R/Å) を CIE 1931 で線形 Rec.709 にした値
+ * (OH の可視の帯は表に可視の分の値がないので入れていない)
+ */
+const vec3 AIRGLOW_COLOR = vec3(1.034, 1.040, 0.501);
+const float AIRGLOW_ZENITH_S10 = 170.0;
+// (地球の半径 / (地球の半径 + 発光層の高さ))^2
+const float AIRGLOW_LAYER_RATIO2 = 0.97326;
+
+vec3 skyAirglow(vec3 dir) {
+    float elevation = max(dir.y, 0.0);
+    float glow = inversesqrt(1.0 - AIRGLOW_LAYER_RATIO2 * (1.0 - elevation * elevation));
+    return AIRGLOW_COLOR * (glow * AIRGLOW_ZENITH_S10 * MW_ZERO_MAG_SR * MW_S10_PER_ZERO_MAG_SR * PHYSICAL_NIGHT_SKY);
+}
+#else
 // 大気光 (上空の酸素の化学発光)。地平線から少し上の緑の帯で、夜空が真っ黒にならない下地を作る
 vec3 skyAirglow(vec3 dir) {
     float elevation = max(dir.y, 0.0);
     float glow = exp(-abs(elevation - 0.1) * 12.0) + 0.15;
     return vec3(0.40, 1.0, 0.55) * glow * AIRGLOW_RADIANCE;
 }
+#endif
 
 /*
  * 実在の星 (STAR_CATALOG、実験的。sky モジュール)
@@ -869,8 +890,10 @@ const float STAR_FAINT_EYE_LIMIT = 6.5;
  */
 vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     MilkyWaySurface surface = milkyWaySurface(milkyWayGalactic(q, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE), q, skyPixelAngle());
+    // 黄道光は現実の明るさの面の光 (肉眼風でも現像しない。大気光と同じく夜の自動露出のまま)
+    vec3 zodiacal = ZODIACAL_COLOR * (zodiacalLight(q, starToEquatorial(f, getSunDir())) * MW_ZERO_MAG_SR * MW_S10_PER_ZERO_MAG_SR * PHYSICAL_NIGHT_SKY);
 #ifndef STAR_FAINT
-    return milkyWayRadiance(surface, 0.0);
+    return milkyWayRadiance(surface, 0.0) + zodiacal;
 #endif
 
     vec2 viewSize = vec2(viewWidth, viewHeight);
@@ -910,7 +933,7 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     float faintest = eyeLimit;
 #endif
     int bands = int(clamp(ceil((faintest - STAR_FAINT_FIRST_MAG) / STAR_FAINT_BAND_WIDTH), 0.0, float(STAR_FAINT_BANDS)));
-    if (bands == 0) return milkyWayRadiance(surface, 0.0);
+    if (bands == 0) return milkyWayRadiance(surface, 0.0) + zodiacal;
 
     // 立方体の面と、面の中の座標 (等角に均した -1..1)。軸は星の向きへ戻すのに使う
     vec3 a = abs(q);
@@ -1024,7 +1047,7 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
         }
     }
     // 肉眼風の点は現像した明るさなので、天の川の面の光からは引かない (milkyWayRadiance が肉眼風では割合を使わない)
-    return milkyWayRadiance(surface, saturate(pointLight / max(surface.starsTotal, 1e-30))) + points * scale;
+    return milkyWayRadiance(surface, saturate(pointLight / max(surface.starsTotal, 1e-30))) + points * scale + zodiacal;
 }
 
 /*

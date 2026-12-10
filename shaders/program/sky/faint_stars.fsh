@@ -40,6 +40,7 @@
 #include "/lib/sky/atmosphere.glsl"
 #include "/lib/sky/milky_way.glsl"
 #include "/lib/sky/planets.glsl"
+#include "/lib/sky/zodiacal_light.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/buffers/slots.glsl"
 // END GENERATED includes
