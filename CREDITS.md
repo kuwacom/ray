@@ -148,6 +148,7 @@
 | トラペジウム (θ1 Ori A・B・C・D) と NU Ori の位置・等級 | θ1 Ori C と NU Ori の位置は SAO (上の行と同じ NASA Open Data の政府著作物)。A・B・D は C からの離角と位置角 (U.S. Naval Observatory, [Washington Double Star Catalog](https://heasarc.gsfc.nasa.gov/W3Browse/all/wds.html) の STF 748 の最新の測定) で置いた。V と B-V は Wikidata (CC0) の各項目の Johnson V・B (Ducati 2002 の測光) | tools/star_catalog.csv, textures/star_catalog.dat |
 | M42・M31 の拡大用タイル | 上記のカタログの位置・測光・径・位置角 (事実) と Ray の模型を土台に合成。輪郭・構造の比較に [Hubble Orion Treasury](https://esahubble.org/images/heic0601a/) と [Panchromatic Hubble Andromeda Treasury](https://esahubble.org/images/heic1502a/) を使用 ([ESA/Hubble の利用条件](https://esahubble.org/copyright/))。電離面・暗い湾・アンドロメダの塵の腕と星形成の輪を個別に作り、観測画像の画素は取り込んでいない | tools/gen_deep_sky_detail.py, textures/deep_sky_detail_*.dat |
 | 天の川の拡大用の塵と輝線 | 上記の Edenhofer・Dharmawardena の塵の地図 (CC BY 4.0) などから作った天の川の面光の表が、タイルの強さと色を決める。表で分からないフィラメントと発光域の残差は Ray で合成した | tools/gen_milky_way_detail.py, textures/milky_way_detail_*.dat |
+| 15.5 等を超える拡大時の背景星 | 天の川の既存の星数の表 (上記の塵の地図と Allen・Bahcall–Soneira の文献値) の最も暗い帯から、等級とともに減る平均光量を保つ範囲で Ray が外挿。星の位置と色は天球に固定した合成 | lib/sky/faint_star_zoom.glsl |
 
 ## 参考にしたシェーダー (コード不使用)
 すべて大変大好きなシェーダーです！  

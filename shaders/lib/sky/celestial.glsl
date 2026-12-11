@@ -20,6 +20,8 @@
 //@include "/lib/sky/planets.glsl"
 //@include "/lib/sky/zodiacal_light.glsl"
 //@include "/lib/sky/deep_sky_detail.glsl"
+//@include "/lib/sky/star_frame.glsl"
+//@include "/lib/sky/faint_star_zoom.glsl"
 
 const vec3 END_SKY_COLOR = vec3(0.045, 0.030, 0.070) * PHYSICAL_DIMENSION;
 
@@ -56,11 +58,6 @@ const float STAR_DENSITY = 0.055;       // 星があるセルの割合
 const float STAR_RADIANCE = 0.03 * PHYSICAL_NIGHT_SKY;       // 最も明るい星の中心の放射
 const float MILKY_WAY_RADIANCE = 4e-4 * PHYSICAL_NIGHT_SKY;
 const float AIRGLOW_RADIANCE = 6e-5 * PHYSICAL_NIGHT_SKY;
-#ifdef SKY_USE_STAR_CATALOG
-// 実在の星では天の川も J2000 の赤道座標に置く。銀河の北極 (192.85948, +27.12825) と中心 (266.40500, -28.93617) (ERFA icrs2g)
-const vec3 MILKY_WAY_EQUATORIAL_POLE = vec3(-0.86767, -0.19806, 0.45598);
-const vec3 MILKY_WAY_EQUATORIAL_CORE = vec3(-0.05487, -0.87344, -0.48389);
-#endif
 const vec3 MILKY_WAY_POLE = vec3(0.3302, 0.5503, 0.7670); // 天球座標での銀河面の法線 (正規化済み)
 const vec3 MILKY_WAY_CORE = vec3(0.9184, -0.0, -0.3954);   // 銀河中心の方向 (銀河面上)
 
@@ -244,8 +241,6 @@ const float STAR_DEVELOPED_FLUX_EXPONENT = 0.75;
 // これより明るい星だけ広い裾を持つ (生成側の BRIGHT_MARGIN_MIN_FLUX と揃える)
 const float STAR_DEVELOPED_HALO_MIN_FLUX = 0.04;
 const float STAR_DEVELOPED_HALO_OFFSET = 1.5;
-// ワールドの 0 日目の 0 時 (worldTime 0 = 6 時) を 2026-01-01 にする。J2000.0 (2000-01-01 12 時) からの日数
-const float STAR_EPOCH_DAYS = 9496.5;
 // 2 次 B スプラインの支持域の片幅 (画素)
 const float STAR_CORE_RADIUS = 1.5;
 #if STAR_DEVELOPMENT == 1 && !defined LENS_TELESCOPE
@@ -283,47 +278,6 @@ const float STAR_SEEING_RATE = 3.0;
 const float STAR_SEEING_MIN_ALTITUDE_SIN = 0.05;
 // 時間ノイズは各軸で最大 3。画角が狭くてもこの分だけ候補範囲を広げる
 const float STAR_SEEING_MAX_SHIFT = STAR_SEEING_JITTER * pow(1.0 / STAR_SEEING_MIN_ALTITUDE_SIN, 0.6) * sqrt(18.0);
-
-// 赤道座標 (J2000) の軸を player 空間で表したもの
-struct StarFrame {
-    vec3 x;
-    vec3 y;
-    vec3 z;
-};
-
-/*
- * 太陽の赤経 (rad)。USNO の低精度の式 (0.01 度) で、ワールドの日数を暦の日に読む
- * 1 日で約 0.986 度進むので、同じ時刻の星が日ごとに西へずれ、365 日で季節が一巡する
- */
-float starSunRightAscension() {
-    float n = STAR_EPOCH_DAYS + float(worldDay) + float(worldTime) / 24000.0 + 0.25;
-    float meanLongitude = radians(mod(280.460 + 0.9856474 * n, 360.0));
-    float anomaly = radians(mod(357.528 + 0.9856003 * n, 360.0));
-    float lambda = meanLongitude + radians(1.915) * sin(anomaly) + radians(0.020) * sin(2.0 * anomaly);
-    const float obliquity = radians(23.439);
-    return atan(cos(obliquity) * sin(lambda), cos(lambda));
-}
-
-/*
- * 局所恒星時 = 太陽の赤経 + 太陽の時角。時角は画面の太陽 (Iris の補間された向き) から取るので、星は太陽と滑らかに回る
- * 緯度は太陽の通り道の傾き (sunPathRotation) と同じにする (-30 は北緯 30 度)。天の北極は celestialPole の逆向き
- */
-StarFrame starFrame() {
-    vec3 pole = -celestialPole();
-    float a = radians(sunPathRotation);
-    vec3 meridian = vec3(0.0, cos(a), -sin(a)); // 天の赤道が子午線を横切る上側の点 (時角 0)
-    const vec3 west = vec3(-1.0, 0.0, 0.0);     // 時角 90 度
-    vec3 sunDir = getSunDir();
-    float sunHourAngle = atan(dot(sunDir, west), dot(sunDir, meridian));
-    float sidereal = starSunRightAscension() + sunHourAngle;
-    StarFrame f;
-    f.x = cos(sidereal) * meridian + sin(sidereal) * west;
-    f.y = sin(sidereal) * meridian - cos(sidereal) * west;
-    f.z = pole;
-    return f;
-}
-
-vec3 starToEquatorial(StarFrame f, vec3 dir) { return vec3(dot(dir, f.x), dot(dir, f.y), dot(dir, f.z)); }
 
 /*
  * 画素に配る重み (2 次の B スプライン、3x3 画素)。整数ずらしの和が厳密に 1 で、星が画素の中心から角へ動いても
@@ -901,16 +855,6 @@ const float STAR_FAINT_PEAK_WEIGHT = 0.64;
 const float STAR_FAINT_EYE_LIMIT = 6.5;
 #endif
 
-// 面の法線を z にそろえ、接線の軸は赤道座標での順序を保つ
-vec3 starFaintFaceAxes(vec3 v, int axis) {
-    return axis == 0 ? v.yzx : (axis == 1 ? v.xzy : v);
-}
-
-vec3 starFaintFaceDir(vec2 uv, float side, int axis) {
-    vec3 v = vec3(uv, side);
-    return normalize(axis == 0 ? v.zxy : (axis == 1 ? v.xzy : v));
-}
-
 /*
  * 画素 dir (q は J2000 の赤道座標の向き) の天の川と統計の星の放射 (大気の外)。transmit は夜の度合いと雨の透過 (点を読むかの判定だけに使う)
  * 帯ごとの星の数と平均の明るさは天の川の表 (lib/sky/milky_way.glsl) の見かけの値 (塵の後)。面の光は統計の星の光を含むので、
@@ -959,6 +903,9 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     // 集光で明るくなった分だけ限界が暗い等級へ動く
     float eyeLimit = STAR_FAINT_EYE_LIMIT + 2.5 * log2(gain) / STAR_FAINT_LOG2_10;
     float faintest = eyeLimit;
+    #if defined SSBO_SKY_ZOOM_STAR_TILES && defined STAR_FAINT && SKY_ZOOM_DETAIL > 0
+    if (pixelStep < ZOOM_STAR_ANGLE) faintest = zoomStarVisualLimit(pixelStep, eyeLimit);
+    #endif
 #endif
     int bands = int(clamp(ceil((faintest - STAR_FAINT_FIRST_MAG) / STAR_FAINT_BAND_WIDTH), 0.0, float(STAR_FAINT_BANDS)));
     if (bands == 0) return milkyWayRadiance(surface, 0.0) + zodiacal;
@@ -1066,6 +1013,12 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
                     #if STAR_DEVELOPMENT == 0
                         // 肉眼風の現像と同じ等級差の縮め方と、暗い星ほど色が淡く見えること
                         flux *= gain * (1.0 - smoothstep(eyeLimit - 1.0, eyeLimit, starMag));
+                        #if defined SSBO_SKY_ZOOM_STAR_TILES && defined STAR_FAINT && SKY_ZOOM_DETAIL > 0
+                        if (faintest > eyeLimit) {
+                            float fade = smoothstep(0.0, 1.0, faintest - eyeLimit);
+                            flux = max(flux, fade * zoomStarVisualFlux(starMag, faintest) * smoothstep(eyeLimit - 1.0, eyeLimit + 1.0, starMag));
+                        }
+                        #endif
                         color = max(mix(vec3(1.0), color, mix(0.30, 1.45, smoothstep(0.18, 0.63, sqrt(flux)))), vec3(0.0));
                         flux = pow(flux, STAR_DEVELOPED_FLUX_EXPONENT);
                     #endif
@@ -1075,6 +1028,22 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
             }
         }
     }
+    #if defined SSBO_SKY_ZOOM_STAR_TILES && defined STAR_FAINT && SKY_ZOOM_DETAIL > 0
+    if (skyPixelAngle() < ZOOM_STAR_ANGLE) {
+        float variance = zoomStarVariance(skyPixelAngle());
+        #if STAR_DEVELOPMENT == 1
+        float limit = zoomStarPhotoLimit(skyPixelAngle(), variance, transmit);
+        #else
+        float limit = faintest;
+        #endif
+        if (limit > ZOOM_STAR_FIRST_MAG) {
+            points += zoomStarPoints(gl_FragCoord.xy, variance, limit, redden);
+            #if STAR_DEVELOPMENT == 1
+            pointLight += zoomStarLight(surface.coord, limit);
+            #endif
+        }
+    }
+    #endif
     // 肉眼風の点は現像した明るさなので、天の川の面の光からは引かない (milkyWayRadiance が肉眼風では割合を使わない)
     return milkyWayRadiance(surface, saturate(pointLight / max(surface.starsTotal, 1e-30))) + points * scale + zodiacal;
 }

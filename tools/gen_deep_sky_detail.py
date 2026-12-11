@@ -116,7 +116,7 @@ def disk_arc(radius, start, stop, expansion, seed):
     angle = np.linspace(start, stop, 68, dtype=np.float32)
     r = radius * np.exp(expansion * (angle - (start + stop) * 0.5))
     r += 0.55 * np.sin(angle * 7.0 + seed) + 0.30 * np.sin(angle * 19.0 - seed)
-    return np.column_stack((r * np.cos(angle), r * np.sin(angle) * M31_AXIS_RATIO))
+    return np.column_stack((r * np.cos(angle), -r * np.sin(angle) * M31_AXIS_RATIO))
 
 
 def andromeda(x, y, pitch):
@@ -160,9 +160,12 @@ def andromeda(x, y, pitch):
                 rect = np.s_[k:l, i:j]
                 radius_squared = (x[rect] - center[0])**2 + (y[rect] - center[1])**2
                 knots[rect] += rng.uniform(0.45, 2.4) * (width / sigma)**2 * np.exp(-0.5 * radius_squared / sigma**2)
+    shreds = noise(x + 0.40*haze, y, 0.63, 871) + 0.48 * noise(x, y - 0.20*haze, 0.32, 14)
     fine = noise(x, y, 0.23, 31) + 0.50 * noise(x + 0.08*haze, y, 0.091, 421)
-    emission = (1 + 0.16 * haze + 0.16 * fine)[..., None] + knots[..., None] * (0.82, 0.65, 1.06)
-    return emission, dust * (0.9 + 0.32 * fine)
+    emission = (1 + 0.16*haze + 0.16*fine)[..., None] + knots[..., None] * (0.82, 0.65, 1.06)
+    # 平らな帯を描かず、塵の腕の周囲で切れた雲の端が分かれるようにする
+    diffuse = (1.0 - np.exp(-2.8*dust)) * np.maximum(shreds + 0.12*fine + 0.22, 0.0)
+    return emission, dust * (0.91 + 0.48*shreds + 0.25*fine) + 0.5*diffuse
 
 
 def model(name, x, y, catalog):

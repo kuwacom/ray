@@ -7,6 +7,7 @@
  */
 #define SKY_DRAW_BACKGROUND
 #define SKY_FAINT_STARS_PASS
+#define SSBO_SKY_ZOOM_STAR_TILES
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/pre_exposure.glsl"
@@ -42,6 +43,9 @@
 #include "/lib/sky/planets.glsl"
 #include "/lib/sky/zodiacal_light.glsl"
 #include "/lib/sky/deep_sky_detail.glsl"
+#include "/lib/sky/star_frame.glsl"
+#include "/lib/buffers/zoom_star_tiles.glsl"
+#include "/lib/sky/faint_star_zoom.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/buffers/slots.glsl"
 // END GENERATED includes

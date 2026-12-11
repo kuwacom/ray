@@ -13,7 +13,7 @@ uniform sampler2D deepSkyDetailTex;
 // 並びと符号は tools/gen_deep_sky_detail.py と同じ。周囲のタイルは画素の境界を越えて読まない
 const float DEEP_SKY_DETAIL_ARCMIN = PI / (180.0 * 60.0);
 const vec2 DEEP_SKY_DETAIL_M31_AXIS = vec2(0.57357644, 0.81915204);
-const vec2 DEEP_SKY_DETAIL_BLEND_ANGLE = vec2(12.0, 32.0) * (DEEP_SKY_DETAIL_ARCMIN / 60.0);
+const vec2 DEEP_SKY_DETAIL_BLEND_ANGLE = vec2(8.0, 20.0) * (DEEP_SKY_DETAIL_ARCMIN / 60.0);
 
 vec4 deepSkyDetailTile(vec2 tile, vec2 uv, float padding) {
     return textureLod(deepSkyDetailTex, (tile + clamp(uv, padding, 1.0 - padding)) * 0.5, 0.0);
