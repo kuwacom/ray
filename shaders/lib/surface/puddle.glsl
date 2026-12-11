@@ -18,7 +18,7 @@
 const float PUDDLE_SCALE = 3.5;
 const float PUDDLE_NOISE_SIGMA = 0.129;  // puddleNoise の標準偏差 (割合 -> しきい値の換算用)
 const float PUDDLE_EDGE = 0.05;          // 水たまりの縁のぼかし幅 (ノイズの値)
-const vec2 PUDDLE_GROWTH = vec2(0.3, 0.95); // rainWetness がこの範囲で水たまりが育つ。既定の半減期 (濡れ 30 秒 / 乾き 40 秒) では降り始めの 15 秒ほどで出始めて 2 分ほどで揃い、止んで 70 秒ほどで消える
+const vec2 PUDDLE_GROWTH = vec2(0.3, 0.95); // rainWetness がこの範囲で水たまりが育つ (降り始めの滴の跡とは別の時定数)
 const vec2 PUDDLE_SKYLIGHT = vec2(0.93, 0.965); // スカイライト 15 (0.97) だけ。屋根の下 (14 = 0.91) には溜めない
 // 水の f0 (0.02) より強くする。地面の暗い緑・灰色の上では 0.02 の映り込みは近くで見るとほとんど見えず、水たまりと分からなかった
 // 0.08 でも映り込みがくすんでマットに見えた。鏡のように映る見た目を優先する
@@ -84,9 +84,9 @@ float puddleThreshold(float coverage) {
     return 0.5 + sigma * log(p / (1.0 - p)) / 1.702;
 }
 
-#if defined GBUF_TERRAIN && (PUDDLE_SHARD_AMOUNT > 0 || RAIN_WET_MODE == 1)
+#if defined GBUF_TERRAIN && PUDDLE_SHARD_AMOUNT > 0
 /*
- * 細かい模様 (2 オクターブ、標準偏差 PUDDLE_FINE_SIGMA)。細かい水たまり (破片) と、濡れた地面の水膜の斑が共有する
+ * 細かい水たまり (破片) の模様 (2 オクターブ、標準偏差 PUDDLE_FINE_SIGMA)
  */
 const float PUDDLE_FINE_SCALE = 0.45;    // 模様の大きさ (ブロック、PUDDLE_SHARD_SIZE = 1)。破片 1 つが 5-35 cm 程度
 const float PUDDLE_FINE_SIGMA = 0.24;

@@ -549,7 +549,8 @@ void main() {
         vec3 worldPos = playerPos + cameraPosition;
         float climate = rainClimate(worldPos.y);
     #if RAIN_WET_MODE == 1
-        vec2 wetPlane = rainSurfacePos(worldPos, geoN);
+        int wetAxis = rainSurfaceAxis(geoN);
+        vec2 wetPlane = rainSurfacePos(worldPos, wetAxis);
         #if RAIN_WET_DETAIL_MODE == 0 || RAIN_WET_EDGE_MODE == 0 || PUDDLE_EDGE_MODE == 0
         vec2 atlasTexel = floor(wetAtlas);
         float atlasArea = determinant(mat2(wetDx, wetDy));
@@ -599,19 +600,13 @@ void main() {
             // 雨の波紋を入れる水の量 (破片に入れない設定のときは主な水たまりだけ)
             float rippleArea = 0.0;
     #if RAIN_WET_MODE == 1
-            // 水膜の斑: 細かい模様に、主な模様の低さ (水たまりの多い窪地ほど濡れる) を足す
+            // 近景だけで艶のテクセル差を残し、遠くへなだらかに平均化する
             float filmClose = 1.0 - smoothstep(2.0 / 3.0, 2.0, footprint * float(GLINT_WET_CELLS_PER_BLOCK));
-            vec2 filmPos = wetPlane;
             float filmGloss = RAIN_FILM_SMOOTHNESS;
-        #if RAIN_WET_DETAIL_MODE == 0
-            filmPos += rainSurfacePos(texelOffset, geoN) * filmClose;
-            #ifdef RAIN_WET_GLINT
+        #if RAIN_WET_DETAIL_MODE == 0 && defined RAIN_WET_GLINT
             float texelGloss = 2.0 * hash3(uvec3(uvec2(atlasTexel), uint(blockBase))).x - 1.0;
             filmGloss += texelGloss * (RAIN_FILM_TEXEL_GLOSS * optRainWetGlint * filmClose * texelDetail);
-            #endif
         #endif
-            float fine = puddleFineNoise(filmPos);
-            float filmNoise = RAIN_FILM_FINE * fine;
             float puddleDepth = 0.0;
             int groundKind = blockColorKind(blockBase);
     #endif
@@ -633,7 +628,6 @@ void main() {
                 nearPuddle = smoothstep(-2.0 * PUDDLE_FRINGE, -PUDDLE_FRINGE, depth) * puddleArea;
                 // POM の窪みは水面を途切れさせず、水の下の深さに残す
                 puddleDepth = (max(depth, 0.0) + pomDepth * 0.15 * puddle) * (PUDDLE_DEPTH_PER_SIGMA / PUDDLE_NOISE_SIGMA) * puddleArea;
-                filmNoise += RAIN_FILM_LOW * (n - 0.5) / PUDDLE_NOISE_SIGMA;
     #else
                 float n = puddleNoise(worldPos.xz) + pomDepth * 0.15;
                 float th = puddleThreshold(PUDDLE_AMOUNT * growth);
@@ -659,28 +653,33 @@ void main() {
 
     #if RAIN_WET_MODE == 1
             bool dielectric = labPbrMetalId(sp.f0) == METAL_NONE;
-            float W = saturate(rainWetness * RAIN_WETNESS);
-            // 吸水: 雨が当たる所の隙間は多孔度によらず同じ速さで満ち、満ちた時の暗さが多孔度で決まる
-            // 降り始めは滴の跡が点々と付き、点が増えて一様に濡れる
-            float soak = smoothstep(0.0, RAIN_SOAK_FULL, W);
-            if (soak < 1.0) soak = rainSpeckle(rainDetail(wetPlane), soak, footprint);
-            soak *= exposure;
-            // 水膜: 張り始めは多孔度で遅れ、張れる量はむらと水たまりへの近さで斑になる
-            float onset = mix(RAIN_FILM_ONSET.x, RAIN_FILM_ONSET.y, sp.porosity) - RAIN_FILM_ONSET_NOISE * filmNoise;
-            float cap = RAIN_FILM_CAP * smoothstep(RAIN_FILM_PATCH.x, RAIN_FILM_PATCH.y, filmNoise + RAIN_FILM_NEAR_PUDDLE * nearPuddle);
-        #if RAIN_WET_FULL_TIME > 0
-            // 降り続くと斑の切れ目にも膜が張り、一面に濡れる。むらの濃淡は膜の厚さとして残す
-            float fullCap = RAIN_FILM_CAP * mix(RAIN_FILM_FULL_MIN, 1.0, smoothstep(-RAIN_FILM_FULL_RANGE, RAIN_FILM_FULL_RANGE, filmNoise));
-            cap = mix(cap, max(cap, fullCap), smoothstep(PUDDLE_GROWTH.x, PUDDLE_GROWTH.y, rainSaturation));
+            float progress = rainCoverageProgress();
+            float coverage = 1.0;
+            if (progress < 1.0) {
+                // 屋根の境とは別に、面に固定した着水点を時間とともに増やす
+                ivec3 wetBlock = ivec3(floor(playerPos + getCameraFract() - geoN * 0.01)) + getCameraBlock();
+        #if RAIN_WET_EDGE_MODE == 0
+                int face = wetAxis * 2 + int(geoN[wetAxis] < 0.0);
+                coverage = mix(progress, rainPixelCoverage(atlasTexel, wetBlock, face, progress), texelDetail);
+        #else
+                coverage = rainRoundCoverage(wetPlane, wetBlock[wetAxis], progress, footprint);
         #endif
-            float film = exposure * smoothstep(onset, onset + RAIN_FILM_RISE, W) * cap * (1.0 - puddle);
+            }
+            float W = saturate(progress * RAIN_WETNESS);
+            float soak = saturate(coverage * RAIN_WETNESS) * exposure;
+            float variation = smoothstep(-0.45, 0.45, puddleGradientNoise(wetPlane / RAIN_FILM_VARIATION_SCALE, 10u));
+            // 水膜: 張り始めは多孔度で遅れ、全面に張った後の厚みは露天でも場所ごとに異なる
+            float onset = mix(RAIN_FILM_ONSET.x, RAIN_FILM_ONSET.y, sp.porosity) - RAIN_FILM_NEAR_PUDDLE * nearPuddle;
+            float cap = mix(RAIN_FILM_CAP.x, RAIN_FILM_CAP.y, variation);
+            float film = soak * smoothstep(onset, onset + RAIN_FILM_RISE, W) * cap * (1.0 - puddle);
             // 雪には膜が張らず、水は雪の中に染み込む (下のべちょべちょの雪)
             bool snow = materialId == MAT_SNOW;
             if (snow) film = 0.0;
             float filmSpec = saturate(film * optRainWetReflectance);
-            float soakDark = 1.0 - RAIN_SOAK_DARKEN * sqrt(sp.porosity * RAIN_SOAK_POROSITY_REF) * soak;
+            float absorption = RAIN_SOAK_DARKEN * sqrt(sp.porosity * RAIN_SOAK_POROSITY_REF);
+            float soakDark = 1.0 - absorption * soak * mix(RAIN_SOAK_VARIATION.x, RAIN_SOAK_VARIATION.y, variation);
             // 水たまりの周りと底は隙間が満ちきっている。底は水面で返る光をもう一度吸ってさらに少し暗い (灰色を足して暗くはしない)
-            float bedDark = 1.0 - RAIN_SOAK_DARKEN * sqrt(sp.porosity * RAIN_SOAK_POROSITY_REF);
+            float bedDark = 1.0 - absorption;
             float puddleDark = mix(mix(1.0, bedDark, fringe), bedDark * PUDDLE_BED_DARKEN, puddle);
             // 光っている画素は水の下でも光って見えるので暗くしない (艶と水面の法線は掛ける)
             wetDarkLinear = mix(1.0, min(soakDark, puddleDark), 1.0 - dryEmission);
@@ -706,8 +705,9 @@ void main() {
             if (snow) {
                 // 雨に打たれた雪: 粒が丸く粗く (ザラメ) なり、隙間の水で散乱が減って少し暗く青灰色で半透明に見える。
                 // 水の染みた所は斑に暗く、粒の表面の水が細かく光る。鏡や波紋は出さない
-                float slush = soak * mix(SLUSH_PATCH_MIN, 1.0, smoothstep(-SLUSH_PATCH_RANGE, SLUSH_PATCH_RANGE, RAIN_FILM_FINE * fine));
-                float grain = rainDetail(wetPlane) * rainDetailResolved(footprint);
+                float slush = soak * mix(SLUSH_PATCH_MIN, 1.0, variation);
+                float grainResolved = 1.0 - smoothstep(0.5, 2.0, footprint / SLUSH_GRAIN_SCALE);
+                float grain = puddleGradientNoise(wetPlane / SLUSH_GRAIN_SCALE, 9u) * grainResolved;
                 wetTint = mix(vec3(1.0), SLUSH_TINT * (1.0 - SLUSH_GRAIN_CONTRAST * grain), slush);
                 sp.sss = mix(sp.sss, SLUSH_SSS, slush);
                 sp.smoothness = mix(sp.smoothness, SLUSH_SMOOTHNESS, slush);

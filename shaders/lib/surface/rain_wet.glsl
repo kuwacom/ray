@@ -11,6 +11,7 @@
 //@include "/lib/settings.glsl"
 //@include "/lib/common/dimension.glsl"
 //@include "/lib/common/math.glsl"
+//@include "/lib/common/noise.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/rain_roof.glsl"
@@ -30,36 +31,61 @@ const float RAIN_SKY_PER_BLOCK = 1.0 / 15.0;  // 屋根の縁で天空光が 1 �
  */
 const float RAIN_EDGE_BLUR = 0.49;             // ぼかしの半幅 (ブロック、2x2 列で足りる大きさ)
 const float RAIN_EDGE_SLOPE = 0.75;            // ぼかした値の境での傾き (1 / ブロック) x RAIN_EDGE_BLUR。smoothstep の中央の傾き 1.5 / 全幅
-/*
- * cm の細かい模様 (rainDetail)。降り始めの滴の跡と雪のザラメが共有する
- */
-const float RAIN_DETAIL_SCALE = 0.025;         // 模様の大きさ (ブロック、滴の跡の径 6-12 mm の 2-4 倍)
-const float RAIN_SPECKLE_SOFT = 0.12;          // 点の縁のぼかし (模様の値)
-
-float rainDetail(vec2 xz) {
-    return puddleGradientNoise(xz / RAIN_DETAIL_SCALE, 9u);
-}
-
 // 側面の模様にも高さを使い、水平座標をそのまま使った縦筋を防ぐ
-vec2 rainSurfacePos(vec3 pos, vec3 normal) {
+int rainSurfaceAxis(vec3 normal) {
     vec3 axis = abs(normal);
-    if (axis.y >= max(axis.x, axis.z)) return pos.xz;
-    return axis.x >= axis.z ? pos.zy : pos.xy;
+    if (axis.y >= max(axis.x, axis.z)) return 1;
+    return axis.x >= axis.z ? 0 : 2;
 }
 
-// 模様が画素より細かい遠くで模様を消す割合 (1 = そのまま)
-float rainDetailResolved(float footprint) {
-    return 1.0 - smoothstep(0.5, 2.0, footprint / RAIN_DETAIL_SCALE);
+vec2 rainSurfacePos(vec3 pos, int axis) {
+    if (axis == 1) return pos.xz;
+    return axis == 0 ? pos.zy : pos.xy;
 }
 
-/*
- * 点々 (0-1)。level (0-1) の割合の面積が点で覆われる。遠くで点が画素より細かいと、画素の中の平均 (level) に寄せる
- */
-float rainSpeckle(float detail, float level, float footprint) {
-    // 勾配ノイズはおよそ +-0.7。level 0 / 1 で必ず 0 / 1 になるよう、模様の幅の外まで広げてから比べる
-    float soft = max(RAIN_SPECKLE_SOFT, footprint / RAIN_DETAIL_SCALE);
-    return smoothstep(detail - soft, detail + soft, mix(-0.75 - soft, 0.75 + soft, level));
+float rainCoverageProgress() {
+#if RAIN_WET_FULL_TIME > 0
+    // Iris の smooth() は設定時間で 1 - exp(-1 / ln(2)) に達する
+    const float full = 0.76371;
+    return saturate(rainSaturation / full);
+#else
+    return 0.7 * rainWetness;
+#endif
 }
+
+#if RAIN_WET_EDGE_MODE == 0
+float rainPixelCoverage(vec2 texel, ivec3 blockPos, int face, float progress) {
+    // 同じ絵を敷いた隣のブロックや反対側の面に同じ滴が並ばないよう、ブロックと面も種にする
+    uvec3 seed = uvec3(uvec2(texel), uint(face)) ^ (uvec3(blockPos) * uvec3(15331u, 74017u, 34729u));
+    float arrival = mix(0.04, 0.96, hash3(seed).x);
+    return smoothstep(arrival - 0.04, arrival + 0.04, progress);
+}
+#else
+const float RAIN_DROP_SPACING = 0.0625;
+
+float rainRoundCoverage(vec2 surface, int layer, float progress, float footprint) {
+    float resolved = 1.0 - smoothstep(0.25, 1.0, footprint / RAIN_DROP_SPACING);
+    float average = progress * progress;
+    if (resolved == 0.0) return average;
+
+    vec2 grid = surface / RAIN_DROP_SPACING - 0.5;
+    ivec2 cell = ivec2(floor(grid));
+    vec2 p = fract(grid);
+    float coverage = 0.0;
+    // ずれは最大 0.1 セル。半径が最大 0.88 になるまでに隣の点と重なり、格子の外側の点を読まずに隙間を埋められる
+    for (int i = 0; i < 4; ++i) {
+        ivec2 offset = ivec2(i & 1, i >> 1);
+        vec3 drop = hash3(uvec3(uvec2(cell + offset), uint(layer)));
+        float age = max(progress - 0.72 * drop.z, 0.0);
+        float spread = age / (1.0 - 0.72 * drop.z);
+        float radius = mix(0.20, 0.88, spread * spread);
+        vec2 delta = p - vec2(offset) - 0.20 * (drop.xy - 0.5);
+        float edge = 1.0 - smoothstep(sqr(radius - 0.03), sqr(radius + 0.03), dot(delta, delta));
+        coverage = max(coverage, smoothstep(0.0, 0.04, age) * edge);
+    }
+    return mix(average, coverage, resolved);
+}
+#endif
 
 /*
  * 天空光で決める雨の当たり方 (0-1)。lm: 頂点の天空光 (lmcoord.y)、lmWidth: その画面の微分 (分岐の外で求める)
@@ -111,13 +137,10 @@ float rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExpo
 /*
  * 吸水と水膜の係数
  * 暗さは線形の反射率の比 (測定は砂・土 0.55-0.75、石 0.65-0.88)
- * 膜は多孔度が高いほど吸われて張り始めが遅く (RAIN_FILM_ONSET)、張れる上限はむらのノイズと水たまりへの近さで決める
+ * 膜は多孔度が高いほど吸われて張り始めが遅い。吸水と艶の濃淡は滴の小さな跡より大きな模様で残す
  */
-/*
- * 濡れ (rainWetness x RAIN_WETNESS) がこの値で隙間が満ちきる。現実は滴の跡の点々 -> 一様に暗い -> 窪みの水たまり -> 全面の膜の順なので、
- * 水たまりが出始める濡れ (PUDDLE_GROWTH.x) で一様に暗くなりきる (0.6 では水たまりが出てから 25 秒ほど点々が残った)
- */
-const float RAIN_SOAK_FULL = 0.3;
+const float RAIN_FILM_VARIATION_SCALE = 2.4;
+const vec2 RAIN_SOAK_VARIATION = vec2(0.70, 1.18);
 /*
  * 満ちた時の暗さ = RAIN_SOAK_DARKEN x sqrt(多孔度 x RAIN_SOAK_POROSITY_REF)
  * Ray の推定の多孔度は明るい面ほど小さく (明るい砂 0.24、石 0.38、土 0.55)、比例させると明るい砂や石が濡れても乾いた所と
@@ -126,13 +149,9 @@ const float RAIN_SOAK_FULL = 0.3;
 const float RAIN_SOAK_DARKEN = 0.8;
 const float RAIN_SOAK_POROSITY_REF = 0.6;
 const vec2 RAIN_FILM_ONSET = vec2(0.18, 0.62); // 多孔度 0 / 1 での膜の張り始めの濡れ
-const float RAIN_FILM_ONSET_NOISE = 0.1;     // むらで張り始めをずらす幅
 const float RAIN_FILM_RISE = 0.3;            // 張り始めから上限までの濡れの幅
-// 膜の上限はむらのノイズをこの範囲で 0 -> 1 にする。中間の薄い膜が一面に広がると全体が一様に光ったので、
-// 張った所と張らない所がおよそ半々の斑になるよう狭い範囲で切る
-const vec2 RAIN_FILM_PATCH = vec2(-0.2, 0.25);
-const float RAIN_FILM_CAP = 0.95;
-const float RAIN_FILM_NEAR_PUDDLE = 0.35;    // 水たまりの周りでむらに足す量 (周りから先に膜が張る)
+const vec2 RAIN_FILM_CAP = vec2(0.32, 0.95); // 全面が濡れても光が一様に写らないよう膜の厚さに差を残す
+const float RAIN_FILM_NEAR_PUDDLE = 0.30;    // 水たまりの周りから先に膜が張る
 // 膜が張りきった所の滑らかさ。下の凹凸が透けて平らな水面より粗い。0.88 では膜の斑が水たまりと同じ鋭さで空を映し、水たまりが目立たなかった
 // 降り続いて一面に膜が張ると、0.82 でも遠くの地面全体が鏡に近づき、空を映す水たまりと見分けられなかった
 const float RAIN_FILM_SMOOTHNESS = 0.72;
@@ -141,16 +160,6 @@ const float RAIN_FILM_F0 = 0.02;             // 水の F0
 // 以前は 1.6 cm のきらめきのセルが残りを受け持ったが、テクスチャより細かい点が艶に出た
 const float RAIN_FILM_FLATTEN = 0.8;
 const float RAIN_FILM_TEXEL_GLOSS = 0.06;    // テクセルごとの艶の差 (きらめき 100%)
-// 膜のむら = 細かい模様 (puddleFineNoise、0.45 ブロック) x FINE + 主な水たまりの模様の偏差 (0.85-3.5 ブロック) x LOW。
-// 標準偏差は合わせて 0.4 ほど。ブロックの格子にそろわない、大小の斑にする
-const float RAIN_FILM_FINE = 1.2;
-const float RAIN_FILM_LOW = 0.25;
-/*
- * 降り続いた後の膜 (RAIN_WET_FULL_TIME、rainSaturation)。斑の切れ目を埋めて一面に張らせ、厚さのむらで濃淡を残す
- * 膜の薄い所 (むらの模様が -RANGE 以下) も FULL_MIN までは張り、むらの濃い所は上限まで張る
- */
-const float RAIN_FILM_FULL_MIN = 0.45;
-const float RAIN_FILM_FULL_RANGE = 0.6;
 
 /*
  * 水たまりの深さと濁り。水そのものはほぼ透明で、暗く見えるのは水に満ちた地面と、深い所で光を返す濁り (泥・ちり)
@@ -173,8 +182,8 @@ const float PUDDLE_WATER_F0 = 0.02;          // 水面の F0 (水膜と同じ。
  */
 const vec3 SLUSH_TINT = vec3(0.72, 0.76, 0.8);  // 水を含みきった雪の色の倍率 (線形)
 const float SLUSH_PATCH_MIN = 0.55;          // 水の染みの薄い所の割合 (染みの濃い所が 1)
-const float SLUSH_PATCH_RANGE = 0.6;         // 染みの斑の模様の範囲 (水膜のむらの模様)
-const float SLUSH_GRAIN_CONTRAST = 0.12;     // ザラメの粒のかたまりの明暗 (模様は rainDetail)
+const float SLUSH_GRAIN_SCALE = 0.025;      // ザラメの粒のかたまりの大きさ (ブロック)
+const float SLUSH_GRAIN_CONTRAST = 0.12;     // ザラメの粒のかたまりの明暗
 const float SLUSH_SSS = 0.8;                 // 半透明 (表面下の散乱)
 const float SLUSH_SMOOTHNESS = 0.55;         // 粒の表面の水の艶 (鏡にはしない)
 const float SLUSH_GLINT = 0.6;               // 粒の表面の水のきらめき (水膜の量として渡す)

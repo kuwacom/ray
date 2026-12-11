@@ -104,7 +104,7 @@ uniform float shadowAngle;
 uniform int moonPhase;
 uniform float rainStrength;
 uniform float rainWetness; // 雨の濡れ (shaders.properties のカスタム uniform。Iris の wetness は乾く側の半減期を変えられないので使わない)
-uniform float rainSaturation; // 降り続いた濡れ (RAIN_WET_FULL_TIME、rainWetness より長い半減期で上がる)
+uniform float rainSaturation; // 降り始めから雨粒の跡で面が埋まるまでの進み具合 (RAIN_WET_FULL_TIME)
 
 // 値を掛けるだけの設定 (shaders.properties のカスタム uniform)。変えても本文が変わらないので、再読み込みで再コンパイルされない
 // グローバルの const の初期化には使わない (関数の中で読む)
