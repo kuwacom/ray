@@ -132,7 +132,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 20 | deferred21.vsh/fsh | sky | 雲の時間アップスケール (CLOUD_MOTION 1 は、カメラの平行移動で履歴がずれる画素ほど今フレームの重みを上げ、履歴は Catmull-Rom で読む。詳しくは雲の行) | colortex14, 履歴 | colortex11 | 画面 | 同上 |
 | 20a | deferred29.vsh/fsh | surface | 半透明の地形のうち輪郭を除いた色を持つ面を初期化。不透明のシェーダーの出力を増やさないよう分ける | - | colortex8 (履歴の反対側) | 画面 | ガラスの輪郭 (2/3) と屈折、ボクセルが有効 |
 | 21 | deferred30.vsh/fsh | surface | 不透明シェーディング (平面の反射光・光子のコースティクス・水底の詳細なコースティクスを含む) + 空の描画 | G バッファ, colortex6/9/11, SSBO0, SSBO3 (コースティクス), blockLightRawImg | colortex0, colortex14 (0。TEX_WATER_BEHIND の初期化) | 画面 | 常時 |
-| 22 | gbuffers_water / hand_water / particles_translucent / weather / clouds | surface (weather・clouds は sky) | 半透明の前方シェーディング (clouds は CLOUDS=1 のバニラの雲。deferred の後に描かれるので前方で色を決め、colortex4 だけに書く) | アトラス, 影, flood | colortex4 (乗算済み), colortex5, colortex14 (gbuffers_water のガラスなど水以外の層だけ。colortex4 と同じブレンド) | 画面 | 常時 |
+| 22 | gbuffers_water / hand_water / particles_translucent / weather / clouds | surface (weather・clouds は sky) | 半透明の前方シェーディング (clouds は CLOUDS=1 のバニラの雲。deferred の後に描かれるので前方で色を決め、colortex4 だけに書く) | アトラス, 影, flood | colortex4 (乗算済み), colortex5, colortex14 (gbuffers_water のガラスなど水以外の層だけ。colortex4 と同じブレンド)、colortex15.b (weather の作り直した粒の輝度、加算) | 画面 | 常時 |
 | 23 | composite.csh | surface | 水面とブロックの映り込み (SSR / ラフ / ボクセル補完 / ボクセルのみ) | colortex0/2–5, depthtex0/1, voxel | reflectionImg | local 8², 0.5 | REFLECTIONS>0 または RAY_BLOCK_REFLECTIONS>0 |
 | 23a | composite_a.csh | surface | 粗い不透明面の反射を同じ平面・ローブの近傍で空間にぼかす (時間蓄積の後、明るさの重み c/(1+L))。鏡面・半透明はそのまま写す | reflectionImg (上の半分), depthtex0/1, colortex2/5 | reflectionImg (下の半分) | 同上 |
 | 23b | composite_b.csh | sky | 反射光の光芒 (視線の上の 1 点、経路 1 つ、`program/sky/reflector_fog.csh`)。このフレームに composite1_a が書く VL の枠 (偶数フレームは colorimg12、奇数は fogHistoryImg の左上) に置き、composite1_a が時間蓄積の前に足す。fog_march と 1 本にするとリンクが伸びるので分けた | 深度, voxel, SSBO3, 影マップ | colorimg12 / fogHistoryImg (左上 1/VL_RES) | local 8², 1/VL_RES | VL かつ REFLECTOR_FOG / REFLECTOR_WATER_FOG |
@@ -148,6 +148,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 26d | composite2_e.csh | surface | 光路追跡が有効なガラスの輪郭。composite2_b の代表光線が輪郭の近くを通らず、手前の面が同じ画素では交点の探索を省く | depthtex0/1, colortex4/5/8/14, blockLightAuxImg, voxel | colortex4 (屈折したガラスの輪郭) | local 8², 1.0 | ガラスの輪郭 (2/3) と光路追跡が有効 (DEBUG_VIEW 16 を除く) |
 | 26e | composite2_f.csh | surface | 近くの水の照り返しをワールドの径を持つ点に置き換える。半透明の合成に渡す可視率を減らし、その分の内散乱・波頭・泡の日向を戻す | colortex4/5/7/14, depthtex0/1, blockLightRawImg, 波テクスチャ | colortex4 (鏡面と日向の補償), blockLightRawImg (可視率と白飛び分) | local 8², 1.0 | world0、WATER_WAVES かつ WATER_NEAR_GLINT |
 | 27 | composite2.vsh/fsh | surface | 半透明合成 (水中吸収・反射・太陽の鏡面・泡、ガラスの透過、奥の水面との合成) | colortex0/4/5/7/14, blockLightRawImg, blockLightAuxImg, giRawImg, reflectionImg | colortex0, colortex14 (半透明の透過率、光芒・ビーコン・火花・フォグが読む) | 画面 | 常時 |
+| 27a | composite3.csh | sky | 雨の跳ね (`program/sky/rain_splash.csh`)。近くの雨の当たる上向きの地面と水面に、世界のセルと時間の区切りから種を決めた短い飛沫の滴を描き足す。屋根はボクセルを上へ辿って確かめる。霧は後の composite19 が掛ける | depthtex0/1, colortex2/5, voxel, flood, SSBO3 (光源のビン) | colortex0 (P 倍、跳ねの画素だけ) | local 8², 1.0 | RAIN_SPLASH, world0 |
 | 28 | composite12.vsh/fsh | sky | 画面空間の光芒 1/3: 空のマスク (深度 x 雲とガラスの透過率 x 光源からの角度) をタップごとに求め、光源へ向かう最短のスパンでぼかす | depthtex2, colortex11/14 | colortex4 (左上) | 画面 (1/GODRAYS_RES、\scale.*\) | GODRAYS, world0 |
 | 29 | composite13.vsh/fsh | sky | 同 2/3: 中のスパン | colortex4 | colortex4 | 同上 | 同上 |
 | 30 | composite14.vsh/fsh | sky | 同 3/3: 全長のスパン | colortex4 | colortex4 | 同上 | 同上 |
@@ -216,7 +217,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_GI_AUX | colortex10 | deferred11 (永続) -> deferred10 (前フレームの値、GI_EXTRA_RAYS) / deferred12 / 13 |
 | TEX_SPARKLE_HIST | colortex8 | composite20 (永続) -> final |
 | TEX_FRAME_FREE_TERRAIN | colortex8 | deferred29 -> composite1_b / composite2_e (ガラスの輪郭を除いた半透明の地形。履歴の反対側を借り、各枠の解決後に履歴の面へ戻す) |
-| TEX_VELOCITY | colortex15 | gbuffers -> final (速度 rg/a、半透明の装備の鏡面 rgb) |
+| TEX_VELOCITY | colortex15 | gbuffers -> final (速度 rg/a、半透明の装備の鏡面 rgb。RAIN_PARTICLES_MODE / SNOW_PARTICLES_MODE 1 では weather が作り直した粒の乗算済みの輝度を b へ加算し、composite2 が読む) |
 | TEX_WATER_GLINT_ALPHA / TEX_WATER_GLINT_GAIN | colortex8.a / colortex15.b | composite2_a -> composite2 (水の画素だけ。白飛びの履歴・速度・装備の鏡面を保つ) |
 | TEX_CLOUD_LOW | colortex14 | deferred20 -> deferred21 |
 | TEX_WATER_BEHIND | colortex14 | deferred30 -> composite2_c / composite2_e。方式 D 以外は composite1 で屈折先に替え、composite2_f が経路長を読む |
@@ -585,7 +586,7 @@ gbuffers で `blockIdToMaterial()` / `entityIdToMaterial()` (lib/ids/id_decode.g
 | 反射光の模様と照り返し | `tools/gen_reflector_maps.py` はバニラのテクスチャからラプラシアンのミップ (モード 0 の濃淡) と 16x16 の局所の傾き・明るさ (モード 1) を作り、`setup` が SSBO1 に展開する。鉄・銅は同じ表 (外周は丸く反り、内側は横縞)、鉱物と金は明るさの勾配で傾きを作る。拡散の照り返し (`REFLECTOR_BOUNCE`、既定 OFF) は `deferred10_a` の余弦分布のレイが当たった面のアルベドを掛け、GI の生値へ足す。平面の候補は光の強さと cos で選び、コースティクスは当たりの面のタイルを引く。細い帯にまれに当たる点のノイズを GI の履歴で平均する。照り返しと平面の再反射の上限は `REFLECTOR_BOUNCES`。GI と AO が両方 0 なら反射光は無効 | surface |
 | 反射光の診断 | `DEBUG_VIEW=15` の不透明面は、反射体が緑ならリアル、橙なら距離やセル上限による平面 (中間色は混合)、青なら材質か設定が対象外、紫ならタイル容量超過。受け面では緑がコースティクス、赤が平面から来た反射光。反射体が緑でも、受け面までの光路、面の向き、遮蔽によって光子が届かないことはある。左上は候補セル数・有効範囲・タイル超過の順 | surface / post |
 | 反射体のキラキラ | 金属 (MAT_METAL) と磨いた石・宝石 (MAT_GLOSSY) の面を 1/16 ブロックのセル (ワールドの整数座標の乱数) に分け、セルごとに法線を傾けてローブを狭める (`lib/surface/reflector_glint.glsl`、REFLECTOR_GLINT)。deferred30 の太陽・灯りの鏡面だけを差し替え、照り返しの平均は保つ。歩くとハーフベクトルが動き、光るセルが入れ替わる。セルが画素より細かい所 (0.5 -> 1.5 画素) では消す | surface |
-| TAA | Halton(2,3) 16 フレームのジッター (`lib/common/jitter.glsl`) + YCoCg 近傍クランプ + Catmull-Rom 履歴 + トーンマップ空間での混合 (HDR フリッカー対策。鏡面の白飛び分 (SPECULAR_SPARKLE、`colortex0.a` = 1 + 割合で deferred30 / composite2 から渡る) だけは箱と本体の履歴から外し、ジッターを外した位置で双線形に集めて、線形のまま専用の短い履歴 colortex8 (混合率 静止 0.4 / 動き 0.7、箱の切り詰めなし。上だけ今フレームの 3x3 の白飛び分の最大で抑え、消えた照り返しの点を尾で残さない) で時間方向に積分してから足し、ブルームとレンズへ HDR のまま届ける。TAA の後の `colortex0.a` は正 = 白飛び分の割合、負 = 溶岩の発光の割合) + 速度は colortex15 か深度再投影 (ビーコンの光線の芯は光線の見える点)。雲の画素は深度も速度も持たず無限遠で戻るので、CLOUD_MOTION の時は雲の被覆の分だけ混合率を上げる (`taaCloudAlpha`) | post |
+| TAA | Halton(2,3) 16 フレームのジッター (`lib/common/jitter.glsl`) + YCoCg 近傍クランプ + Catmull-Rom 履歴 + トーンマップ空間での混合 (HDR フリッカー対策。鏡面の白飛び分 (SPECULAR_SPARKLE、`colortex0.a` = 1 + 割合で deferred30 / composite2 から渡る) だけは箱と本体の履歴から外し、ジッターを外した位置で双線形に集めて、線形のまま専用の短い履歴 colortex8 (混合率 静止 0.4 / 動き 0.7、箱の切り詰めなし。上だけ今フレームの 3x3 の白飛び分の最大で抑え、消えた照り返しの点を尾で残さない) で時間方向に積分してから足し、ブルームとレンズへ HDR のまま届ける。作り直した雨粒・雪片と雨の跳ねも、毎フレーム位置が変わって履歴に平均されて消えるので、同じ経路で運ぶ (composite2・composite3 が割合に足す)。TAA の後の `colortex0.a` は正 = 白飛び分の割合、負 = 溶岩の発光の割合) + 速度は colortex15 か深度再投影 (ビーコンの光線の芯は光線の見える点)。雲の画素は深度も速度も持たず無限遠で戻るので、CLOUD_MOTION の時は雲の被覆の分だけ混合率を上げる (`taaCloudAlpha`) | post |
 | DoF | MIP-Bokeh (サンプル点で CoC を取り直す, 30/50/75 点)、物理カメラ (FOV から焦点距離)、オートフォーカス (速め)、手は除外、HDR 空間で実行。既定はボケ控えめ。軸上色収差は鏡面の白飛び分 (TAA の後の `colortex0.a`) には掛けず、緑のボケ半径で集める (明るい点の中心が緑・周りが紫に割れない。final の倍率色収差も同じ)。縁の明るいボケ (LP_BOKEH_RIM / LP_SA_RIM) はボケ半径 1.5-4 px で効かせ始める (数 px の玉ボケが中心の暗い輪にならない) | post |
 | モーションブラー | 速度ベクトルに沿ったサンプル。既定 ON | post |
 | ブルーム | colortex0 のミップからタイル縮小 -> ぼかし -> final で合成。既定 0.5 (控えめ) | post |
@@ -811,6 +812,10 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | GODRAYS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | GODRAYS_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | GODRAYS_SAMPLES | 8 | **6** | **6** | **6** | **6** | **6** | **6** | **6** | **6** | 8 | 8 | **12** | **12** | **16** | **16** |
+| RAIN_PARTICLES_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| SNOW_PARTICLES_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| RAIN_BANDS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
+| RAIN_SPLASH | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
 
 #### post (`lib/settings/post.glsl`)
 
@@ -835,7 +840,7 @@ DEBUG_VIEW の値 (0-12) と表示内容の対応は `shaders/lang/ja_JP.lang` /
 | モジュール | 範囲 | ファイル |
 |---|---|---|
 | light (ボクセル・ブロックライト) | ボクセル化、floodfill、光源リスト・ビン、光源シャドウ (DDA)、デノイズ、手持ち光源、エンティティ光源、`traceVoxelRay` (surface の GI / 反射が使う) | `lib/light/*`, `program/light/*` (setup, begin, shadow, shadow_entities / shadow_block, deferred, deferred_a, deferred1, deferred2) |
-| sky (空・大気・雲・フォグ・VL) | 大気 LUT、太陽/月の照度と空の SH、空の描画、星、雲 (体積・2D・影)、高さフォグ、VL、水中フォグ、雨 | `lib/sky/*`, `program/sky/*` (setup1, setup2, prepare, prepare1, prepare2, gbuffers_skybasic / skytextured / clouds / weather, deferred20, deferred21, composite1_a, composite12-14, composite19) |
+| sky (空・大気・雲・フォグ・VL) | 大気 LUT、太陽/月の照度と空の SH、空の描画、星、雲 (体積・2D・影)、高さフォグ、VL、水中フォグ、雨と雪 (粒・風に流れる濃淡・跳ね) | `lib/sky/*`, `program/sky/*` (setup1, setup2, prepare, prepare1, prepare2, gbuffers_skybasic / skytextured / clouds / weather, deferred20, deferred21, composite1_a, composite3, composite12-14, composite19) |
 | surface (太陽影・GI・マテリアル・水・反射) | gbuffers (不透明/半透明/オーバーレイ)、マテリアル (labPBR・自動法線・POM・揺れ)、BRDF、太陽影、AO・GI、不透明シェーディング (deferred30)、水、反射、半透明合成 | `lib/surface/*`, `lib/common/water.glsl`, `program/surface/*` (gbuffers_* が共有する solid / translucent / overlay、反射光の deferred_c / 8 / 9、GI の deferred10–13、deferred30、composite–2、火花の composite20_a) |
 | post (ポストプロセス) | 速度ベクトルの関数、TAA、モーションブラー、DoF、ブルーム、露出、オートフォーカス、トーンマップ、色調整、CAS、レンズフレア、アナログ (CCD ビデオカメラ風)、デバッグ表示 | `lib/post/*`, `program/post/*` (composite20-24, composite25, composite26, composite27, final) |
 
