@@ -9,10 +9,11 @@
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
+//@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/sky/precipitation.glsl"
 
-#if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
+#if SNOW_PARTICLES_MODE == 1
 /*
  * 列の四角形の上の点を、粒を並べる座標 (u, w) に直す
  * u: 四角形の横 (m、-0.5..0.5 を周期で折り返す) に風の傾きを足したもの。w: 高さに落下の距離を足したもの (1 つの粒の上で一定)
@@ -36,7 +37,9 @@ PrecipColumn precipitationColumn(vec3 playerPos) {
     c.windLat = dot(precipitationWind(), perp);
     return c;
 }
+#endif
 
+#if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
 // 横の距離を周期 1 で折り返す (列の端から出た粒は反対の端から入る。隣の列の四角形とは奥行きが違うので継ぎ目は見えない)
 float precipWrap(float d) { return d - round(d); }
 
@@ -46,10 +49,10 @@ float precipWrap(float d) { return d - round(d); }
  * 区画の高さは通り道ごとに +-20% 変えて周期をずらす。戻り値: x = 通り道の中の位置 (通り道の幅を 1、中心 0)、y = 区画の中の位置 (区画の下端 0)、
  * z = 区画の高さ。hash は区画の種
  */
-vec3 precipSlotCell(PrecipColumn col, float u, float w, float slots, float cell, uint salt, out uint hash) {
+vec3 precipSlotCell(uint columnSeed, float u, float w, float slots, float cell, uint salt, out uint hash) {
     float su = (precipWrap(u) + 0.5) * slots;
     float slot = min(floor(su), slots - 1.0);
-    uint key = (uint(col.cell.x + 32768) * 73856093u) ^ (uint(col.cell.y + 32768) * 19349663u) ^ (uint(slot) * 83492791u) ^ salt;
+    uint key = columnSeed ^ (uint(slot) * 83492791u) ^ salt;
     float phase = hash1(key);
     float cellH = cell * (0.8 + 0.4 * phase);
     float k = floor(w / cellH + phase);
@@ -65,7 +68,9 @@ float precipHashByte(uint hash, uint shift) { return float((hash >> shift) & 0xf
  * 粒は露光 PRECIP_TRAIL_TIME の間に通った跡 (頭が今の位置、尾ほど薄い) として描く
  * 目に見える雨は筋で、長さは目の時間の積分 (30〜100 ms) で決まる。1 フレームの位置の点では雨に見えない
  */
+#if SNOW_PARTICLES_MODE == 1
 const float PRECIP_TRAIL_TIME = 0.12;
+#endif
 
 #if RAIN_PARTICLES_MODE == 1
 /*
@@ -73,41 +78,79 @@ const float PRECIP_TRAIL_TIME = 0.12;
  * (候補を層ごとに全部調べるより、同じ本数を 1 回のハッシュで出せる。雨の四角形は画面を何重にも覆うので、画素ごとの手間がそのまま効く)
  * 濃さ m で採否の確率を変える (粒の数が変わる。明るさは変えない)。太さは画素の幅で広げ、細い筋は面積の割合だけ薄くする
  */
-const float RAIN_SLOTS = 12.0;
-const float RAIN_FALL_SPEED = 6.5;      // m/s (直径 2 mm の終端速度)
-const float RAIN_STREAK_LENGTH = RAIN_FALL_SPEED * PRECIP_TRAIL_TIME;
-const float RAIN_CELL = 1.3;            // 区画の高さ (m)。筋が区画に収まる長さ。通り道ごとに +-20% 変えて周期をずらす
-const float RAIN_CELL_JITTER = 0.1;     // 区画の中の筋の位置のずれ (区画の高さの割合)
-const float RAIN_STREAK_WIDTH = 0.008;  // 見かけの筋の太さ (m)。粒の径 (2〜3 mm) に、ぶれ・ピントのぼけ・光のにじみを足した値
+const float RAIN_SLOTS = ceil(24.0 * RAIN_STREAK_DENSITY);
+const float RAIN_CELL = 1.05;
+const float RAIN_CELL_JITTER = 0.2;     // 区画の中の筋の位置のずれ (区画の高さの割合)
 const float RAIN_TAIL_FADE = 0.65;      // 尾の端で弱める割合
 const float RAIN_PRESENCE = 0.4;        // 区画に筋がある確率 (濃さ m で増減し、1 で頭打ち)
+const float RAIN_BAND_MIN_DENSITY = 0.25;
+const float RAIN_VIEW_NEAR = 0.1;
 
-float rainStreakCoverage(vec3 playerPos, PrecipColumn col, float m) {
+float rainStreakCoverage(vec3 playerPos, float m, vec2 pixel, vec3 trail, vec4 trailClip, vec3 flow, vec4 plane,
+                         uint columnSeed, out vec3 dropPos) {
     float y = playerPos.y + cameraPosition.y;
-    float slope = col.windLat / RAIN_FALL_SPEED;
-    float u = col.lateral + slope * y;
+    vec3 ray = playerPos - gbufferModelViewInverse[3].xyz;
+    vec2 across = plane.xy;
+    float depthSlope = plane.z;
+    float depth = plane.w;
+
+    // 3D の跡をカメラから板へ投影すると、これらの線は同じ消失点へ向かう
+    // 視点の高さを通る横座標 u はその線上で一定なので、太い板を回さず、1 候補だけ選べる
+    float dy = flow.z;
+    float slope = flow.y / max(dy, trail.y * 0.15);
+    float u = flow.x - slope * ray.y;
     float w = y + RAIN_FALL_SPEED * frameTimeCounter;
     float fwU = max(fwidth(u), 1e-5);
     float fwW = max(fwidth(w), 1e-5);
-    // 傾いた筋を横に切った幅は太さより広い
-    float width = RAIN_STREAK_WIDTH * sqrt(1.0 + slope * slope);
-    float halfWidth = 0.5 * max(width, fwU);
-    float thin = width / max(width, fwU);
+    if (depth < 0.05 || dy <= trail.y * 0.15) return 0.0;
 
     uint h;
-    vec3 sc = precipSlotCell(col, u, w, RAIN_SLOTS, RAIN_CELL, 0u, h);
-    float pick = float(h & 0xffffu) / 65535.0 / (RAIN_PRESENCE * m);
-    if (pick >= 1.0) return 0.0;
-    // 通り道の中の横の位置。隣の通り道へはみ出さないよう、太さと縁のぼかしの分だけ内側に置く
-    float room = max(0.5 - (halfWidth + 0.5 * fwU) * RAIN_SLOTS, 0.0);
-    float du = abs(sc.x - (precipHashByte(h, 16u) - 0.5) * 2.0 * room) / RAIN_SLOTS;
+    vec3 sc = precipSlotCell(columnSeed, u, w, RAIN_SLOTS, RAIN_CELL, 0u, h);
+    // 薄い帯にも粒を残し、狭い灯りの範囲に雨が全く入らない時間を短くする
+    float presence = saturate(RAIN_PRESENCE * max(m, RAIN_BAND_MIN_DENSITY));
+    float pick = float(h & 0xffffu) / 65535.0;
+    if (pick >= presence) return 0.0;
     // 頭 (今の位置、w の小さい側) からの距離
-    float head = (0.5 + (precipHashByte(h, 24u) - 0.5) * 2.0 * RAIN_CELL_JITTER) * sc.z - 0.5 * RAIN_STREAK_LENGTH;
-    float s = (sc.y - head) / RAIN_STREAK_LENGTH;
-    float across = 1.0 - smoothstep(halfWidth - 0.5 * fwU, halfWidth + 0.5 * fwU, du);
-    float along = smoothstep(-fwW, fwW, sc.y - head) * (1.0 - smoothstep(1.0 - fwW / RAIN_STREAK_LENGTH, 1.0, s));
+    float head = (0.28 + (precipHashByte(h, 24u) - 0.5) * RAIN_CELL_JITTER) * sc.z;
+    float headDy = head - sc.y;
+    float headY = ray.y + headDy;
+    float headStretch = 1.0 - depthSlope * headY / trail.y;
+    float footprint = max(RAIN_STREAK_WIDTH * sqrt(1.0 + slope * slope) / max(headStretch, 0.15), fwU);
+    // 隣の通り道へはみ出さないよう、太さと縁のぼかしの分だけ内側に置く
+    float room = max(0.5 - footprint * RAIN_SLOTS, 0.0);
+    float du = (sc.x - (precipHashByte(h, 16u) - 0.5) * 2.0 * room) / RAIN_SLOTS;
+    if (abs(du) > footprint) return 0.0;
+
+    // 画素の通り道に雨筋がある時だけ、視線と落下軸の角度と画面上の頭・尾を求める
+    float axial = abs(dot(ray, trail)) * inversesqrt(dot(ray, ray) * dot(trail, trail));
+    // カメラが鉛直を向く時は周縁の尾も短くして、中央だけが抜ける輪を作らない
+    vec2 board = rainBoardWeight(abs(gbufferModelView[1].z), axial);
+    // 頭を動かさず、尾だけを短くする。板に投影した尾が次の縦区画まで伸びると候補から外れるので、区画内に収める
+    float margin = max(sc.z - head - fwW, 0.0);
+    float trailScale = min(board.x, 0.45 / max(-depthSlope, EPS));
+    float headDyProjected = trail.y - headY * depthSlope;
+    trailScale = min(trailScale, margin / max(headDyProjected - margin * depthSlope, EPS));
+    if (headDy > fwW || -headDy > trailScale * headDyProjected / (1.0 + trailScale * depthSlope) + fwW) return 0.0;
+
+    float lateral = slope * headDy - du * headStretch;
+    vec3 headPos = playerPos + vec3(across.x * lateral, headDy, across.y * lateral);
+    vec3 viewHead = playerToView(headPos);
+    if (viewHead.z >= -RAIN_VIEW_NEAR) return 0.0;
+    vec4 headClip = gbufferProjection * vec4(viewHead, 1.0);
+    // 投影行列をもう一度掛けず、頂点で投影した尾の差だけを足す
+    trailScale = min(trailScale, (headClip.w - RAIN_VIEW_NEAR) / max(-trailClip.w, EPS));
+    vec4 tailClip = headClip + trailScale * trailClip;
+    vec2 headPx = (headClip.xy / headClip.w * 0.5 + 0.5) * viewSize();
+    vec2 tailPx = (tailClip.xy / tailClip.w * 0.5 + 0.5) * viewSize();
+    vec2 segment = tailPx - headPx;
+    float s = saturate(dot(pixel - headPx, segment) / max(dot(segment, segment), EPS));
+    float width = RAIN_STREAK_WIDTH * (0.5 * viewHeight * gbufferProjection[1][1]) / -viewHead.z;
+    float radius = 0.5 * max(width, 1.0);
+    float d = length(pixel - headPx - segment * s);
+    dropPos = headPos + trail * (trailScale * s);
     // 粒の大きさのばらつきを濃さに (採否に使った乱数を [0,1) に引き伸ばして使い回す)
-    return across * along * (1.0 - RAIN_TAIL_FADE * saturate(s)) * thin * (0.55 + 0.45 * pick);
+    return (1.0 - smoothstep(radius - 0.5, radius + 0.5, d)) * min(width, 1.0)
+        * (1.0 - RAIN_TAIL_FADE * s) * (0.55 + 0.45 * pick / presence) * board.y;
 }
 #endif
 
@@ -136,7 +179,7 @@ float snowFlakeCoverage(vec3 playerPos, PrecipColumn col) {
     float w = y + SNOW_FALL_SPEED * t;
     float fw = max(max(fwidth(u), fwidth(w)), 1e-5);
     uint h;
-    vec3 sc = precipSlotCell(col, u, w, SNOW_SLOTS, SNOW_CELL, 0x9e3779b9u, h);
+    vec3 sc = precipSlotCell(precipColumnSeed(col.cell), u, w, SNOW_SLOTS, SNOW_CELL, 0x9e3779b9u, h);
     float pick = float(h & 0xffffu) / 65535.0 / SNOW_PRESENCE;
     if (pick >= 1.0) return 0.0;
     float size = precipHashByte(h, 16u);

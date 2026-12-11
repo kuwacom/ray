@@ -16,6 +16,11 @@
 
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/buffers/images.glsl"
+//@include "/lib/settings.glsl"
+
+#if RAIN_PARTICLES_MODE == 1 || defined RAIN_SPLASH
+#define RAIN_PARTICLE_LAYER
+#endif
 
 #define TEX_TRANSLUCENT   colortex4   // gbuffers -> composite2 (composite2_f が近くの水面の鏡面を足す)
 #define TEX_GI            TEX_GI_HIST // deferred11 -> composite2 / final (今フレームの出力と次フレームの履歴は同じ値。final は DEBUG_VIEW=6)
@@ -23,9 +28,12 @@
 #define TEX_CLOUD_LOW     colortex14  // deferred20 -> deferred21
 #define TEX_BLOOM         colortex14  // composite23 -> final
 #define TEX_GODRAYS       colortex4   // composite12 -> composite19 (左上 1/GODRAYS_RES、scale.composite12-14)
+#define TEX_TAA_HISTORY    colortex13  // composite20 (永続) -> final
+#define TEX_RAIN_LIT      TEX_TAA_HISTORY // deferred30 -> composite4 (TAA 履歴の反対側。写実の雨筋と跳ね、RGB は P 倍)
+#define TEX_RAIN_RESOLVE  blockLightRawSampler  // composite4 -> composite20 (粒の位置まで減衰した雨、RGB は P 倍)
 #define TEX_SPARKLE_HIST  colortex8   // composite20 (永続) -> final
 #define TEX_FRAME_FREE_TERRAIN TEX_SPARKLE_HIST // deferred29 -> composite1_b / composite2_e (白飛びの履歴の反対側。ガラスの輪郭を除いた半透明の地形、絶対値)
-#define TEX_VELOCITY      colortex15  // gbuffers -> final (速度と装備の環境鏡面。写実の雨と雪では b に粒の輝度)
+#define TEX_VELOCITY      colortex15  // gbuffers -> final (速度と装備の環境鏡面。写実の雪では b に粒の輝度)
 #define TEX_WATER_GLINT_ALPHA TEX_SPARKLE_HIST // composite2_a -> composite2 (a のみ、白飛びの履歴 rgb は維持)
 #define TEX_WATER_GLINT_GAIN  TEX_VELOCITY // composite2_a -> composite2 (水の画素の b のみ、速度 rg/a と装備の画素は維持)
 #define TEX_WATER_BEHIND  colortex14  // deferred30 -> composite2_c / composite2_e / composite2_f (水より先に描かれた半透明の地形の色。deferred30 が 0 にし、gbuffers_water が colortex4 と同じブレンドで重ね、屈折した向きで読む。方式 D 以外は composite1 で屈折先に替え、composite2_f が経路長を読む)
@@ -66,6 +74,8 @@
 #define STORE_GI_RAW         giRawImg
 #define STORE_BLOCKLIGHT_RAW blockLightRawImg
 #define STORE_BLOCKLIGHT_AUX blockLightAuxImg
+#define STORE_RAIN_LIT    colorimg13
+#define STORE_RAIN_RESOLVE blockLightRawImg
 #define STORE_REFLECTOR_LIGHT blockLightRawImg
 #define STORE_CLEAR_GLASS_SPECULAR blockLightAuxImg
 #define STORE_GLASS_TRACE blockLightAuxImg

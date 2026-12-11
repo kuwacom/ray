@@ -46,7 +46,8 @@
 | GTAO | Jimenez et al., "Practical Real-Time Strategies for Accurate Indirect Occlusion", SIGGRAPH 2016 | program/surface/gi_raw.csh |
 | 反射率の測定値・濡れた面 | Lagarde, "Water drop 2b - Dynamic rain and its effects", 2013 | program/surface/gbuffers_solid.fsh |
 | RSM | Dachsbacher & Stamminger, "Reflective Shadow Maps", I3D 2005 | program/surface/gi_raw.csh |
-| 雨筋の見え方 (水滴の屈折の前方散乱、光源ごとの照らし方、筋の透け) | Garg & Nayar, "Photorealistic Rendering of Rain Streaks", SIGGRAPH 2006 / Garg & Nayar, "Vision and Rain", IJCV 2007 | lib/sky/precipitation_light.glsl, precipitation_particles.glsl |
+| 雨筋の見え方 (水滴の屈折の前方散乱、光源ごとの照らし方、筋の透け、落下軸に近い角度での短縮) | Garg & Nayar, "Photorealistic Rendering of Rain Streaks", SIGGRAPH 2006 / Garg & Nayar, "Vision and Rain", IJCV 2007 | lib/sky/precipitation_light.glsl, precipitation_particles.glsl |
+| 天頂・足元で雨の板が見えないように被覆を落とす | Wang & Wade, "Rendering Falling Rain and Snow", SIGGRAPH 2004 | lib/sky/precipitation_particles.glsl |
 | 雨の跳ね・逆光で光る雨・稲妻の間の雨の透け | Tatarchuk, "Artist-Directable Real-Time Rain Rendering in City Environments", SIGGRAPH 2006 Course / Lagarde, "Water drop 2a - Dynamic rain and its effects", 2012 | program/sky/rain_splash.csh, weather.fsh |
 | 平面の反射体を鏡映した虚像の光源 (鏡面で反射した光源を探すために、実在しない仮想の光源へ影のレイを向ける) | Ward, "The RADIANCE Lighting Simulation and Rendering System", SIGGRAPH 1994 の virtual sources | lib/surface/reflector_light.glsl |
 | 反射体の面の縁を粗さの広がり (経路長 x ローブの半幅) でぼかす | 平面の仮想光源を面光源として扱う考え方 (Real-time indirect illumination by virtual planar area lights, Computers & Graphics 2021 を参考に独自実装) | lib/surface/reflector_light.glsl |

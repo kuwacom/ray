@@ -6,7 +6,12 @@
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/jitter.glsl"
 //@include "/lib/common/transforms.glsl"
-//@include "/lib/sky/precipitation.glsl"
+#if defined RAIN_BANDS || (RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD)
+    //@include "/lib/sky/precipitation.glsl"
+#endif
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    //@include "/lib/common/voxel_space.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -25,16 +30,29 @@
 #include "/lib/common/common.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/common/transforms.glsl"
-#include "/lib/common/noise.glsl"
-#include "/lib/sky/precipitation.glsl"
+#if defined RAIN_BANDS || (RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD)
+    #include "/lib/common/noise.glsl"
+    #include "/lib/sky/precipitation.glsl"
+#endif
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    #include "/lib/common/voxel_space.glsl"
+#endif
 // END GENERATED includes
 
 out vec2 texcoord;
 out vec4 glcolor;
 out vec2 lmcoord;
 out vec3 playerPos;
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+flat out vec2 rainPixelOffset;
+flat out vec3 rainTrail;
+flat out vec4 rainTrailClip;
+out vec3 rainFlow;
+flat out vec4 rainPlane;
+flat out uint rainColumnSeed;
+#endif
 #ifdef RAIN_BANDS
-// 濃淡は 24 ブロックの大きさで、列の四角形の上ではほぼ直線に変わるので頂点で求める (雨の四角形は画面を何重にも覆う)
+// 濃淡の帯は個々の雨筋より広いので頂点で求める (雨の四角形は画面を何重にも覆う)
 out float bandDensity;
 #endif
 
@@ -44,6 +62,36 @@ void main() {
     glcolor = gl_Color;
     vec3 viewPos = (gl_ModelViewMatrix * gl_Vertex).xyz;
     playerPos = viewToPlayer(viewPos);
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    if (biome_precipitation != 2) {
+        vec2 cameraFract = getCameraFract().xz;
+        vec2 grid = playerPos.xz + cameraFract;
+        vec2 cell = floor(grid);
+        // 幅 1 の板の端がセル境界と一致するのは軸に直角な列だけ。その軸はカメラと同じ列になる
+        vec2 edge = min(abs(grid), abs(grid - 1.0));
+        cell = mix(vec2(0.0), cell, step(vec2(0.0005), edge));
+        vec2 center = cell + 0.5 - cameraFract;
+        if (dot(center, center) > sqr(RAIN_STREAK_RANGE.y + 0.5)) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            return;
+        }
+        vec2 n = dot(cell, cell) > 0.0 ? normalize(cell) : vec2(0.0, -1.0);
+        vec2 across = vec2(-n.y, n.x);
+        vec3 ray = playerPos - gbufferModelViewInverse[3].xyz;
+        float depth = dot(ray.xz, n);
+        vec2 wind = -precipitationWind() * (RAIN_STREAK_LENGTH / RAIN_FALL_SPEED);
+        float depthSlope = dot(wind, n) / max(depth, 0.05);
+
+        // 板の向きと種は列内で一定。投影速度の分子・分母は線形なので頂点から別々に補間できる
+        rainColumnSeed = precipColumnSeed(ivec2(cell) + getCameraBlock().xz);
+        rainPlane = vec4(across, depthSlope, depth);
+        rainFlow = vec3(dot(grid - cell - 0.5, across), dot(wind - ray.xz * depthSlope, across),
+                        RAIN_STREAK_LENGTH - ray.y * depthSlope);
+        rainPixelOffset = removeTaaJitter(vec2(0.0)) * viewSize();
+        rainTrail = vec3(wind.x, RAIN_STREAK_LENGTH, wind.y);
+        rainTrailClip = gbufferProjection * vec4(playerToViewDir(rainTrail), 0.0);
+    }
+#endif
 #ifdef RAIN_BANDS
     bandDensity = rainBandDensity(playerPos + cameraPosition, 0.0);
 #endif

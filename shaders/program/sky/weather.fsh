@@ -5,6 +5,9 @@
 //@include "/lib/light/firework_light.glsl"
 //@include "/lib/sky/precipitation_particles.glsl"
 //@include "/lib/sky/precipitation_light.glsl"
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    //@include "/lib/common/pre_exposure.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -89,6 +92,8 @@
 #include "/lib/sky/precipitation.glsl"
 #include "/lib/sky/precipitation_particles.glsl"
 #include "/lib/sky/precipitation_light.glsl"
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+#endif
 // END GENERATED includes
 
 in vec2 texcoord;
@@ -99,111 +104,149 @@ in vec3 playerPos;
 in float bandDensity;
 #endif
 
-#if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
-/*
- * 作り直した粒の乗算済みの輝度を colortex15 の b へ加算する (shaders.properties の blend.gbuffers_weather.colortex15)
- * composite2 がその分を白飛び分と同じ経路に回し、TAA の外で運ぶ。毎フレーム位置の変わる細い粒は、TAA の履歴に混ぜると平均されて消える
- */
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+#define DETAILED_RAIN
+// rain.depth=false なので、透明部分が深度を汚さず、地形の奥の板だけを先に落とせる
+layout(early_fragment_tests) in;
+flat in vec2 rainPixelOffset;
+flat in vec3 rainTrail;
+flat in vec4 rainTrailClip;
+in vec3 rainFlow;
+flat in vec4 rainPlane;
+flat in uint rainColumnSeed;
+#endif
+
+#if defined DETAILED_RAIN && SNOW_PARTICLES_MODE == 1
+/* RENDERTARGETS: 4,15,13 */
+layout(location = 2) out vec4 outRain;
+#elif defined DETAILED_RAIN
+/* RENDERTARGETS: 4,13 */
+layout(location = 1) out vec4 outRain;
+#elif SNOW_PARTICLES_MODE == 1
 /* RENDERTARGETS: 4,15 */
-layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outParticleLum;
 #else
 /* RENDERTARGETS: 4 */
+#endif
 layout(location = 0) out vec4 outColor;
+#if SNOW_PARTICLES_MODE == 1
+/*
+ * 雪片の乗算済みの輝度を colortex15 の b へ加算する (shaders.properties の blend.gbuffers_weather.colortex15)
+ * composite2 がその分を白飛び分と同じ経路に回し、TAA の外で運ぶ。毎フレーム位置の変わる細い粒は、TAA の履歴に混ぜると平均されて消える
+ */
+layout(location = 1) out vec4 outParticleLum;
 #endif
 
 // 雨粒は細く透明なので不透明度を下げ、空の光を映す明るさで描く。雪は白く拡散する
 const float RAIN_OPACITY = 0.35;
 const float SNOW_OPACITY = 0.85;
-#if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
+// 雨粒が逆光で光る前方散乱の強さ (水滴の屈折で光源側が明るく見える)
+const float RAIN_FORWARD_SCATTER = 0.25;
+const float RAIN_SCATTER_G = 0.7;
+
+float rainForwardScatter(float cosTheta) {
+    return phaseHG(cosTheta, RAIN_SCATTER_G) * RAIN_FORWARD_SCATTER;
+}
+
+#ifdef DETAILED_RAIN
 /*
  * 作り直した粒の色 (sRGB) と不透明度。水滴は後ろの景色を屈折して映すので、雨筋は背景をほとんど暗くしない
- * 向きのある光 (天体・光源の散乱) は不透明度を下げた分だけ明るくして乗算済みの明るさ (RAIN_STREAK_STRENGTH) を保ち、逆光の筋を浮かせる
+ * 向きのある光 (天体・光源の散乱) は背景を透かす割合とは別に足して、逆光の筋を浮かせる
  * 空の向きの無い光は控えめ (RAIN_STREAK_SKY)。水滴は景色を映すだけなので、雨筋は暗い背景の前でだけ淡く見える
  */
 const vec3 RAIN_STREAK_SRGB = vec3(0.85, 0.9, 1.0);
-const float RAIN_STREAK_OPACITY = 0.25;
-const float RAIN_STREAK_STRENGTH = 0.8;
-const float RAIN_STREAK_SKY = 0.5;
-const vec3 SNOW_FLAKE_SRGB = vec3(0.95);
+const float RAIN_STREAK_SKY = 0.12;
+// 稲妻の閃光の間は雨粒を透けさせる (閃光の明るさで背景ごと照らされ、筋の対比が下がる)
+const float RAIN_LIGHTNING_CLEAR = 0.5;
+#endif
+#if defined DETAILED_RAIN || SNOW_PARTICLES_MODE == 1
 const float WEATHER_MIN_OPACITY = 1.0 / 255.0;
 // 目の近くの粒を消す距離と、薄くし始める距離 (m)
 const float PRECIP_NEAR_CLIP = 0.5;
 const float PRECIP_NEAR_FADE = 0.8;
-// 稲妻の閃光の間は雨粒を透けさせる (閃光の明るさで背景ごと照らされ、筋の対比が下がる)
-const float RAIN_LIGHTNING_CLEAR = 0.5;
+#endif
+#if SNOW_PARTICLES_MODE == 1
+const vec3 SNOW_FLAKE_SRGB = vec3(0.95);
 #endif
 
 // 点光源・天体の散乱の位相。写実の雨は水滴の屈折の山だけ (真横・順光はほぼ暗い)、標準の雨は向きのない光に前方散乱を足す
 float weatherPointScatter(bool snow, float cosTheta) {
-#if RAIN_PARTICLES_MODE == 1
+#ifdef DETAILED_RAIN
     if (!snow) return rainDropPhase(cosTheta);
 #endif
     return RCP_PI + (snow ? 0.0 : rainForwardScatter(cosTheta));
 }
 
-float weatherCelestialScatter(bool snow, float cosTheta) {
-#if RAIN_PARTICLES_MODE == 1
-    if (!snow) return rainDropPhase(cosTheta);
-#endif
-    return snow ? 0.5 * RCP_PI : rainForwardScatter(cosTheta);
-}
-
 void main() {
-    bool snow = biome_precipitation == 2;
-    float density = 1.0;
-#ifdef RAIN_BANDS
-    if (!snow) density = bandDensity;
-#endif
-    bool detailed = snow ? SNOW_PARTICLES_MODE == 1 : RAIN_PARTICLES_MODE == 1;
+#if defined DETAILED_RAIN || SNOW_PARTICLES_MODE == 1
     vec4 c;
-    float opacity;
-#if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
+    bool snow = biome_precipitation == 2;
+    float cover;
+    #ifdef DETAILED_RAIN
+    bool detailed = !snow || SNOW_PARTICLES_MODE == 1;
+    vec3 dropPos = playerPos;
+    #define WEATHER_LIGHT_POS dropPos
+    #else
+    bool detailed = snow;
+    #endif
     if (detailed) {
         // 目のすぐ前の粒はぼけて見えず、隣の列の四角形は画面の大半を覆うので、粒を作る前に捨てる
         float near2 = dot(playerPos, playerPos);
         if (near2 < sqr(PRECIP_NEAR_CLIP)) discard;
-        PrecipColumn col = precipitationColumn(playerPos);
-    #if RAIN_PARTICLES_MODE == 1 && SNOW_PARTICLES_MODE == 1
-        float cover = snow ? snowFlakeCoverage(playerPos, col) : rainStreakCoverage(playerPos, col, density);
-    #elif RAIN_PARTICLES_MODE == 1
-        float cover = rainStreakCoverage(playerPos, col, density);
-    #else
-        float cover = snowFlakeCoverage(playerPos, col);
-    #endif
+        #ifdef DETAILED_RAIN
+        if (!snow) {
+            if (isEyeInWater != 0 || near2 >= sqr(RAIN_STREAK_RANGE.y)) discard;
+            float density = 1.0;
+            #ifdef RAIN_BANDS
+            density = bandDensity;
+            #endif
+            cover = rainStreakCoverage(playerPos, density, gl_FragCoord.xy + rainPixelOffset, rainTrail, rainTrailClip,
+                                       rainFlow, rainPlane, rainColumnSeed, dropPos);
+            // 遠い筋は幅が画素より細く、雨の濃淡は霧の内散乱に残る
+            float rangeFade = 1.0 - smoothstep(sqr(RAIN_STREAK_RANGE.x), sqr(RAIN_STREAK_RANGE.y), near2);
+            c = vec4(RAIN_STREAK_SRGB * glcolor.rgb, glcolor.a * rangeFade);
+        } else
+        #endif
+        {
+            #if SNOW_PARTICLES_MODE == 1
+            cover = snowFlakeCoverage(playerPos, precipitationColumn(playerPos));
+            c = vec4(SNOW_FLAKE_SRGB * glcolor.rgb, glcolor.a);
+            #endif
+        }
         // 頂点の α はバニラの雨量と列の距離のフェード
-        opacity = cover * glcolor.a * (snow ? SNOW_OPACITY : RAIN_STREAK_OPACITY) * smoothstep(sqr(PRECIP_NEAR_CLIP), sqr(PRECIP_NEAR_FADE), near2);
-        if (opacity < WEATHER_MIN_OPACITY) discard;
-        c = vec4((snow ? SNOW_FLAKE_SRGB : RAIN_STREAK_SRGB) * glcolor.rgb, 1.0);
-    } else
-#endif
-    {
+        c.a *= cover * smoothstep(sqr(PRECIP_NEAR_CLIP), sqr(PRECIP_NEAR_FADE), near2);
+        if (c.a < WEATHER_MIN_OPACITY) discard;
+    } else {
         c = texture(gtexture, texcoord) * glcolor;
         if (c.a < alphaTestRef) discard;
-        opacity = c.a * (snow ? SNOW_OPACITY : RAIN_OPACITY);
-#ifdef RAIN_BANDS
-        // 元の絵の 1 画素の不透明度を、粒の数が m 倍の重なりに直す (平均の濃さを保つ)
-        if (!snow) opacity = 1.0 - pow(1.0 - opacity, density);
-#endif
     }
+#else
+    vec4 c = texture(gtexture, texcoord) * glcolor;
+    if (c.a < alphaTestRef) discard;
 
-    vec3 V = normalize(playerPos);
+    bool snow = biome_precipitation == 2;
+#endif
+#ifndef WEATHER_LIGHT_POS
+#define WEATHER_LIGHT_POS playerPos
+#endif
+    vec3 V = normalize(WEATHER_LIGHT_POS);
     LightSample celestial = getCelestialLight();
     float skyLight = sqr(lmcoord.y);
-    float sunVisibility = getCloudShadow(playerPos) * skyLight;
+    float sunVisibility = getCloudShadow(WEATHER_LIGHT_POS) * skyLight;
 
-    vec3 block = getBlockLightForward(playerPos, -V, lmcoord.x);
-    vec3 ambient = getSkyIrradiance(vec3(0.0, 1.0, 0.0)) * skyLight + MIN_AMBIENT;
-    vec3 irradiance = ambient * RCP_PI + celestial.irradiance * (weatherCelestialScatter(snow, dot(V, celestial.direction)) * sunVisibility);
-#if RAIN_PARTICLES_MODE == 1
+#ifdef DETAILED_RAIN
+    vec3 ambient = getSkyIrradiance(vec3(0.0, 1.0, 0.0)) * skyLight;
+    vec3 irradiance;
     if (!snow) {
-        irradiance += rainLampRadiance(playerPos, V, block);
-        if (lightningBoltPosition.w > 0.5) opacity *= 1.0 - RAIN_LIGHTNING_CLEAR;
-    } else
-#endif
-    {
-        irradiance += block * RCP_PI;
+        irradiance = rainLampRadiance(dropPos, V) + celestial.irradiance * (rainDropPhase(dot(V, celestial.direction)) * sunVisibility);
+    } else {
+        ambient += getBlockLightForward(playerPos, -V, lmcoord.x) + MIN_AMBIENT;
+        irradiance = ambient * RCP_PI + celestial.irradiance * (0.5 * RCP_PI * sunVisibility);
     }
+#else
+    vec3 ambient = getSkyIrradiance(vec3(0.0, 1.0, 0.0)) * skyLight + getBlockLightForward(playerPos, -V, lmcoord.x) + MIN_AMBIENT;
+    float celestialScatter = snow ? 0.5 * RCP_PI : rainForwardScatter(dot(V, celestial.direction));
+    vec3 irradiance = ambient * RCP_PI + celestial.irradiance * (celestialScatter * sunVisibility);
+#endif
     // 粒ごとの遮りは辿らず、近くの灯りで照らされる分と雨の逆光を足す
 #ifdef HAND_LIGHT
     int handCount = heldBlockLightValue2 > 0 ? 2 : 1;
@@ -211,7 +254,7 @@ void main() {
         bool mainHand = i == 0;
         if ((mainHand ? heldBlockLightValue : heldBlockLightValue2) <= 0) continue;
         HandLight h = handLightAt(mainHand);
-        vec3 toLight = h.pos - playerPos;
+        vec3 toLight = h.pos - WEATHER_LIGHT_POS;
         float dist = length(toLight);
         if (dist >= h.range) continue;
         irradiance += handLightIrradiance(h, dist) * weatherPointScatter(snow, dot(V, toLight) / max(dist, EPS));
@@ -219,22 +262,37 @@ void main() {
 #endif
 #ifdef FIREWORK_LIGHT
     if (hasFireworkLight()) {
-        LightSample firework = evalFireworkLight(playerPos, lmcoord.y);
+        LightSample firework = evalFireworkLight(WEATHER_LIGHT_POS, lmcoord.y);
         irradiance += firework.irradiance * weatherPointScatter(snow, dot(V, firework.direction));
     }
 #endif
-    vec3 color = srgbToLinear(c.rgb) * irradiance;
-#if RAIN_PARTICLES_MODE == 1
-    if (detailed && !snow) {
-        vec3 sky = ambient * RCP_PI;
-        color = srgbToLinear(c.rgb) * (sky * (RAIN_STREAK_SKY / RAIN_STREAK_OPACITY) + (irradiance - sky) * (RAIN_STREAK_STRENGTH / RAIN_STREAK_OPACITY));
+#ifdef DETAILED_RAIN
+    outRain = vec4(0.0);
+    if (!snow) {
+        float coverage = c.a * cloudRainBelowDeck();
+        if (lightningBoltPosition.w > 0.5) coverage *= 1.0 - RAIN_LIGHTNING_CLEAR;
+        vec3 transmission = rainParticleTransmission(dropPos, length(dropPos));
+        vec3 color = srgbToLinear(c.rgb) * (ambient * (RCP_PI * RAIN_STREAK_SKY) + irradiance * RAIN_LIGHT_STRENGTH);
+        // 別の層に乗算済みの RGB を書くので、フォグと TAA は背景の色だけを処理できる
+        outRain = vec4(hdrToStore(color * coverage * transmission), coverage * (1.0 - RAIN_TRANSPARENCY));
+        outColor = vec4(0.0);
+        #if SNOW_PARTICLES_MODE == 1
+        outParticleLum = vec4(0.0);
+        #endif
+        return;
     }
+#endif
+    vec3 color = srgbToLinear(c.rgb) * irradiance;
+    float opacity = c.a * (snow ? SNOW_OPACITY : RAIN_OPACITY);
+#ifdef RAIN_BANDS
+    // 元の絵の 1 画素の不透明度を、粒の数が m 倍の重なりに直す (平均の濃さを保つ)
+    if (!snow) opacity = 1.0 - pow(1.0 - opacity, bandDensity);
 #endif
     // 雨雲の層より上は雲の上で降っていないので、層の上端へ向けて薄くして消す
     opacity *= cloudRainBelowDeck();
     // colortex4 は既定のアルファブレンドで乗算済みになるので、ここでは掛けない
     outColor = vec4(color, opacity);
-#if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
-    outParticleLum = vec4(0.0, 0.0, detailed ? luminance(color) * opacity : 0.0, 0.0);
+#if SNOW_PARTICLES_MODE == 1
+    outParticleLum = vec4(0.0, 0.0, snow ? luminance(color) * opacity : 0.0, 0.0);
 #endif
 }

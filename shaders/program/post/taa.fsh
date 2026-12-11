@@ -15,6 +15,7 @@
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/post/post_internal.glsl"
 //@include "/lib/buffers/slots.glsl"
+//@include "/lib/sky/rain_layer.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/sky/beacon_beam_shape.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -68,6 +69,7 @@
 #include "/lib/post/lens_flare.glsl"
 #include "/lib/post/lens.glsl"
 #include "/lib/post/post_internal.glsl"
+#include "/lib/sky/rain_layer.glsl"
 #include "/lib/sky/beacon_beam_shape.glsl"
 // END GENERATED includes
 
@@ -133,6 +135,14 @@ float sparkleShare(float a) { return clamp(a - 1.0, 0.0, 1.0); }
 const float SPARKLE_HISTORY_BLEND = 0.4;         // 静止時の今フレームの重み (尾は 0.6^n、4 フレームで 13%)
 const float SPARKLE_HISTORY_BLEND_MOVING = 0.7;  // 動きが TAA_BLEND_MOTION_PX の時
 
+#if defined RAIN_PARTICLE_LAYER && defined WORLD_OVERWORLD
+#define TAA_RAIN_PARAM , vec2 rainUv
+#define TAA_RAIN_ARG(uv) , uv
+#else
+#define TAA_RAIN_PARAM
+#define TAA_RAIN_ARG(uv)
+#endif
+
 /*
  * 今フレームのバッファの位置 pos (画素) の白飛び分を双線形で集める。ジッターを外した位置で読むので、
  * 照り返しの点はフレームごとにずれず、サブピクセルの位置へ重みで配られる (4 つの重みの和は 1 で、全体の量は変わらない)
@@ -155,7 +165,7 @@ vec3 gatherSparkle(vec2 pos, ivec2 maxTexel) {
  * 白飛び分の履歴と混ぜて、出力の色・a・履歴を書く。a は TAA の後では「正 = 白飛び分の割合、負 = 溶岩の発光の割合」
  * (同じ画素で両方は起きない。ブルームの縮小は負の側だけを読む)
  */
-void writeTaaOutput(vec3 result, vec3 sparkleNow, vec3 sparkleMax, vec2 prevUv, bool valid, float motionPx, float rawA, float historyDist) {
+void writeTaaOutput(vec3 result, vec3 sparkleNow, vec3 sparkleMax, vec2 prevUv, bool valid, float motionPx, float rawA, float historyDist TAA_RAIN_PARAM) {
 #ifdef SPECULAR_SPARKLE
     vec3 sparkleHist = valid ? max(sanitizeColor(textureLod(TEX_SPARKLE_HIST, prevUv, 0.0).rgb), 0.0) : vec3(0.0);
     sparkleHist = min(sparkleHist, max(sparkleMax, sparkleNow));
@@ -166,7 +176,15 @@ void writeTaaOutput(vec3 result, vec3 sparkleNow, vec3 sparkleMax, vec2 prevUv, 
     vec3 sparkle = sparkleNow;
 #endif
     vec3 color = result + sparkle;
+#if defined RAIN_PARTICLE_LAYER && defined WORLD_OVERWORLD
+    // 雨は粒自体の色で重ね、背景色と同じ色で復元したり、背景の TAA 履歴へ混ぜたりしない
+    vec4 rain = rainLayerActive() ? hdrFromStore(textureLod(TEX_RAIN_RESOLVE, rainUv, 0.0)) : vec4(0.0);
+    float through = 1.0 - rain.a;
+    color = color * through + rain.rgb;
+    float share = saturate((luminance(sparkle) * through + luminance(rain.rgb)) / max(luminance(color), 1e-6));
+#else
     float share = saturate(luminance(sparkle) / max(luminance(color), 1e-6));
+#endif
     outColor = vec4(hdrToStore(color), rawA < 0.0 ? rawA : share);
     outHistory = vec4(hdrToStore(result), historyDist);
 }
@@ -205,7 +223,7 @@ bool taaHistoryValid(vec2 prevUv, ivec2 maxTexel, float expCenter, float tolCent
     bool matched = false;
     for (int i = 0; i < 4; i++) {
         ivec2 p = clamp(base + ivec2(i & 1, i >> 1), ivec2(0), maxTexel);
-        float stored = texelFetch(colortex13, p, 0).a;
+        float stored = texelFetch(TEX_TAA_HISTORY, p, 0).a;
         matched = matched || historyMatches(stored, expCenter, tolCenter) || historyMatches(stored, expClosest, tolClosest);
     }
     return matched;
@@ -388,7 +406,7 @@ void taaWarped() {
         float expCenter = expectedPreviousDistance(nearestUv - jitter, centerDepth, tolCenter);
         float expClosest = expectedPreviousDistance(closestUv - jitter, closestDepth, tolClosest);
         valid = taaHistoryValid(prevUv, maxTexel, expCenter, tolCenter, expClosest, tolClosest);
-        history = sanitizeColor(hdrFromStorePrev(sampleCatmullRom(colortex13, prevUv, viewSize())));
+        history = sanitizeColor(hdrFromStorePrev(sampleCatmullRom(TEX_TAA_HISTORY, prevUv, viewSize())));
     }
 
     vec3 resultYcc;
@@ -404,7 +422,7 @@ void taaWarped() {
     }
 
     vec3 result = sanitizeColor(taaExpand(yCoCgToRgb(resultYcc), exposure));
-    writeTaaOutput(result, sparkle, nb.sparkleMax, prevUv, valid, motionPx, nearRaw.a, historyDistance(src, centerDepth));
+    writeTaaOutput(result, sparkle, nb.sparkleMax, prevUv, valid, motionPx, nearRaw.a, historyDistance(src, centerDepth) TAA_RAIN_ARG(posUv));
 }
 
 void main() {
@@ -464,7 +482,7 @@ void main() {
             float expClosest = expectedPreviousDistance(closestUv - taaJitterUv(), closestDepth, tolClosest);
             valid = taaHistoryValid(prevUv, maxTexel, expCenter, tolCenter, expClosest, tolClosest);
         }
-        history = sanitizeColor(hdrFromStorePrev(sampleCatmullRom(colortex13, prevUv, viewSize())));
+        history = sanitizeColor(hdrFromStorePrev(sampleCatmullRom(TEX_TAA_HISTORY, prevUv, viewSize())));
     }
 
     vec3 resultYcc;
@@ -480,6 +498,11 @@ void main() {
     vec3 result = sanitizeColor(taaExpand(yCoCgToRgb(resultYcc), exposure));
     // 白飛び分は本体の履歴に入れず、ジッターを外した位置で集めて専用の履歴と混ぜて足す
     // a < 0 は溶岩の発光の割合 (composite19)。モーションブラー・DoF を素通りしてブルームの縮小 (composite23) が読む
+#if defined RAIN_PARTICLE_LAYER && defined WORLD_OVERWORLD
+    vec2 currentUv = uv + taaJitterUv();
+    vec3 sparkleNow = gatherSparkle(currentUv * viewSize(), maxTexel);
+#else
     vec3 sparkleNow = gatherSparkle((uv + taaJitterUv()) * viewSize(), maxTexel);
-    writeTaaOutput(result, sparkleNow, nb.sparkleMax, prevUv, valid, motionPx, centerRaw.a, historyDistance(unjitteredUv, centerDepth));
+#endif
+    writeTaaOutput(result, sparkleNow, nb.sparkleMax, prevUv, valid, motionPx, centerRaw.a, historyDistance(unjitteredUv, centerDepth) TAA_RAIN_ARG(currentUv));
 }

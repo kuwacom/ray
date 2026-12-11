@@ -15,18 +15,14 @@
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/light/block_data.glsl"
+//@include "/lib/light/floodfill.glsl"
 //@include "/lib/light/light_bins.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/sky/precipitation.glsl"
+//@include "/lib/sky/fog.glsl"
 
-// 雨粒が逆光で光る前方散乱の強さ (水滴の屈折で光源側が明るく見える)
-const float RAIN_FORWARD_SCATTER = 0.25;
-const float RAIN_SCATTER_G = 0.7;
-
-float rainForwardScatter(float cosTheta) {
-    return phaseHG(cosTheta, RAIN_SCATTER_G) * RAIN_FORWARD_SCATTER;
-}
-
+#if RAIN_PARTICLES_MODE == 1 || defined RAIN_SPLASH
+const float RAIN_DROP_PHASE_G = 0.7;
 /*
  * 逆光の側だけ物理の位相 (1) より白く寄せる。物理どおりでは光の中の雨が暗すぎる (ゲームの雨の経験則)
  * 順光・横は寄せない。光源を背にした雨は現実でもほとんど見えない
@@ -37,24 +33,29 @@ const uint RAIN_LAMP_LIGHTS = 2u;
 
 // 雨粒の散乱の位相 (1/sr)。光源と視線が一直線 (cosTheta = 1) で最大
 float rainDropPhase(float cosTheta) {
-    return phaseHG(cosTheta, RAIN_SCATTER_G) * (1.0 + (RAIN_SCATTER_GAIN - 1.0) * saturate(cosTheta));
+    return phaseHG(cosTheta, RAIN_DROP_PHASE_G) * (1.0 + (RAIN_SCATTER_GAIN - 1.0) * saturate(cosTheta));
 }
 
 /*
- * 設置した光源で照らされた雨粒の明るさ (照度 x 位相)。flood は floodfill の照度
+ * 設置した光源で照らされた雨粒の明るさ (照度 x 位相)。粒の中心で floodfill を読む (面の押し出しや背景のライトマップは使わない)
  * 光源は辿らず、近くの光源の照度の和に対する floodfill の比を共通の可視率にして、壁の向こうの光源で雨が光らないようにする
  */
 // 開けた所でも floodfill は解析の照度の数十分の 1 (撮影で確かめた)。この倍の比で可視率 1 にする。壁の裏は比がさらに 1 桁以上下がる
 const float RAIN_LAMP_FLOOD_GAIN = 64.0;
+const float RAIN_EMITTER_FILTER_RANGE = 1.5;
 
-vec3 rainLampRadiance(vec3 playerPos, vec3 V, vec3 flood) {
+vec3 rainLampRadiance(vec3 playerPos, vec3 V) {
     vec3 fromVoxel = playerToVoxel(playerPos);
-    if (!isInVoxelVolume(fromVoxel)) return flood * RCP_PI;
+    if (!isInVoxelVolume(fromVoxel)) return vec3(0.0);
     // 細かい窓の中のビンだけを読む (lightBinIndex などは窓の外のビンの分岐も展開する)。溢れたビンの境界の重みも掛けない
     ivec3 b = lightBinCoord(ivec3(fromVoxel));
     int bin = b.x + b.y * LIGHT_BIN_GRID.x + b.z * LIGHT_BIN_GRID.x * LIGHT_BIN_GRID.y;
     uint n = min(lightBins.binCount[bin], RAIN_LAMP_LIGHTS);
+    if (n == 0u) return vec3(0.0);
+#ifdef FLOODFILL
     vec3 direct = vec3(0.0);
+    float nearestLight = RAIN_EMITTER_FILTER_RANGE;
+#endif
     vec3 scattered = vec3(0.0);
     for (uint k = 0u; k < n; k++) {
         LightInstance L = globalLights.lights[int(lightBins.binLights[uint(bin * LIGHT_BIN_STRIDE) + k] & LIGHT_KEY_INDEX_MASK)];
@@ -62,11 +63,36 @@ vec3 rainLampRadiance(vec3 playerPos, vec3 V, vec3 flood) {
         float dist = length(toLight);
         // ランタンの窓・たいまつの棒の陰は掛けない (雨粒の照り方への効きが小さく、展開が増える)
         vec3 E = L.colorSize.rgb * lightFalloff(dist, L.posRadius.w);
+#ifdef FLOODFILL
         direct += E;
+        nearestLight = min(nearestLight, dist);
+#endif
         scattered += E * rainDropPhase(dot(V, toLight) / max(dist, EPS));
     }
-    float vis = saturate(RAIN_LAMP_FLOOD_GAIN * luminance(flood) / max(luminance(direct), 1e-8 * PHYSICAL_DARKEST));
-    return vis * scattered;
+#ifdef FLOODFILL
+    float directLum = luminance(direct);
+    if (directLum <= 0.0) return scattered;
+    float requiredFlood = max(directLum, 1e-8 * PHYSICAL_DARKEST) / RAIN_LAMP_FLOOD_GAIN;
+    float flood = luminance(sampleFloodRaw(fromVoxel));
+    // 飽和した所では補間をやり直しても可視率 1。固体の発光セルが混ざる光源のすぐ横と、影の縁だけ手動で補間する
+    if (flood < requiredFlood || nearestLight < RAIN_EMITTER_FILTER_RANGE) flood = luminance(sampleFloodFiltered(fromVoxel));
+    scattered *= saturate(flood / requiredFlood);
+#endif
+    return scattered;
 }
+
+#ifdef WORLD_OVERWORLD
+// 近くの粒に届くまでの減衰だけを入れる。背景までマーチした透過率を使うと、同じ灯りの雨が空と地形の境で変わる
+vec3 rainParticleTransmission(vec3 playerPos, float dist) {
+    const float RAIN_LOCAL_EXTINCTION = 0.012;
+    float outdoor = fogCameraOutdoor();
+    vec3 aerial = fogAerialExtinction(cameraPosition.y, cameraPosition.y + playerPos.y) * outdoor;
+    float local = RAIN_LOCAL_EXTINCTION * rainStrength * LOOK_FOG_DENSITY * outdoor + fogCaveExtinction(outdoor);
+    float blind = max(blindness, darknessFactor * (0.6 + 0.4 * darknessLightFactor));
+    float blindT = mix(1.0, exp(-BLINDNESS_FOG_EXTINCTION * max(dist - BLINDNESS_CLEAR_DIST, 0.0)), blind);
+    return exp(-(aerial + local) * dist) * blindT;
+}
+#endif
+#endif
 
 #endif

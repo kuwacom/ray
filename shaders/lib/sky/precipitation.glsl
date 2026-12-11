@@ -21,6 +21,23 @@ vec2 precipitationWind() {
     return PRECIP_WIND_DIR * (WEATHER_WIND_SPEED * (1.0 + PRECIP_THUNDER_WIND_GAIN * thunderStrength));
 }
 
+#if RAIN_PARTICLES_MODE == 1
+const vec2 RAIN_STREAK_RANGE = vec2(8.0, 11.0);
+
+// x は尾の長さ、y は被覆。別の層は、この両方で減った分を補う
+vec2 rainBoardWeight(float pole, float axial) {
+    float endOn = smoothstep(0.8, 0.97, axial);
+    float zenith = smoothstep(0.75, 0.99, pole);
+    return vec2(mix(1.0, 0.15, max(endOn, zenith)), mix(1.0, 0.25, endOn) * mix(1.0, 0.30, zenith));
+}
+#endif
+
+#if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
+uint precipColumnSeed(ivec2 cell) {
+    return (uint(cell.x + 32768) * 73856093u) ^ (uint(cell.y + 32768) * 19349663u);
+}
+#endif
+
 #ifdef RAIN_BANDS
 /*
  * 濃淡の場 m (平均 1)。風と直角に長い斑を風下へ運び、形はゆっくり変える

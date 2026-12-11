@@ -1,22 +1,22 @@
 /*
  * composite3: 雨の跳ね (RAIN_SPLASH)
- * 半透明まで合成した後のシーン (colortex0) に、近くの雨の当たる上向きの面 (地面と水面) の短い飛沫を描き足す
+ * 雨の層に、近くの雨の当たる上向きの面 (地面と水面) の短い飛沫を描き足す
  * 濡れ・水たまり・波紋 (gbuffers と水面) とは別の経路で、面の判定に使うのは G バッファと半透明のデータだけ
- * 面の上の世界のセル (1/3 ブロック) と時間の区切りから種を決め、数粒の放物線の滴を視線との距離で描く。霧は後の composite19 が掛ける
+ * 面の上の世界のセル (1/3 ブロック) と時間の区切りから種を決め、数粒の放物線の滴を視線との距離で描く
  */
-#define IMG_COLORIMG0
+#define IMG_COLORIMG13
 //@include "/lib/buffers/images.glsl"
+//@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/gbuffer.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/ids/material_ids.glsl"
-//@include "/lib/light/blocklight.glsl"
-//@include "/lib/light/voxel_read.glsl"
 //@include "/lib/sky/celestial.glsl"
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/precipitation_light.glsl"
+//@include "/lib/sky/precipitation_roof.glsl"
 //@include "/lib/sky/sh.glsl"
 //@include "/lib/sky/sky_color.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -29,11 +29,12 @@
 #include "/lib/settings/bool_refs.glsl"
 #include "/lib/settings.glsl"
 #include "/lib/buffers/images.glsl"
+#include "/lib/common/samplers.glsl"
+#include "/lib/buffers/slots.glsl"
 #include "/lib/common/constants.glsl"
 #include "/lib/common/math.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/common/encoding.glsl"
-#include "/lib/common/samplers.glsl"
 #include "/lib/common/uniforms.glsl"
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/common/noise.glsl"
@@ -42,56 +43,57 @@
 #include "/lib/common/transforms.glsl"
 #include "/lib/common/voxel_space.glsl"
 #include "/lib/ids/material_ids.glsl"
-#include "/lib/buffers/slots.glsl"
-#include "/lib/common/shading_types.glsl"
+#include "/lib/common/celestial_shape.glsl"
+#include "/lib/common/dimension.glsl"
+#include "/lib/common/phase.glsl"
+#include "/lib/sky/atmosphere.glsl"
+#include "/lib/sky/celestial.glsl"
+#include "/lib/common/frame_offset.glsl"
+#include "/lib/sky/cloud_styles.glsl"
+#include "/lib/sky/clouds.glsl"
+#include "/lib/buffers/global_lights.glsl"
+#include "/lib/buffers/light_bins.glsl"
+#include "/lib/buffers/block_data.glsl"
 #include "/lib/ids/block_ids.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/light_ids.glsl"
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
-#include "/lib/buffers/block_data.glsl"
-#include "/lib/light/light_def.glsl"
-#include "/lib/light/emissive_reflection_shape.glsl"
-#include "/lib/buffers/global_lights.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
-#include "/lib/common/dimension.glsl"
-#include "/lib/buffers/light_bins.glsl"
 #include "/lib/light/light_bins.glsl"
-#include "/lib/common/frame_offset.glsl"
+#include "/lib/light/light_def.glsl"
 #include "/lib/light/far_lights.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
 #include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
 #include "/lib/light/light_select.glsl"
-#include "/lib/common/glass_transfer.glsl"
-#include "/lib/light/light_table_data.glsl"
-#include "/lib/light/light_table.glsl"
-#include "/lib/light/blocklight.glsl"
-#include "/lib/common/celestial_shape.glsl"
-#include "/lib/common/phase.glsl"
-#include "/lib/sky/atmosphere.glsl"
-#include "/lib/sky/celestial.glsl"
-#include "/lib/sky/cloud_styles.glsl"
-#include "/lib/sky/clouds.glsl"
 #include "/lib/sky/precipitation.glsl"
-#include "/lib/sky/precipitation_light.glsl"
-#include "/lib/sky/sh.glsl"
 #include "/lib/common/look_presets.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/sky/sh.glsl"
 #include "/lib/common/polarizer.glsl"
 #include "/lib/sky/sky_color.glsl"
+#include "/lib/sky/fog_template.glsl"
+#include "/lib/sky/climate.glsl"
+#include "/lib/sky/fog_styles.glsl"
+#include "/lib/sky/fog.glsl"
+#include "/lib/sky/precipitation_light.glsl"
+#include "/lib/sky/precipitation_roof.glsl"
 // END GENERATED includes
 
 layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);
 
+#if defined RAIN_SPLASH && defined WORLD_OVERWORLD
 const float SPLASH_RANGE = 12.0;          // 描く距離 (m)。この先の滴は画素より小さい
 const float SPLASH_CELLS = 3.0;           // 1 ブロックあたりの種のセル
 const float SPLASH_PERIOD = 0.3;          // セルごとの発生の区切り (秒)。寿命より長くして重ならないようにする
@@ -99,7 +101,7 @@ const float SPLASH_LIFE = 0.2;            // 跳ねの寿命 (秒)
 const float SPLASH_RATE = 0.8;            // 雨量 1・強さ 1 で区切りに跳ねる確率
 const int SPLASH_DROPS = 6;
 const float SPLASH_GRAVITY = 9.8;
-const float SPLASH_DROP_RADIUS = 0.007;   // 跳ねた滴の半径 (m)。細かい飛沫の霧を含めた見かけの大きさ
+const float SPLASH_DROP_RADIUS = 0.007 * RAIN_SPLASH_SIZE; // 跳ねた滴の半径 (m)。細かい飛沫の霧を含めた見かけの大きさ
 const float SPLASH_TRAIL_TIME = 0.08;    // 滴の跡を描く時間 (秒)
 const float SPLASH_MID_HEIGHT = 0.03;     // 視線を面の上のこの高さで切って近くのセルを選ぶ
 // 滴の横と上向きの初速 (m/s) の下限と幅
@@ -109,33 +111,16 @@ const vec2 SPLASH_UP_SPEED = vec2(0.7, 0.6);
 const float SPLASH_REACH = (SPLASH_OUT_SPEED.x + SPLASH_OUT_SPEED.y) * SPLASH_LIFE + 0.02;
 const float SPLASH_TOP = (SPLASH_UP_SPEED.x + SPLASH_UP_SPEED.y) * (SPLASH_UP_SPEED.x + SPLASH_UP_SPEED.y) / (2.0 * SPLASH_GRAVITY) + 0.02;
 /*
- * 滴は後ろの面を屈折して映すので面をほとんど暗くしない。向きのある光 (天体・光源の散乱) だけ、不透明度を下げた分を明るさで戻して
- * 乗算済みの明るさ (SPLASH_STRENGTH) にする。空の向きの無い光は控えめ (SPLASH_SKY、雨筋と同じ考え)
+ * 滴は後ろの面を屈折して映すので面をほとんど暗くしない。天体・光源の散乱は不透明度とは別に足す
+ * 空の向きの無い光は控えめ (SPLASH_SKY、雨筋と同じ考え)
  */
-const float SPLASH_OPACITY = 0.35;
 // 散乱に、細かい滴の縁が光源と空を映す照り返しの分を足した倍率
-const float SPLASH_STRENGTH = 2.0;
-const float SPLASH_SKY = 0.7;
+const float SPLASH_STRENGTH = 1.5;
+const float SPLASH_SKY = 0.12;
 const vec3 SPLASH_SRGB = vec3(0.9, 0.93, 1.0);
-const int SPLASH_ROOF_CELLS = 24;         // 屋根の確認で上へ辿るセル (この上は雨が当たるとみなす)
 
-// 雨を通すブロック (草花・つる・作物・レールなど)。ほかの物が上にあれば屋根とみなす
-bool splashRainPasses(int id) {
-    return id == BLOCK_AIR || (id >= BLOCK_PLANT_SHORT && id <= BLOCK_PLANT_TALL_UPPER) || id == BLOCK_VINES
-        || id == BLOCK_CROPS || id == BLOCK_NON_OCCLUDING;
-}
-
-bool splashUnderRoof(vec3 surface) {
-    for (int k = 0; k < SPLASH_ROOF_CELLS; k++) {
-        ivec3 cell = playerToVoxelCell(surface + vec3(0.0, float(k) + 0.5, 0.0));
-        if (!isInVoxelVolume(cell)) return false;
-        if (!splashRainPasses(fetchVoxelBlockId(cell))) return true;
-    }
-    return false;
-}
-
-vec3 splashDropAt(vec3 center, float angle, float vr, float vy, float age) {
-    return center + vec3(cos(angle) * vr * age, vy * age - 0.5 * SPLASH_GRAVITY * age * age, sin(angle) * vr * age);
+vec3 splashDropAt(vec3 center, vec3 velocity, float age) {
+    return center + velocity * age - vec3(0.0, 0.5 * SPLASH_GRAVITY * age * age, 0.0);
 }
 
 void main() {
@@ -181,7 +166,10 @@ void main() {
     vec2 rayLow = surface.xz;
     vec2 rayHigh = surface.xz - dir.xz * (SPLASH_TOP / -dir.y);
     vec2 ray = rayHigh - rayLow;
+    float invRay2 = 1.0 / max(dot(ray, ray), 1e-8);
+    float pixelReach = max(SPLASH_DROP_RADIUS, 0.6 * (dist + 0.01) * pixelAngle) / -dir.y;
     float cover = 0.0;
+    vec3 dropSum = vec3(0.0);
     for (int n = 0; n < 4; n++) {
         ivec2 cell = base + ivec2(n & 1, n >> 1);
         uvec2 key = uvec2(cell + camCell + 32768);
@@ -194,7 +182,10 @@ void main() {
         vec2 jitter = vec2(float((h >> 16u) & 0xffu), float(h >> 24u)) / 255.0;
         vec3 center = vec3((vec2(cell) + 0.2 + 0.6 * jitter) / SPLASH_CELLS - camFract.xz, surface.y).xzy;
         vec2 toCenter = center.xz - rayLow;
-        if (length(toCenter - ray * saturate(dot(toCenter, ray) / max(dot(ray, ray), 1e-8))) > SPLASH_REACH) continue;
+        vec2 miss = toCenter - ray * saturate(dot(toCenter, ray) * invRay2);
+        // 生まれたばかりの飛沫は外周まで届かないので、その時点の到達距離で軌道の評価を省く
+        float reach = min(SPLASH_REACH, (SPLASH_OUT_SPEED.x + SPLASH_OUT_SPEED.y) * age + pixelReach);
+        if (dot(miss, miss) > sqr(reach)) continue;
         float fade = 1.0 - age / SPLASH_LIFE;
         for (int i = 0; i < SPLASH_DROPS; i++) {
             uint hr = pcgHash(h + uint(i) * 0x9e3779b9u);
@@ -202,10 +193,11 @@ void main() {
             float angle = TAU * (float(i) + r.x) / float(SPLASH_DROPS);
             float vr = SPLASH_OUT_SPEED.x + SPLASH_OUT_SPEED.y * r.y;
             float vy = SPLASH_UP_SPEED.x + SPLASH_UP_SPEED.y * r.z;
-            vec3 q0 = splashDropAt(center, angle, vr, vy, age);
+            vec3 velocity = vec3(cos(angle) * vr, vy, sin(angle) * vr);
+            vec3 q0 = splashDropAt(center, velocity, age);
             if (q0.y < center.y) continue;
             // 跡の始めの位置 (雨粒と同じく、目の時間の積分で滴は短い線に見える)
-            vec3 q1 = splashDropAt(center, angle, vr, vy, max(age - SPLASH_TRAIL_TIME, 0.0));
+            vec3 q1 = splashDropAt(center, velocity, max(age - SPLASH_TRAIL_TIME, 0.0));
             float along = dot(q0, dir);
             // 面より奥の滴 (段差や壁の向こう) は描かない
             if (along > dist + 0.01) continue;
@@ -215,25 +207,30 @@ void main() {
             vec3 ab = b - a;
             float off = length(a + ab * saturate(-dot(a, ab) / max(dot(ab, ab), 1e-8)));
             float re = max(SPLASH_DROP_RADIUS, 0.6 * along * pixelAngle);
-            cover += sqr(SPLASH_DROP_RADIUS / re) * saturate(1.0 - sqr(off / re)) * fade;
+            float weight = sqr(SPLASH_DROP_RADIUS / re) * saturate(1.0 - sqr(off / re)) * fade;
+            cover += weight;
+            dropSum += q0 * weight;
         }
     }
-    float alpha = saturate(cover) * SPLASH_OPACITY * grazing;
-    if (alpha < 1.0 / 255.0 || splashUnderRoof(surface)) return;
+    float coverage = saturate(cover) * grazing;
+    if (coverage < 1.0 / 255.0 || rainUnderRoof(surface)) return;
+    float alpha = coverage * (1.0 - RAIN_TRANSPARENCY);
+    vec3 dropPos = dropSum / cover;
 
     vec3 V = dir;
     LightSample celestial = getCelestialLight();
     float skyLight = sqr(lm.y);
     // 滴は雨粒と同じ水の球なので、光源を背にした跳ねが明るく光る
-    vec3 ambient = getSkyIrradiance(vec3(0.0, 1.0, 0.0)) * skyLight + MIN_AMBIENT;
-    vec3 directional = rainLampRadiance(surface, V, getBlockLightForward(surface, -V, lm.x))
-                     + celestial.irradiance * (rainDropPhase(dot(V, celestial.direction)) * getCloudShadow(surface) * skyLight);
-    vec3 color = srgbToLinear(SPLASH_SRGB) * (ambient * (RCP_PI * SPLASH_SKY / SPLASH_OPACITY) + directional * (SPLASH_STRENGTH / SPLASH_OPACITY));
+    vec3 ambient = getSkyIrradiance(vec3(0.0, 1.0, 0.0)) * skyLight;
+    vec3 directional = rainLampRadiance(dropPos, V)
+                     + celestial.irradiance * (rainDropPhase(dot(V, celestial.direction)) * getCloudShadow(dropPos) * skyLight);
+    vec3 color = srgbToLinear(SPLASH_SRGB) * (ambient * (RCP_PI * SPLASH_SKY) + directional * (SPLASH_STRENGTH * RAIN_LIGHT_STRENGTH)) * coverage;
 
-    vec4 scene = hdrFromStore(imageLoad(colorimg0, texel));
-    // 跳ねは数フレームで消えるので、雨粒と同じく白飛び分の経路 (a = 1 + 割合) で TAA の外を運ぶ
-    float sparkle = saturate(scene.a - 1.0) * luminance(scene.rgb) * (1.0 - alpha) + luminance(color) * alpha;
-    scene.rgb = mix(scene.rgb, color, alpha);
-    scene.a = 1.0 + saturate(sparkle / max(luminance(scene.rgb), 1e-6 * PHYSICAL_DARKEST));
-    imageStore(colorimg0, texel, hdrToStore(scene));
+    // 跳ねは数フレームで消えるので、雨粒と同じ層で TAA の履歴から外す
+    color *= rainParticleTransmission(dropPos, length(dropPos));
+    vec4 layer = imageLoad(STORE_RAIN_LIT, texel);
+    imageStore(STORE_RAIN_LIT, texel, layer * (1.0 - alpha) + vec4(hdrToStore(color), alpha));
 }
+#else
+void main() {}
+#endif

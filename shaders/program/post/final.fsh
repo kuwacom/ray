@@ -536,7 +536,7 @@ void main() {
              * (ピントの前後で中心だけ地まで引かれ、周りが光って中心が黒・緑・紫の 1 画素に抜けた)
              */
             vec3 given = (spreadAmount + coreAmount) * spreadCore;
-            vec3 remain = max(hdr - hdrFromStore(textureLod(colortex13, uvL, 0.0).rgb), 0.0);
+            vec3 remain = max(hdr - hdrFromStore(textureLod(TEX_TAA_HISTORY, uvL, 0.0).rgb), 0.0);
             hdr += spreadAmount * spreadTail / float(POINT_SPREAD_LEVELS) + coreAmount * coreBlur - min(given, remain);
         }
     }
