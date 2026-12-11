@@ -26,21 +26,25 @@ const float RAIN_SKY_PER_BLOCK = 1.0 / 15.0;  // 屋根の縁で天空光が 1 �
 /*
  * 境目の作り方: 列の 0/1 を半幅 RAIN_EDGE_BLUR の滑らかな山でぼかし (どの向きにも同じ広がりのぼかしなので、屋根の角は半径 0.47 ブロックほどに丸まる)、
  * 屋根の端の真下 (ぼかした値 0.5) で濡れきり、そこから屋根の下へ境の幅 (RAIN_WET_EDGE_WIDTH) で乾く。
- * 屋根の下の帯は一様なぼかしでなく、外に落ちた雨の跳ねの点々にする (土の跳ねの 7-9 割は 20 cm 以内、50 cm まで届く)
- * 帯は細かい模様で少しずらし、ブロックの直線の縁を崩す (降り込む雨のむら)
+ * 屋根の下の帯は外に落ちた雨の跳ねが届く幅 (土の跳ねの 7-9 割は 20 cm 以内、50 cm まで届く)。帯を途中で切らず連続させる
  */
 const float RAIN_EDGE_BLUR = 0.49;             // ぼかしの半幅 (ブロック、2x2 列で足りる大きさ)
 const float RAIN_EDGE_SLOPE = 0.75;            // ぼかした値の境での傾き (1 / ブロック) x RAIN_EDGE_BLUR。smoothstep の中央の傾き 1.5 / 全幅
-const float RAIN_EDGE_JITTER = 0.6;            // 境の帯をずらす量 (細かい模様の値に掛ける、ぼかした値の単位)
 /*
- * cm の細かい模様 (rainDetail)。降り始めの滴の跡・屋根の下の跳ねの点・水たまりの縁のきめ・雪のザラメが 1 つを共有する
- * (別々の大きさで引くと勾配ノイズの展開が増え、地形のリンクが 1 割以上重くなった)
+ * cm の細かい模様 (rainDetail)。降り始めの滴の跡と雪のザラメが共有する
  */
 const float RAIN_DETAIL_SCALE = 0.025;         // 模様の大きさ (ブロック、滴の跡の径 6-12 mm の 2-4 倍)
 const float RAIN_SPECKLE_SOFT = 0.12;          // 点の縁のぼかし (模様の値)
 
 float rainDetail(vec2 xz) {
     return puddleGradientNoise(xz / RAIN_DETAIL_SCALE, 9u);
+}
+
+// 側面の模様にも高さを使い、水平座標をそのまま使った縦筋を防ぐ
+vec2 rainSurfacePos(vec3 pos, vec3 normal) {
+    vec3 axis = abs(normal);
+    if (axis.y >= max(axis.x, axis.z)) return pos.xz;
+    return axis.x >= axis.z ? pos.zy : pos.xy;
 }
 
 // 模様が画素より細かい遠くで模様を消す割合 (1 = そのまま)
@@ -58,11 +62,11 @@ float rainSpeckle(float detail, float level, float footprint) {
 }
 
 /*
- * 天空光で決める雨の当たり方 (0-1)。lm: 頂点の天空光 (lmcoord.y)、lmWidth: その画面の微分 (分岐の外で求める)、jitter: 境をずらす模様
+ * 天空光で決める雨の当たり方 (0-1)。lm: 頂点の天空光 (lmcoord.y)、lmWidth: その画面の微分 (分岐の外で求める)
  */
-float rainSkyExposure(float lm, float lmWidth, float jitter) {
+float rainSkyExposure(float lm, float lmWidth) {
     float w = max(0.5 * lmWidth, 0.5 * optRainWetEdge * RAIN_SKY_PER_BLOCK) + 1e-4;
-    return smoothstep(RAIN_SKY_EDGE - w, RAIN_SKY_EDGE + w, lm + RAIN_EDGE_JITTER * jitter * w);
+    return smoothstep(RAIN_SKY_EDGE - w, RAIN_SKY_EDGE + w, lm);
 }
 
 #ifdef RAIN_ROOF_COLUMNS
@@ -76,7 +80,7 @@ float rainRoofColumn(int index, uint ground, float skyExposure) {
  * 上のブロックの列で決める雨の当たり方 (0-1)。面のブロックのセルより高い所に雨を遮る面があれば乾く
  * 側面は面の前の列、上向きの面は自分の列を見る。記録の無い列 (影パスの範囲の外) は天空光 (skyExposure) を使う
  */
-float rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExposure, float jitter) {
+float rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExposure) {
     if (geoN.y < -0.5) return 0.0;
     vec3 p = playerPos + getCameraFract();
     int cellY = int(floor(p.y - geoN.y * 0.01));
@@ -85,7 +89,8 @@ float rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExpo
     // 外周の 1 列を近似に戻すと、4 タップとも同じ範囲チェックで安全に読める
     if (any(greaterThanEqual(uvec2(cell + RAIN_ROOF_SIDE / 2 - 1), uvec2(RAIN_ROOF_SIDE - 2)))) return skyExposure;
     int index = (cell.y + RAIN_ROOF_SIDE / 2) * RAIN_ROOF_SIDE + cell.x + RAIN_ROOF_SIDE / 2;
-    uint ground = uint(cellY + RAIN_ROOF_Y_BIAS);
+    // 側面の前の列では、同じ高さの遮蔽物も雨をさえぎる
+    uint ground = uint(cellY + RAIN_ROOF_Y_BIAS - int(geoN.y < 0.5));
 
     // 近い方の隣の列と斜めの列を混ぜる。自分の列の重みは列の境で 0.5、境から RAIN_EDGE_BLUR 離れると 1
     vec2 local = fract(q);
@@ -95,9 +100,8 @@ float rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExpo
     float row = mix(rainRoofColumn(index + stepColumn.x, ground, skyExposure), rainRoofColumn(index, ground, skyExposure), own.x);
     float nextRow = mix(rainRoofColumn(next + stepColumn.x, ground, skyExposure), rainRoofColumn(next, ground, skyExposure), own.x);
     float blurred = mix(nextRow, row, own.y);
-    blurred += RAIN_EDGE_JITTER * jitter * 4.0 * blurred * (1.0 - blurred);
 
-    // 屋根の端の真下で濡れきり、境の幅 (画素より細くしない) だけ屋根の下へ減っていく (呼ぶ側が跳ねの点々にする)
+    // 屋根の端の真下で濡れきり、境の幅 (画素より細くしない) だけ屋根の下へ減っていく
     float width = max(optRainWetEdge, 2.0 * footprint);
     float band = clamp(RAIN_EDGE_SLOPE * width / RAIN_EDGE_BLUR, 1e-3, 0.5);
     return smoothstep(0.5 - band, 0.5, blurred);
@@ -129,7 +133,6 @@ const float RAIN_FILM_RISE = 0.3;            // 張り始めから上限まで�
 const vec2 RAIN_FILM_PATCH = vec2(-0.2, 0.25);
 const float RAIN_FILM_CAP = 0.95;
 const float RAIN_FILM_NEAR_PUDDLE = 0.35;    // 水たまりの周りでむらに足す量 (周りから先に膜が張る)
-const float RAIN_FILM_WALL = 0.35;           // 側面の膜の割合 (水が流れ落ちて溜まらない)
 // 膜が張りきった所の滑らかさ。下の凹凸が透けて平らな水面より粗い。0.88 では膜の斑が水たまりと同じ鋭さで空を映し、水たまりが目立たなかった
 // 降り続いて一面に膜が張ると、0.82 でも遠くの地面全体が鏡に近づき、空を映す水たまりと見分けられなかった
 const float RAIN_FILM_SMOOTHNESS = 0.72;
@@ -151,15 +154,10 @@ const float RAIN_FILM_FULL_RANGE = 0.6;
 
 /*
  * 水たまりの深さと濁り。水そのものはほぼ透明で、暗く見えるのは水に満ちた地面と、深い所で光を返す濁り (泥・ちり)
- * 水面は水平で、底は主な模様 (窪地) に細かい起伏が乗る。深さ = 主な模様 - しきい値 + 起伏 (模様の値の単位)
+ * 水面は水平で、深さは主な模様 (窪地) と水位の差で決める
  * 浅い縁は地面が透け、深い所ほど地面の模様が濁りの一様な色 (テクスチャの平均の色を暗くしたもの) に隠れる
+ * 凹凸は水面の下の深さにだけ使い、縁の帯の途中で水面を細かい島に分けない
  */
-const float PUDDLE_BOTTOM_RELIEF = 0.16;     // 底の起伏 (細かい模様に掛ける)。浅い縁では起伏の頭が水面から出る
-/*
- * 縁は地面のきめの等高線で、水位がきめの山と谷の間にある帯 (舗装 2.5-15 cm、土 10-25 cm) では骨材の先が水から出て、
- * 鏡と粗い艶がまだらに混ざる。縁の近くだけ、きめ (cm の模様) を深さに足してギザギザと小さな島にする
- */
-const float PUDDLE_GRIT = 0.03;              // きめの深さ (主な模様の値。縁の帯の幅がおよそ 10 cm。きめの模様は rainDetail)
 const float PUDDLE_DEPTH_PER_SIGMA = 0.02;   // 主な模様の 1 標準偏差の深さ (m)。深い所で 3-5 cm
 const float PUDDLE_TURBIDITY = 15.0;         // 濁りの消散係数 (1/m、PUDDLE_DEPTH_SHADE = 1)。往復で深さ 3 cm の透過が 0.4
 const float PUDDLE_SILT_LOD = 4.0;           // 濁りの色に使うミップ (16 px のテクスチャで 1 テクセル = 平均の色)
