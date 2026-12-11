@@ -59,13 +59,15 @@ float rainBandNoise(vec3 worldPos, float t) {
 }
 
 float rainBandDensity(vec3 worldPos, float footprint) {
+    float amp = RAIN_BANDS_STRENGTH * saturate(1.0 - footprint / (2.0 * float(RAIN_BANDS_SCALE)));
+    // 遠くの霧を読む大きな区間では濃淡が平均に戻るので、格子を引かない
+    if (amp <= 0.0) return 1.0;
     float t = frameTimeCounter;
     float wrap = smoothstep(RAIN_BANDS_WRAP - RAIN_BANDS_WRAP_BLEND, RAIN_BANDS_WRAP, t);
     // 回数の決まらないループにして、ノイズの本文を 1 つだけ展開する (霧のマーチの中でも呼ぶので、2 つ並べるとリンクが重くなる)
     int count = wrap > 0.0 ? 2 : 1;
     float n = 0.0;
     for (int i = 0; i < count; i++) n += rainBandNoise(worldPos, t - RAIN_BANDS_WRAP * float(i)) * (i == 0 ? 1.0 - wrap : wrap);
-    float amp = RAIN_BANDS_STRENGTH * saturate(1.0 - footprint / (2.0 * float(RAIN_BANDS_SCALE)));
     return clamp(1.0 + amp * (n - 0.5) / RAIN_BANDS_SIGMA, 0.0, 2.0);
 }
 #endif
