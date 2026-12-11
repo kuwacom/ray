@@ -29,6 +29,8 @@ APERTURE_RADIUS = 96.0
 BLADE_ROUNDNESS = 0.15
 R_MIN_AIRY = 0.25
 R_MAX_AIRY = 50.0
+R_VISIBLE_AIRY = 1.5  # lensStarburst の中心のマスクとそろえる
+RADIAL_SIGMA_AIRY = 0.55
 LAMBDA_REF = 550.0
 
 
@@ -129,6 +131,15 @@ def bake_starburst_tile(blades: int, rng: np.random.Generator) -> np.ndarray:
             acc += bilinear(power, x, y)
         acc *= scale * scale / len(copies)
         out += acc[..., None] * weights[li][None, None, :]
+
+    # 光条を見える幅に拡大すると、本来は画素に埋もれる回折の縞まで拡大されるので、半径方向だけ平均する
+    # lensStarburst が消す中心 (r <= 1.5) の強い光は混ぜない
+    visible = radius_airy > R_VISIBLE_AIRY
+    radius = radius_airy[visible]
+    radial_offsets = (radius[:, None] - radius[None, :]) / RADIAL_SIGMA_AIRY
+    radial_weights = np.exp(-0.5 * radial_offsets**2) * np.gradient(radius)
+    radial_weights /= radial_weights.sum(axis=1, keepdims=True)
+    out[visible] = np.einsum("ij,juv->iuv", radial_weights, out[visible])
     return out / peak
 
 
