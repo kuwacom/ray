@@ -66,8 +66,10 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, RainFarLight lamp) {
     int n = normalX ? 0 : 2;
     int a = normalX ? 2 : 0;
     if (abs(dir[n]) < 0.3) return vec3(0.0);
-    vec3 planeTrail = rainFarTrail - center * (rainFarTrail[n] / center[n]);
-    float slope = planeTrail[a] / max(planeTrail.y, 0.12);
+    // 球の中心への視線で近似すると、球の縁で筋の頭と尾が別の列に入って途中で切れる
+    vec3 planeTrail = rainFarTrail - dir * (rainFarTrail[n] / dir[n]);
+    if (planeTrail.y <= 0.12) return vec3(0.0);
+    float slope = planeTrail[a] / planeTrail.y;
     float pixelAngle = 2.0 / (gbufferProjection[1][1] * viewHeight);
     float columns = ceil(RAIN_FAR_COLUMNS * RAIN_STREAK_DENSITY);
     ivec3 lampCell = ivec3(floor(lamp.sphere.xyz + getCameraFract())) + getCameraBlock();
