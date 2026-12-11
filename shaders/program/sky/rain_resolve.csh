@@ -242,6 +242,9 @@ vec4 zenithRain(ivec2 texel, float pole) {
                 density *= max(RAIN_BAND_MIN_DENSITY, rainBandDensity(drop + cameraPosition, 0.0));
                 #endif
                 if (variations.x >= min(0.98, density) || rainUnderRoof(drop)) continue;
+                #ifdef RAIN_WIND_OCCLUSION
+                if (rainUpwindBlocked(drop - trail * s, trail)) continue;
+                #endif
                 w *= sqr(radius / radiusPx) * fadeIn * fadeOut;
                 cover += w;
                 litCover += w * mix(0.62, 1.48, variations.w);

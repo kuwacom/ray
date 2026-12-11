@@ -244,6 +244,8 @@
 #endif
 #ifdef RAIN_FAR_LAMPS
 #endif
+#ifdef RAIN_WIND_OCCLUSION
+#endif
 #ifdef RAIN_BANDS
 #endif
 #ifdef RAIN_SPLASH

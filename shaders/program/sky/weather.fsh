@@ -8,6 +8,9 @@
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     //@include "/lib/common/pre_exposure.glsl"
 #endif
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
+    //@include "/lib/sky/precipitation_roof.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -93,6 +96,9 @@
 #include "/lib/sky/precipitation_particles.glsl"
 #include "/lib/sky/precipitation_light.glsl"
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+#endif
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
+    #include "/lib/sky/precipitation_roof.glsl"
 #endif
 // END GENERATED includes
 
@@ -183,6 +189,7 @@ void main() {
     #ifdef DETAILED_RAIN
     bool detailed = !snow || SNOW_PARTICLES_MODE == 1;
     vec3 dropPos = playerPos;
+    vec3 headPos;
     #define WEATHER_LIGHT_POS dropPos
     #else
     bool detailed = snow;
@@ -195,7 +202,7 @@ void main() {
         if (!snow) {
             if (isEyeInWater != 0 || near2 >= sqr(RAIN_STREAK_RANGE.y)) discard;
             cover = rainStreakCoverage(playerPos, gl_FragCoord.xy + rainPixelOffset, rainTrail, rainTrailClip,
-                                       rainFlow, rainPlane, rainColumnSeed, dropPos);
+                                        rainFlow, rainPlane, rainColumnSeed, dropPos, headPos);
             // 遠い筋は幅が画素より細く、雨の濃淡は霧の内散乱に残る
             float rangeFade = 1.0 - smoothstep(sqr(RAIN_STREAK_RANGE.x), sqr(RAIN_STREAK_RANGE.y), near2);
             c = vec4(RAIN_STREAK_SRGB * glcolor.rgb, glcolor.a * rangeFade);
@@ -210,6 +217,9 @@ void main() {
         // 頂点の α はバニラの雨量と列の距離のフェード
         c.a *= cover * smoothstep(sqr(PRECIP_NEAR_CLIP), sqr(PRECIP_NEAR_FADE), near2);
         if (c.a < WEATHER_MIN_OPACITY) discard;
+        #if defined DETAILED_RAIN && defined RAIN_WIND_OCCLUSION
+        if (!snow && rainUpwindBlocked(headPos, rainTrail)) discard;
+        #endif
     } else {
         c = texture(gtexture, texcoord) * glcolor;
         if (c.a < alphaTestRef) discard;

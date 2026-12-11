@@ -86,7 +86,7 @@ const float RAIN_PRESENCE = 0.4;        // 区画に筋がある確率 (濃さ m
 const float RAIN_VIEW_NEAR = 0.1;
 
 float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip, vec3 flow, vec4 plane,
-                         uint columnSeed, out vec3 dropPos) {
+                          uint columnSeed, out vec3 dropPos, out vec3 headPos) {
     float y = playerPos.y + cameraPosition.y;
     vec3 ray = playerPos - gbufferModelViewInverse[3].xyz;
     vec2 across = plane.xy;
@@ -135,7 +135,7 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     if (headDy > fwW || -headDy > trailScale * headDyProjected / (1.0 + trailScale * depthSlope) + fwW) return 0.0;
 
     float lateral = slope * headDy - du * headStretch;
-    vec3 headPos = playerPos + vec3(across.x * lateral, headDy, across.y * lateral);
+    headPos = playerPos + vec3(across.x * lateral, headDy, across.y * lateral);
     vec3 viewHead = playerToView(headPos);
     if (viewHead.z >= -RAIN_VIEW_NEAR) return 0.0;
     vec4 headClip = gbufferProjection * vec4(viewHead, 1.0);

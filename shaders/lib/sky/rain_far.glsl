@@ -111,6 +111,9 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, RainFarLight lamp) {
         float lightDistance = length(drop - lamp.sphere.xyz);
         float falloff = 1.0 - smoothstep(radius * 0.5, radius, lightDistance);
         if (falloff <= 0.0) continue;
+        #ifdef RAIN_WIND_OCCLUSION
+        if (rainUpwindBlocked(head, rainFarTrail)) continue;
+        #endif
         float rangeFade = smoothstep(RAIN_STREAK_RANGE.x, RAIN_STREAK_RANGE.y, dist)
                         * (1.0 - smoothstep(RAIN_FAR_DISTANCE - 5.0, RAIN_FAR_DISTANCE, dist));
         float width = min(1.0, RAIN_STREAK_WIDTH * 0.5 / aa);

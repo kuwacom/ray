@@ -193,6 +193,7 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     # 写実の雨と雪・風に流れる濃淡・雨の跳ね (プロファイルには載せない)。雨だけ・雪だけの片方の枝も
     "WEATHER_DETAILED": {"RAIN_PARTICLES_MODE": "1", "SNOW_PARTICLES_MODE": "1", "RAIN_BANDS": "true", "RAIN_SPLASH": "true"},
     "WEATHER_FAR": {"RAIN_PARTICLES_MODE": "1", "RAIN_BANDS": "true", "RAIN_FAR_LAMPS": "true"},
+    "WEATHER_SHELTERED": {"RAIN_PARTICLES_MODE": "1", "RAIN_BANDS": "true", "RAIN_FAR_LAMPS": "true", "RAIN_WIND_OCCLUSION": "true"},
     "WEATHER_RAIN_ONLY": {"RAIN_PARTICLES_MODE": "1", "RAIN_BANDS": "true"},
     "WEATHER_SNOW_ONLY": {"SNOW_PARTICLES_MODE": "1", "RAIN_SPLASH": "true"},
 }
