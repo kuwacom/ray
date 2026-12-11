@@ -149,8 +149,8 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 26e | composite2_f.csh | surface | 近くの水の照り返しをワールドの径を持つ点に置き換える。半透明の合成に渡す可視率を減らし、その分の内散乱・波頭・泡の日向を戻す | colortex4/5/7/14, depthtex0/1, blockLightRawImg, 波テクスチャ | colortex4 (鏡面と日向の補償), blockLightRawImg (可視率と白飛び分) | local 8², 1.0 | world0、WATER_WAVES かつ WATER_NEAR_GLINT |
 | 27 | composite2.vsh/fsh | surface | 半透明合成 (水中吸収・反射・太陽の鏡面・泡、ガラスの透過、奥の水面との合成) | colortex0/4/5/7/14, blockLightRawImg, blockLightAuxImg, giRawImg, reflectionImg | colortex0, colortex14 (半透明の透過率、光芒・ビーコン・火花・フォグが読む) | 画面 | 常時 |
 | 27a | composite3.csh | sky | 雨の跳ね (`program/sky/rain_splash.csh`)。近くの雨の当たる上向きの地面と水面に、世界のセルと時間の区切りから種を決めた短い飛沫の滴を描き足す。屋根はボクセルを上へ辿って確かめ、照明と霧の減衰は飛沫の位置で求める | depthtex0/1, colortex2/5, voxel, flood, SSBO3 (光源のビン) | TEX_RAIN_LIT (RGB は P 倍、跳ねの画素だけ) | local 8², 1.0 | RAIN_SPLASH, world0 |
-| 27a | composite3_a.csh | sky | 雨の中にある遠くの設置光源と、その光が届く範囲の画面上の矩形を最大 12 個選ぶ | SSBO2, voxel | SSBO6 の先頭 | (1,1,1)、local 64 | 写実の雨かつ RAIN_FAR_LAMPS, world0 |
-| 27b | composite4.csh | sky | 雨層の転送 (`program/sky/rain_resolve.csh`)。雨が降っていないフレームは転送を省く。真上・真下の近距離は水平 3 層、遠くの灯りのオプションは灯りの周りの垂直 3 層で、地形と屋根で遮り、粒の位置で照らした雨を足す | TEX_RAIN_LIT, depthtex0, voxel, flood, SSBO2/3, SSBO6 の先頭 (遠くの灯り) | TEX_RAIN_RESOLVE (RGB は P 倍) | local 8², 1.0 | 写実の雨または RAIN_SPLASH, world0 |
+| 27b | composite3_a.csh | sky | 雨の中にある遠くの設置光源と、その光が届く範囲の画面上の矩形を最大 12 個選ぶ | SSBO2, voxel | SSBO6 の先頭 | (1,1,1)、local 64 | 写実の雨かつ RAIN_FAR_LAMPS, world0 |
+| 27c | composite4.csh | sky | 雨層の転送 (`program/sky/rain_resolve.csh`)。雨が降っていないフレームは転送を省く。真上・真下の近距離は水平 3 層、遠くの灯りのオプションは灯りの周りの垂直 3 層で、地形と屋根で遮り、粒の位置で照らした雨を足す | TEX_RAIN_LIT, depthtex0, voxel, flood, SSBO2/3, SSBO6 の先頭 (遠くの灯り) | TEX_RAIN_RESOLVE (RGB は P 倍) | local 8², 1.0 | 写実の雨または RAIN_SPLASH, world0 |
 | 28 | composite12.vsh/fsh | sky | 画面空間の光芒 1/3: 空のマスク (深度 x 雲とガラスの透過率 x 光源からの角度) をタップごとに求め、光源へ向かう最短のスパンでぼかす | depthtex2, colortex11/14 | colortex4 (左上) | 画面 (1/GODRAYS_RES、\scale.*\) | GODRAYS, world0 |
 | 29 | composite13.vsh/fsh | sky | 同 2/3: 中のスパン | colortex4 | colortex4 | 同上 | 同上 |
 | 30 | composite14.vsh/fsh | sky | 同 3/3: 全長のスパン | colortex4 | colortex4 | 同上 | 同上 |
