@@ -256,7 +256,7 @@ vec4 zenithRain(ivec2 texel, float pole) {
 
     vec3 dropPos = positionSum / cover;
     LightSample light = getCelestialLight();
-    vec3 ambient = rainSkyRadiance(getSkyIrradiance(vec3(0.0, 1.0, 0.0)));
+    vec3 ambient = rainSkyRadiance(getSkyIrradiance(vec3(0.0, 1.0, 0.0)), dir.y);
     vec3 direct = rainLampRadiance(dropPos, dir)
         + light.irradiance * (rainDropPhase(dot(dir, light.direction)) * getCloudShadow(dropPos));
     #ifdef HAND_LIGHT

@@ -39,16 +39,19 @@ float rainDropPhase(float cosTheta) {
 }
 
 #if RAIN_PARTICLES_MODE == 1
-vec3 rainSkyRadiance(vec3 skyIrradiance) {
+vec3 rainSkyRadiance(vec3 skyIrradiance, float rayY) {
     const float RAIN_SKY_DAY = 0.12;
+    const float RAIN_SKY_DOWN_GAIN = 2.6;
     // 暗い空は粒の屈折で拾いやすくする。固定照度は足さないので、空の色と露出に従う
     float night = smoothstep(0.50, 0.59, sunAngle) * (1.0 - smoothstep(0.91, 1.0, sunAngle));
-    return skyIrradiance * (RCP_PI * (RAIN_SKY_DAY + night * RAIN_NIGHT_VISIBILITY));
+    // 見下ろす先の面も空の光を受けるので、それに埋もれやすい短い滴を少し持ち上げる
+    float gain = mix(1.0, RAIN_SKY_DOWN_GAIN, smoothstep(0.70, 0.95, -rayY));
+    return skyIrradiance * (RCP_PI * (RAIN_SKY_DAY + night * RAIN_NIGHT_VISIBILITY * gain));
 }
 
 #ifdef HAND_LIGHT
 vec3 rainHandRadiance(vec3 dropPos, vec3 dir) {
-    const float RAIN_HAND_BACKSCATTER = 0.22;
+    const float RAIN_HAND_BACKSCATTER = 0.15;
     const vec2 RAIN_HAND_FADE = vec2(1.5, 4.0);
     vec3 radiance = vec3(0.0);
     int handCount = heldBlockLightValue2 > 0 ? 2 : 1;
