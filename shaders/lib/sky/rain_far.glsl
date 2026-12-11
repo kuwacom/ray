@@ -82,14 +82,16 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, RainFarLight lamp) {
         if (dist <= RAIN_STREAK_RANGE.x || dist >= min(limit, RAIN_FAR_DISTANCE)) continue;
         vec3 point = dir * dist - center;
         float y = point.y + RAIN_FALL_SPEED * frameTimeCounter;
-        float row = floor(y / RAIN_FAR_CELL_HEIGHT);
         float u = point[a] - slope * point.y;
         float column = u * columns;
-        ivec2 cell = ivec2(int(floor(column)), int(row));
-        uint h = pcgHash(precipColumnSeed(cell + lampCell.xz) ^ lampSeed ^ uint(layer));
+        uint columnSeed = precipColumnSeed(ivec2(int(floor(column)), layer) + lampCell.xz) ^ lampSeed;
+        // 同じ高さから筋が始まると、灯りのぼけで筋どうしがつながって水平な縞になる
+        float phase = float(pcgHash(columnSeed) & 0xffffu) * (1.0 / 65536.0);
+        float row = floor(y / RAIN_FAR_CELL_HEIGHT + phase);
+        uint h = pcgHash(columnSeed ^ (uint(int(row)) * 2654435761u));
         vec3 noise = vec3(uvec3(h, h >> 8u, h >> 16u) & 0xffu) * (1.0 / 256.0);
         if (noise.x >= RAIN_FAR_PRESENCE * 2.0) continue;
-        float dy = (row + mix(0.15, 0.32, noise.y)) * RAIN_FAR_CELL_HEIGHT - y;
+        float dy = (row - phase + mix(0.15, 0.32, noise.y)) * RAIN_FAR_CELL_HEIGHT - y;
         float aa = max(RAIN_STREAK_WIDTH * 0.5, dist * pixelAngle * 0.58);
         if (dy > aa || dy < -planeTrail.y - aa) continue;
 
