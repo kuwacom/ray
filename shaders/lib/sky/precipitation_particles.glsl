@@ -83,10 +83,9 @@ const float RAIN_CELL = 1.05;
 const float RAIN_CELL_JITTER = 0.2;     // 区画の中の筋の位置のずれ (区画の高さの割合)
 const float RAIN_TAIL_FADE = 0.65;      // 尾の端で弱める割合
 const float RAIN_PRESENCE = 0.4;        // 区画に筋がある確率 (濃さ m で増減し、1 で頭打ち)
-const float RAIN_BAND_MIN_DENSITY = 0.25;
 const float RAIN_VIEW_NEAR = 0.1;
 
-float rainStreakCoverage(vec3 playerPos, float m, vec2 pixel, vec3 trail, vec4 trailClip, vec3 flow, vec4 plane,
+float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip, vec3 flow, vec4 plane,
                          uint columnSeed, out vec3 dropPos) {
     float y = playerPos.y + cameraPosition.y;
     vec3 ray = playerPos - gbufferModelViewInverse[3].xyz;
@@ -106,10 +105,13 @@ float rainStreakCoverage(vec3 playerPos, float m, vec2 pixel, vec3 trail, vec4 t
 
     uint h;
     vec3 sc = precipSlotCell(columnSeed, u, w, RAIN_SLOTS, RAIN_CELL, 0u, h);
-    // 薄い帯にも粒を残し、狭い灯りの範囲に雨が全く入らない時間を短くする
-    float presence = saturate(RAIN_PRESENCE * max(m, RAIN_BAND_MIN_DENSITY));
+    float presence = RAIN_PRESENCE;
     float pick = float(h & 0xffffu) / 65535.0;
+    #ifdef RAIN_BANDS
+    if (pick >= presence * 2.0) return 0.0;
+    #else
     if (pick >= presence) return 0.0;
+    #endif
     // 頭 (今の位置、w の小さい側) からの距離
     float head = (0.28 + (precipHashByte(h, 24u) - 0.5) * RAIN_CELL_JITTER) * sc.z;
     float headDy = head - sc.y;
@@ -147,6 +149,12 @@ float rainStreakCoverage(vec3 playerPos, float m, vec2 pixel, vec3 trail, vec4 t
     float width = RAIN_STREAK_WIDTH * (0.5 * viewHeight * gbufferProjection[1][1]) / -viewHead.z;
     float radius = 0.5 * max(width, 1.0);
     float d = length(pixel - headPx - segment * s);
+    #ifdef RAIN_BANDS
+    if (d >= radius + 0.5) return 0.0;
+    // 板の上下の端から補間すると数ブロックの斑が消える。尾の画素も頭と同じ採否を使う
+    presence *= max(RAIN_BAND_MIN_DENSITY, rainBandDensity(headPos + cameraPosition, 0.0));
+    if (pick >= presence) return 0.0;
+    #endif
     dropPos = headPos + trail * (trailScale * s);
     // 粒の大きさのばらつきを濃さに (採否に使った乱数を [0,1) に引き伸ばして使い回す)
     return (1.0 - smoothstep(radius - 0.5, radius + 0.5, d)) * min(width, 1.0)

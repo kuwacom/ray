@@ -158,6 +158,7 @@
 #define RAIN_STREAK_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0] 写実の雨粒の数の倍率
 #define RAIN_FALL_SPEED 8.0 // [4.0 5.0 6.5 7.0 8.0 9.0] 写実の雨粒の落下速度 (m/s)
 #define RAIN_LIGHT_STRENGTH 0.4 // [0.0 0.25 0.4 0.5 0.65 0.8 1.0 1.25] 灯りと天体で照らされた雨の強さ
+#define RAIN_NIGHT_VISIBILITY 0.60 // [0.00 0.15 0.30 0.45 0.60 0.80 1.00] 夜の空の光で写実の雨粒を見せる強さ
 #define RAIN_TRANSPARENCY 0.96 // [0.75 0.85 0.9 0.94 0.96 0.98 1.0] 写実の雨粒と跳ねが背景を透かす割合
 #define RAIN_ZENITH_DROPS // 写実の雨で真上・真下を向いたときに近くの滴を補う
 #define SNOW_PARTICLES_MODE 0 // [0 1] 雪片 0=標準 (バニラの絵) 1=写実 (揺れながら落ちる小さな雪片)
@@ -165,7 +166,7 @@
 //#define RAIN_BANDS // 風に流れる雨の濃淡 (近くの雨と奥の霞が同じ帯で濃くなる)
 #define RAIN_BANDS_STRENGTH 0.8 // [0.0 0.15 0.25 0.35 0.5 0.65 0.8 1.0 1.2] 雨の濃い帯と薄い帯の差
 #define RAIN_BANDS_SPEED 5.0 // [0.0 1.0 2.0 3.0 5.0 7.0 10.0 14.0] 雨の帯が風下へ動く速さ (m/s)
-#define RAIN_BANDS_SCALE 16 // [8 12 16 24 32 48 64 96] 雨の濃淡の大きさ (ブロック)
+#define RAIN_BANDS_SCALE 3 // [2 3 4 6 8 12 16 24 32 48 64 96] 雨の濃淡の大きさ (ブロック)
 //#define RAIN_SPLASH // 雨が当たる面の近くの短い跳ね
 #define RAIN_SPLASH_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0] 跳ねの量 (明るさは変えない)
 #define RAIN_SPLASH_SIZE 0.75 // [0.5 0.75 1.0 1.25 1.5 2.0] 跳ねた滴の大きさの倍率

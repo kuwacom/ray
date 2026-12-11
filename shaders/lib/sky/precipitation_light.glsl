@@ -11,11 +11,13 @@
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/phase.glsl"
+//@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/buffers/global_lights.glsl"
 //@include "/lib/buffers/light_bins.glsl"
 //@include "/lib/light/block_data.glsl"
 //@include "/lib/light/floodfill.glsl"
+//@include "/lib/light/hand_light.glsl"
 //@include "/lib/light/light_bins.glsl"
 //@include "/lib/light/light_select.glsl"
 //@include "/lib/sky/precipitation.glsl"
@@ -35,6 +37,37 @@ const uint RAIN_LAMP_LIGHTS = 2u;
 float rainDropPhase(float cosTheta) {
     return phaseHG(cosTheta, RAIN_DROP_PHASE_G) * (1.0 + (RAIN_SCATTER_GAIN - 1.0) * saturate(cosTheta));
 }
+
+#if RAIN_PARTICLES_MODE == 1
+vec3 rainSkyRadiance(vec3 skyIrradiance) {
+    const float RAIN_SKY_DAY = 0.12;
+    // 暗い空は粒の屈折で拾いやすくする。固定照度は足さないので、空の色と露出に従う
+    float night = smoothstep(0.50, 0.59, sunAngle) * (1.0 - smoothstep(0.91, 1.0, sunAngle));
+    return skyIrradiance * (RCP_PI * (RAIN_SKY_DAY + night * RAIN_NIGHT_VISIBILITY));
+}
+
+#ifdef HAND_LIGHT
+vec3 rainHandRadiance(vec3 dropPos, vec3 dir) {
+    const float RAIN_HAND_BACKSCATTER = 0.22;
+    const vec2 RAIN_HAND_FADE = vec2(1.5, 4.0);
+    vec3 radiance = vec3(0.0);
+    int handCount = heldBlockLightValue2 > 0 ? 2 : 1;
+    for (int i = 0; i < handCount; i++) {
+        bool mainHand = i == 0;
+        if ((mainHand ? heldBlockLightValue : heldBlockLightValue2) <= 0) continue;
+        HandLight h = handLightAt(mainHand);
+        vec3 toLight = h.pos - dropPos;
+        float dist = length(toLight);
+        if (dist >= h.range) continue;
+        float phase = rainDropPhase(dot(dir, toLight) / max(dist, EPS));
+        // 手の光はカメラとほぼ同じ向きにあるので、数ブロックの範囲だけ順光の戻りを補う
+        phase += RAIN_HAND_BACKSCATTER * (1.0 - smoothstep(RAIN_HAND_FADE.x, RAIN_HAND_FADE.y, dist));
+        radiance += handLightIrradiance(h, dist) * phase;
+    }
+    return radiance;
+}
+#endif
+#endif
 
 /*
  * 設置した光源で照らされた雨粒の明るさ (照度 x 位相)。粒の中心で floodfill を読む (面の押し出しや背景のライトマップは使わない)

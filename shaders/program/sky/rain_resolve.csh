@@ -65,20 +65,27 @@
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
 #include "/lib/light/floodfill.glsl"
-#include "/lib/light/light_bins.glsl"
+#include "/lib/common/shading_types.glsl"
+#include "/lib/settings/capabilities.glsl"
+#include "/lib/light/hand_pose.glsl"
 #include "/lib/light/light_def.glsl"
+#include "/lib/light/emissive_reflection_shape.glsl"
+#include "/lib/light/light_bins.glsl"
 #include "/lib/light/far_lights.glsl"
 #include "/lib/buffers/entity_tris.glsl"
 #include "/lib/light/entity_tri.glsl"
-#include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_pane.glsl"
 #include "/lib/light/glass_coat.glsl"
 #include "/lib/light/voxel_lod.glsl"
 #include "/lib/light/voxel_far.glsl"
 #include "/lib/light/trace.glsl"
 #include "/lib/light/light_select.glsl"
+#include "/lib/common/water_columns.glsl"
+#include "/lib/common/water_waves.glsl"
+#include "/lib/light/water_lamp.glsl"
+#include "/lib/surface/visible_emission.glsl"
+#include "/lib/light/hand_light.glsl"
 #include "/lib/common/look_presets.glsl"
-#include "/lib/common/shading_types.glsl"
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/polarizer.glsl"
 #include "/lib/sky/sky_color.glsl"
@@ -105,7 +112,6 @@ const vec2 ZENITH_HANDOFF_RAYS = vec2(0.81, 0.95);
 const float ZENITH_DROPS_PER_AREA = 40.0;
 const float ZENITH_HEIGHT_JITTER = 0.025;
 const float ZENITH_MAX_TRAIL = 0.065;
-const float ZENITH_SKY = 0.12;
 const vec3 ZENITH_SRGB = vec3(0.85, 0.9, 1.0);
 
 // 長さ 5 の整数の軸なら、回転させたワールドのセルも遠い座標で丸めずに求められる
@@ -229,7 +235,7 @@ vec4 zenithRain(ivec2 texel, float pole) {
                 drop += origin;
                 float density = rate;
                 #ifdef RAIN_BANDS
-                density *= max(0.25, rainBandDensity(drop + cameraPosition, 0.0));
+                density *= max(RAIN_BAND_MIN_DENSITY, rainBandDensity(drop + cameraPosition, 0.0));
                 #endif
                 if (variations.x >= min(0.98, density) || rainUnderRoof(drop)) continue;
                 w *= sqr(radius / radiusPx) * fadeIn * fadeOut;
@@ -243,9 +249,12 @@ vec4 zenithRain(ivec2 texel, float pole) {
 
     vec3 dropPos = positionSum / cover;
     LightSample light = getCelestialLight();
-    vec3 ambient = getSkyIrradiance(vec3(0.0, 1.0, 0.0)) * (RCP_PI * ZENITH_SKY);
+    vec3 ambient = rainSkyRadiance(getSkyIrradiance(vec3(0.0, 1.0, 0.0)));
     vec3 direct = rainLampRadiance(dropPos, dir)
         + light.irradiance * (rainDropPhase(dot(dir, light.direction)) * getCloudShadow(dropPos));
+    #ifdef HAND_LIGHT
+    direct += rainHandRadiance(dropPos, dir);
+    #endif
     float coverage = saturate(cover) * rainStrength * cloudRainBelowDeck() * angleFade;
     float alpha = coverage * (1.0 - RAIN_TRANSPARENCY);
     vec3 color = srgbToLinear(ZENITH_SRGB) * (ambient + direct * RAIN_LIGHT_STRENGTH)

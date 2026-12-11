@@ -40,14 +40,14 @@ uint precipColumnSeed(ivec2 cell) {
 
 #ifdef RAIN_BANDS
 /*
- * 濃淡の場 m (平均 1)。風と直角に長い斑を風下へ運び、形はゆっくり変える
+ * 濃淡の場 m (平均 1)。風と直角に少し長い斑を風下へ運ぶ
  * 上の方ほど風下へ先行させ、幕を斜めにする (固定の傾き。高さの基準はワールドに固定)
  * footprint: 評価する点の広がり (m)。格子より粗く読む所は濃淡を弱めて平均に戻す
  */
 const float RAIN_BANDS_SLANT = 0.3;
 const float RAIN_BANDS_SLANT_BASE = 64.0;
-const float RAIN_BANDS_MORPH = 0.04;   // 形が変わる速さ (格子の単位/秒)
 const float RAIN_BANDS_SIGMA = 0.15;   // 値ノイズの標準偏差 (平均 0.5)。単位の振れ幅に直す
+const float RAIN_BAND_MIN_DENSITY = 0.15;
 // frameTimeCounter は 3600 秒で 0 に戻るので、最後の数秒は 0 に戻った後の位相へ寄せておく
 const float RAIN_BANDS_WRAP = 3600.0;
 const float RAIN_BANDS_WRAP_BLEND = 6.0;
@@ -55,7 +55,7 @@ const float RAIN_BANDS_WRAP_BLEND = 6.0;
 float rainBandNoise(vec3 worldPos, float t) {
     vec2 q = worldPos.xz - PRECIP_WIND_DIR * (RAIN_BANDS_SPEED * t + RAIN_BANDS_SLANT * (RAIN_BANDS_SLANT_BASE - worldPos.y));
     vec2 along = vec2(dot(q, PRECIP_WIND_DIR), dot(q, vec2(-PRECIP_WIND_DIR.y, PRECIP_WIND_DIR.x)));
-    return valueNoise3d(vec3(along / (float(RAIN_BANDS_SCALE) * vec2(1.0, 2.0)), t * RAIN_BANDS_MORPH));
+    return valueNoise3d(vec3(along.x, along.y / 1.5, worldPos.y) / float(RAIN_BANDS_SCALE));
 }
 
 float rainBandDensity(vec3 worldPos, float footprint) {

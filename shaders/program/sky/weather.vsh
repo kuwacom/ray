@@ -51,7 +51,7 @@ out vec3 rainFlow;
 flat out vec4 rainPlane;
 flat out uint rainColumnSeed;
 #endif
-#ifdef RAIN_BANDS
+#if defined RAIN_BANDS && !(RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD)
 // 濃淡の帯は個々の雨筋より広いので頂点で求める (雨の四角形は画面を何重にも覆う)
 out float bandDensity;
 #endif
@@ -92,7 +92,7 @@ void main() {
         rainTrailClip = gbufferProjection * vec4(playerToViewDir(rainTrail), 0.0);
     }
 #endif
-#ifdef RAIN_BANDS
+#if defined RAIN_BANDS && !(RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD)
     bandDensity = rainBandDensity(playerPos + cameraPosition, 0.0);
 #endif
     gl_Position = gl_ProjectionMatrix * vec4(viewPos, 1.0);

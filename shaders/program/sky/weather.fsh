@@ -100,7 +100,7 @@ in vec2 texcoord;
 in vec4 glcolor;
 in vec2 lmcoord;
 in vec3 playerPos;
-#ifdef RAIN_BANDS
+#if defined RAIN_BANDS && !(RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD)
 in float bandDensity;
 #endif
 
@@ -151,10 +151,9 @@ float rainForwardScatter(float cosTheta) {
 /*
  * 作り直した粒の色 (sRGB) と不透明度。水滴は後ろの景色を屈折して映すので、雨筋は背景をほとんど暗くしない
  * 向きのある光 (天体・光源の散乱) は背景を透かす割合とは別に足して、逆光の筋を浮かせる
- * 空の向きの無い光は控えめ (RAIN_STREAK_SKY)。水滴は景色を映すだけなので、雨筋は暗い背景の前でだけ淡く見える
+ * 空の向きの無い光は控えめ。水滴は景色を映すだけなので、雨筋は暗い背景の前でだけ淡く見える
  */
 const vec3 RAIN_STREAK_SRGB = vec3(0.85, 0.9, 1.0);
-const float RAIN_STREAK_SKY = 0.12;
 // 稲妻の閃光の間は雨粒を透けさせる (閃光の明るさで背景ごと照らされ、筋の対比が下がる)
 const float RAIN_LIGHTNING_CLEAR = 0.5;
 #endif
@@ -195,11 +194,7 @@ void main() {
         #ifdef DETAILED_RAIN
         if (!snow) {
             if (isEyeInWater != 0 || near2 >= sqr(RAIN_STREAK_RANGE.y)) discard;
-            float density = 1.0;
-            #ifdef RAIN_BANDS
-            density = bandDensity;
-            #endif
-            cover = rainStreakCoverage(playerPos, density, gl_FragCoord.xy + rainPixelOffset, rainTrail, rainTrailClip,
+            cover = rainStreakCoverage(playerPos, gl_FragCoord.xy + rainPixelOffset, rainTrail, rainTrailClip,
                                        rainFlow, rainPlane, rainColumnSeed, dropPos);
             // 遠い筋は幅が画素より細く、雨の濃淡は霧の内散乱に残る
             float rangeFade = 1.0 - smoothstep(sqr(RAIN_STREAK_RANGE.x), sqr(RAIN_STREAK_RANGE.y), near2);
@@ -238,6 +233,9 @@ void main() {
     vec3 irradiance;
     if (!snow) {
         irradiance = rainLampRadiance(dropPos, V) + celestial.irradiance * (rainDropPhase(dot(V, celestial.direction)) * sunVisibility);
+        #ifdef HAND_LIGHT
+        irradiance += rainHandRadiance(dropPos, V);
+        #endif
     } else {
         ambient += getBlockLightForward(playerPos, -V, lmcoord.x) + MIN_AMBIENT;
         irradiance = ambient * RCP_PI + celestial.irradiance * (0.5 * RCP_PI * sunVisibility);
@@ -249,6 +247,9 @@ void main() {
 #endif
     // 粒ごとの遮りは辿らず、近くの灯りで照らされる分と雨の逆光を足す
 #ifdef HAND_LIGHT
+    #ifdef DETAILED_RAIN
+    if (snow) {
+    #endif
     int handCount = heldBlockLightValue2 > 0 ? 2 : 1;
     for (int i = 0; i < handCount; i++) {
         bool mainHand = i == 0;
@@ -259,6 +260,9 @@ void main() {
         if (dist >= h.range) continue;
         irradiance += handLightIrradiance(h, dist) * weatherPointScatter(snow, dot(V, toLight) / max(dist, EPS));
     }
+    #ifdef DETAILED_RAIN
+    }
+    #endif
 #endif
 #ifdef FIREWORK_LIGHT
     if (hasFireworkLight()) {
@@ -272,7 +276,7 @@ void main() {
         float coverage = c.a * cloudRainBelowDeck();
         if (lightningBoltPosition.w > 0.5) coverage *= 1.0 - RAIN_LIGHTNING_CLEAR;
         vec3 transmission = rainParticleTransmission(dropPos, length(dropPos));
-        vec3 color = srgbToLinear(c.rgb) * (ambient * (RCP_PI * RAIN_STREAK_SKY) + irradiance * RAIN_LIGHT_STRENGTH);
+        vec3 color = srgbToLinear(c.rgb) * (rainSkyRadiance(ambient) + irradiance * RAIN_LIGHT_STRENGTH);
         // 別の層に乗算済みの RGB を書くので、フォグと TAA は背景の色だけを処理できる
         outRain = vec4(hdrToStore(color * coverage * transmission), coverage * (1.0 - RAIN_TRANSPARENCY));
         outColor = vec4(0.0);
@@ -284,7 +288,7 @@ void main() {
 #endif
     vec3 color = srgbToLinear(c.rgb) * irradiance;
     float opacity = c.a * (snow ? SNOW_OPACITY : RAIN_OPACITY);
-#ifdef RAIN_BANDS
+#if defined RAIN_BANDS && !defined DETAILED_RAIN
     // 元の絵の 1 画素の不透明度を、粒の数が m 倍の重なりに直す (平均の濃さを保つ)
     if (!snow) opacity = 1.0 - pow(1.0 - opacity, bandDensity);
 #endif
