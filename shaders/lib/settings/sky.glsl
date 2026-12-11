@@ -161,6 +161,7 @@
 #define RAIN_NIGHT_VISIBILITY 0.60 // [0.00 0.15 0.30 0.45 0.60 0.80 1.00] 夜の空の光で写実の雨粒を見せる強さ
 #define RAIN_TRANSPARENCY 0.96 // [0.75 0.85 0.9 0.94 0.96 0.98 1.0] 写実の雨粒と跳ねが背景を透かす割合
 #define RAIN_ZENITH_DROPS // 写実の雨で真上・真下を向いたときに近くの滴を補う
+//#define RAIN_FAR_LAMPS // 写実の雨で遠くの灯りに浮かぶ雨筋を補う
 #define SNOW_PARTICLES_MODE 0 // [0 1] 雪片 0=標準 (バニラの絵) 1=写実 (揺れながら落ちる小さな雪片)
 #define WEATHER_WIND_SPEED 3.0 // [0.0 1.0 2.0 3.0 4.0 6.0 8.0 10.0] 写実の雨粒・雪片を横に流す地表の風 (m/s、向きは低層の雲。雷雨で強まる)
 //#define RAIN_BANDS // 風に流れる雨の濃淡 (近くの雨と奥の霞が同じ帯で濃くなる)

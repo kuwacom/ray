@@ -18,6 +18,7 @@
 //@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/precipitation_light.glsl"
 //@include "/lib/sky/precipitation_roof.glsl"
+//@include "/lib/sky/rain_far.glsl"
 //@include "/lib/sky/rain_layer.glsl"
 //@include "/lib/sky/sky_color.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -95,6 +96,9 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/precipitation_light.glsl"
 #include "/lib/sky/precipitation_roof.glsl"
+#include "/lib/buffers/rain_far.glsl"
+#include "/lib/sky/rain_far_range.glsl"
+#include "/lib/sky/rain_far.glsl"
 #include "/lib/sky/rain_layer.glsl"
 // END GENERATED includes
 
@@ -267,6 +271,13 @@ void main() {
 #if defined RAIN_PARTICLE_LAYER && defined WORLD_OVERWORLD
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     if (!rainLayerActive()) return;
+    #if RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
+    bool drawFar = rainFar.count > 0u;
+    if (drawFar) {
+        if (gl_LocalInvocationIndex == 0u) prepareRainFarTile();
+        barrier();
+    }
+    #endif
     #if RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
     float pole = abs(gbufferModelView[1].z);
     bool drawZenith = pole > ZENITH_VIEW.x && rainStrength >= 0.01 && biome_precipitation == 1;
@@ -277,6 +288,9 @@ void main() {
     #endif
     if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
     vec4 layer = imageLoad(STORE_RAIN_LIT, texel);
+    #if RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
+    if (drawFar && rainFarTileCount > 0u) layer.rgb += rainFarRadiance(texel) * (1.0 - layer.a);
+    #endif
     #if RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
     vec4 drops = drawZenith ? zenithRain(texel, pole) : vec4(0.0);
     layer = layer * (1.0 - drops.a) + drops;

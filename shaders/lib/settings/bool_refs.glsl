@@ -242,6 +242,8 @@
 #endif
 #ifdef RAIN_ZENITH_DROPS
 #endif
+#ifdef RAIN_FAR_LAMPS
+#endif
 #ifdef RAIN_BANDS
 #endif
 #ifdef RAIN_SPLASH

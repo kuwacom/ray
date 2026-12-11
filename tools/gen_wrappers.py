@@ -76,6 +76,7 @@ BODIES: dict[str, str] = {
     "composite19.fsh": "sky/fog_apply.fsh",
     "composite20_a.csh": "surface/spark_screen_apply.csh",
     "composite3.csh": "sky/rain_splash.csh",
+    "composite3_a.csh": "sky/rain_far_select.csh",
     "composite4.csh": "sky/rain_resolve.csh",
     "gbuffers_skybasic.vsh": "sky/vanilla_sky.vsh",
     "gbuffers_skybasic.fsh": "sky/vanilla_sky.fsh",
@@ -217,6 +218,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
                    "csh_f": None},
     # composite3 は雨の跳ねを雨筋と同じ層に描き足す (霧の composite19 より前)
     "composite3": ["csh"],
+    "composite3_a": ["csh"],
     "composite4": ["csh"],
     # 画面空間の光芒の 3 パス。ラッパーは #define 名前 しか書けないので、パスはマクロの有無で分ける
     "composite12": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_0",))},
@@ -331,6 +333,8 @@ DISABLED: list[Disable] = [
     Disable(("composite20_a",), "#ifndef FIREWORK_GLOW"),
     Disable(("composite3",), "#ifndef RAIN_SPLASH", ("world0",)),
     Disable(("composite3",), None, ("world-1", "world1"), "Rain splashes need rain"),
+    Disable(("composite3_a",), "#if RAIN_PARTICLES_MODE != 1 || !defined RAIN_FAR_LAMPS", ("world0",)),
+    Disable(("composite3_a",), None, ("world-1", "world1"), "Distant rain needs rain"),
     Disable(("composite4",), "#if RAIN_PARTICLES_MODE == 0 && !defined RAIN_SPLASH", ("world0",)),
     Disable(("composite4",), None, ("world-1", "world1"), "Rain resolve needs rain"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
