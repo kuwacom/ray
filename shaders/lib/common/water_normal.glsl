@@ -90,6 +90,44 @@ vec2 rainRipples(vec2 p, float strength) {
     return g * RIPPLE_STRENGTH / RIPPLE_CELL * strength;
 }
 
+#if defined HAS_SKY && WATER_RAIN_RIPPLE_COUNT > 0
+// 水たまりと同程度の本降りの着水数 (既定で 53 個/m^2/s)。風の波がある水面では近傍のセルを読まず短い輪だけ重ねる
+const float WATER_DROP_CELL = 0.44;
+const float WATER_DROP_RATE = 2.56;
+const float WATER_DROP_FREQ = 44.0;  // 3 cm 間隔の輪は水底の模様と風の波に埋もれたので、見える輪は 6 cm 程度にする
+const float WATER_DROP_REACH = 0.24;
+const float WATER_DROP_MARGIN = WATER_DROP_REACH + TAU / WATER_DROP_FREQ;
+const float WATER_DROP_SLOPE = 0.85; // 小さな輪でも水底の像が曲がるよう、旧の輪の最大の傾き (約 0.94) に近付ける
+const int WATER_DROP_LAYERS = WATER_RAIN_RIPPLE_COUNT * 2;
+const vec2 WATER_DROP_RESOLVE = vec2(2.0, 4.0);
+
+vec2 waterRainRipples(vec2 p, float strength, float footprint) {
+    const float wavelength = TAU * WATER_DROP_CELL / WATER_DROP_FREQ;
+    if (strength <= 0.001 || footprint * WATER_DROP_RESOLVE.x >= wavelength) return vec2(0.0);
+    float t = frameTimeCounter * WATER_DROP_RATE;
+    vec2 q = p / WATER_DROP_CELL;
+    vec2 g = vec2(0.0);
+    for (int i = 0; i < WATER_DROP_LAYERS; i++) {
+        vec2 grid = q + float(i) * vec2(0.5, 0.381966);
+        uvec2 cell = uvec2(ivec2(floor(grid)));
+        uint phaseBits = (cell.x * 0x9e3779b1u) ^ (cell.y * 0x85ebca77u) ^ (uint(i) * 0xc2b2ae3du);
+        float localTime = t + float(phaseBits >> 8) * (1.0 / 16777216.0);
+        vec3 drop = hash3(uvec3(cell.x, cell.y ^ (uint(i) << 20), uint(int(floor(localTime)))));
+        if (drop.z >= strength) continue;
+        float age = fract(localTime);
+        vec2 center = mix(vec2(WATER_DROP_MARGIN), vec2(1.0 - WATER_DROP_MARGIN), drop.xy);
+        vec2 delta = fract(grid) - center;
+        float r = length(delta);
+        float phase = (r - age * WATER_DROP_REACH) * WATER_DROP_FREQ;
+        if (abs(phase) >= TAU) continue;
+        float envelope = sqr(1.0 - age) * (1.0 - abs(phase) / TAU);
+        g += cos(phase) * envelope * delta / max(r, 1e-4);
+    }
+    float resolve = smoothstep(WATER_DROP_RESOLVE.x, WATER_DROP_RESOLVE.y, wavelength / max(footprint, 1e-5));
+    return g * (WATER_DROP_SLOPE * resolve * WATER_RIPPLES);
+}
+#endif
+
 // 水面の 2D 座標系 (法線を z とする基底)。水平面はワールドの xz、側面は面内の 2 軸
 mat3 waterBasis(vec3 geoNormal) {
     if (abs(geoNormal.y) > 0.5) {
@@ -223,7 +261,11 @@ vec3 getWaterNormal(WaterLod lod, vec3 worldPos, vec3 geoNormal, vec2 flow) {
          */
         if (biome_precipitation == 1) {
             float s = geoNormal.y > 0.0 ? 1.0 : -1.0;
+        #if WATER_RAIN_RIPPLE_COUNT > 0
+            g += waterRainRipples(vec2(p.x, s * p.y), rainStrength, lod.footprint) * vec2(s, 1.0);
+        #else
             g += rainRipples(vec2(p.x, s * p.y), rainStrength) * vec2(s, 1.0);
+        #endif
         }
     #endif
     return normalize(basis * vec3(-g, 1.0));

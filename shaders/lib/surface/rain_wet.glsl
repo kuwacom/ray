@@ -135,8 +135,9 @@ const float RAIN_FILM_WALL = 0.35;           // 側面の膜の割合 (水が流
 const float RAIN_FILM_SMOOTHNESS = 0.72;
 const float RAIN_FILM_F0 = 0.02;             // 水の F0
 // 膜が凹凸を埋めて法線を面に寄せる割合。0.5 ではテクセルごとに傾いた自動法線が残り、灯りの照り返しがテクセルの四角に並んだ
-// (細かい照り返しは 1.6 cm のきらめきのセルが受け持つ)
+// 以前は 1.6 cm のきらめきのセルが残りを受け持ったが、テクスチャより細かい点が艶に出た
 const float RAIN_FILM_FLATTEN = 0.8;
+const float RAIN_FILM_TEXEL_GLOSS = 0.06;    // テクセルごとの艶の差 (きらめき 100%)
 // 膜のむら = 細かい模様 (puddleFineNoise、0.45 ブロック) x FINE + 主な水たまりの模様の偏差 (0.85-3.5 ブロック) x LOW。
 // 標準偏差は合わせて 0.4 ほど。ブロックの格子にそろわない、大小の斑にする
 const float RAIN_FILM_FINE = 1.2;

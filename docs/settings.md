@@ -328,6 +328,7 @@
 | RAIN_WETNESS | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0 |
 | PUDDLE_RIPPLES | 1.0 | 0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0 |
 | RAIN_WET_MODE | 1 | 0, 1 |
+| RAIN_WET_DETAIL_MODE | 0 | 0, 1 |
 | RAIN_WET_EXPOSURE_MODE | 2 | 0, 1, 2 |
 | RAIN_WET_EDGE_WIDTH | 50 | 0, 6, 12, 25, 35, 50, 75, 100 |
 | RAIN_WET_FULL_TIME | 200 | 0, 100, 150, 200, 300, 400 |
@@ -371,6 +372,7 @@
 | WATER_WIND_SPEED | 6.0 | 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0, 12.0, 15.0, 20.0, 25.0 |
 | WATER_CHOPPINESS | 1.5 | 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0 |
 | WATER_RIPPLES | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0 |
+| WATER_RAIN_RIPPLE_COUNT | 2 | 0, 1, 2, 3, 4 |
 | WATER_FOAM | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0 |
 | WATER_GLITTER | ON | ON / OFF |
 | WATER_NEAR_GLINT | ON | ON / OFF |

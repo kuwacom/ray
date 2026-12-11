@@ -8,7 +8,7 @@
  * 波長 3.1 / 5 cm の山は 0.25 / 0.29 m/s で進み、静かな円より速く帯を外へ抜ける (1 点の揺れは毎秒 8 / 6 回)
  * 振幅は汚れた水面の減衰と帯の広がりで 0.5-1 秒で見えなくなる。数値は .work/puddlewet755/physics.py
  * 前の版の 8 cm の輪は、山が帯に貼り付いて毎秒 3 回しか揺れず、ゆっくり揺れる大きな波に見えた
- * 描く輪は径 2 mm 以上の粒に当たる (5 mm/h で 56 個/m^2/s)。細かい粒の輪は粗さ (puddleSlopeVar) が受け持つ
+ * 描く輪は径 2 mm 以上の粒に当たる (5 mm/h で 56 個/m^2/s)。既定は本降りで 48 個/m^2/s、細かい粒の輪は粗さ (puddleSlopeVar) が受け持つ
  */
 #ifndef SURFACE_PUDDLE_RIPPLES_GLSL
 #define SURFACE_PUDDLE_RIPPLES_GLSL
@@ -26,10 +26,10 @@ const float DROP_RING_OUTER = 0.27;               // 帯の外の縁が進む速
 const vec2 DROP_RING_WAVELENGTH = vec2(0.031, 0.05); // 帯の中の波長 (ブロック)
 const vec2 DROP_RING_PHASE = vec2(0.251, 0.293);     // 山が進む速さ (位相速度、水深 2 cm)
 const vec2 DROP_RING_LIFE = vec2(0.7, 1.1);          // 振幅が出始めの 1 割になるまでの秒
-const float DROP_RING_BASE_RATE = 12.0;           // 着水の数 (1 ブロック^2・1 秒あたり、PUDDLE_RIPPLE_COUNT = 1)
+const float DROP_RING_BASE_RATE = 24.0;           // 着水の数 (1 ブロック^2・1 秒あたり、PUDDLE_RIPPLE_COUNT = 1)
 // 着水した直後の帯の傾き (大きい粒)。実物の振幅は 0.1 mm ほど (傾き 0.02) だが、空が明るく映る実物より映り込みの明暗が小さいので、
 // 輪が見えるよう大きめにする (0.15 では真上寄りの近くで輪がほとんど見えなかった)
-const float DROP_RING_SLOPE = 0.25;
+const float DROP_RING_SLOPE = 0.35;
 const float DROP_RING_SMALL_SLOPE = 0.7;          // 小さい粒の傾き (大きい粒に対する割合)
 const float DROP_RING_RISE = 0.2;                 // 帯の内側の立ち上がり (帯の幅に対する割合)。内側ほど振幅が大きい
 
@@ -38,8 +38,9 @@ const vec2 DROP_RING_LENGTH = DROP_RING_WAVELENGTH * PUDDLE_RIPPLE_WAVELENGTH;
 const vec2 DROP_RING_DURATION = DROP_RING_LIFE * PUDDLE_RIPPLE_REACH / PUDDLE_RIPPLE_SPEED;
 // 減衰が標準のとき振幅は 10^-(経過 / 寿命) で、寿命で 1 割から 0 へ落とす
 const float DROP_RING_FLOOR = pow(0.1, PUDDLE_RIPPLE_DAMPING);
-// 振幅が出始めの 5% ほどまで落ちた古い輪は描かない。届く範囲が縮み、下の 4x4 のセルで足りる
-const float DROP_RING_AGE_CUT = 0.85;
+// 広がって薄くなった輪を早めに消すと、粒を増やしても既定で 4x4 セルに 1 列ずつのままで済む
+const float DROP_RING_AGE_CUT = 0.67;
+const float DROP_RING_END_FADE = 0.13;
 const float DROP_RING_MAX_AGE = DROP_RING_DURATION.y * DROP_RING_AGE_CUT;
 /*
  * セルは輪の届く範囲 (外の縁 + 1 波長) の 1/1.5 にし、画素がセルのどちら半分に居るかで隣の 4x4 のセルを選ぶと届く輪を全部拾える
@@ -83,7 +84,9 @@ vec2 puddleRainGradient(vec2 xz, float footprint) {
         float cellPhase = float(phaseBits >> 8) * (1.0 / 16777216.0);
         float ts = t + fract(cellPhase + float(stream) * DROP_RING_GOLDEN);
         float age = fract(ts) * DROP_RING_PERIOD;
+        if (age >= DROP_RING_MAX_AGE) continue;
         vec3 drop = hash3(uvec3(key.x, key.y ^ (uint(stream) << 20), uint(int(floor(ts)))));
+        if (drop.z >= rainStrength) continue;
         float size = fract(drop.z * DROP_RING_SIZE_HASH);
         float spent = age / mix(DROP_RING_DURATION.x, DROP_RING_DURATION.y, size);
         float wavelength = mix(DROP_RING_LENGTH.x, DROP_RING_LENGTH.y, size);
@@ -92,12 +95,13 @@ vec2 puddleRainGradient(vec2 xz, float footprint) {
         vec2 delta = (local - vec2(offset) - drop.xy) * DROP_RING_CELL;
         float r2 = dot(delta, delta);
         // 帯の内外は距離の二乗で弾き、振幅と勾配は帯が届く画素だけ求める
-        if (spent >= 1.0 || age >= DROP_RING_MAX_AGE || r2 >= outer * outer || r2 <= inner * inner || drop.z >= rainStrength) continue;
+        if (spent >= 1.0 || r2 >= outer * outer || r2 <= inner * inner) continue;
         float r = sqrt(r2);
         float u = (r - inner) / (outer - inner);
         float window = smoothstep(0.0, DROP_RING_RISE, u) * sqr(1.0 - u);
         float crest = (r - mix(DROP_RING_PHASE.x, DROP_RING_PHASE.y, size) * PUDDLE_RIPPLE_SPEED * age) / wavelength;
         float envelope = (pow(DROP_RING_FLOOR, spent) - DROP_RING_FLOOR) / (1.0 - DROP_RING_FLOOR);
+        envelope *= 1.0 - smoothstep((DROP_RING_AGE_CUT - DROP_RING_END_FADE) * DROP_RING_DURATION.y, DROP_RING_MAX_AGE, age);
         float resolve = smoothstep(DROP_RING_RESOLVE_PX.x, DROP_RING_RESOLVE_PX.y, wavelength / max(footprint, 1e-5));
         float slope = mix(DROP_RING_SMALL_SLOPE, 1.0, size) * resolve;
         g += (cos(crest * TAU) * envelope * window * slope / max(r, 1e-4)) * delta;
