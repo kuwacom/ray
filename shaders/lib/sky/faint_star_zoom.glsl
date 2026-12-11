@@ -33,6 +33,9 @@ const uint ZOOM_STAR_TILE_SIZE = 16u;
 const vec3 ZOOM_STAR_BLUE = vec3(0.9220, 0.9930, 1.2993);
 const vec3 ZOOM_STAR_YELLOW = vec3(1.1594, 0.9694, 0.8339);
 const vec3 ZOOM_STAR_RED = vec3(1.4188, 0.9239, 0.5202);
+const float ZOOM_STAR_LOG_MIN = -45.0;
+const float ZOOM_STAR_LOG_SPAN = 42.0;
+const uint ZOOM_STAR_LIGHT_MASK = 1023u;
 
 uint zoomStarTileSize(uvec2 viewSize) {
     // SSBO の上限を超えないよう、大きな写真では 1 区画の画素数を広げる
@@ -92,10 +95,21 @@ float zoomStarCandidateLimit(float pixelAngle, float variance) {
     #endif
 }
 
-vec2 zoomStarCellBand(vec3 q) {
-    vec3 galactic = milkyWayGalactic(q, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE);
-    vec2 uv = milkyWayCoord(galactic);
-    return milkyWayBand(milkyWayBandCode(uv, 5), 5);
+uint zoomStarPackLight(float magnitude, float limit, float bv, vec2 uv) {
+    vec3 color = bv < 1.0 ? mix(ZOOM_STAR_BLUE, ZOOM_STAR_YELLOW, bv) : mix(ZOOM_STAR_YELLOW, ZOOM_STAR_RED, bv - 1.0);
+    float av = sqr(milkyWayStar(uv, 4.0).z / 255.0) * MW_A_PTS_MAX;
+    color *= exp(-av / 1.0857 * (MW_DUST_K - MW_DUST_K.g));
+    #if STAR_DEVELOPMENT == 0
+    color = mix(vec3(1.0), color, 0.30);
+    float flux = pow(zoomStarVisualFlux(magnitude, limit), MW_DEVELOPED_FLUX_EXPONENT);
+    #else
+    float flux = exp2(-ZOOM_STAR_FLUX_SLOPE * magnitude) * smoothstep(0.0, 0.75, limit - magnitude);
+    #endif
+    vec3 light = color * (flux / luminance(color));
+    // 絶対値が fp16 の刻みより小さい星も、RGB を 1 語で画素へ渡す
+    vec3 stops = log2(max(light, vec3(exp2(ZOOM_STAR_LOG_MIN)))) - ZOOM_STAR_LOG_MIN;
+    uvec3 code = uvec3(round(saturate(stops / ZOOM_STAR_LOG_SPAN) * float(ZOOM_STAR_LIGHT_MASK)));
+    return code.x | (code.y << 10u) | (code.z << 20u);
 }
 
 void zoomStarCandidates(uvec2 tile, uint tileSize, uvec2 viewSize, float pixelAngle) {
@@ -144,7 +158,9 @@ void zoomStarCandidates(uvec2 tile, uint tileSize, uvec2 viewSize, float pixelAn
                     vec3 cellDir = starFaintFaceDir(cellUv, side, axis);
                     vec2 uv2 = 1.0 + cellUv * cellUv;
                     float r2 = uv2.x + uv2.y - 1.0;
-                    float occupancy = zoomStarCellBand(cellDir).x * densityGrowth * angularArea * (uv2.x * uv2.y / (r2 * sqrt(r2)));
+                    vec2 coord = milkyWayCoord(milkyWayGalactic(cellDir, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE));
+                    float density = milkyWayBand(milkyWayBandCode(coord, 5), 5).x;
+                    float occupancy = density * densityGrowth * angularArea * (uv2.x * uv2.y / (r2 * sqrt(r2)));
                     uint key = uint(x) * 0x27d4eb2du ^ uint(y) * 0x165667b1u ^ (face + 6u * uint(band)) * 0x9e3779b9u;
                     for (int slot = 0; slot < min(4, int(ceil(occupancy))) && count < ZOOM_STAR_TILE_CAPACITY; slot++) {
                         uint hash = pcgHash(key ^ uint(slot) * 0x85ebca6bu);
@@ -163,7 +179,7 @@ void zoomStarCandidates(uvec2 tile, uint tileSize, uvec2 viewSize, float pixelAn
                         if (magnitude >= limitingMagnitude) continue;
                         float color = float(hash & 0xFFFFu) / 32768.0;
                         zoomStarTiles.cells[offset + 1u + 2u * count] = packHalf2x16(pixel - lo);
-                        zoomStarTiles.cells[offset + 2u + 2u * count] = packHalf2x16(vec2(magnitude, color));
+                        zoomStarTiles.cells[offset + 2u + 2u * count] = zoomStarPackLight(magnitude, limitingMagnitude, color, coord);
                         count++;
                     }
                 }
@@ -175,7 +191,7 @@ void zoomStarCandidates(uvec2 tile, uint tileSize, uvec2 viewSize, float pixelAn
     zoomStarTiles.cells[offset] = count;
 }
 #else
-vec3 zoomStarPoints(vec2 pixel, float variance, float limit, vec3 redden) {
+vec3 zoomStarPoints(vec2 pixel, float variance) {
     uvec2 viewSize = uvec2(viewWidth, viewHeight);
     uint tileSize = zoomStarTileSize(viewSize);
     uvec2 tile = uvec2(pixel) / tileSize;
@@ -187,16 +203,9 @@ vec3 zoomStarPoints(vec2 pixel, float variance, float limit, vec3 redden) {
         vec2 d = relative - unpackHalf2x16(zoomStarTiles.cells[offset + 1u + 2u * i]);
         float r2 = dot(d, d) / variance;
         if (r2 >= 9.0) continue;
-        vec2 data = unpackHalf2x16(zoomStarTiles.cells[offset + 2u + 2u * i]);
-        vec3 color = data.y < 1.0 ? mix(ZOOM_STAR_BLUE, ZOOM_STAR_YELLOW, data.y) : mix(ZOOM_STAR_YELLOW, ZOOM_STAR_RED, data.y - 1.0);
-        color *= redden;
-    #if STAR_DEVELOPMENT == 0
-        color = mix(vec3(1.0), color, 0.30);
-        float flux = pow(zoomStarVisualFlux(data.x, limit), MW_DEVELOPED_FLUX_EXPONENT);
-    #else
-        float flux = exp2(-ZOOM_STAR_FLUX_SLOPE * data.x) * smoothstep(0.0, 0.75, limit - data.x);
-    #endif
-        sum += color * (flux * exp(-0.5 * r2) / luminance(color));
+        uint data = zoomStarTiles.cells[offset + 2u + 2u * i];
+        vec3 code = vec3(uvec3(data, data >> 10u, data >> 20u) & ZOOM_STAR_LIGHT_MASK);
+        sum += exp2(code * (ZOOM_STAR_LOG_SPAN / float(ZOOM_STAR_LIGHT_MASK)) + (ZOOM_STAR_LOG_MIN - 0.5 * r2 * 1.44269504));
     }
     return sum / (TAU * variance * (1.0 - exp(-4.5)));
 }
@@ -204,13 +213,9 @@ vec3 zoomStarPoints(vec2 pixel, float variance, float limit, vec3 redden) {
 #if STAR_DEVELOPMENT == 1
 float zoomStarLight(vec2 uv, float limit) {
     // 面の連続光から、点へ移した帯に対応する平均光量を除く
-    float bandShare = 0.0;
-    float weight = ZOOM_STAR_LIGHT_GROWTH;
-    for (int band = 0; band < ZOOM_STAR_BANDS; band++) {
-        float first = ZOOM_STAR_FIRST_MAG + float(band) * ZOOM_STAR_BAND_WIDTH;
-        bandShare += weight * saturate((limit - first - 0.25) / ZOOM_STAR_BAND_WIDTH);
-        weight *= ZOOM_STAR_LIGHT_GROWTH;
-    }
+    float bands = clamp((limit - ZOOM_STAR_FIRST_MAG - 0.25) / ZOOM_STAR_BAND_WIDTH, 0.0, float(ZOOM_STAR_BANDS));
+    float weight = pow(ZOOM_STAR_LIGHT_GROWTH, floor(bands));
+    float bandShare = ZOOM_STAR_LIGHT_GROWTH * ((1.0 - weight) / (1.0 - ZOOM_STAR_LIGHT_GROWTH) + weight * fract(bands));
     vec2 previous = milkyWayBand(milkyWayBandCode(uv, 5), 5);
     return previous.x * previous.y * (bandShare / MW_S10_TO_ZERO_MAG);
 }

@@ -29,8 +29,7 @@ const vec2 MW_ZOOM_DETAIL_ANGLE = vec2(4.0, 15.0) * MW_DETAIL_ARCSEC;
 const float MW_ZOOM_DUST_SIGMA = 0.115;
 const float MW_ZOOM_LINE_SIGMA = 0.35;
 
-vec2 milkyWayZoomDetail(vec2 uv, float pixelAngle) {
-    float weight = 1.0 - smoothstep(MW_ZOOM_DETAIL_ANGLE.x, MW_ZOOM_DETAIL_ANGLE.y, pixelAngle);
+vec2 milkyWayZoomDetail(vec2 uv, float pixelAngle, float weight) {
     // 天の川の経度の境で位相を接続し、緯度によってフィラメントの向きを緩やかに変える
     vec2 phase = vec2(uv.x * 64.0 + 0.2 * sin(TAU * uv.y * 13.0), uv.y * 77.0 + 0.28 * sin(TAU * uv.x * 19.0));
     vec2 detail = (textureLod(milkyWayDetailTex, phase, 0.0).rg * 255.0 - 128.0) * (weight / 30.0);
@@ -231,8 +230,8 @@ MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle) {
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
     vec2 zoom = vec2(0.0);
     if (pixelAngle < MW_ZOOM_DETAIL_ANGLE.y && (tau > 0.1 || high.a > 1.0)) {
-        zoom = milkyWayZoomDetail(uv, pixelAngle);
         float weight = 1.0 - smoothstep(MW_ZOOM_DETAIL_ANGLE.x, MW_ZOOM_DETAIL_ANGLE.y, pixelAngle);
+        zoom = milkyWayZoomDetail(uv, pixelAngle, weight);
         vec3 opticalVariation = tau * detail * MW_DUST_K * MW_ZOOM_DUST_SIGMA;
         // 平均の光学的厚さよりも、既存の表が表す背後の平均の透過を保つ
         transmit *= exp(-opticalVariation * zoom.x - 0.5 * sqr(opticalVariation * weight));

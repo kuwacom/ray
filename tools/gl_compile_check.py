@@ -395,21 +395,21 @@ def int_const_values(pre: str) -> dict[str, int]:
 # lib/buffers/*.glsl の大きさなしの配列の注記: `uint binLights[]; // 要素数: LIGHT_BIN_KEYS_ALLOC`
 # buffer の前の修飾 (readonly を切り替えるマクロ) は読み飛ばす
 SSBO_BLOCK_RE = re.compile(r"layout\s*\(\s*std430\s*,\s*binding\s*=\s*(\d+)\s*\)\s*(?:\w+\s+)*buffer\s+\w+\s*\{(.*?)\}", re.S)
-SSBO_TAIL_RE = re.compile(r"\w+\s+\w+\s*\[\s*\]\s*;[^\n]*要素数:\s*(\w+)")
+SSBO_TAIL_RE = re.compile(r"\w+\s+\w+\s*\[\s*\]\s*;[^\n]*要素数:\s*(\w+)(?:[ \t]+未使用枠:[ \t]*(\d+))?")
 
 
 # 1 回の実行で大きさなしの配列の要素数を確保量と比べられた binding (どのプログラムにも定数が無ければ検査が抜ける)
 TAIL_CHECKED: set[int] = set()
 
 
-def ssbo_tail_counts() -> dict[int, str]:
-    """binding -> 大きさなしの最後の配列の要素数を表す定数名 (lib/buffers/*.glsl の注記から読む)"""
+def ssbo_tail_counts() -> dict[int, tuple[str, int]]:
+    """binding -> (配列の要素数、配列を使わない組で残す固定領域のバイト数)"""
     text = "\n".join(p.read_text(encoding="utf-8") for p in sorted((vs.SHADERS / "lib" / "buffers").glob("*.glsl")))
-    out: dict[int, str] = {}
+    out: dict[int, tuple[str, int]] = {}
     for m in SSBO_BLOCK_RE.finditer(text):
         t = SSBO_TAIL_RE.search(m.group(2))
         if t:
-            out[int(m.group(1))] = t.group(1)
+            out[int(m.group(1))] = (t.group(1), int(t.group(2) or "0"))
     return out
 
 
@@ -702,10 +702,11 @@ def check_usage(name: str, stages: list[StageSource], res: ProgramResult, limits
         values = int_const_values(pre_all) if pre_all else {}
         for binding, start in sorted(tails.items()):
             alloc = buffer_sizes.get(binding)
-            const = names.get(binding)
-            if const is None:
+            tail = names.get(binding)
+            if tail is None:
                 problems.append(f"SSBO binding {binding} の大きさなしの配列に「要素数:」の注記が無い (lib/buffers)")
                 continue
+            const, _ = tail
             if const == SCREEN_PIXELS_NOTE:
                 # 画面比の確保。要素数は画面の画素数なので、同じ想定の画面の画素数で比べる
                 if binding not in buffer_pixels:
@@ -1441,7 +1442,7 @@ def main() -> int:
     seen_static: set[str] = set()
     report_rows: list[tuple[str, dict[str, int]]] = []
     # どれかの設定で shaders.properties が確保した binding (設定で確保を外す SSBO は、確保の無い設定では宣言するプログラムも無い)
-    allocated_bindings: set[int] = set()
+    allocated_bindings: dict[int, int] = {}
 
     try:
         for cfg_name, ov, worlds in configs:
@@ -1450,7 +1451,8 @@ def main() -> int:
             disabled = unread_programs(ov, options, env)
             buffer_sizes = buffer_object_sizes(prop_lines)
             buffer_pixels = buffer_object_pixels(prop_lines)
-            allocated_bindings |= buffer_sizes.keys()
+            for binding, size in buffer_sizes.items():
+                allocated_bindings[binding] = max(allocated_bindings.get(binding, 0), size)
             for p in check_properties(prop_lines, limits):
                 if p not in seen_static:
                     seen_static.add(p)
@@ -1547,8 +1549,8 @@ def main() -> int:
     persist.save()
     # 全プログラムをリンクした時だけ、大きさなしの配列の検査が抜けていないか見る (キャッシュや絞り込みで省いたプログラムは見ていない)
     if glslang and not args.filter and not sections and (impact is None or impact.broad) and persisted == 0 and checked:
-        for binding, const in sorted(ssbo_tail_counts().items()):
-            if binding in allocated_bindings and binding not in TAIL_CHECKED:
+        for binding, (const, inactive_size) in sorted(ssbo_tail_counts().items()):
+            if allocated_bindings.get(binding, 0) > inactive_size and binding not in TAIL_CHECKED:
                 static_problems.append(f"SSBO binding {binding}: 要素数 {const} を定義したプログラムが無く、確保量と比べられなかった")
 
     if args.report:

@@ -12,7 +12,7 @@
 #endif
 layout(std430, binding = 5) ZOOM_STAR_ACCESS buffer ZoomStarTiles {
     uint fireworkHeader[20]; // FireworkLightBuffer の 80 バイトを保護する
-    uint cells[]; // 要素数: 1638400
+    uint cells[]; // 件数・投影位置・対数の色付きの光。要素数: 1638400 未使用枠: 80
 } zoomStarTiles;
 #endif
 #endif

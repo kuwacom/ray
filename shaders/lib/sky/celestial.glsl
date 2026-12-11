@@ -908,121 +908,123 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     #endif
 #endif
     int bands = int(clamp(ceil((faintest - STAR_FAINT_FIRST_MAG) / STAR_FAINT_BAND_WIDTH), 0.0, float(STAR_FAINT_BANDS)));
-    if (bands == 0) return milkyWayRadiance(surface, 0.0) + zodiacal;
-
-    // 点に分ける割合とセルの立体角は、画素の面の値を使う。隣り合う面の境界では両面で値が一致する
-    vec3 a = abs(q);
-    int major = a.x >= max(a.y, a.z) ? 0 : (a.y >= a.z ? 1 : 2);
-    vec3 majorRay = starFaintFaceAxes(a, major);
-    vec2 uv = majorRay.xy / majorRay.z;
-    // 等角の格子の 1 セルの、面の中央に対する各軸の角度の比と立体角の比
-    vec2 uv2 = 1.0 + uv * uv;
-    float radius2 = uv2.x + uv2.y - 1.0;
-    vec2 axisScale = uv2 * sqrt(uv2.yx) / radius2;
-    float cellArea = uv2.x * uv2.y / (radius2 * sqrt(radius2));
-    // 画素の面から隣の面へ移るには、点像が abs(q[i]) = max(abs(q)) の平面に届く必要がある
-    uvec3 faces = uvec3(lessThanEqual(majorRay.zzz - a, vec3(sqrt(2.0) * reach)));
-    uint faceMask = faces.x | (faces.y << 1u) | (faces.z << 2u);
-    // 点の色の赤化 (帯の光で重みをつけた A_V。統計の星は塵の奥にある)
-    vec3 redden = exp(-surface.reddening / 1.0857 * (MW_DUST_K - MW_DUST_K.g));
-
     vec3 points = vec3(0.0);
     // 点に移した光の期待値 (S10)。面の光の星の分からこの割合を引く
     float pointLight = 0.0;
-    for (int band = 0; band < bands; band++) {
-        // (a, c, 1 等あたりの星の数の比の log2, 面あたりの分割数)。星の数は天の川の表から読み、ここでは格子と帯の中の分布だけを使う
-        vec4 table = starCatalogTexel(STAR_FAINT_FIRST_TEXEL + band);
-        float resolution = table.w;
-        float cellAngle = HALF_PI / resolution;
-        // 点像の届く範囲 (セルの単位)。肉眼風と望遠鏡では半セルから 1/3 セルまでで面から点へ移る
-        vec2 span = reach / (cellAngle * axisScale);
-    #if STAR_DEVELOPMENT == 1 && !defined LENS_TELESCOPE
-        // 写真の点像はセルより広くてよい (読めるセルの範囲を広げる)
-        float resolved = saturate((STAR_CAMERA_SPAN - maxOf(span)) / STAR_CAMERA_SPAN_FADE);
-    #else
-        float resolved = saturate(1.0 / maxOf(span) - 2.0);
-    #endif
-        // 帯が細かくなるほどセルは狭いので、ここで止まれば暗い帯も点にできない
-        if (resolved <= 0.0) break;
-        float cellSolidDeg2 = sqr(cellAngle) * STAR_FAINT_DEG2_PER_SR;
-        float slope = table.z;
-        float mag = STAR_FAINT_FIRST_MAG + STAR_FAINT_BAND_WIDTH * float(band);
-        // 帯の中の等級は、星の数が 1 等ごとに 2^slope 倍になる分布で引き、その分布の星 1 個の光の平均を表の平均に合わせる
-        float growth = exp2(slope * STAR_FAINT_BAND_WIDTH) - 1.0;
-        float fluxSlope = slope - 0.4 * STAR_FAINT_LOG2_10;
-        float meanFlux = exp2(-0.4 * STAR_FAINT_LOG2_10 * mag) * slope / growth * (exp2(fluxSlope * STAR_FAINT_BAND_WIDTH) - 1.0) / fluxSlope;
-        // 画素の向きの帯の光。セルの星の枠に入りきらない分 (星の雲の暗い帯) は面に残す
-        vec2 here = milkyWayBand(milkyWayBandCode(surface.coord, band), band);
-        float hereOccupancy = here.x * cellSolidDeg2 * cellArea;
-        pointLight += here.x * here.y / MW_S10_TO_ZERO_MAG * resolved * min(float(STAR_FAINT_SLOTS) / max(hereOccupancy, 1e-6), 1.0);
 
-        uint cells = uint(resolution);
-        // 面の縁でもセル全体に星を置き、点像がそこをまたぐ画素からも同じセルを読む
-        for (uint candidates = faceMask; candidates != 0u; candidates &= candidates - 1u) {
-            int axis = findLSB(candidates);
-            vec3 ray = starFaintFaceAxes(q, axis);
-            float normal = abs(ray.z);
-            float side = sign(ray.z);
-            int face = 2 * axis + int(ray.z < 0.0);
-            vec2 x = atan(ray.xy / normal) / cellAngle + 0.5 * resolution;
-            // 法線と接線の平面で点像の角を囲う。asin(t) <= t / sqrt(1 - t*t) の上限を使う
-            vec2 bounds = (reach / cellAngle) * inversesqrt(ray.xy * ray.xy + sqr(normal) - sqr(reach));
-            ivec2 first = max(ivec2(floor(x - bounds)), ivec2(0));
-            ivec2 last = min(ivec2(floor(x + bounds)), ivec2(cells - 1u));
-            for (int cy = first.y; cy <= last.y; cy++) {
-                for (int cx = first.x; cx <= last.x; cx++) {
-                    ivec2 cell = ivec2(cx, cy);
-                    // セルの星の数と明るさはセルの中心の表の値で決める。どの画素から読んでも同じ星になり、点像が画素ごとに欠けない
-                    vec2 centerUv = tan((vec2(cell) + 0.5) * (0.5 * PI / resolution) - 0.25 * PI);
-                    vec3 center = starFaintFaceDir(centerUv, side, axis);
-                    vec2 cellBand = milkyWayBand(milkyWayBandCode(milkyWayCoord(milkyWayGalactic(center, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE)), band), band);
-                    vec2 centerUv2 = 1.0 + centerUv * centerUv;
-                    float centerRadius2 = centerUv2.x + centerUv2.y - 1.0;
-                    float occupancy = cellBand.x * cellSolidDeg2 * centerUv2.x * centerUv2.y / (centerRadius2 * sqrt(centerRadius2));
-                    // 銀河面の近くではセルに星が 1 個より多く入るので、星の枠を最大 STAR_FAINT_SLOTS 個にする
-                    int slots = min(int(ceil(occupancy)), STAR_FAINT_SLOTS);
-                    float fluxMag = 2.5 * log2(max(cellBand.y, 1e-30) / meanFlux) / STAR_FAINT_LOG2_10;
-                    for (int slot = 0; slot < slots; slot++) {
-                        // 32 bit の整数の積は遅い GPU がある (Pascal) ので、星の有無は 1 回のハッシュで決め、星のある枠だけ続きを引く
-                        uint h = pcgHash((((uint(face + 6 * band) * cells + uint(cell.y)) * cells + uint(cell.x)) << 2u) + uint(slot) + STAR_FAINT_SEED);
-                        if (float(h) / UINT32_MAX_F + float(slot) >= occupancy) continue;
-                        h = pcgHash(h);
-                        vec2 jitter = vec2(h >> 16u, h & 0xFFFFu) / 65536.0;
-                        vec2 position = vec2(cell) + jitter;
-                        if (any(greaterThan(abs(position - x), bounds))) continue;
-                        vec2 starUv = tan(position * (0.5 * PI / resolution) - 0.25 * PI);
-                        vec3 star = starFaintFaceDir(starUv, side, axis);
-                        h = pcgHash(h);
-                        float starMag = mag + log2(1.0 + float(h >> 16u) / 65536.0 * growth) / slope - fluxMag;
-                        float flux = exp2(-0.4 * STAR_FAINT_LOG2_10 * starMag);
-                        float bv = float(h & 0xFFFFu) / 32768.0;
-                        vec3 color = (bv < 1.0 ? mix(STAR_FAINT_COLOR_BLUE, STAR_FAINT_COLOR_YELLOW, bv) : mix(STAR_FAINT_COLOR_YELLOW, STAR_FAINT_COLOR_RED, bv - 1.0)) * redden;
-                        color /= luminance(color);
-                        vec2 d = starPixelDistance(f.x * star.x + f.y * star.y + f.z * star.z);
-                    #ifdef LENS_TELESCOPE
-                        // 暗い星の環と光条は見えないので、回折像は芯のガウスだけ (光条の割合は芯から除いたまま)
-                        float distance2 = dot(d, d);
-                        if (distance2 >= sqr(STAR_FAINT_GAUSS_REACH) * variance) continue;
-                        float weight = exp(-0.5 * distance2 / variance) / (TAU * variance) * (1.0 - TELESCOPE_SPIKE_SHARE);
-                    #elif STAR_DEVELOPMENT == 1
-                        float weight = starCameraWeight(d);
-                    #else
-                        vec2 w = starSplineWeight(d);
-                        float weight = w.x * w.y;
-                    #endif
-                    #if STAR_DEVELOPMENT == 0
-                        // 肉眼風の現像と同じ等級差の縮め方と、暗い星ほど色が淡く見えること
-                        flux *= gain * (1.0 - smoothstep(eyeLimit - 1.0, eyeLimit, starMag));
-                        #if defined SSBO_SKY_ZOOM_STAR_TILES && defined STAR_FAINT && SKY_ZOOM_DETAIL > 0
-                        if (faintest > eyeLimit) {
-                            float fade = smoothstep(0.0, 1.0, faintest - eyeLimit);
-                            flux = max(flux, fade * zoomStarVisualFlux(starMag, faintest) * smoothstep(eyeLimit - 1.0, eyeLimit + 1.0, starMag));
-                        }
+    if (bands > 0) {
+        // 点に分ける割合とセルの立体角は、画素の面の値を使う。隣り合う面の境界では両面で値が一致する
+        vec3 a = abs(q);
+        int major = a.x >= max(a.y, a.z) ? 0 : (a.y >= a.z ? 1 : 2);
+        vec3 majorRay = starFaintFaceAxes(a, major);
+        vec2 uv = majorRay.xy / majorRay.z;
+        // 等角の格子の 1 セルの、面の中央に対する各軸の角度の比と立体角の比
+        vec2 uv2 = 1.0 + uv * uv;
+        float radius2 = uv2.x + uv2.y - 1.0;
+        vec2 axisScale = uv2 * sqrt(uv2.yx) / radius2;
+        float cellArea = uv2.x * uv2.y / (radius2 * sqrt(radius2));
+        // 画素の面から隣の面へ移るには、点像が abs(q[i]) = max(abs(q)) の平面に届く必要がある
+        uvec3 faces = uvec3(lessThanEqual(majorRay.zzz - a, vec3(sqrt(2.0) * reach)));
+        uint faceMask = faces.x | (faces.y << 1u) | (faces.z << 2u);
+        // 点の色の赤化 (帯の光で重みをつけた A_V。統計の星は塵の奥にある)
+        vec3 redden = exp(-surface.reddening / 1.0857 * (MW_DUST_K - MW_DUST_K.g));
+
+        for (int band = 0; band < bands; band++) {
+            // (a, c, 1 等あたりの星の数の比の log2, 面あたりの分割数)。星の数は天の川の表から読み、ここでは格子と帯の中の分布だけを使う
+            vec4 table = starCatalogTexel(STAR_FAINT_FIRST_TEXEL + band);
+            float resolution = table.w;
+            float cellAngle = HALF_PI / resolution;
+            // 点像の届く範囲 (セルの単位)。肉眼風と望遠鏡では半セルから 1/3 セルまでで面から点へ移る
+            vec2 span = reach / (cellAngle * axisScale);
+        #if STAR_DEVELOPMENT == 1 && !defined LENS_TELESCOPE
+            // 写真の点像はセルより広くてよい (読めるセルの範囲を広げる)
+            float resolved = saturate((STAR_CAMERA_SPAN - maxOf(span)) / STAR_CAMERA_SPAN_FADE);
+        #else
+            float resolved = saturate(1.0 / maxOf(span) - 2.0);
+        #endif
+            // 帯が細かくなるほどセルは狭いので、ここで止まれば暗い帯も点にできない
+            if (resolved <= 0.0) break;
+            float cellSolidDeg2 = sqr(cellAngle) * STAR_FAINT_DEG2_PER_SR;
+            float slope = table.z;
+            // 帯の中の等級は、星の数が 1 等ごとに 2^slope 倍になる分布で引き、その分布の星 1 個の光の平均を表の平均に合わせる
+            float growth = exp2(slope * STAR_FAINT_BAND_WIDTH) - 1.0;
+            float fluxSlope = slope - 0.4 * STAR_FAINT_LOG2_10;
+            // 帯の明るい端を 1 として正規化する。候補ごとに等級へ戻すのは肉眼風だけでよい
+            float inverseMeanFlux = growth * fluxSlope / (slope * (exp2(fluxSlope * STAR_FAINT_BAND_WIDTH) - 1.0));
+            float fluxPower = -0.4 * STAR_FAINT_LOG2_10 / slope;
+            // 画素の向きの帯の光。セルの星の枠に入りきらない分 (星の雲の暗い帯) は面に残す
+            vec2 here = milkyWayBand(milkyWayBandCode(surface.coord, band), band);
+            float hereOccupancy = here.x * cellSolidDeg2 * cellArea;
+            pointLight += here.x * here.y / MW_S10_TO_ZERO_MAG * resolved * min(float(STAR_FAINT_SLOTS) / max(hereOccupancy, 1e-6), 1.0);
+
+            uint cells = uint(resolution);
+            // 面の縁でもセル全体に星を置き、点像がそこをまたぐ画素からも同じセルを読む
+            for (uint candidates = faceMask; candidates != 0u; candidates &= candidates - 1u) {
+                int axis = findLSB(candidates);
+                vec3 ray = starFaintFaceAxes(q, axis);
+                float normal = abs(ray.z);
+                float side = sign(ray.z);
+                int face = 2 * axis + int(ray.z < 0.0);
+                vec2 x = atan(ray.xy / normal) / cellAngle + 0.5 * resolution;
+                // 法線と接線の平面で点像の角を囲う。asin(t) <= t / sqrt(1 - t*t) の上限を使う
+                vec2 bounds = (reach / cellAngle) * inversesqrt(ray.xy * ray.xy + sqr(normal) - sqr(reach));
+                ivec2 first = max(ivec2(floor(x - bounds)), ivec2(0));
+                ivec2 last = min(ivec2(floor(x + bounds)), ivec2(cells - 1u));
+                for (int cy = first.y; cy <= last.y; cy++) {
+                    for (int cx = first.x; cx <= last.x; cx++) {
+                        ivec2 cell = ivec2(cx, cy);
+                        // セルの星の数と明るさはセルの中心の表の値で決める。どの画素から読んでも同じ星になり、点像が画素ごとに欠けない
+                        vec2 centerUv = tan((vec2(cell) + 0.5) * (0.5 * PI / resolution) - 0.25 * PI);
+                        vec3 center = starFaintFaceDir(centerUv, side, axis);
+                        vec2 cellBand = milkyWayBand(milkyWayBandCode(milkyWayCoord(milkyWayGalactic(center, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE)), band), band);
+                        vec2 centerUv2 = 1.0 + centerUv * centerUv;
+                        float centerRadius2 = centerUv2.x + centerUv2.y - 1.0;
+                        float occupancy = cellBand.x * cellSolidDeg2 * centerUv2.x * centerUv2.y / (centerRadius2 * sqrt(centerRadius2));
+                        // 銀河面の近くではセルに星が 1 個より多く入るので、星の枠を最大 STAR_FAINT_SLOTS 個にする
+                        int slots = min(int(ceil(occupancy)), STAR_FAINT_SLOTS);
+                        float brightFlux = max(cellBand.y, 1e-30) * inverseMeanFlux;
+                        for (int slot = 0; slot < slots; slot++) {
+                            // 32 bit の整数の積は遅い GPU がある (Pascal) ので、星の有無は 1 回のハッシュで決め、星のある枠だけ続きを引く
+                            uint h = pcgHash((((uint(face + 6 * band) * cells + uint(cell.y)) * cells + uint(cell.x)) << 2u) + uint(slot) + STAR_FAINT_SEED);
+                            if (float(h) / UINT32_MAX_F + float(slot) >= occupancy) continue;
+                            h = pcgHash(h);
+                            vec2 jitter = vec2(h >> 16u, h & 0xFFFFu) / 65536.0;
+                            vec2 position = vec2(cell) + jitter;
+                            if (any(greaterThan(abs(position - x), bounds))) continue;
+                            vec2 starUv = tan(position * (0.5 * PI / resolution) - 0.25 * PI);
+                            vec3 star = starFaintFaceDir(starUv, side, axis);
+                            h = pcgHash(h);
+                            float flux = brightFlux * pow(1.0 + float(h >> 16u) / 65536.0 * growth, fluxPower);
+                            float bv = float(h & 0xFFFFu) / 32768.0;
+                            vec3 color = (bv < 1.0 ? mix(STAR_FAINT_COLOR_BLUE, STAR_FAINT_COLOR_YELLOW, bv) : mix(STAR_FAINT_COLOR_YELLOW, STAR_FAINT_COLOR_RED, bv - 1.0)) * redden;
+                            color /= luminance(color);
+                            vec2 d = starPixelDistance(f.x * star.x + f.y * star.y + f.z * star.z);
+                        #ifdef LENS_TELESCOPE
+                            // 暗い星の環と光条は見えないので、回折像は芯のガウスだけ (光条の割合は芯から除いたまま)
+                            float distance2 = dot(d, d);
+                            if (distance2 >= sqr(STAR_FAINT_GAUSS_REACH) * variance) continue;
+                            float weight = exp(-0.5 * distance2 / variance) / (TAU * variance) * (1.0 - TELESCOPE_SPIKE_SHARE);
+                        #elif STAR_DEVELOPMENT == 1
+                            float weight = starCameraWeight(d);
+                        #else
+                            vec2 w = starSplineWeight(d);
+                            float weight = w.x * w.y;
                         #endif
-                        color = max(mix(vec3(1.0), color, mix(0.30, 1.45, smoothstep(0.18, 0.63, sqrt(flux)))), vec3(0.0));
-                        flux = pow(flux, STAR_DEVELOPED_FLUX_EXPONENT);
-                    #endif
-                        points += color * (flux * weight * resolved);
+                        #if STAR_DEVELOPMENT == 0
+                            // 肉眼風の現像と同じ等級差の縮め方と、暗い星ほど色が淡く見えること
+                            float starMag = -log2(flux) / (0.4 * STAR_FAINT_LOG2_10);
+                            flux *= gain * (1.0 - smoothstep(eyeLimit - 1.0, eyeLimit, starMag));
+                            #if defined SSBO_SKY_ZOOM_STAR_TILES && defined STAR_FAINT && SKY_ZOOM_DETAIL > 0
+                            if (faintest > eyeLimit) {
+                                float fade = smoothstep(0.0, 1.0, faintest - eyeLimit);
+                                flux = max(flux, fade * zoomStarVisualFlux(starMag, faintest) * smoothstep(eyeLimit - 1.0, eyeLimit + 1.0, starMag));
+                            }
+                            #endif
+                            color = max(mix(vec3(1.0), color, mix(0.30, 1.45, smoothstep(0.18, 0.63, sqrt(flux)))), vec3(0.0));
+                            flux = pow(flux, STAR_DEVELOPED_FLUX_EXPONENT);
+                        #endif
+                            points += color * (flux * weight * resolved);
+                        }
                     }
                 }
             }
@@ -1037,7 +1039,7 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
         float limit = faintest;
         #endif
         if (limit > ZOOM_STAR_FIRST_MAG) {
-            points += zoomStarPoints(gl_FragCoord.xy, variance, limit, redden);
+            points += zoomStarPoints(gl_FragCoord.xy, variance);
             #if STAR_DEVELOPMENT == 1
             pointLight += zoomStarLight(surface.coord, limit);
             #endif
