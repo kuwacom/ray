@@ -14,6 +14,7 @@
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/rain_roof.glsl"
 //@include "/lib/surface/puddle.glsl"
 
@@ -45,9 +46,9 @@ vec2 rainSurfacePos(vec3 pos, int axis) {
 
 float rainCoverageProgress() {
 #if RAIN_WET_FULL_TIME > 0
-    // Iris の smooth() は設定時間で 1 - exp(-1 / ln(2)) に達する
-    const float full = 0.76371;
-    return saturate(rainSaturation / full);
+    // 降り始めに跡が付き、残った隙間が埋まるにつれて濡れる面積の増加は遅くなる
+    float remaining = 1.0 - frameData.screenState.z;
+    return 1.0 - remaining * sqrt(remaining);
 #else
     return 0.7 * rainWetness;
 #endif
@@ -68,22 +69,23 @@ float rainRoundCoverage(vec2 surface, int layer, float progress, float footprint
     float average = progress * progress;
     if (resolved == 0.0) return average;
 
-    vec2 grid = surface / RAIN_DROP_SPACING - 0.5;
+    vec2 grid = surface / RAIN_DROP_SPACING;
     ivec2 cell = ivec2(floor(grid));
     vec2 p = fract(grid);
     float coverage = 0.0;
-    // ずれは最大 0.1 セル。半径が最大 0.88 になるまでに隣の点と重なり、格子の外側の点を読まずに隙間を埋められる
-    for (int i = 0; i < 4; ++i) {
-        ivec2 offset = ivec2(i & 1, i >> 1);
+    // 落ちる位置をセル全体に散らし、隣のセルから広がった点とも重ねる。隣の 1 セルより遠くからは届かない
+    for (int i = 0; i < 9; ++i) {
+        ivec2 offset = ivec2(i % 3, i / 3) - 1;
         vec3 drop = hash3(uvec3(uvec2(cell + offset), uint(layer)));
         float age = max(progress - 0.72 * drop.z, 0.0);
         float spread = age / (1.0 - 0.72 * drop.z);
         float radius = mix(0.20, 0.88, spread * spread);
-        vec2 delta = p - vec2(offset) - 0.20 * (drop.xy - 0.5);
+        vec2 delta = p - vec2(offset) - (0.92 * drop.xy + 0.04);
         float edge = 1.0 - smoothstep(sqr(radius - 0.03), sqr(radius + 0.03), dot(delta, delta));
         coverage = max(coverage, smoothstep(0.0, 0.04, age) * edge);
     }
-    return mix(average, coverage, resolved);
+    // 跡が重なった後に残る小さな隙間にも水が広がる
+    return mix(average, mix(coverage, 1.0, smoothstep(0.78, 1.0, progress)), resolved);
 }
 #endif
 

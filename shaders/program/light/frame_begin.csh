@@ -306,7 +306,16 @@ void main() {
         // 画面の大きさ。変わったフレームは負にして、画面の大きさの履歴をこのフレームだけ捨てさせる (screenHistoryValid)。begin はどのパスより先に毎フレーム走る
         vec2 size = viewSize();
         bool resized = any(notEqual(abs(frameData.screenState.xy), size));
+#if defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1 && RAIN_WET_FULL_TIME > 0
+        // 秒をそのまま足せば、雨の強さが上がる速さや smooth() によらず指定時間で跡がつながる
+        bool raining = rainStrength > 0.0;
+        float wetting = frameCounter <= 1 ? float(raining) : frameData.screenState.z;
+        wetting = raining ? min(1.0, wetting + frameTime * rainSaturation)
+                          : wetting * exp2(-frameTime / float(RAIN_DRY_HALFLIFE));
+        frameData.screenState = vec4(resized ? -size : size, wetting, 0.0);
+#else
         frameData.screenState = vec4(resized ? -size : size, 0.0, 0.0);
+#endif
 
         frameData.lightStats.x = globalLights.count;
         frameData.lightStats.y = globalLights.overflow;
