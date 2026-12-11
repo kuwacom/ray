@@ -240,6 +240,10 @@
 #endif
 #ifdef BORDER_FOG
 #endif
+#ifdef RAIN_BANDS
+#endif
+#ifdef RAIN_SPLASH
+#endif
 #ifdef TAA
 #endif
 #ifdef DOF

@@ -190,6 +190,10 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     "VOXEL_RAY_LOD_NO_FAR": {"VOXEL_FAR_RANGE": "0", "GI_MODE": "3"},
     "VOXEL_FAR_128": {"VOXEL_FAR_RANGE": "128", "VOXEL_VOLUME": "1"},
     "VOXEL_FAR_2048": {"VOXEL_FAR_RANGE": "2048", "VOXEL_VOLUME": "3", "LIGHT_BIN_LIGHTS": "96", "DEBUG_VIEW": "13"},
+    # 写実の雨と雪・風に流れる濃淡・雨の跳ね (プロファイルには載せない)。雨だけ・雪だけの片方の枝も
+    "WEATHER_DETAILED": {"RAIN_PARTICLES_MODE": "1", "SNOW_PARTICLES_MODE": "1", "RAIN_BANDS": "true", "RAIN_SPLASH": "true"},
+    "WEATHER_RAIN_ONLY": {"RAIN_PARTICLES_MODE": "1", "RAIN_BANDS": "true"},
+    "WEATHER_SNOW_ONLY": {"SNOW_PARTICLES_MODE": "1", "RAIN_SPLASH": "true"},
 }
 
 STAGE_OF_EXT = {".vsh": "vert", ".fsh": "frag", ".gsh": "geom", ".csh": "comp", ".tcs": "tesc", ".tes": "tese"}

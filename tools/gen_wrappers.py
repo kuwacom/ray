@@ -75,6 +75,7 @@ BODIES: dict[str, str] = {
     "composite1.csh": "surface/mirror_trace.csh",
     "composite19.fsh": "sky/fog_apply.fsh",
     "composite20_a.csh": "surface/spark_screen_apply.csh",
+    "composite3.csh": "sky/rain_splash.csh",
     "gbuffers_skybasic.vsh": "sky/vanilla_sky.vsh",
     "gbuffers_skybasic.fsh": "sky/vanilla_sky.fsh",
     "gbuffers_skytextured.vsh": "sky/sun_moon.vsh",
@@ -213,6 +214,8 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "composite2": {**fullscreen("fsh", "csh", "csh_a", "csh_b", "csh_c", "csh_d"),
                    "csh_e": ("surface/glass_frame_resolve.csh", ("GLASS_FRAME_SHARED_PASS",)),
                    "csh_f": None},
+    # composite3 は雨の跳ねを半透明まで合成したシーンに描き足す (霧の composite19 より前)
+    "composite3": ["csh"],
     # 画面空間の光芒の 3 パス。ラッパーは #define 名前 しか書けないので、パスはマクロの有無で分ける
     "composite12": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_0",))},
     "composite13": {"vsh": FULLSCREEN_VSH, "fsh": ("sky/godrays.fsh", ("GODRAYS_PASS_1",))},
@@ -324,6 +327,8 @@ DISABLED: list[Disable] = [
     Disable(("composite2_f",), f"#if {WATER_NEAR_GLINT_OFF}", ("world0",)),
     Disable(("composite2_f",), worlds=("world-1", "world1")),
     Disable(("composite20_a",), "#ifndef FIREWORK_GLOW"),
+    Disable(("composite3",), "#ifndef RAIN_SPLASH", ("world0",)),
+    Disable(("composite3",), None, ("world-1", "world1"), "Rain splashes need rain"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
     Disable(("deferred12",), "#if GI_MODE == 0 || GI_DENOISE < 3"),

@@ -561,6 +561,15 @@
 | BORDER_FOG | ON | ON / OFF |
 | NETHER_FOG_DENSITY | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0 |
 | END_FOG_DENSITY | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0 |
+| RAIN_PARTICLES_MODE | 0 | 0, 1 |
+| SNOW_PARTICLES_MODE | 0 | 0, 1 |
+| WEATHER_WIND_SPEED | 3.0 | 0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0 |
+| RAIN_BANDS | OFF | ON / OFF |
+| RAIN_BANDS_STRENGTH | 0.35 | 0.0, 0.15, 0.25, 0.35, 0.5, 0.65, 0.8 |
+| RAIN_BANDS_SPEED | 5.0 | 0.0, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 14.0 |
+| RAIN_BANDS_SCALE | 24 | 8, 12, 16, 24, 32, 48, 64, 96 |
+| RAIN_SPLASH | OFF | ON / OFF |
+| RAIN_SPLASH_STRENGTH | 1.0 | 0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0 |
 
 ## post (`lib/settings/post.glsl`)
 

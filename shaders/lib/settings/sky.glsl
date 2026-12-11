@@ -151,5 +151,15 @@
 #define BORDER_FOG // 描画距離端のフォグ
 #define NETHER_FOG_DENSITY 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0]
 #define END_FOG_DENSITY 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0]
+// 天候の粒 (雨・雪の粒、風に流れる雨の濃淡、雨の跳ね)
+#define RAIN_PARTICLES_MODE 0 // [0 1] 雨粒 0=標準 (バニラの絵) 1=写実 (細い雨筋を作り直して風で傾ける)
+#define SNOW_PARTICLES_MODE 0 // [0 1] 雪片 0=標準 (バニラの絵) 1=写実 (揺れながら落ちる小さな雪片)
+#define WEATHER_WIND_SPEED 3.0 // [0.0 1.0 2.0 3.0 4.0 6.0 8.0 10.0] 写実の雨粒・雪片を横に流す地表の風 (m/s、向きは低層の雲。雷雨で強まる)
+//#define RAIN_BANDS // 風に流れる雨の濃淡 (近くの雨と奥の霞が同じ帯で濃くなる)
+#define RAIN_BANDS_STRENGTH 0.35 // [0.0 0.15 0.25 0.35 0.5 0.65 0.8] 雨の濃い帯と薄い帯の差
+#define RAIN_BANDS_SPEED 5.0 // [0.0 1.0 2.0 3.0 5.0 7.0 10.0 14.0] 雨の帯が風下へ動く速さ (m/s)
+#define RAIN_BANDS_SCALE 24 // [8 12 16 24 32 48 64 96] 雨の濃淡の大きさ (ブロック)
+//#define RAIN_SPLASH // 雨が当たる面の近くの短い跳ね
+#define RAIN_SPLASH_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0] 跳ねの量 (明るさは変えない)
 
 #endif
