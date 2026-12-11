@@ -19,6 +19,7 @@
 //@include "/lib/sky/milky_way.glsl"
 //@include "/lib/sky/planets.glsl"
 //@include "/lib/sky/zodiacal_light.glsl"
+//@include "/lib/sky/deep_sky_detail.glsl"
 
 const vec3 END_SKY_COLOR = vec3(0.045, 0.030, 0.070) * PHYSICAL_DIMENSION;
 
@@ -785,6 +786,17 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
         vec3 east = normalize(cross(vec3(0.0, 0.0, 1.0), center.xyz));
         vec3 north = cross(center.xyz, east);
         vec2 u = vec2(dot(east, q), dot(north, q)) / dot(center.xyz, q);
+#if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
+        vec4 zoom = vec4(0.0);
+        // M42 と M31 のタイルの索引は tools/deep_sky.csv の 0, 3 行と揃える
+        if (pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y && (i == 0 || i == 3)) {
+            zoom = deepSkyDetailLookup(u, pixelAngle, i == 3);
+            if (zoom.a >= 1.0) {
+                sum += zoom.rgb;
+                continue;
+            }
+        }
+#endif
         float detail = 2.0 * deepSkyDetail(u * info.z, pixelAngle * info.z, float(i) * 7.3) - 1.0;
         vec3 light = vec3(0.0);
         vec3 depth = vec3(0.0);
@@ -800,6 +812,12 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
             light += max(value.rgb, 0.0) * f;
             depth += max(-value.rgb, 0.0) * f;
         }
+#if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
+        if (zoom.a > 0.0) {
+            sum += mix(light * exp(-depth), zoom.rgb, zoom.a);
+            continue;
+        }
+#endif
         sum += light * exp(-depth);
     }
 #if STAR_DEVELOPMENT == 1
