@@ -21,11 +21,11 @@ shared uint rainFarTileLights[RAIN_FAR_TILE_LIGHTS];
 shared vec2 rainFarJitter;
 shared vec3 rainFarTrail;
 
-void prepareRainFarTile() {
+void prepareRainFarTile(uvec2 tileSize) {
     vec2 size = viewSize();
     rainFarJitter = removeTaaJitter(vec2(0.0));
-    vec2 tileMin = vec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy) / size + rainFarJitter;
-    vec2 tileMax = tileMin + vec2(gl_WorkGroupSize.xy) / size;
+    vec2 tileMin = vec2(gl_WorkGroupID.xy * tileSize) / size + rainFarJitter;
+    vec2 tileMax = tileMin + vec2(tileSize) / size;
     uint written = 0u;
     for (uint i = 0u; i < rainFar.count && written < uint(RAIN_FAR_TILE_LIGHTS); i++) {
         vec4 bounds = rainFar.lights[i].bounds;

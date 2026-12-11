@@ -2,6 +2,7 @@
 #define SKY_RAIN_FAR_RANGE_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
 const float RAIN_FAR_DISTANCE = 38.0;

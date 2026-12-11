@@ -274,7 +274,7 @@ void main() {
     #if RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
     bool drawFar = rainFar.count > 0u;
     if (drawFar) {
-        if (gl_LocalInvocationIndex == 0u) prepareRainFarTile();
+        if (gl_LocalInvocationIndex == 0u) prepareRainFarTile(gl_WorkGroupSize.xy);
         barrier();
     }
     #endif

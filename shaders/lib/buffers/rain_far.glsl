@@ -2,6 +2,7 @@
 #define BUFFERS_RAIN_FAR_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
 const int RAIN_FAR_LIGHT_COUNT = 12;
