@@ -21,6 +21,29 @@
 #if !defined SKY_SKIP_BACKGROUND && defined SKY_DRAW_BACKGROUND && defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS
 uniform sampler2D milkyWayTex;
 uniform sampler2D milkyWayStarTex;
+#if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
+uniform sampler2D milkyWayDetailTex;
+
+const float MW_DETAIL_ARCSEC = PI / (180.0 * 3600.0);
+const vec2 MW_ZOOM_DETAIL_ANGLE = vec2(4.0, 15.0) * MW_DETAIL_ARCSEC;
+const float MW_ZOOM_DUST_SIGMA = 0.115;
+const float MW_ZOOM_LINE_SIGMA = 0.35;
+
+vec2 milkyWayZoomDetail(vec2 uv, float pixelAngle) {
+    float weight = 1.0 - smoothstep(MW_ZOOM_DETAIL_ANGLE.x, MW_ZOOM_DETAIL_ANGLE.y, pixelAngle);
+    // 天の川の経度の境で位相を接続し、緯度によってフィラメントの向きを緩やかに変える
+    vec2 phase = vec2(uv.x * 64.0 + 0.2 * sin(TAU * uv.y * 13.0), uv.y * 77.0 + 0.28 * sin(TAU * uv.x * 19.0));
+    vec2 detail = (textureLod(milkyWayDetailTex, phase, 0.0).rg * 255.0 - 128.0) * (weight / 30.0);
+    #if SKY_ZOOM_DETAIL == 3
+    float fine = 1.0 - smoothstep(0.8 * MW_DETAIL_ARCSEC, 2.6 * MW_DETAIL_ARCSEC, pixelAngle);
+    if (fine > 0.0) {
+        vec2 grain = textureLod(milkyWayDetailTex, phase * 8.0 + vec2(0.43, 0.17), 0.0).rg * 255.0 - 128.0;
+        detail += grain * (fine * 0.29 / 30.0);
+    }
+    #endif
+    return detail;
+}
+#endif
 
 // 表の並びと符号化 (tools/lib/milky_way_table.py と同じ値。生成ツールが一致を検査する)
 const vec2 MW_HIGH_SIZE = vec2(2048.0, 512.0);
@@ -205,6 +228,16 @@ MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle) {
     float detail = milkyWayDetail(q, pixelAngle, unresolvedVar);
     float tau = sqr(high.b / 255.0) * MW_TAU_MAX;
     vec3 transmit = milkyWayTransmit(tau * detail * MW_DUST_K, unresolvedVar);
+#if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
+    vec2 zoom = vec2(0.0);
+    if (pixelAngle < MW_ZOOM_DETAIL_ANGLE.y && (tau > 0.1 || high.a > 1.0)) {
+        zoom = milkyWayZoomDetail(uv, pixelAngle);
+        float weight = 1.0 - smoothstep(MW_ZOOM_DETAIL_ANGLE.x, MW_ZOOM_DETAIL_ANGLE.y, pixelAngle);
+        vec3 opticalVariation = tau * detail * MW_DUST_K * MW_ZOOM_DUST_SIGMA;
+        // 平均の光学的厚さよりも、既存の表が表す背後の平均の透過を保つ
+        transmit *= exp(-opticalVariation * zoom.x - 0.5 * sqr(opticalVariation * weight));
+    }
+#endif
     MilkyWaySurface s;
     s.coord = uv;
     s.stars = milkyWayDecodeLog2(high.r, MW_SURFACE_LOG2) * milkyWayChroma(chroma.xy)
@@ -213,6 +246,9 @@ MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle) {
     vec2 share = extra.xy / 255.0;
     vec3 line = vec3(share.x, max(1.0 - share.x - share.y, 0.0), share.y);
     s.lines = milkyWayDecodeLog2(high.a, MW_LINE_LOG2) * line / max(luminance(line), 1e-6);
+#if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
+    s.lines *= max(1.0 + MW_ZOOM_LINE_SIGMA * zoom.y, 0.0);
+#endif
     s.reddening = sqr(extra.z / 255.0) * MW_A_PTS_MAX;
     s.starsTotal = milkyWayDecodeLog2(extra.w, MW_STARS_LOG2);
     return s;
