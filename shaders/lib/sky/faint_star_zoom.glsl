@@ -125,7 +125,8 @@ void zoomStarCandidates(uvec2 tile, uint tileSize, uvec2 viewSize, float pixelAn
     vec2 lo = vec2(tile * tileSize);
     vec2 hi = min(lo + float(tileSize), vec2(viewSize));
     vec2 center = (lo + hi) * (0.5 / vec2(viewSize));
-    vec3 dir = normalize(viewToPlayerDir(screenToView(vec3(center, 1.0))));
+    // 視線の向きだけが必要なので、無限遠投影でも逆投影が有限になる深度を選ぶ
+    vec3 dir = normalize(viewToPlayerDir(screenToView(vec3(center, 0.5))));
     StarFrame frame = starFrame();
     vec3 q = starToEquatorial(frame, dir);
     float radius = pixelAngle * (0.5 * length(hi - lo) + reach) * 1.03;
