@@ -31,7 +31,8 @@ const float MW_ZOOM_LINE_SIGMA = 0.35;
 
 vec2 milkyWayZoomDetail(vec2 uv, float pixelAngle, float weight) {
     // 天の川の経度の境で位相を接続し、緯度によってフィラメントの向きを緩やかに変える
-    vec2 phase = vec2(uv.x * 64.0 + 0.2 * sin(TAU * uv.y * 13.0), uv.y * 77.0 + 0.28 * sin(TAU * uv.x * 19.0));
+    // 圧縮した銀緯の写像をそのまま拡大すると、銀河面で塵が平行な細い筋に潰れる
+    vec2 phase = vec2(uv.x * 64.0 + 0.2 * sin(TAU * uv.y * 13.0), uv.y * 15.0 + 0.28 * sin(TAU * uv.x * 19.0));
     vec2 detail = (textureLod(milkyWayDetailTex, phase, 0.0).rg * 255.0 - 128.0) * (weight / 30.0);
     #if SKY_ZOOM_DETAIL == 3
     float fine = 1.0 - smoothstep(0.8 * MW_DETAIL_ARCSEC, 2.6 * MW_DETAIL_ARCSEC, pixelAngle);

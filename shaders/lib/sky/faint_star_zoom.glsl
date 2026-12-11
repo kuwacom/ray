@@ -207,6 +207,10 @@ vec3 zoomStarPoints(vec2 pixel, float variance) {
         vec3 code = vec3(uvec3(data, data >> 10u, data >> 20u) & ZOOM_STAR_LIGHT_MASK);
         sum += exp2(code * (ZOOM_STAR_LOG_SPAN / float(ZOOM_STAR_LIGHT_MASK)) + (ZOOM_STAR_LOG_MIN - 0.5 * r2 * 1.44269504));
     }
+    #if STAR_DEVELOPMENT == 0
+    // 観望補助の点は回折の広がりを保ち、画素を細かくしても峰が黒へ沈まないようにする
+    variance = min(variance, 1.0);
+    #endif
     return sum / (TAU * variance * (1.0 - exp(-4.5)));
 }
 
