@@ -16,6 +16,8 @@
 //@include "/lib/light/voxel_read.glsl"
 
 const float FOCUS_TAP_SPACING = 0.012;
+// dofDistance と同じ空の深度。有限距離の測距とガラスの探索は描画距離までに留める
+const float FOCUS_SKY_SCALE = 4.0;
 
 /*
  * 半透明の面は、見えている物の表面として焦点に入れる (depthtex2 は半透明を含まないので、入れないと奥に合う)
@@ -113,7 +115,7 @@ float focusTapDistance(vec2 uv, out bool glassHit) {
         glassHit = true;
     }
 #endif
-    return dist;
+    return d >= 1.0 && !glassHit ? far * FOCUS_SKY_SCALE : dist;
 }
 
 float updateFocus(float dt) {
@@ -147,13 +149,15 @@ float updateFocus(float dt) {
         // オート + オフセット: マニュアル距離 8 m を基準にした倍率でオートの距離をずらす (8 = オフセットなし)
         target *= optDofManualFocus / 8.0;
     #endif
-    target = clamp(target, 0.1, max(far, 1.0));
+    target = clamp(target, 0.1, taps[4] > far ? far * FOCUS_SKY_SCALE : max(far, 1.0));
     frameData.postParams[1].x = target;
 
     float prev = frameData.focusDistance;
     if (prev == 0.0) prev = optDofManualFocus;  // setup の初期値 (cameraFocusDistance と同じ)
     else if (!(prev > 0.0) || isinf(prev)) prev = target;
     float t = 1.0 - exp(-optDofFocusSpeed * dt);
+    // 超望遠では対数補間の丸めで残るわずかな距離差でも星がぼける
+    if (target > far && abs(prev - target) < target * 1e-4) return target;
     return exp2(mix(log2(prev), log2(target), t));
 #endif
 }

@@ -286,6 +286,8 @@
 #endif
 #ifdef LENS_SCREEN_FLARE
 #endif
+#ifdef LENS_SCREEN_GHOSTS
+#endif
 #ifdef LENS_STARBURST
 #endif
 #ifdef LENS_HALO

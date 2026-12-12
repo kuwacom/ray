@@ -39,8 +39,8 @@ float ghostReflectance(int g, float l) {
     return max(mix(a, b, f), 0.0);
 }
 
-float ghostScaleClamp(float a) {
-    return a < 0.0 ? min(a, -LENS_GHOST_MIN_SCALE) : max(a, LENS_GHOST_MIN_SCALE);
+float ghostScaleClamp(float a, float minScale) {
+    return a < 0.0 ? min(a, -minScale) : max(a, minScale);
 }
 
 /*
@@ -99,6 +99,9 @@ const int LENS_GHOST_COUNT = GHOST_S.length() < LENS_GHOST_LIMIT ? GHOST_S.lengt
 const int LENS_SCREEN_GHOST_COUNT = GHOST_S.length() < LENS_SCREEN_GHOST_LIMIT ? GHOST_S.length() : LENS_SCREEN_GHOST_LIMIT;
 // 画面の光条の線の数 (偶数枚なら枚数の半分、奇数枚なら枚数)
 const int LENS_SCREEN_STAR_LINES = LENS_BLADES % 2 == 0 ? LENS_BLADES / 2 : LENS_BLADES;
+// 内向き・外向きとも辺が曲がるほど、同じ向きに回折する直線部分が短い。芯の強度はその長さの二乗に比例する近似
+const float LENS_STAR_EDGE = LENS_BLADES > 0 ? 1.0 - abs(LP_BLADE_ROUNDNESS) : 1.0;
+const float LENS_STAR_PEAK = LENS_STAR_EDGE * LENS_STAR_EDGE;
 
 /*
  * ゴースト (光源 1 個, 解析的)
@@ -140,48 +143,54 @@ vec3 lensGhosts(vec2 yTan, vec2 lightTan, float fNumber, float pxTan, LensSource
 #endif
         // 550nm で外接円を求め、画素が入らないゴーストは飛ばす (大半の画素は 0-2 個しか当たらない)
         float s = GHOST_S[g].y;
-        float a = ghostScaleClamp(GHOST_A[g].y);
+        float a = GHOST_A[g].y;
         float ka = GHOST_KA[g].y;
         float kb = GHOST_KB[g].y;
         if (abs(ka) < 1e-4) continue;
         vec2 hStop = -kb * lightTan / ka;
         float rStopH = rStop / abs(ka);
         if (length(hStop) > rFront + rStopH) continue;
+        // 画素より小さい像は面積を広げ、同じ倍率の二乗で光量を割る。中心の位置には生の倍率を使う
+        const float minRadiusPx = 1.25;
+        float pupil = min(rFront, rStopH);
+        float minScale = max(LENS_GHOST_MIN_SCALE, minRadiusPx * pxTan / pupil);
+        vec2 squeeze = vec2(LP_SQUEEZE, 1.0);
         vec2 center = s * lightTan;
-        float radius = abs(a) * rFront;
+        float radius = max(abs(a), minScale) * pupil;
         if (rStopH < rFront) {
-            center += a * hStop;
-            radius = abs(a) * rStopH;
+            center += a * hStop / squeeze;
         }
         vec2 rel = yTan - center;
         rel.x *= LP_SQUEEZE;
         // 波長ごとの位置のずれ (分散) の分だけ広げる
         float spread = (abs(GHOST_S[g].z - GHOST_S[g].x) + abs(GHOST_A[g].z - GHOST_A[g].x) * rFront) * length(lightTan);
-        // 縁のぼけのはみ出し: 前玉の縁で決まるゴーストは |s|、絞りで決まるゴーストは |a kb / ka| 倍の光源の幅
-        float sourceSpread = (rStopH < rFront ? abs(a * kb / ka) : abs(s)) * sourceExtent;
+        // 縁のぼけのはみ出し: 前玉は s、絞りはそこから a kb / ka だけずれた中心の光源位置に対する微分
+        vec2 sourceScale = s * squeeze - (rStopH < rFront ? a * kb / ka : 0.0);
+        float sourceSpread = maxOf(abs(sourceScale)) * sourceExtent;
         if (length(rel) > radius * 1.15 + spread + sourceSpread + 0.02) continue;
         // 縁の向きの光源の幅は 550nm の位置で求める (波長ごとの差は小さく、波長ごとに求めると重い)
-        vec2 h0 = (yTan - s * lightTan) * vec2(LP_SQUEEZE, 1.0) / a;
-        vec2 st0 = ka * h0 + kb * lightTan;
+        vec2 h0 = (yTan - s * lightTan) * squeeze;
+        vec2 st0 = ka * h0 + a * kb * lightTan;
         float rimSource = lensSourceSupport(src, h0 / max(length(h0), 1e-6));
         float stopSource = lensSourceSupport(src, st0 / max(length(st0), 1e-6));
 
         for (int k = 0; k < spectralCount; k++) {
             float l = lensWavelength(k, LENS_SPECTRAL_SAMPLES);
             float sl = ghostLagrange(GHOST_S[g], l);
-            float al = ghostScaleClamp(ghostLagrange(GHOST_A[g], l));
+            float raw = ghostLagrange(GHOST_A[g], l);
+            float al = ghostScaleClamp(raw, minScale);
             float kal = ghostLagrange(GHOST_KA[g], l);
             float kbl = ghostLagrange(GHOST_KB[g], l);
             vec2 c = sl * lightTan;
-            vec2 yl = c + (yTan - c) * vec2(LP_SQUEEZE, 1.0);
-            vec2 h = (yl - c) / al;
-            vec2 st = kal * h + kbl * lightTan;
+            vec2 delta = (yTan - c) * squeeze;
+            vec2 h = delta / al;
+            vec2 st = (kal * delta + raw * kbl * lightTan) / al;
             float rimN = length(h) / rFront;
             float stopN = length(st) / (rStop * apertureShape(atan(st.y, st.x)));
             // 縁の幅 (正規化座標): 画素の大きさと、縁の法線の向きの光源の幅による広がり
             float edgeRim = (pxTan + abs(sl) * rimSource) / (abs(al) * rFront) + 0.01;
             float pxStop = pxTan * abs(kal / al) / rStop;
-            float edgeStop = pxStop + abs(kbl) * stopSource / rStop + 0.01;
+            float edgeStop = pxStop + abs(kal * sl - raw * kbl) * stopSource / (abs(al) * rStop) + 0.01;
             float inside = saturate((1.0 - rimN) / edgeRim + 0.5) * saturate((1.0 - stopN) / edgeStop + 0.5);
             if (inside <= 0.0) continue;
             // 縞は縁のくっきりしたゴーストの、縁から数画素の範囲にだけ出す (ぼけたゴーストの内側に同心円が並ばないように)
@@ -207,7 +216,8 @@ vec3 lensGhosts(vec2 yTan, vec2 lightTan, float fNumber, float pxTan, LensSource
  * 戻り値は照度 1 あたりの輝度。光条は Airy 円盤のピーク輝度 (1.17 / 半径^2) に対する比で焼いてある
  * d: 光源からのずれ (tan)
  */
-vec3 lensStarburst(vec2 d, float airyTan) {
+const float LENS_STAR_DISPLAY_SCALE = LENS_STARBURST_LENGTH * LENS_STAR_EDGE;
+vec3 lensStarburst(vec2 d, float airyTan, float sourceRadius, float pxTan) {
     float r = length(d) / airyTan;
     if (r >= LENS_STAR_R_MAX) return vec3(0.0);
 #if LENS_BLADES > 0
@@ -220,17 +230,21 @@ vec3 lensStarburst(vec2 d, float airyTan) {
      * 先端の細り: 半径に比例して太さを絞り、先端を尖らせる (WIDTH 1.0・TAPER 0.0 で以前と同じ)
      * 光条の間の中点より外は端の値 (中点の値) が続くので、細くしても光条の間に段差は出ない
      */
-    local /= LENS_STARBURST_WIDTH * (1.0 - LENS_STARBURST_TAPER * (r / LENS_STAR_R_MAX));
+    // 長さの設定で回折表を引き伸ばした分だけ、筋に直交する方向の拡大を戻す
+    local *= LENS_STARBURST_LENGTH / (LENS_STARBURST_WIDTH * (1.0 - LENS_STARBURST_TAPER * (r / LENS_STAR_R_MAX)));
 #else
     float local = 0.0;
 #endif
-    float v = log(max(r, LENS_STAR_R_MIN) / LENS_STAR_R_MIN) / log(LENS_STAR_R_MAX / LENS_STAR_R_MIN);
+    // 中心の強い回折縞は拡大せず、滑らかにした筋を光源の縁まで延ばす
+    const float rootAiry = 3.5;
+    float v = log(max(r, rootAiry) / LENS_STAR_R_MIN) / log(LENS_STAR_R_MAX / LENS_STAR_R_MIN);
     const float tileW = 1.0 / 8.0;
     float u = clamp(local, 0.5 / 128.0, 1.0 - 0.5 / 128.0);
     vec3 e = textureLod(lensStarburstTex, vec2((float(LENS_STAR_TILE) + u) * tileW, v), 0.0).rgb;
     e *= e;
     e *= e;
-    float window = smoothstep(1.5, 4.0, r) * (1.0 - smoothstep(0.8, 1.0, v));
+    float edge = smoothstep(sourceRadius - pxTan, sourceRadius + pxTan, length(d));
+    float window = edge * (1.0 - smoothstep(0.8, 1.0, v));
     return e * window * (1.17 / (airyTan * airyTan));
 }
 
@@ -282,16 +296,23 @@ vec3 lensFlare(vec2 uv, vec2 lightUv, vec3 lightTint, float starGain, vec4 visib
     vec2 d = yTan - lightTan;
     vec3 flare = vec3(0.0);
 
+    // 月面を拡大すると点光源近似の像が月の暗部を覆う。直径が画面高の 3〜15% の間で退かせる
+#if SUN_MOON_STYLE == 2
+    float pointGain = 1.0 - smoothstep(0.03, 0.15, src.radius / lensTanHalf().y);
+#else
+    const float pointGain = 1.0;
+#endif
 #ifdef LENS_GHOSTS
-    flare += lensGhosts(yTan, lightTan, fNumber, pxTan, src) * (LP_GHOSTS * LENS_GHOST_GAIN);
+    if (pointGain > 0.0) flare += lensGhosts(yTan, lightTan, fNumber, pxTan, src) * (LP_GHOSTS * LENS_GHOST_GAIN * pointGain);
 #endif
 
 #ifdef LENS_STARBURST
-    if (LP_STARBURST > 0.0) {
+    if (LP_STARBURST > 0.0 && LENS_STAR_EDGE > 0.0) {
         // 絞るほど光条は長く強い (回折角は F 値に比例)。丸い羽根ほど光条は弱い
         float n = fNumber / LENS_F_REFERENCE;
-        float airy = LENS_STAR_AIRY * LP_STAR_SIZE * sqrt(n);
-        float gain = LP_STARBURST * LENS_STAR_GAIN * clamp(n, 0.5, 3.0) * (1.0 - 0.7 * LP_BLADE_ROUNDNESS);
+        // 表を伸縮した分の面積比を掛けて、長さの設定で芯まで増減するのを防ぐ
+        float airy = LENS_STAR_AIRY * LENS_STAR_DISPLAY_SCALE * LP_STAR_SIZE * sqrt(n);
+        float gain = LP_STARBURST * LENS_STAR_GAIN * sqr(LENS_STAR_DISPLAY_SCALE) * clamp(n, 0.5, 3.0) * LENS_STAR_PEAK;
         // 開放付近は羽根が開口の外へ退いて開口がほぼ円になり、光条はほとんど出ない (オールドレンズの開放でくっきりした星にしない)
         float stopDown = saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE);
         gain *= mix(LENS_STAR_OPEN, 1.0, stopDown);
@@ -306,10 +327,10 @@ vec3 lensFlare(vec2 uv, vec2 lightUv, vec3 lightTint, float starGain, vec4 visib
             vec2 dNear = qOut.x * src.ex + qOut.y * vec2(-src.ex.y, src.ex.x);
             float sigma = airy * LENS_STAR_SOURCE_SIGMA;
             gain *= lensWidePsfRect(q, src.halfSize, sigma) / lensWidePsf(length(qOut), sigma);
-            flare += lensStarburst(dNear, airy) * (gain * starGain);
+            flare += lensStarburst(dNear, airy, pxTan, pxTan) * (gain * starGain);
         }
     #else
-        flare += lensStarburst(d, airy) * (gain * starGain);
+        flare += lensStarburst(d, airy, src.radius, pxTan) * (gain * starGain * pointGain);
     #endif
     }
 #endif

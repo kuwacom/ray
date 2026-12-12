@@ -1471,7 +1471,7 @@ value.SHUTTER_MODE.1=One at a Time
 option.LENS_GLOW_STRENGTH=Overall Glow Strength
 option.LENS_GLOW_STRENGTH.comment=Strengthens or weakens every effect that spreads light around bright things at once. 1 = unchanged, 0 = all off, 2 = double. Covers: bloom, bloom fog, point spread (blown-out specular points), sun / moon flare (ghosts, starburst, halo, glare, dirt, streak), ghosts and starbursts from bright pixels, veiling glare, spherical aberration glow, halation and the bright rim of bokeh balls. It multiplies each effect's own strength. Point spread keeps the total light and only scales the share that is spread (at most all of the point's light)
 option.LENS_FLARE=Lens Flare
-option.LENS_FLARE.comment=Master switch for the sun / moon flare (ghosts, starburst, halo, glare, dirt, streak)
+option.LENS_FLARE.comment=Master switch for sun, moon and bright pixel flares. Bloom-based dirt and glare have separate switches. Disabled for the telescope
 option.LENS_FLARE_STRENGTH=Flare Strength
 option.LENS_FLARE_STRENGTH.comment=Works with every lens. 1 = as designed (ghosts use physically computed reflectance)
 option.LENS_POINT_SPREAD_STRENGTH=Point Spread Strength
@@ -1520,14 +1520,18 @@ value.LENS_QUALITY.0=Low
 value.LENS_QUALITY.1=Medium
 value.LENS_QUALITY.2=High
 value.LENS_QUALITY.3=Extreme
-option.LENS_GHOSTS=Ghosts
+option.LENS_GHOSTS=Sun and Moon Ghosts
 option.LENS_GHOSTS.comment=Internal reflections, computed from a ray-traced lens design: aperture shape, coating color and dispersion. Ghosts get clipped as the light moves to the edge
 option.LENS_SCREEN_FLARE=Bright Pixel Flare
-option.LENS_SCREEN_FLARE.comment=Ghosts and horizontal streaks from bright pixels such as torches and lava (needs Bloom)
+option.LENS_SCREEN_FLARE.comment=Ghosts, starbursts and horizontal streaks from bright pixels such as torches and lava (requires Lens Flare and Bloom)
+option.LENS_SCREEN_GHOSTS=Bright Pixel Ghosts
+option.LENS_SCREEN_GHOSTS.comment=Switches only the internal reflections in Bright Pixel Flare, keeping starbursts and horizontal streaks
 option.LENS_STARBURST=Starburst
 option.LENS_STARBURST.comment=Diffraction rays from the aperture blades. Even blade counts give that many rays, odd counts twice as many
+option.LENS_STARBURST_LENGTH=Starburst Length
+option.LENS_STARBURST_LENGTH.comment=Length of rays from the sun, moon and bright pixels. 1.0 follows the lens and aperture, 0.5 halves the length and 2.0 doubles it. Multiplies the custom lens setting. Does not affect telescope spider spikes
 option.LENS_STARBURST_WIDTH=Starburst Width
-option.LENS_STARBURST_WIDTH.comment=Width of the starburst rays, both from the sun / moon and from bright pixels (torches, glints on water). 1.0 = the previous width. The brightness along the center of each ray and the ray length stay the same. Too thin (0.6 or less) turns the sun / moon rays into hair-thin lines and the whole starburst looks dimmer. Too wide (1.25 or more) fills the gaps between rays and blurs the star shape. Rays from bright pixels are drawn at 1/4 resolution, so they get at most about 0.8x thinner (smaller values stay at about 0.8x)
+option.LENS_STARBURST_WIDTH.comment=Width of the starburst rays from the sun, moon and bright pixels (torches, glints on water). Too thin (0.6 or less) turns the sun and moon rays into hair-thin lines and the starburst looks dimmer. Too wide (1.25 or more) fills the gaps between rays and blurs the star shape. Bright pixel rays use 1/4 resolution, so their minimum width setting is about 0.8x
 option.LENS_STARBURST_TAPER=Starburst Tip Sharpness
 option.LENS_STARBURST_TAPER.comment=How much the starburst rays (sun / moon and bright pixels) narrow toward the tip. 0.0 = same width from root to tip (as before), 0.5 = half width at the tip. The width and brightness at the root and the ray length stay about the same. Too sharp (0.8 or more) makes the outer part a thin line that seems to break off, and the rays look shorter. Rays from bright pixels do not get thinner than about 0.8x, so their taper shows best with a width of 1.0 or more
 option.LENS_HALO=Halo
@@ -1808,7 +1812,7 @@ value.EXPOSURE_METERING_MODE.3=Average
 value.EXPOSURE_METERING_MODE.4=Highlight-weighted
 value.EXPOSURE_METERING_MODE.5=Partial
 option.EXPOSURE_INFO_MODE=Exposure Display
-option.EXPOSURE_INFO_MODE.comment=For Camera P, A, S and M with Auto ISO. Shows the shutter speed, f-number and ISO in small text at the top center, rounded to 1/3 stops. When the camera cannot reach the right exposure (shutter at 30 s or 1/8000, lens wide open or at its smallest aperture) the value at its limit blinks, like in a real camera's viewfinder: shutter speed in A, f-number in S, both in P, ISO in M with Auto ISO
+option.EXPOSURE_INFO_MODE.comment=For Camera P, A, S and M with Auto ISO. Shows shutter speed, f-number and ISO at the top center in 1/3 stops, except that the telescope shows the exposure-equivalent f-number for its zoom and effective aperture. When the camera cannot reach the right exposure (shutter at 30 s or 1/8000, lens wide open or at its smallest aperture) the value at its limit blinks, like in a real camera's viewfinder: shutter speed in A, f-number in S, both in P, ISO in M with Auto ISO
 value.EXPOSURE_INFO_MODE.0=Off
 value.EXPOSURE_INFO_MODE.1=Blink at Limit
 value.EXPOSURE_INFO_MODE.2=Always

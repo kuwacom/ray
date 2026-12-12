@@ -82,6 +82,10 @@ void main() {
         return;
     }
 #endif
+#ifndef BLOOM
+    // DR と局所トーンマップだけの時は上の輝度タイルしか読まない
+    outBloom = vec4(0.0);
+#else
     int level = bloomTileLevelAt(ivec2(gl_FragCoord.xy), rect);
     if (level == 0) {
         outBloom = vec4(0.0);
@@ -108,4 +112,5 @@ void main() {
     vec4 m = fetchSource(uv + t * vec2(1.0, -1.0), lod);
 
     outBloom = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
+#endif
 }

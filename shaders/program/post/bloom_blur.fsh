@@ -68,7 +68,7 @@ const float BLOOM_BLUR_OFFSET = 1.25;
 // 横ストリークのタップ数 (片側)
 const int STREAK_TAPS = 48;
 
-#if defined LENS_SCREEN_FLARE && defined LENS_FLARE
+#if defined BLOOM && defined LENS_SCREEN_FLARE && defined LENS_FLARE
 // 露出後の閾値を超えた分 (シーン単位)。ソフトニー (幅 knee) で閾値の境目に輪郭を出さない
 vec3 flareHighlight(vec3 c, float exposure, float threshold, float knee) {
     float l = luminance(c) * exposure;
@@ -151,14 +151,21 @@ float screenStarSharpen(float width) {
 }
 
 vec3 screenStars(vec2 uv, float exposure, float fNumber) {
-    if (LP_STARBURST <= 0.0) return vec3(0.0);
+    if (LP_STARBURST <= 0.0 || LENS_STAR_EDGE == 0.0) return vec3(0.0);
     const int spikes = LENS_BLADES % 2 == 0 ? LENS_BLADES : LENS_BLADES * 2;
     // 線の数は SSBO の値で決め、展開させない (理由は lib/post/lens_flare.glsl の lensGhosts)
     int lines = min(int(frameData.postParams[4].z), LENS_SCREEN_STAR_LINES);
     // 解析的な光条と同じく、絞るほど長く強く、丸い羽根と開放付近では弱い
     float n = fNumber / LENS_F_REFERENCE;
-    float len = LENS_SCREEN_STAR_LENGTH * LP_STAR_SIZE * sqrt(n);
-    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * clamp(n, 0.5, 3.0) * (1.0 - 0.7 * LP_BLADE_ROUNDNESS);
+    float len = LENS_SCREEN_STAR_LENGTH * LP_STAR_SIZE * sqrt(n) * LENS_STAR_DISPLAY_SCALE;
+    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * clamp(n, 0.5, 3.0) * LENS_STAR_EDGE * LENS_STAR_PEAK;
+#if defined HAS_SKY && defined STARS && defined STAR_CATALOG && STAR_DEVELOPMENT == 1
+    // 星表の実露光では拡大した恒星自体に点像がある。望遠で画面高比例の筋が星雲を覆わないようにする
+    const vec2 starZoom = vec2(15.0, 60.0); // 縦画角がおよそ 7.6 度から 1.9 度
+    float pointScale = mix(1.0, 0.25, smoothstep(starZoom.x, starZoom.y, gbufferProjection[1][1]));
+    len *= pointScale;
+    gain *= pointScale;
+#endif
     gain *= mix(LENS_STAR_OPEN, 1.0, saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE));
     float lenPx = len * viewHeight;
     int taps = clamp(int(ceil(lenPx / SCREEN_STAR_SPACING_PX)), SCREEN_STAR_TAPS_MIN, SCREEN_STAR_TAPS_MAX);
@@ -176,6 +183,8 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
         vec2 dir = vec2(cos(a) / aspectRatio, sin(a)) * len;
         // 筋に直交する向きの 1 テクセル (読むレベル)
         vec2 across = vec2(-sin(a) / aspectRatio, cos(a)) * (exp2(float(level)) / viewHeight);
+        vec3 line = vec3(0.0);
+        vec2 sides = vec2(0.0);
         for (int t = 0; t < taps; t++) {
             // 以前は光源の近くほど細かく刻んでいたが、外側の間隔が広がって明るい光源で点に割れたので、等間隔にして光条の長さでタップ数を決める
             // 重みは光条の裾 (指数減衰) x 刻み幅
@@ -203,14 +212,22 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
                     float g = saturate((lum - shapeMin) * shapeRampInv);
                     g *= g * (3.0 - 2.0 * g);
                     // 溶岩の倍率は混ぜた後に 1 回だけ外す (色の比は線形の混合でほぼ保たれる)
-                    vec4 c = center + (center * 2.0 - sampleBloomRectLinear4(localRect, src + across) - sampleBloomRectLinear4(localRect, src - across)) * (k * g);
+                    vec4 left = sampleBloomRectLinear4(localRect, src + across);
+                    vec4 right = sampleBloomRectLinear4(localRect, src - across);
+                    vec4 c = center + (center * 2.0 - left - right) * (k * g);
+                    // タップごとに芯を求めると斜めの筋が点に割れるので、筋に沿って両脇の光量差を集める
+                    sides += vec2(luminance(left.rgb - right.rgb) * g, luminance(left.rgb + right.rgb)) * w;
                     local = bloomWithoutLavaGain(max(c, 0.0)) * mix(1.0, centerNorm, g);
                 }
                 vec3 surround = sampleBloomRectLinear(surroundRect, src);
-                sum += flareHighlight(max(local - surround, 0.0), exposure, LENS_SCREEN_STAR_THRESHOLD * dilution, LENS_SCREEN_STAR_KNEE * dilution)
-                     * (w * sunMask(src, spreadPx));
+                line += flareHighlight(max(local - surround, 0.0), exposure, LENS_SCREEN_STAR_THRESHOLD * dilution, LENS_SCREEN_STAR_KNEE * dilution)
+                      * (w * sunMask(src, spreadPx));
             }
         }
+        // 筋の太さを決めるフィルタは保ち、灯具の中心から外れた裾だけを少し弱める
+        const float centerWeight = 0.25;
+        float skew = sides.x / max(sides.y, 1e-6 * PHYSICAL_DARKEST);
+        sum += line * (1.0 - centerWeight * LENS_STAR_EDGE * sqr(skew));
     }
     return sum * gain;
 }
@@ -227,6 +244,7 @@ vec3 screenFlare(vec2 uv) {
 
     // ゴースト: 画素 y には、光源像が y / S にある光が届く。広がりは前玉の倍率 A x 入射瞳
     // 輝度はゴーストの写像で面積が S^2 倍に広がる分だけ下がる (反射率 R / S^2)
+#ifdef LENS_SCREEN_GHOSTS
     if (LP_SCREEN_GHOSTS > 0.0) {
         // 回数は SSBO の値で決め、展開させない (理由は lib/post/lens_flare.glsl の lensGhosts)
         int ghostCount = min(int(frameData.postParams[4].w), LENS_SCREEN_GHOST_COUNT);
@@ -272,6 +290,7 @@ vec3 screenFlare(vec2 uv) {
         }
         sum *= LP_SCREEN_GHOSTS * LENS_SCREEN_GHOST_GAIN;
     }
+#endif
 
     // 横ストリーク (アナモルフィック): 1/8 タイルを横に指数減衰の重みで集める。色はコーティングの青
     if (LP_STREAK > 0.0) {
@@ -299,7 +318,7 @@ vec3 screenFlare(vec2 uv) {
 #endif
 
 void main() {
-#if defined LENS_SCREEN_FLARE && defined LENS_FLARE
+#if defined BLOOM && defined LENS_SCREEN_FLARE && defined LENS_FLARE
     ivec4 flareRect = flareTileRectPx();
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     if (all(greaterThanEqual(pixel, flareRect.xy)) && all(lessThan(pixel, flareRect.xy + flareRect.zw))) {
@@ -310,7 +329,11 @@ void main() {
 #endif
 
     ivec4 rect;
+#ifdef BLOOM
     int level = bloomTileLevelAt(ivec2(gl_FragCoord.xy), rect);
+#else
+    int level = 0;
+#endif
 #ifdef LOCAL_TONEMAP_TILE
     // 局所トーンマップのタイル (log2 輝度の平均と 2 乗の平均) も同じテントでぼかす
     if (level == 0 && isInLocalTonemapTile(ivec2(gl_FragCoord.xy), rect)) level = -1;

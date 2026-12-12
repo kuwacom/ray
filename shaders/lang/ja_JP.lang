@@ -1471,7 +1471,7 @@ value.SHUTTER_MODE.1=1 枚ずつ
 option.LENS_GLOW_STRENGTH=にじみ全体の強さ
 option.LENS_GLOW_STRENGTH.comment=明るい物の周りに光が広がる効果をまとめて強めたり弱めたりする。1 = そのまま、0 = すべて消える、2 = 倍。対象: ブルーム・ブルーミーフォグ・点像の滲み (白を超えた鏡面の点)・太陽と月のフレア (ゴースト・光条・ハロー・グレア・汚れ・ストリーク)・明るい画素のゴーストと光条・ベーリンググレア・球面収差の滲み・ハレーション・玉ボケの縁の明るさ。各効果の個別の強さにそのまま掛かる。点像の滲みは光の総量を変えず、配る割合にだけ掛かる (配れるのは点の光の全部まで)
 option.LENS_FLARE=レンズフレア
-option.LENS_FLARE.comment=太陽・月のフレア (ゴースト・光条・ハロー・グレア・汚れ・ストリーク) の主スイッチ
+option.LENS_FLARE.comment=太陽・月と明るい画素のフレアの主スイッチ。ブルームによる汚れとグレアは個別の設定で切り替える。望遠鏡では無効
 option.LENS_FLARE_STRENGTH=フレア全体の倍率
 option.LENS_FLARE_STRENGTH.comment=どのプリセットでも効く。1 = プリセットどおり (ゴーストは反射率から計算した物理量)
 option.LENS_POINT_SPREAD_STRENGTH=点像の滲みの強さ
@@ -1520,14 +1520,18 @@ value.LENS_QUALITY.0=低
 value.LENS_QUALITY.1=中
 value.LENS_QUALITY.2=高
 value.LENS_QUALITY.3=最高
-option.LENS_GHOSTS=ゴースト
+option.LENS_GHOSTS=太陽・月のゴースト
 option.LENS_GHOSTS.comment=レンズ面の内面反射の像。レンズ設計を光線追跡した表から、絞りの形・コーティングの色・波長ごとのずれを計算する。光源が端に寄るほど欠けた形になる
 option.LENS_SCREEN_FLARE=明るい画素のフレア
-option.LENS_SCREEN_FLARE.comment=たいまつ・溶岩などの明るい画素からもゴーストと横ストリークを出す (ブルームが必要)
+option.LENS_SCREEN_FLARE.comment=たいまつ・溶岩などの明るい画素のゴースト・光条・横ストリークをまとめて切り替える (レンズフレアとブルームが必要)
+option.LENS_SCREEN_GHOSTS=灯りのゴースト
+option.LENS_SCREEN_GHOSTS.comment=明るい画素のフレアのうち、レンズ内で反射した像だけを切り替える。光条と横ストリークには影響しない
 option.LENS_STARBURST=光条 (スターバースト)
 option.LENS_STARBURST.comment=絞り羽根の回折による光条。偶数枚は枚数本、奇数枚は 2 倍の本数。絞るほど長い
+option.LENS_STARBURST_LENGTH=光条の長さ
+option.LENS_STARBURST_LENGTH.comment=太陽・月と明るい画素の光条の長さ。1.0 でレンズと絞りに応じた長さ、0.5 で半分、2.0 で 2 倍。カスタムレンズではレンズ側の長さに掛ける。望遠鏡の支柱には影響しない
 option.LENS_STARBURST_WIDTH=光条の太さ
-option.LENS_STARBURST_WIDTH.comment=光条の筋の横幅の倍率。太陽・月と、明るい画素 (たいまつ・水面の輝点) の光条の両方に効く。1.0 = 以前の太さ。筋の中心の明るさと長さは変わらない。細くしすぎると (0.6 以下) 太陽・月の筋が髪の毛のような線になり、光条全体が暗く見える。太くすると (1.25 以上) 隣の光条との間が埋まり、星形がぼやける。明るい画素の光条は 1/4 の解像度で描くので、細くできるのは 0.8 倍くらいまで (それより小さい値でも 0.8 倍くらいのまま)
+option.LENS_STARBURST_WIDTH.comment=光条の筋の横幅の倍率。太陽・月と、明るい画素 (たいまつ・水面の輝点) の光条の両方に効く。細くしすぎると (0.6 以下) 太陽・月の筋が髪の毛のような線になり、光条全体が暗く見える。太くすると (1.25 以上) 隣の光条との間が埋まり、星形がぼやける。明るい画素の筋は 1/4 の解像度で描くため、設定で細くできるのは約 0.8 倍まで
 option.LENS_STARBURST_TAPER=光条の先端の鋭さ
 option.LENS_STARBURST_TAPER.comment=光条 (太陽・月と明るい画素) が先端にかけて細くなる割合。0.0 = 根元から先まで同じ太さ (以前と同じ)、0.5 = 先端で半分の太さ。根元の太さと明るさ、光条の長さはほぼ変わらない。鋭くしすぎると (0.8 以上) 先のほうが細い線になって途中で途切れたように見え、光条が短く見える。明るい画素の光条は 0.8 倍より細くならないので、先端の細りがよく見えるのは太さが 1.0 以上の時
 option.LENS_HALO=ハロー
@@ -1808,7 +1812,7 @@ value.EXPOSURE_METERING_MODE.3=平均
 value.EXPOSURE_METERING_MODE.4=ハイライト重点
 value.EXPOSURE_METERING_MODE.5=部分
 option.EXPOSURE_INFO_MODE=露出の表示
-option.EXPOSURE_INFO_MODE.comment=カメラ P・A・S と M + ISO オートの時。SS・F 値・ISO を画面の上の中央に小さく出す (1/3 段に丸めた値)。露出が合わせ切れない時 (SS が 30 秒か 1/8000、絞りが開放か最小) は、実機のファインダーのように限界の値が点滅する (A は SS、S は F 値、P は両方、M + ISO オートは ISO)
+option.EXPOSURE_INFO_MODE.comment=カメラ P・A・S と M + ISO オートの時。SS・F 値・ISO を画面の上の中央に小さく出す (1/3 段に丸め、望遠鏡の F 値だけは倍率と有効口径から求めた露出相当値)。露出が合わせ切れない時 (SS が 30 秒か 1/8000、絞りが開放か最小) は、実機のファインダーのように限界の値が点滅する (A は SS、S は F 値、P は両方、M + ISO オートは ISO)
 value.EXPOSURE_INFO_MODE.0=出さない
 value.EXPOSURE_INFO_MODE.1=限界の時に点滅
 value.EXPOSURE_INFO_MODE.2=常に出す

@@ -533,7 +533,21 @@ void infoShutter(float t, int blink) {
 
 void infoFNumber(float n, int blink) {
     infoPut(CAMERA_INFO_F + blink);
+#ifdef LENS_TELESCOPE
+    // 固定口径の露出相当値は通常レンズの絞り目盛りを両側で超える。小さい時も有効数字を残す
+    if (n < 1.0) {
+        int scale = n < 0.1 ? 1000 : 100;
+        int digits = int(round(n * float(scale)));
+        infoInteger(digits / scale, blink);
+        infoPut(CAMERA_INFO_DOT + blink);
+        for (int place = scale / 10; place > 0; place /= 10) {
+            infoPut(CAMERA_INFO_DIGIT + digits / place % 10 + blink);
+        }
+    } else if (n < 10.0) infoTenths(int(round(n * 10.0)), blink);
+    else infoInteger(int(round(n)), blink);
+#else
     infoTenths(INFO_F_TENTHS[clamp(int(round(6.0 * log2(n))) + 3, 0, 33)], blink);
+#endif
 }
 
 void infoIso(float iso, int blink) {

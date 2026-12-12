@@ -43,7 +43,12 @@ const float VANILLA_MOON_HALF_SIZE = 0.05;
  * 昼はゲーム向けに増幅された月光を現実の光の比 (-8.5 段) まで戻し、青空で白く飛ぶのを防ぐ
  */
 #if SUN_MOON_STYLE == 2
+#ifdef PHYSICAL_LIGHT_ACTIVE
+// 現実の比では照度から求めた月面輝度をそのまま使い、露出はカメラに任せる
+const float MOON_PHOTO_NIGHT_SCALE = 1.0;
+#else
 const float MOON_PHOTO_NIGHT_SCALE = 0.00025;
+#endif
 const float MOON_PHOTO_DAY_STOPS = -8.5;
 float moonPhotoDiscScale(float sunY) {
     float dayScale = min(1.0, exp2(MOON_PHOTO_DAY_STOPS) / PHYSICAL_MOON);
