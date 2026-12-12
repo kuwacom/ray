@@ -152,7 +152,7 @@ float screenStarSharpen(float width) {
 }
 
 vec4 screenStars(vec2 uv, float exposure, float fNumber) {
-    if (LP_STARBURST <= 0.0) return vec4(0.0);
+    if (LP_STARBURST <= 0.0 || LENS_STAR_EDGE == 0.0) return vec4(0.0);
     const int spikes = LENS_BLADES % 2 == 0 ? LENS_BLADES : LENS_BLADES * 2;
     // 線の数は SSBO の値で決め、展開させない (理由は lib/post/lens_flare.glsl の lensGhosts)
     int lines = min(int(frameData.postParams[4].z), LENS_SCREEN_STAR_LINES);
@@ -163,10 +163,10 @@ vec4 screenStars(vec2 uv, float exposure, float fNumber) {
     // F8 より絞ると回折角に比例して伸びる。線を長くした分だけ積分の刻みも補い、先端の光を保つ
     const float referenceStop = 8.0;
     float extension = sqrt(max(fNumber / referenceStop, 1.0));
-    float len = LENS_SCREEN_STAR_LENGTH * LP_STAR_SIZE * sqrt(n * share) * extension;
-    const float curvature = abs(LP_BLADE_ROUNDNESS);
+    float len = LENS_SCREEN_STAR_LENGTH * LP_STAR_SIZE * sqrt(n * share) * extension * LENS_STAR_EDGE;
     float stopDown = saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE);
-    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * share * max(n, 0.5) * extension * (1.0 - 0.7 * curvature);
+    // 筋を短くすると同じ範囲に入るタップが増えるため、芯の強度とは別に積分区間の比も掛ける
+    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * share * max(n, 0.5) * extension * LENS_STAR_EDGE * LENS_STAR_PEAK;
     gain *= mix(LENS_STAR_OPEN, 1.0, stopDown);
     float lenPx = len * viewHeight;
     int taps = clamp(int(ceil(lenPx / SCREEN_STAR_SPACING_PX)), SCREEN_STAR_TAPS_MIN, SCREEN_STAR_TAPS_MAX);
@@ -185,7 +185,7 @@ vec4 screenStars(vec2 uv, float exposure, float fNumber) {
         vec2 dir = vec2(cos(a) / aspectRatio, sin(a)) * len;
         // 筋に直交する向きの 1 テクセル (読むレベル) を下限に、街灯の発光面の両端まで広げる
         const float lampRadius = 0.008;
-        float straight = stopDown * (1.0 - curvature);
+        float straight = stopDown * LENS_STAR_EDGE;
         float reach = max(exp2(float(level)) / viewHeight, lampRadius * straight);
         vec2 across = vec2(-sin(a) / aspectRatio, cos(a)) * reach;
         vec3 line = vec3(0.0);

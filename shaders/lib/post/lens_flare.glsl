@@ -99,6 +99,9 @@ const int LENS_GHOST_COUNT = GHOST_S.length() < LENS_GHOST_LIMIT ? GHOST_S.lengt
 const int LENS_SCREEN_GHOST_COUNT = GHOST_S.length() < LENS_SCREEN_GHOST_LIMIT ? GHOST_S.length() : LENS_SCREEN_GHOST_LIMIT;
 // 画面の光条の線の数 (偶数枚なら枚数の半分、奇数枚なら枚数)
 const int LENS_SCREEN_STAR_LINES = LENS_BLADES % 2 == 0 ? LENS_BLADES / 2 : LENS_BLADES;
+// 内向き・外向きとも辺が曲がるほど、同じ向きに回折する直線部分が短い。芯の強度はその長さの二乗に比例する近似
+const float LENS_STAR_EDGE = LENS_BLADES > 0 ? 1.0 - abs(LP_BLADE_ROUNDNESS) : 1.0;
+const float LENS_STAR_PEAK = LENS_STAR_EDGE * LENS_STAR_EDGE;
 
 /*
  * ゴースト (光源 1 個, 解析的)
@@ -213,7 +216,7 @@ vec3 lensGhosts(vec2 yTan, vec2 lightTan, float fNumber, float pxTan, LensSource
  * 戻り値は照度 1 あたりの輝度。光条は Airy 円盤のピーク輝度 (1.17 / 半径^2) に対する比で焼いてある
  * d: 光源からのずれ (tan)
  */
-const float LENS_STAR_DISPLAY_SCALE = 0.4;
+const float LENS_STAR_DISPLAY_SCALE = 0.4 * LENS_STAR_EDGE;
 vec3 lensStarburst(vec2 d, float airyTan, float sourceRadius, float pxTan) {
     float r = length(d) / airyTan;
     if (r >= LENS_STAR_R_MAX) return vec3(0.0);
@@ -306,12 +309,12 @@ vec3 lensFlare(vec2 uv, vec2 lightUv, vec3 lightTint, float starGain, vec4 visib
 #endif
 
 #ifdef LENS_STARBURST
-    if (LP_STARBURST > 0.0) {
+    if (LP_STARBURST > 0.0 && LENS_STAR_EDGE > 0.0) {
         // 絞るほど光条は長く強い (回折角は F 値に比例)。丸い羽根ほど光条は弱い
         float n = fNumber / LENS_F_REFERENCE;
         // 回折表を広角で見える寸法まで縮める。半径の二乗で割る前に面積比を掛け、芯を白飛びさせない
         float airy = LENS_STAR_AIRY * LENS_STAR_DISPLAY_SCALE * LP_STAR_SIZE * sqrt(n);
-        float gain = LP_STARBURST * LENS_STAR_GAIN * sqr(LENS_STAR_DISPLAY_SCALE) * clamp(n, 0.5, 3.0) * (1.0 - 0.7 * abs(LP_BLADE_ROUNDNESS));
+        float gain = LP_STARBURST * LENS_STAR_GAIN * sqr(LENS_STAR_DISPLAY_SCALE) * clamp(n, 0.5, 3.0) * LENS_STAR_PEAK;
         // 開放付近は羽根が開口の外へ退いて開口がほぼ円になり、光条はほとんど出ない (オールドレンズの開放でくっきりした星にしない)
         float stopDown = saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE);
         gain *= mix(LENS_STAR_OPEN, 1.0, stopDown);
