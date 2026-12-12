@@ -186,6 +186,8 @@ shared WaterSea waterReflectSea;
 #if defined HAS_SKY && WATER_RAIN_RIPPLE_COUNT > 0
 // 1 m に最大 32 点の光子では 6.28 cm の輪が 2 点になり、個々の輪を足すと折り返す
 // 格子の下の傾きは露天の水面だけ光源の広がりに移す。反射角は法線の傾きの 2 倍
+shared float waterRainSpread;
+
 float waterRainVariance(vec3 playerPos, float sky) {
     const float SLOPE_VARIANCE = 0.002;
     return SLOPE_VARIANCE * (0.5 * float(WATER_RAIN_RIPPLE_COUNT)) * sqr(WATER_RIPPLES)
@@ -395,8 +397,7 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
     uvec3 world = uvec3(worldCell);
     uint seed = pcgHash(world.x ^ pcgHash(world.y ^ pcgHash(world.z)) ^ (uint(s + 1) << 16u) ^ (pi.x << 8u) ^ pi.y);
 #if defined HAS_SKY && WATER_RAIN_RIPPLE_COUNT > 0
-    vec3 surfacePos = voxelToPlayer(vec3(cell) + vec3(uv.x, WATER_SELF_SURFACE, uv.y));
-    discRadius = sqrt(sqr(discRadius) + 4.0 * waterRainVariance(surfacePos, openSky));
+    discRadius = sqrt(sqr(discRadius) + 4.0 * waterRainSpread);
 #endif
     causticDeposit(hv, hn, axis, plane, xu, xv, e, -r, 2.0 * discRadius * path, seed CAUSTIC_LOD_ARG);
 }
@@ -495,7 +496,7 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
         float radius = lightSourceSize(lamp) / max(dist, WATER_REFLECT_LAMP_NEAR);
 #if defined HAS_SKY && WATER_RAIN_RIPPLE_COUNT > 0
         // 平らな水面との差分を積むため、輪による屈折角の分散は波の側だけに加える
-        if (!straight) radius = sqrt(sqr(radius) + sqr(WATER_IOR - 1.0) * waterRainVariance(voxelToPlayer(o), waterTransmitColumn.sky));
+        if (!straight) radius = sqrt(sqr(radius) + sqr(WATER_IOR - 1.0) * waterRainSpread);
 #endif
         float discWidth = 2.0 * path * radius;
         causticDeposit(hv, hn, axis, hv + float(su) * (xu - hv), hv + float(sv) * (xv - hv), e, -r, discWidth, straight, false);
@@ -537,6 +538,11 @@ int prepareWaterSource(uint index, out WaterSource src) {
             waterLampSourceColumn(voxelToPlayer(waterTransmitLights[j].posRadius.xyz), waterTransmitAirGap[j]);
         }
         waterReflectSea = waterSeaState(waterTransmitColumn.sky);
+#if defined HAS_SKY && WATER_RAIN_RIPPLE_COUNT > 0
+        vec3 surfacePos = voxelToPlayer(vec3(cell) + vec3(0.5, 0.0, 0.5));
+        surfacePos.y = waterTransmitColumn.surface;
+        waterRainSpread = waterRainVariance(surfacePos, waterTransmitColumn.sky);
+#endif
         waterTransmitGradient = vec2(0.0);
         if (((readVoxelBlock(cell) >> 12u) & 15u) == VOXEL_WATER_FLOWING) {
             waterTransmitGradient = vec2(waterTransmitSlope(cell, ivec2(1, 0), waterTransmitColumn.surface),
@@ -590,6 +596,10 @@ int prepareWaterSource(uint index, LightSample sun, out WaterSource src) {
     if (lane == 0u) {
         // 水面のライトマップをボクセルに持たないので、屋根の無い割合を同じ凪の範囲へ写す
         waterReflectSea = waterSeaState(mix(WATER_SHELTER_SKYLM.x, WATER_SHELTER_SKYLM.y, openSky));
+#if defined HAS_SKY && WATER_RAIN_RIPPLE_COUNT > 0
+        // 雨の判定は 1 ブロックの列単位なので、同じ列の光子と光源で分け合う
+        waterRainSpread = waterRainVariance(voxelToPlayer(center), openSky);
+#endif
 #ifdef WATER_REFLECT_SUN
         if (sunActive) waterReflectCloud = getCloudShadow(voxelToPlayer(center));
 #endif

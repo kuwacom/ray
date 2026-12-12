@@ -240,7 +240,7 @@ void main() {
             && renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT && blockId != BLOCK_LEAVES && blockIdToMaterial(blockId) != MAT_SNOW
             && metalGateOfId(rawBlockId) != METAL_GATE_RAIL
             && midOffset.y < -0.49 && all(greaterThan(abs(midOffset.xz), vec2(0.49)))) {
-            markPuddleReflectCell(terrainCell);
+            markPuddleReflectCell(terrainCell, blockColorKind(blockId));
         }
     #endif
     #ifdef RAIN_ROOF_COLUMNS

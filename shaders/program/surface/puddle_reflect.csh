@@ -168,7 +168,7 @@ void depositPuddleGrid(ivec3 cell, bool directional, int lampSlot, LightSample s
     float cosI = dot(n, L);
     if (r.y <= REFLECTOR_MIN_COS || cosI <= 0.0 || L.y <= 0.0) return;
     float growth = puddleReflectGrowth();
-    float threshold = puddleReflectThreshold(cell, growth);
+    float threshold = puddleReflectThreshold(int((puddleCode >> PUDDLE_REFLECT_KIND_SHIFT) & 7u), growth);
     float gain = growth * puddleReflectExposure(floorPos) * smoothstep(threshold - 0.5 * PUDDLE_SHORE, threshold + 0.5 * PUDDLE_SHORE, puddleNoise(pos));
     if (gain <= 0.0) return;
 

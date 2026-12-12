@@ -773,7 +773,7 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]], masks: dict[str,
     lines += ["    return id;", "}"]
     lines += ["", "bool isSeagrassOrKelp(int id) { return uint(id - BLOCK_SEAGRASS) <= uint(BLOCK_KELP - BLOCK_SEAGRASS); }"]
     # 濡れのための分類で無関係なパスまで再リンクされないよう、床を調べる所だけ表を切り替える
-    lines.append("#if defined RAIN_PUDDLES && RAIN_WET_MODE == 1 && (defined GBUF_TERRAIN || defined PUDDLE_REFLECT_PASS)")
+    lines.append("#if defined RAIN_PUDDLES && RAIN_WET_MODE == 1 && (defined GBUF_TERRAIN || defined PUDDLE_REFLECT_PASS || (defined PUDDLE_REFLECT_MARK && defined PUDDLE_CAUSTICS))")
     lines += render_color_kinds(colored, COLOR_KINDS + PUDDLE_KINDS)
     lines.append("#else")
     lines += render_color_kinds(colored, COLOR_KINDS)

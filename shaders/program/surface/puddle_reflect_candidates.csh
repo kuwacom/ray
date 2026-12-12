@@ -141,9 +141,11 @@ void main() {
     if (!puddleReflectWet()) return;
     uint word = gl_WorkGroupID.x;
     uint lane = gl_LocalInvocationIndex;
-    uint mask = PUDDLE_REFLECT_ENTRY(uint(PUDDLE_REFLECT_MASK_START) + word);
-    if ((mask & (1u << lane)) == 0u) return;
     uint bit = (word << 5u) + lane;
+    uint mask = PUDDLE_REFLECT_ENTRY(uint(PUDDLE_REFLECT_MASK_START) + (bit >> 3u));
+    uint tag = (mask >> (4u * (lane & 7u))) & 15u;
+    if (tag == 0u) return;
+    uint kind = tag - 1u;
     ivec3 cell = puddleReflectCell(bit);
     int ring = int(reflectorCausticSourceDistance(cell));
     if (ring >= PUDDLE_REFLECT_RANGE || fetchVoxelHasWaterSurface(cell) || fetchVoxelHasWaterSurface(cell + ivec3(0, 1, 0))) return;
@@ -165,7 +167,7 @@ void main() {
 #endif
     if (sources == 0u) return;
 
-    float threshold = puddleReflectThreshold(cell, puddleReflectGrowth()) - 0.5 * PUDDLE_SHORE;
+    float threshold = puddleReflectThreshold(int(kind), puddleReflectGrowth()) - 0.5 * PUDDLE_SHORE;
     uint selected = 0u;
     for (int i = 0; i < 5 && sources != 0u; i++) {
         vec2 corner = i == 0 ? vec2(0.0) : vec2((i & 1) == 0 ? -1.0 : 1.0, i < 3 ? -1.0 : 1.0);
@@ -196,7 +198,7 @@ void main() {
     atomicAdd(PUDDLE_REFLECT_ENTRY(PUDDLE_REFLECT_COUNT), 1u);
     uint slot = atomicAdd(PUDDLE_REFLECT_ENTRY(PUDDLE_REFLECT_RING_START + ring), 1u);
     if (slot < uint(PUDDLE_REFLECT_CELLS)) {
-        uint code = bit;
+        uint code = bit | (kind << PUDDLE_REFLECT_KIND_SHIFT);
         if ((selected & SUN) != 0u) code |= PUDDLE_REFLECT_SUN_BIT;
         if ((selected & LAMP) != 0u) code |= uint(lamp) << PUDDLE_REFLECT_LAMP_SHIFT;
         PUDDLE_REFLECT_ENTRY(uint(PUDDLE_REFLECT_LIST_START + ring * PUDDLE_REFLECT_CELLS) + slot) = code;
