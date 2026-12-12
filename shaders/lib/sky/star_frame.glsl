@@ -1,15 +1,21 @@
+/*
+ * 実在の星の天球の向き (STAR_CATALOG、sky モジュール)。J2000 の赤道座標の軸を、ワールドの日と太陽から恒星時で回す
+ * 夜空の描画 (lib/sky/celestial.glsl) と重ね表示 (lib/sky/star_overlay.glsl) が同じ向きを使う
+ */
 #ifndef SKY_STAR_FRAME_GLSL
 #define SKY_STAR_FRAME_GLSL
 
 //@include "/lib/settings.glsl"
-//@include "/lib/common/dimension.glsl"
-//@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/celestial_shape.glsl"
+//@include "/lib/common/dimension.glsl"
+//@include "/lib/common/transforms.glsl"
+//@include "/lib/common/uniforms.glsl"
 
-#if !defined SKY_SKIP_BACKGROUND && defined SKY_DRAW_BACKGROUND && defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS
-// 実在の星では天の川も J2000 の赤道座標に置く。銀河の北極 (192.85948, +27.12825) と中心 (266.40500, -28.93617) (ERFA icrs2g)
-const vec3 MILKY_WAY_EQUATORIAL_POLE = vec3(-0.86767, -0.19806, 0.45598);
-const vec3 MILKY_WAY_EQUATORIAL_CORE = vec3(-0.05487, -0.87344, -0.48389);
+// 夜空を描くパス (SKY_DRAW_BACKGROUND) と重ね表示のパス (STAR_OVERLAY_PASS) だけに入れる
+#if defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS \
+    && ((!defined SKY_SKIP_BACKGROUND && defined SKY_DRAW_BACKGROUND) || defined STAR_OVERLAY_PASS)
+// ワールドの 0 日目の 0 時 (worldTime 0 = 6 時) を 2026-01-01 にする。J2000.0 (2000-01-01 12 時) からの日数
+const float STAR_EPOCH_DAYS = 9496.5;
 
 // 赤道座標 (J2000) の軸を player 空間で表したもの
 struct StarFrame {
@@ -17,9 +23,6 @@ struct StarFrame {
     vec3 y;
     vec3 z;
 };
-
-// ワールドの 0 日目の 0 時 (worldTime 0 = 6 時) を 2026-01-01 にする。J2000.0 (2000-01-01 12 時) からの日数
-const float STAR_EPOCH_DAYS = 9496.5;
 
 /*
  * 太陽の赤経 (rad)。USNO の低精度の式 (0.01 度) で、ワールドの日数を暦の日に読む
@@ -55,6 +58,11 @@ StarFrame starFrame() {
 
 vec3 starToEquatorial(StarFrame f, vec3 dir) { return vec3(dot(dir, f.x), dot(dir, f.y), dot(dir, f.z)); }
 
+#if !defined SKY_SKIP_BACKGROUND && defined SKY_DRAW_BACKGROUND
+// 実在の星では天の川も J2000 の赤道座標に置く。銀河の北極 (192.85948, +27.12825) と中心 (266.40500, -28.93617) (ERFA icrs2g)
+const vec3 MILKY_WAY_EQUATORIAL_POLE = vec3(-0.86767, -0.19806, 0.45598);
+const vec3 MILKY_WAY_EQUATORIAL_CORE = vec3(-0.05487, -0.87344, -0.48389);
+
 // 面の法線を z にそろえ、接線の軸は赤道座標での順序を保つ
 vec3 starFaintFaceAxes(vec3 v, int axis) {
     return axis == 0 ? v.yzx : (axis == 1 ? v.xzy : v);
@@ -64,5 +72,6 @@ vec3 starFaintFaceDir(vec2 uv, float side, int axis) {
     vec3 v = vec3(uv, side);
     return normalize(axis == 0 ? v.zxy : (axis == 1 ? v.xzy : v));
 }
+#endif
 #endif
 #endif

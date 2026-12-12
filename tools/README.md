@@ -40,6 +40,7 @@ uv sync
 | `milky_way_preview.py` | 天の川の表をゲームなしで描く (全天と主な向き、実露光 0.25 / 2 / 15 秒と肉眼風)。ESO/S. Brunier の全天 (CC BY 4.0、キャッシュに取得、リポジトリに入れない) と同じ写像で並べ、設計の合格条件の数値を出す。`uv run --group milky-way tools/milky_way_preview.py` |
 | `gen_star_catalog.py` | `shaders/textures/star_catalog.dat` (`STAR_CATALOG` の実在の星と暗い背景星)。実在の星の元の表は `tools/star_catalog.csv` (出典は `CREDITS.md`) |
 | `gen_planet_ephemeris.py` | `shaders/textures/planet_ephemeris.dat` (`STAR_CATALOG` の惑星と木星の衛星の暦)。近似のケプラー要素は `tools/planet_elements.csv`、2026-2050 年の補正は JPL Horizons から取得して当てはめる (応答は `tools/.cache/horizons/`) |
+| `gen_star_overlay.py` | `shaders/textures/star_overlay.dat` と並びの定数 `shaders/lib/sky/star_overlay_data.glsl` (夜空の重ね表示 `STAR_OVERLAY_*` の星座線・明るい星・深天体を天球のセルごとに並べた表)。星座線は `tools/star_overlay_lines.csv` の端の星 (HIP の番号と星の表の名前) を `tools/star_catalog.csv` の向きにする |
 | `gen_lens_textures.py` | `shaders/textures/lens_starburst.dat`, `lens_dirt.png` |
 | `gen_lens_ghosts.py` | `shaders/lib/post/lens_ghosts.glsl` (レンズゴーストの定数表) |
 | `gen_look_lut.py` | `shaders/textures/look/` のルックの LUT。`all` で恒等の `user_lut.png` と、`tools/look_luts/*.json` のパラメーターから焼いた同梱の 3D LUT (`split_tone.dat`, `film.dat`) を作り直します。ほかのサブコマンドは下の「ルックの LUT」 |

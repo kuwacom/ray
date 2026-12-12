@@ -205,6 +205,10 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     "TELESCOPE": {"LENS_PRESET": "19", "STAR_CATALOG": "true", "STAR_TURBULENCE": "true"},
     "TELESCOPE_REFRACTOR_CAMERA": {"LENS_PRESET": "19", "STAR_CATALOG": "true", "TELESCOPE_OBSTRUCTION": "0", "STAR_DEVELOPMENT": "1", "EXPOSURE_MODE": "6"},
     "TELESCOPE_NO_CATALOG": {"LENS_PRESET": "19", "TELESCOPE_SPIDER": "3", "EXPOSURE_MODE": "4"},
+    # 夜空の重ね表示。全部と、星座線だけ (ほかの種類の関数を外した本文)
+    "STAR_OVERLAY": {"STAR_CATALOG": "true", "STAR_OVERLAY_LINES": "true", "STAR_OVERLAY_MARKS": "true",
+                     "STAR_OVERLAY_GRID": "true", "STAR_OVERLAY_DEEP_SKY": "true"},
+    "STAR_OVERLAY_LINES": {"STAR_CATALOG": "true", "STAR_OVERLAY_LINES": "true"},
 }
 
 STAGE_OF_EXT = {".vsh": "vert", ".fsh": "frag", ".gsh": "geom", ".csh": "comp", ".tcs": "tesc", ".tes": "tese"}

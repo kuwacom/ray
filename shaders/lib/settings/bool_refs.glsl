@@ -206,6 +206,14 @@
 #endif
 #ifdef STAR_TURBULENCE
 #endif
+#ifdef STAR_OVERLAY_LINES
+#endif
+#ifdef STAR_OVERLAY_MARKS
+#endif
+#ifdef STAR_OVERLAY_GRID
+#endif
+#ifdef STAR_OVERLAY_DEEP_SKY
+#endif
 #ifdef CLOUD_TEMPORAL
 #endif
 #ifdef CLOUD_CHECKERBOARD
