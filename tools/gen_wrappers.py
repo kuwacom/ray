@@ -100,6 +100,7 @@ BODIES: dict[str, str] = {
     "deferred29.fsh": "surface/glass_frame_clear.fsh",
     "deferred11.fsh": "surface/gi_denoise.fsh",
     "deferred30.fsh": "surface/opaque_shading.fsh",
+    "deferred31.csh": "sky/rain_clear.csh",
     "composite.csh": "surface/reflection_trace.csh",
     "composite_a.csh": "surface/reflection_filter.csh",
     "composite1.fsh": "surface/water_trace.fsh",
@@ -210,6 +211,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "deferred28": fullscreen("fsh"),
     "deferred29": fullscreen("fsh"),
     "deferred30": fullscreen("fsh"),
+    "deferred31": ["csh"],
     # composite
     # composite_a は composite の反射を空間でぼかす (Iris が compute の間にバリアを入れる)
     # composite_b は反射光の光芒を composite1_a の書き先の枠に置く (fog_march と 1 本にするとリンクが伸びる)
@@ -339,8 +341,8 @@ DISABLED: list[Disable] = [
     Disable(("composite3",), None, ("world-1", "world1"), "Rain splashes need rain"),
     Disable(("composite3_a",), "#if RAIN_PARTICLES_MODE != 1 || !defined RAIN_FAR_LAMPS", ("world0",)),
     Disable(("composite3_a",), None, ("world-1", "world1"), "Distant rain needs rain"),
-    Disable(("composite4",), "#if RAIN_PARTICLES_MODE == 0 && !defined RAIN_SPLASH", ("world0",)),
-    Disable(("composite4",), None, ("world-1", "world1"), "Rain resolve needs rain"),
+    Disable(("deferred31", "composite4"), "#if RAIN_PARTICLES_MODE == 0 && !defined RAIN_SPLASH", ("world0",)),
+    Disable(("deferred31", "composite4"), None, ("world-1", "world1"), "Rain layer needs rain"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),
     Disable(("deferred10", "deferred11"), "#if GI_MODE == 0 && AO_MODE == 0"),
     Disable(("deferred12",), "#if GI_MODE == 0 || GI_DENOISE < 3"),

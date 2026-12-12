@@ -110,7 +110,7 @@
 #include "/lib/sky/rain_layer.glsl"
 // END GENERATED includes
 
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = RAIN_LAYER_TILE, local_size_y = RAIN_LAYER_TILE) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);
 
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
@@ -286,10 +286,10 @@ vec4 zenithRain(ivec2 texel, float pole) {
 
 void main() {
 #if defined RAIN_PARTICLE_LAYER && defined WORLD_OVERWORLD
-    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     if (!rainLayerActive()) return;
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     #if RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
-    bool drawFar = rainFar.count > 0u;
+    bool drawFar = biome_precipitation == 1 && rainFar.count > 0u;
     if (drawFar) {
         if (gl_LocalInvocationIndex == 0u) prepareRainFarTile(gl_WorkGroupSize.xy);
         barrier();
