@@ -11,6 +11,7 @@
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/post/post_constants.glsl"
+//@include "/lib/post/lens_presets.glsl"
 //@include "/lib/post/sampling.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/pre_exposure.glsl"
@@ -106,12 +107,18 @@ vec3 sampleBloom(vec2 uv, out BloomBands bands) {
 }
 
 /*
- * 画面のレンズフレア (明るい画素のゴーストと横ストリーク) の 1/4 解像度タイル
+ * 画面のレンズフレア (明るい画素のゴーストと横ストリーク) の 1/4 解像度タイル。細い光条の時は 1/3
  * レベル 1 のタイルの右 (ブルームのどのタイルとも重ならない空き) に置く。composite24 が書き final が読む
  */
 ivec4 flareTileRectPx() {
     ivec2 screen = ivec2(viewSize());
+#if defined BLOOM && defined LENS_FLARE && defined LENS_SCREEN_FLARE && defined LENS_STARBURST && LENS_BLADES > 0 && LENS_QUALITY >= 2
+    // 直線に近い絞りは斜めの細い筋が 4 画素ごとの点列に割れないようにする
+    const int scale = abs(LP_BLADE_ROUNDNESS) <= 0.3 ? 3 : 4;
+    ivec2 size = max((screen + scale - 1) / scale, ivec2(1));
+#else
     ivec2 size = max((screen + 3) >> 2, ivec2(1));
+#endif
     return ivec4(((screen.x + 1) >> 1) + BLOOM_PADDING, 0, size);
 }
 

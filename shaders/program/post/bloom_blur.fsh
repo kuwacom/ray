@@ -1,7 +1,7 @@
 /*
  * composite24: ブルームタイルのぼかし (colortex14 -> colortex14) と画面のレンズフレア
  * - 各タイルの中で 3x3 のテントフィルタ (双線形 9 タップ, 実効 5x5 ガウス相当) を掛け、縮小で残った角張りを丸める。タイルの外は読まない
- * - フレアタイル (lib/post/bloom.glsl flareTileRectPx, 1/4 解像度) に、明るい画素 (たいまつ・溶岩・反射など) の
+ * - フレアタイル (lib/post/bloom.glsl flareTileRectPx, 1/4 または 1/3 解像度) に、明るい画素 (たいまつ・溶岩・反射など) の
  *   ゴーストと横ストリークを書く。ゴーストの位置・大きさ・色は太陽と同じレンズ設計の表 (lens_ghosts.glsl) から取る
  * post モジュール (lib/post)
  */
@@ -123,12 +123,12 @@ const float LENS_SCREEN_STAR_LENGTH = 0.035;    // 光条の長さの目安 (画
 const float LENS_SCREEN_STAR_THRESHOLD = 1.5;  // 露出後の明るさの閾値 (1/4 タイル)
 // ニーの幅。回折の光条は本来明るさに比例するので、閾値の付近で明るさが揺れる点の光条が点いたり消えたりしないよう、閾値と同じ幅で 0 からなめらかに立ち上げる
 const float LENS_SCREEN_STAR_KNEE = LENS_SCREEN_STAR_THRESHOLD;
-const float LENS_SCREEN_STAR_GAIN = 0.28;
+const float LENS_SCREEN_STAR_GAIN = 0.18;
 /*
- * 光条の太さ・先端の鋭さ (LENS_STARBURST_WIDTH / TAPER)。筋に直交する向きの 3 タップ (中心と両脇 1 テクセル) で
+ * 光条の太さ・先端の鋭さ (LENS_STARBURST_WIDTH / TAPER)。筋に直交する向きの 3 タップ (中心と両脇) で
  * 元の像の横の広がりだけを絞る (中心 x (1 + 2k) - 両脇 x k)、または広げる (k < 0)。筋に沿う向きは絞らないので、
  * タップの間隔と点の輪の条件 (SCREEN_STAR_SPACING_PX) は変わらない。太さ 1.0・鋭さ 0.0 では元の 1 タップのまま
- * 筋の幅の大半は縮小 (composite23) と final のフレアタイル (1/4 解像度) の拡大のぼけで、ここでは絞れないので、
+ * 筋の幅の大半は縮小 (composite23) と final のフレアタイル (1/4 または 1/3 解像度) の拡大のぼけで、ここでは絞れないので、
  * 細くできるのは 0.8 倍くらいまで (それより細い値は 0.8 倍のまま)。ぼけを打ち消すほど強く絞ると縁が負になり、切り捨てで明るさだけ崩れる
  */
 const bool SCREEN_STAR_SHAPED = LENS_STARBURST_WIDTH != 1.0 || LENS_STARBURST_TAPER != 0.0;
@@ -172,6 +172,8 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
     float dilution = min(1.0, exp2(-2.0 * float(level - 2)));
     float spreadPx = 3.0 * exp2(float(level));
     vec4 localRect = vec4(bloomTileRectPx(level));
+    // 細かいテクセルの左右差では炎の点ごとに筋が分裂するため、灯具を包む一段粗い像で軸を探す
+    vec4 axisRect = vec4(bloomTileRectPx(level + 1));
     // 筋を細くする時も周囲は従来の 1/16 以上の範囲で測り、数画素に広がる街灯自体を背景に含めない
     vec4 surroundRect = vec4(bloomTileRectPx(max(4, level + 2)));
     float shapeRampInv = 1.0 / (SCREEN_STAR_SHAPE_RAMP * LENS_SCREEN_STAR_THRESHOLD * dilution);
@@ -181,10 +183,12 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
         float a = DOF_BLADE_ROTATION + float(j) * TAU / float(spikes);
         vec2 dir = vec2(cos(a) / aspectRatio, sin(a)) * len;
         // 筋に直交する向きの 1 テクセル (読むレベル) を下限に、街灯の発光面の両端まで広げる
-        const float lampRadius = 0.009;
+        const float lampRadius = 0.008;
         float straight = stopDown * (1.0 - curvature);
         float reach = max(exp2(float(level)) / viewHeight, lampRadius * straight);
         vec2 across = vec2(-sin(a) / aspectRatio, cos(a)) * reach;
+        vec3 line = vec3(0.0);
+        vec2 sides = vec2(0.0);
         for (int t = 0; t < taps; t++) {
             // 以前は光源の近くほど細かく刻んでいたが、外側の間隔が広がって明るい光源で点に割れたので、等間隔にして光条の長さでタップ数を決める
             // 重みは光条の裾 (指数減衰) x 刻み幅
@@ -212,19 +216,23 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
                     float g = saturate((lum - shapeMin) * shapeRampInv);
                     g *= g * (3.0 - 2.0 * g);
                     // 溶岩の倍率は混ぜた後に 1 回だけ外す (色の比は線形の混合でほぼ保たれる)
-                    vec4 left = sampleBloomRectLinear4(localRect, src + across);
-                    vec4 right = sampleBloomRectLinear4(localRect, src - across);
+                    vec4 left = sampleBloomRectLinear4(axisRect, src + across);
+                    vec4 right = sampleBloomRectLinear4(axisRect, src - across);
                     vec4 c = center + (center * 2.0 - left - right) * (k * g);
-                    // 面の幅いっぱいの帯にせず、両脇の明るさが釣り合う芯に光を集める。丸い羽根は柔らかいまま
-                    float skew = abs(luminance(left.rgb - right.rgb)) * exposure / lum;
-                    float ridge = 1.0 - straight * g * smoothstep(0.0, 0.8, skew);
-                    local = bloomWithoutLavaGain(max(c, 0.0)) * (mix(1.0, centerNorm, g) * ridge);
+                    local = bloomWithoutLavaGain(max(c, 0.0)) * mix(1.0, centerNorm, g);
+                    // タップごとに芯を求めると斜めの筋が点に割れるので、筋に沿って両脇の明るさを積分する
+                    sides += vec2(luminance(left.rgb - right.rgb) * g, max(luminance(left.rgb + right.rgb), 0.25 * luminance(center.rgb))) * w;
                 }
                 vec3 surround = sampleBloomRectLinear(surroundRect, src);
-                sum += flareHighlight(max(local - surround, 0.0), exposure, LENS_SCREEN_STAR_THRESHOLD * dilution, LENS_SCREEN_STAR_KNEE * dilution)
-                     * (w * sunMask(src, spreadPx));
+                line += flareHighlight(max(local - surround, 0.0), exposure, LENS_SCREEN_STAR_THRESHOLD * dilution, LENS_SCREEN_STAR_KNEE * dilution)
+                      * (w * sunMask(src, spreadPx));
             }
         }
+        // 面の幅いっぱいの帯にせず、両脇の明るさが釣り合う芯に光を集める。丸い羽根は柔らかいまま
+        float skew = abs(sides.x) / max(sides.y, 1e-6 * PHYSICAL_DARKEST);
+        // 横の分布を途中で切ると、タイルの格子を斜めに横切るたびに先端が明滅する
+        const float halfWidth = 0.28;
+        sum += line * mix(1.0, exp2(-sqr(skew / halfWidth)), straight);
     }
     return sum * gain;
 }
