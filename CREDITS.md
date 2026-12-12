@@ -112,6 +112,8 @@
 | またたきの強さの天頂距離への依存 ((cos z)^(-11/6)) と対数正規の強度 | Osborn et al., "Atmospheric scintillation in astronomical photometry", MNRAS 452 (2015) §3 | lib/sky/celestial.glsl |
 | 太陽の赤経の低精度の式 | U.S. Naval Observatory, "Approximate Solar Coordinates" | lib/sky/celestial.glsl |
 | 銀河座標の北極と中心の向き | IAU SOFA / ERFA の icrs2g | lib/sky/celestial.glsl |
+| 暗所視の視感効率 | CIE, [Spectral luminous efficiency for scotopic vision](https://doi.org/10.25039/CIE.DS.gr6w4b5g), CIE 018:2019 Table 2 ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/))。380–720 nm を 10 nm 間隔で抜粋し、天の川の暗所視の近似係数を計算 | tools/gen_milky_way.py |
+| すばるの Celaeno・Asterope・Pleione | IAU WGSN, [IAU Catalog of Star Names](https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt) (2022-04-04 版、CC BY) の位置と V 等級 | tools/star_catalog.csv, textures/star_catalog.dat |
 | 惑星の近似の位置 (ケプラー要素と Table 2b の追加項による日心位置の手順) | Standish & Williams (1992), "Orbital Ephemerides of the Sun, Moon, and Planets"、[JPL "Approximate Positions of the Planets"](https://ssd.jpl.nasa.gov/planets/approx_pos.html) | tools/gen_planet_ephemeris.py, lib/sky/planet_ephemeris.glsl |
 | 惑星の見かけの等級 (位相の多項式、土星の環を含む式と本体だけの式、天王星の緯度の項) | Mallama & Hilton, "Computing Apparent Planetary Magnitudes for The Astronomical Almanac", Astronomy and Computing 25 (2018) | lib/sky/planet_ephemeris.glsl |
 | 惑星の色 (Johnson B・V と Cousins Rc の等級から帯域ごとの反射率の比) | Mallama, Krobusek & Pavlov, "Comprehensive wide-band magnitudes and albedos for the planets", Icarus 282 (2017) Table 3 の Reference。太陽の色は Ramírez et al., "The UBV(RI)C Colors of the Sun", ApJ 752 (2012) | tools/gen_planet_ephemeris.py |

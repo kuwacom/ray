@@ -28,8 +28,8 @@ kennicutt1998,"Kennicutt, R. C.",1998,"Star Formation in Galaxies Along the Hubb
 osterbrock2006,"Osterbrock, D. E. & Ferland, G. J.",2006,"Astrophysics of Gaseous Nebulae and Active Galactic Nuclei, 2nd ed.","University Science Books (book)",,fact
 martins2005,"Martins, F., Schaerer, D. & Hillier, D. J.",2005,"A new calibration of stellar parameters of Galactic O stars","A&A 436, 1049",https://ui.adsabs.harvard.edu/abs/2005A&A...436.1049M,fact
 sharpless1959,"Sharpless, S.",1959,"A Catalogue of H II Regions","ApJS 4, 257",https://ui.adsabs.harvard.edu/abs/1959ApJS....4..257S,fact
-gum2015,"(著者は未確認)",2015,"A radio-polarization and rotation measure study of the Gum Nebula","ApJ 804, 22",,fact
-cie1951,CIE,1951,"Scotopic luminous efficiency function V'(λ)","CIE data table",https://cie.co.at/datatable/cie-spectral-luminous-efficiency-scotopic-vision,fact
+gum2015,"Purcell, C. R. et al.",2015,"A radio-polarisation and rotation measure study of the Gum Nebula and its environment","ApJ 804, 22",https://arxiv.org/abs/1502.06296,fact
+cie1951,CIE,1951,"Scotopic luminous efficiency function V'(λ)","CIE 018:2019 Table 2",https://doi.org/10.25039/CIE.DS.gr6w4b5g,CC BY-SA 4.0
 wyman2013,"Wyman, C., Sloan, P.-P. & Shirley, P.",2013,"Simple Analytic Approximations to the CIE XYZ Color Matching Functions","JCGT 2(2)",https://jcgt.org/published/0002/02/01/,fact
 benn1998,"Benn, C. R. & Ellison, S. L.",1998,"La Palma Night-Sky Brightness (Roach & Gordon 1973 の積分光の当てはめを引く)","ING Technical Note 115",https://arxiv.org/abs/astro-ph/9909153,fact
 ray,Ray,,"Ray の推測・選択 (文献の値ではない)",,,ray
