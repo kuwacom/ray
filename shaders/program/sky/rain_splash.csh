@@ -5,6 +5,7 @@
  * 面の上の世界のセル (1/3 ブロック) と時間の区切りから種を決め、数粒の放物線の滴を視線との距離で描く
  */
 #define IMG_COLORIMG13
+//@include "/lib/sky/rain_layer.glsl"
 //@include "/lib/buffers/images.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/gbuffer.glsl"
@@ -20,6 +21,7 @@
 //@include "/lib/sky/sh.glsl"
 //@include "/lib/sky/sky_color.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
+#include "/lib/common/samplers.glsl"
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
 #include "/lib/settings/surface.glsl"
@@ -29,13 +31,14 @@
 #include "/lib/settings/bool_refs.glsl"
 #include "/lib/settings.glsl"
 #include "/lib/buffers/images.glsl"
-#include "/lib/common/samplers.glsl"
 #include "/lib/buffers/slots.glsl"
+#include "/lib/common/dimension.glsl"
+#include "/lib/common/uniforms.glsl"
+#include "/lib/sky/rain_layer.glsl"
 #include "/lib/common/constants.glsl"
 #include "/lib/common/math.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/common/encoding.glsl"
-#include "/lib/common/uniforms.glsl"
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/common/noise.glsl"
 #include "/lib/buffers/frame_data.glsl"
@@ -45,7 +48,6 @@
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/common/celestial_shape.glsl"
 #include "/lib/post/telescope.glsl"
-#include "/lib/common/dimension.glsl"
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
 #include "/lib/sky/milky_way.glsl"
@@ -105,7 +107,7 @@
 #include "/lib/sky/precipitation_roof.glsl"
 // END GENERATED includes
 
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = RAIN_LAYER_TILE, local_size_y = RAIN_LAYER_TILE) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);
 
 #if defined RAIN_SPLASH && defined WORLD_OVERWORLD
@@ -139,8 +141,9 @@ vec3 splashDropAt(vec3 center, vec3 velocity, float age) {
 }
 
 void main() {
+    if (rainStrength < 0.01 || biome_precipitation != 1 || isEyeInWater != 0) return;
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-    if (rainStrength < 0.01 || biome_precipitation != 1 || isEyeInWater != 0 || any(greaterThanEqual(texel, ivec2(viewSize())))) return;
+    if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
     float d0 = texelFetch(depthtex0, texel, 0).r;
     if (d0 >= 1.0 || isHandDepth(d0)) return;
     vec2 uv = (vec2(texel) + 0.5) / viewSize();

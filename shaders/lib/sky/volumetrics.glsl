@@ -173,6 +173,7 @@ float vlCaveGate(float surfaceSkyLm) {
  * 雨上がりに残る分 (rainWetness) と雪は濃淡で動かさない
  */
 float rainHazeShare() {
+    if (rainStrength <= 0.0) return 0.0;
 #ifdef FOG_WEATHER
     float hazeRain = 1.0 + (FOG_HAZE_RAIN - 1.0) * optFogRainStrength;
 #else

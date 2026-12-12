@@ -41,6 +41,7 @@ vec3 rainFarLit(vec3 drop, vec3 dir, RainFarLight lamp, float distToLight) {
     vec3 voxel = playerToVoxel(drop);
     if (!isInVoxelVolume(voxel) || rainUnderRoof(drop)) return vec3(0.0);
     LightInstance light = globalLights.lights[lamp.lightIndex];
+    if (rainLampBlocked(voxel, light.posRadius.xyz)) return vec3(0.0);
     vec3 direct = light.colorSize.rgb * lightFalloff(distToLight, light.posRadius.w);
     #ifdef FLOODFILL
     float requiredFlood = max(luminance(direct), 1e-8 * PHYSICAL_DARKEST) / RAIN_LAMP_FLOOD_GAIN;

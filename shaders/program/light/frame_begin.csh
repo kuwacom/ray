@@ -19,6 +19,8 @@
 #define SSBO_FIREWORK_LIGHT_WRITE
 #define WATER_VOXEL_FACE_WRITE
 #define SSBO_RAIN_ROOF_WRITE
+//@include "/lib/settings/capabilities.glsl"
+//@include "/lib/sky/rain_layer.glsl"
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/rain_roof.glsl"
 //@include "/lib/buffers/frame_data.glsl"
@@ -38,18 +40,22 @@
     //@include "/lib/buffers/firework_light.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
-#include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
 #include "/lib/settings/surface.glsl"
 #include "/lib/settings/sky.glsl"
+#include "/lib/settings/capabilities.glsl"
+#include "/lib/common/samplers.glsl"
+#include "/lib/settings/look.glsl"
 #include "/lib/settings/post.glsl"
 #include "/lib/settings/internal.glsl"
 #include "/lib/settings/bool_refs.glsl"
 #include "/lib/settings.glsl"
+#include "/lib/buffers/images.glsl"
+#include "/lib/buffers/slots.glsl"
 #include "/lib/common/dimension.glsl"
-#include "/lib/common/constants.glsl"
 #include "/lib/common/uniforms.glsl"
-#include "/lib/common/samplers.glsl"
+#include "/lib/sky/rain_layer.glsl"
+#include "/lib/common/constants.glsl"
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
@@ -75,7 +81,6 @@
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/light/block_data.glsl"
-#include "/lib/buffers/images.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
 #include "/lib/light/voxel.glsl"
@@ -92,7 +97,6 @@
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/light/far_lights.glsl"
 #include "/lib/light/light_select.glsl"
-#include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/entity_light.glsl"
 #include "/lib/common/water_columns.glsl"
@@ -100,7 +104,6 @@
 #include "/lib/light/water_lamp.glsl"
 #include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
-#include "/lib/buffers/slots.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
 #include "/lib/light/glass_sprite.glsl"
@@ -306,6 +309,14 @@ void main() {
     if (i == 0u) {
         // 画面の大きさ。変わったフレームは負にして、画面の大きさの履歴をこのフレームだけ捨てさせる (screenHistoryValid)。begin はどのパスより先に毎フレーム走る
         vec2 size = viewSize();
+#if defined FX_RAIN_INDIRECT_DISPATCH && defined WORLD_OVERWORLD
+        bool rain = rainLayerActive();
+        uvec2 rainGroups = (uvec2(size) + RAIN_LAYER_TILE - 1u) / RAIN_LAYER_TILE;
+        frameData.rainDispatch = uvec4(rain ? rainGroups : uvec2(0u, 1u), 1u, 0u);
+        #if RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
+        frameData.rainSelectDispatch = uvec4(uint(rain && biome_precipitation == 1), 1u, 1u, 0u);
+        #endif
+#endif
         bool resized = any(notEqual(abs(frameData.screenState.xy), size));
 #if defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1 && RAIN_WET_FULL_TIME > 0
         // 秒をそのまま足せば、雨の強さが上がる速さや smooth() によらず指定時間で跡がつながる

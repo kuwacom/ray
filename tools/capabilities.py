@@ -36,13 +36,14 @@ class Fx:
     """
     ### Fx
     本体が見る機能。condition は #if の式で、設定と `defined CAP_*` / `defined FX_*` (表で先に書いたもの) で書く
-    properties は条件で true / false を出し分ける shaders.properties の項目 (shaders.properties からは GLSL の FX_* が見えないので、式を展開して書く)
+    properties は条件で true / false を出し分ける項目、properties_if_enabled は有効な場合だけ定義する行 (shaders.properties からは GLSL の FX_* が見えないので式を展開して書く)
     """
 
     name: str
     condition: str
     meaning: str
     properties: tuple[str, ...] = ()
+    properties_if_enabled: tuple[str, ...] = ()
 
 
 CAPS: list[Cap] = [
@@ -75,6 +76,9 @@ CAPS: list[Cap] = [
     Cap("CAP_REVERSED_Z", "defined MC_VERSION && MC_VERSION >= 260200 && defined IRIS_VERSION && IRIS_VERSION >= 11104",
         "パックの射影と深度を書き換えて reversed-Z で描く",
         "MC 26.1 以前、または MC 26.2 の Iris 1.11.4 未満。パックを forward-Z で描く"),
+    Cap("CAP_INDIRECT_DISPATCH_BARRIER", "defined IRIS_VERSION && IRIS_VERSION >= 11102",
+        "間接 dispatch の前に GL_COMMAND_BARRIER_BIT を発行する",
+        "Iris 1.11.2 未満または Oculus。雨のパスは直接 dispatch して早期終了する"),
 ]
 
 ENTITY_VOXEL_SETTINGS = "defined ENTITY_SHADOWS || defined LIGHT_ENTITY_OCCLUSION || defined LIGHT_PLAYER_OCCLUSION || defined ENTITY_LIGHTS"
@@ -101,6 +105,10 @@ FXS: list[Fx] = [
        "自分を current_player の ID ではなく、プレイヤーの ID と目の位置からの距離で見分ける"),
     Fx("FX_WATER_CONSERVATIVE_DEPTH", "!defined CAP_REVERSED_Z",
        "水面の深度がラスタライズの深度以下であることをドライバに伝える"),
+    Fx("FX_RAIN_INDIRECT_DISPATCH", "defined CAP_INDIRECT_DISPATCH_BARRIER && (RAIN_PARTICLES_MODE == 1 || defined RAIN_SPLASH)",
+       "雨のパスの workgroup 数を決め、晴れでは 0 にする", properties_if_enabled=(
+           "indirect.composite3 = 0 0", "indirect.composite3_a = 0 16", "indirect.composite4 = 0 0",
+       )),
 ]
 
 
@@ -150,7 +158,8 @@ class Env:
 
 ENVS: list[Env] = [
     # MC_VERSION は 26.1.2 (Iris の書式は 大 + 中 2 桁 + 小 2 桁 で 260102)。1.21.x の Iris 1.10 は火花を不透明で描くので mid と同じ側
-    Env("latest", {"MC_VERSION": "260102", "IRIS_VERSION": "11100", "MAX_COLOR_BUFFERS": "32"}, 32, 12,
+    # Iris 1.11.2 は雨の間接 dispatch の経路も検証する
+    Env("latest", {"MC_VERSION": "260102", "IRIS_VERSION": "11102", "MAX_COLOR_BUFFERS": "32"}, 32, 12,
         features=FEATURES_1_7 | {"CAN_DISABLE_WEATHER", "FADE_VARIABLE", "TEXTURE_FILTERING"},
         pixel_types=PIXEL_TYPES_1_7 | {"UNSIGNED_INT_10F_11F_11F_REV"},
         note="Iris 1.10.5 以降 (colortex 32 枚、bufferObject 0-12 は 1.21.11 / 26.x)"),

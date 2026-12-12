@@ -100,6 +100,8 @@ BODIES: dict[str, str] = {
     "deferred29.fsh": "surface/glass_frame_clear.fsh",
     "deferred11.fsh": "surface/gi_denoise.fsh",
     "deferred30.fsh": "surface/opaque_shading.fsh",
+    "deferred31.vsh": "sky/rain_clear.vsh",
+    "deferred31.fsh": "sky/rain_clear.fsh",
     "composite.csh": "surface/reflection_trace.csh",
     "composite_a.csh": "surface/reflection_filter.csh",
     "composite1.fsh": "surface/water_trace.fsh",
@@ -210,6 +212,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "deferred28": fullscreen("fsh"),
     "deferred29": fullscreen("fsh"),
     "deferred30": fullscreen("fsh"),
+    "deferred31": ["vsh", "fsh"],
     # composite
     # composite_a は composite の反射を空間でぼかす (Iris が compute の間にバリアを入れる)
     # composite_b は反射光の光芒を composite1_a の書き先の枠に置く (fog_march と 1 本にするとリンクが伸びる)
@@ -339,6 +342,8 @@ DISABLED: list[Disable] = [
     Disable(("composite3",), None, ("world-1", "world1"), "Rain splashes need rain"),
     Disable(("composite3_a",), "#if RAIN_PARTICLES_MODE != 1 || !defined RAIN_FAR_LAMPS", ("world0",)),
     Disable(("composite3_a",), None, ("world-1", "world1"), "Distant rain needs rain"),
+    # colortex13 の裏表は composite19 でも戻すため、雨のない次元も頂点だけ動かして裏返す
+    Disable(("deferred31",), "#if RAIN_PARTICLES_MODE == 0 && !defined RAIN_SPLASH"),
     Disable(("composite4",), "#if RAIN_PARTICLES_MODE == 0 && !defined RAIN_SPLASH", ("world0",)),
     Disable(("composite4",), None, ("world-1", "world1"), "Rain resolve needs rain"),
     Disable(("deferred1", "deferred2"), "#ifndef LIGHT_SHADOWS"),

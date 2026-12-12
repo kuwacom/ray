@@ -177,15 +177,17 @@ void writeTaaOutput(vec3 result, vec3 sparkleNow, vec3 sparkleMax, vec2 prevUv, 
     vec3 sparkle = sparkleNow;
 #endif
     vec3 color = result + sparkle;
+    float sparkleLum = luminance(sparkle);
 #if defined RAIN_PARTICLE_LAYER && defined WORLD_OVERWORLD
     // 雨は粒自体の色で重ね、背景色と同じ色で復元したり、背景の TAA 履歴へ混ぜたりしない
-    vec4 rain = rainLayerActive() ? hdrFromStore(textureLod(TEX_RAIN_RESOLVE, rainUv, 0.0)) : vec4(0.0);
-    float through = 1.0 - rain.a;
-    color = color * through + rain.rgb;
-    float share = saturate((luminance(sparkle) * through + luminance(rain.rgb)) / max(luminance(color), 1e-6));
-#else
-    float share = saturate(luminance(sparkle) / max(luminance(color), 1e-6));
+    if (rainLayerActive()) {
+        vec4 rain = hdrFromStore(textureLod(TEX_RAIN_RESOLVE, rainUv, 0.0));
+        float through = 1.0 - rain.a;
+        color = color * through + rain.rgb;
+        sparkleLum = sparkleLum * through + luminance(rain.rgb);
+    }
 #endif
+    float share = saturate(sparkleLum / max(luminance(color), 1e-6));
     outColor = vec4(hdrToStore(color), rawA < 0.0 ? rawA : share);
     outHistory = vec4(hdrToStore(result), historyDist);
 }

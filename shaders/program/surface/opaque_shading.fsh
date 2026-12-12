@@ -166,12 +166,7 @@
 
 in vec2 texcoord;
 
-#ifdef RAIN_PARTICLE_LAYER
-/* RENDERTARGETS: 0,14,13 */
-layout(location = 2) out vec4 outRain;
-#else
 /* RENDERTARGETS: 0,14 */
-#endif
 layout(location = 0) out vec4 outColor;
 // TEX_WATER_BEHIND (lib/buffers/slots.glsl) を 0 にする。gbuffers_water が重ねる前に、同じ枠の雲 (deferred20 -> 21) を消す
 layout(location = 1) out vec4 outWaterBehind;
@@ -403,10 +398,6 @@ void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     float depth = texelFetch(depthtex0, texel, 0).r;
     outWaterBehind = vec4(0.0);
-#ifdef RAIN_PARTICLE_LAYER
-    // TAA 履歴の反対側を雨の層として使う。粒がない画素にも前フレームの値が残らないようにする
-    outRain = vec4(0.0);
-#endif
 
     if (depth >= 1.0) {
         vec3 dir = normalize(viewToPlayerDir(screenToView(vec3(texcoord, 1.0))));

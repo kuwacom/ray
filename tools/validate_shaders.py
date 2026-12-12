@@ -190,12 +190,13 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     "VOXEL_RAY_LOD_NO_FAR": {"VOXEL_FAR_RANGE": "0", "GI_MODE": "3"},
     "VOXEL_FAR_128": {"VOXEL_FAR_RANGE": "128", "VOXEL_VOLUME": "1"},
     "VOXEL_FAR_2048": {"VOXEL_FAR_RANGE": "2048", "VOXEL_VOLUME": "3", "LIGHT_BIN_LIGHTS": "96", "DEBUG_VIEW": "13"},
-    # 写実の雨と雪・風に流れる濃淡・雨の跳ね (プロファイルには載せない)。雨だけ・雪だけの片方の枝も
-    "WEATHER_DETAILED": {"RAIN_PARTICLES_MODE": "1", "SNOW_PARTICLES_MODE": "1", "RAIN_BANDS": "true", "RAIN_SPLASH": "true"},
-    "WEATHER_FAR": {"RAIN_PARTICLES_MODE": "1", "RAIN_BANDS": "true", "RAIN_FAR_LAMPS": "true"},
-    "WEATHER_SHELTERED": {"RAIN_PARTICLES_MODE": "1", "RAIN_BANDS": "true", "RAIN_FAR_LAMPS": "true", "RAIN_WIND_OCCLUSION": "true"},
-    "WEATHER_RAIN_ONLY": {"RAIN_PARTICLES_MODE": "1", "RAIN_BANDS": "true"},
-    "WEATHER_SNOW_ONLY": {"SNOW_PARTICLES_MODE": "1", "RAIN_SPLASH": "true"},
+    # 既定が写実でも、標準の雨雪・片方だけ写実・付属の判定なし・濃淡と描画距離の端も通す
+    "WEATHER_STANDARD": {"RAIN_PARTICLES_MODE": "0", "SNOW_PARTICLES_MODE": "0", "RAIN_BANDS": "false", "RAIN_SPLASH": "false"},
+    "WEATHER_DETAILED": {"RAIN_FAR_LAMPS": "false", "RAIN_WIND_OCCLUSION": "false"},
+    "WEATHER_FAR": {"SNOW_PARTICLES_MODE": "0", "RAIN_SPLASH": "false", "RAIN_WIND_OCCLUSION": "false", "RAIN_FAR_LAMP_DISTANCE": "96"},
+    "WEATHER_SHELTERED": {"SNOW_PARTICLES_MODE": "0", "RAIN_SPLASH": "false", "RAIN_BANDS_SCALE": "0.5"},
+    "WEATHER_RAIN_ONLY": {"SNOW_PARTICLES_MODE": "0", "RAIN_SPLASH": "false", "RAIN_FAR_LAMPS": "false", "RAIN_WIND_OCCLUSION": "false"},
+    "WEATHER_SNOW_ONLY": {"RAIN_PARTICLES_MODE": "0", "RAIN_BANDS": "false"},
     "RAIN_WET_WIND": {"RAIN_WET_WIND": "true", "RAIN_PARTICLES_MODE": "1"},
     # 実在の星 (実験的。プロファイルに入れない)。またたきあり・なしと、現実の光の比 (カメラの露出)
     "STAR_CATALOG": {"STAR_CATALOG": "true", "STAR_TURBULENCE": "true"},

@@ -19,6 +19,10 @@ const int BEACON_BEAM_MAX = 8;
 const int ENTITY_REFLECTION_MAX = 24;
 const int ENTITY_REFLECTION_WORDS = 256; // グローバル光源 8192 個の印
 layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
+    // begin が書く間接 dispatch の引数 (shaders.properties のバイト 0 と 16)
+    uvec4 rainDispatch;
+    uvec4 rainSelectDispatch;
+
     // post (composite25 で書く)
     float exposure;           // 線形の露出倍率。シーン色に掛けて使う
     float exposureTarget;     // 順応前の目標露出
