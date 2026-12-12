@@ -665,6 +665,8 @@ COLOR_KINDS = [
     ("COLOR_KIND_PERMEABLE", re.compile(r"^(red_)?sand$|^gravel$|^grass_block$|^podzol$|^mycelium$|^moss_block$"),
      "水が染み込む地面 (砂・砂利・草)"),
     ("COLOR_KIND_SOIL", re.compile(r"^(coarse_|rooted_)?dirt$|^mud$|^dirt_path$|^farmland(:.*)?$|^clay$"), "土 (水たまりが泥で濁る)"),
+    ("COLOR_KIND_PLANKS", re.compile(r"^\w+_planks$|^bamboo_mosaic$"), "板材 (板の隙間に水が抜ける)"),
+    ("COLOR_KIND_MASONRY", re.compile(r"^(\w+_)?(cobblestone|bricks)$"), "石畳・煉瓦 (目地に水が抜ける)"),
 ]
 COLOR_KIND_BITS = 3
 

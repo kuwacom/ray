@@ -91,8 +91,6 @@
 #include "/lib/surface/waving.glsl"
 #include "/lib/buffers/surface_scratch.glsl"
 #include "/lib/surface/water_voxel_face.glsl"
-#include "/lib/sky/precipitation.glsl"
-#include "/lib/common/rain_impact.glsl"
 #include "/lib/surface/puddle.glsl"
 #include "/lib/surface/puddle_reflect_source.glsl"
 #include "/lib/settings/capabilities.glsl"
@@ -232,8 +230,14 @@ void main() {
         ivec3 terrainCell = playerToVoxelCell(playerPos + midOffset);
     #ifdef PUDDLE_REFLECT
         // 影の頂点にあるライトマップで露天の上面だけを記録し、画面外の水たまりも光を返せるようにする
-        if (puddleReflectWet() && (gl_VertexID & 3) == 0 && normalPlayer.y > 0.95 && skyLight >= PUDDLE_SKYLIGHT.y
-            && renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT && blockId != BLOCK_LEAVES
+        // 風があるときは軒下も候補に残し、屋根と側壁は列とボクセルの記録が済んでから見る
+        bool candidateSky = skyLight >= PUDDLE_SKYLIGHT.y;
+        #ifdef RAIN_ROOF_WIND
+        if (WEATHER_WIND_SPEED > 0.0) candidateSky = skyLight > 0.0;
+        #endif
+        if (puddleReflectWet() && (gl_VertexID & 3) == 0 && normalPlayer.y > 0.95 && candidateSky
+            && renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT && blockId != BLOCK_LEAVES && blockIdToMaterial(blockId) != MAT_SNOW
+            && metalGateOfId(rawBlockId) != METAL_GATE_RAIL
             && midOffset.y < -0.49 && all(greaterThan(abs(midOffset.xz), vec2(0.49)))) {
             markPuddleReflectCell(terrainCell);
         }

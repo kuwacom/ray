@@ -97,8 +97,6 @@
 #include "/lib/common/exposure.glsl"
 #include "/lib/common/specular_sparkle.glsl"
 #include "/lib/surface/material_emission.glsl"
-#include "/lib/sky/precipitation.glsl"
-#include "/lib/common/rain_impact.glsl"
 #include "/lib/surface/puddle.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/post/velocity.glsl"
@@ -106,6 +104,8 @@
 #include "/lib/post/post.glsl"
 #ifdef GBUF_TERRAIN
     #include "/lib/light/block_data.glsl"
+    #include "/lib/sky/precipitation.glsl"
+    #include "/lib/common/rain_impact.glsl"
     #include "/lib/buffers/rain_roof.glsl"
     #include "/lib/light/voxel_read.glsl"
     #include "/lib/sky/precipitation_roof.glsl"
@@ -624,10 +624,10 @@ void main() {
         #endif
                 float n = puddleNoise(puddlePos);
                 // 砂・砂利・草は水が染み込み、普通の雨ではほとんど溜まらない
-                float hold = groundKind == COLOR_KIND_PERMEABLE ? PUDDLE_PERMEABLE_GROUND * 0.01 : 1.0;
+                float hold = puddleRetention(groundKind);
                 float th = puddleThreshold(PUDDLE_AMOUNT * growth * hold);
                 float depth = n - th;
-                float shore = PUDDLE_EDGE * PUDDLE_EDGE_SOFTNESS;
+                float shore = PUDDLE_SHORE;
                 puddle = smoothstep(-0.5 * shore, 0.5 * shore, depth) * puddleArea;
                 fringe = smoothstep(-PUDDLE_FRINGE - 0.5 * shore, 0.0, depth) * puddleArea;
                 nearPuddle = smoothstep(-2.0 * PUDDLE_FRINGE, -PUDDLE_FRINGE, depth) * puddleArea;

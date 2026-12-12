@@ -107,8 +107,6 @@
 #include "/lib/light/light.glsl"
 #include "/lib/light/glass_sprite.glsl"
 #include "/lib/light/reflector_near.glsl"
-#include "/lib/sky/precipitation.glsl"
-#include "/lib/common/rain_impact.glsl"
 #include "/lib/surface/puddle.glsl"
 #include "/lib/surface/puddle_reflect_source.glsl"
 #ifdef FIREWORK_LIGHT
@@ -261,7 +259,7 @@ void main() {
 #endif
 #ifdef PUDDLE_REFLECT
     if (i < uint(PUDDLE_REFLECT_LIST_START)) PUDDLE_REFLECT_ENTRY(i) = 0u;
-    if (i < uint(PUDDLE_REFLECT_MASK_WORDS)) PUDDLE_REFLECT_ENTRY(uint(PUDDLE_REFLECT_MASK_START) + i) = 0u;
+    if (puddleReflectWet() && i < uint(PUDDLE_REFLECT_MASK_WORDS)) PUDDLE_REFLECT_ENTRY(uint(PUDDLE_REFLECT_MASK_START) + i) = 0u;
 #endif
 #ifdef WATER_TRANSMIT_LAMPS
     if (i < uint(WATER_TRANSMIT_LIST_START)) lightBins.waterTransmitList[i] = 0u;

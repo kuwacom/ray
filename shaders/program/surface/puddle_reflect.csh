@@ -8,6 +8,8 @@
 //@include "/lib/light/trace.glsl"
 //@include "/lib/sky/sky_color.glsl"
 //@include "/lib/surface/caustic_deposit.glsl"
+//@include "/lib/common/rain_impact.glsl"
+//@include "/lib/surface/puddle_reflect_ground.glsl"
 //@include "/lib/surface/puddle_reflect_source.glsl"
 //@include "/lib/surface/puddle_reflect_trace.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -109,6 +111,10 @@
 #include "/lib/sky/precipitation.glsl"
 #include "/lib/common/rain_impact.glsl"
 #include "/lib/surface/puddle.glsl"
+#include "/lib/buffers/rain_roof.glsl"
+#include "/lib/sky/precipitation_roof.glsl"
+#include "/lib/surface/rain_wet.glsl"
+#include "/lib/surface/puddle_reflect_ground.glsl"
 #include "/lib/surface/puddle_reflect_source.glsl"
 #include "/lib/surface/puddle_reflect_trace.glsl"
 // END GENERATED includes
@@ -134,14 +140,18 @@ void depositPuddleGrid(ivec3 cell, bool directional, int lampSlot, LightSample s
     float stepUv = 1.0 / float(side);
     vec2 uv = (vec2(pi) + 0.5) * stepUv;
     ivec3 worldCell = getCameraBlock() - VOXEL_HALF + cell;
-    vec2 pos = vec2(worldCell.xz) + uv;
+    vec3 floorPos = voxelToPlayer(vec3(cell) + vec3(uv.x, 1.0, uv.y));
+    vec2 pos = rainPatternPos(floorPos.xz);
     vec3 o = vec3(cell) + vec3(uv.x, PUDDLE_REFLECT_HEIGHT, uv.y);
     vec3 n, r;
     vec3 L = sun.direction;
     float lampDist = 0.0;
     LightInstance lamp = puddleLamp;
     if (activeRay) {
-        vec2 g = puddleWaveGradient(pos, stepUv) + rainRipples(pos, rainStrength * PUDDLE_RIPPLES);
+        vec2 g = puddleWaveGradient(pos, stepUv);
+    #if PUDDLE_RIPPLE_MODE == 0
+        g += rainRipples(pos, rainStrength * PUDDLE_RIPPLES);
+    #endif
         n = normalize(vec3(-g.x, 1.0, -g.y));
     #ifdef PUDDLE_REFLECT_LAMPS
         if (!directional) {
@@ -158,8 +168,8 @@ void depositPuddleGrid(ivec3 cell, bool directional, int lampSlot, LightSample s
     float cosI = dot(n, L);
     if (r.y <= REFLECTOR_MIN_COS || cosI <= 0.0 || L.y <= 0.0) return;
     float growth = puddleReflectGrowth();
-    float threshold = puddleThreshold(PUDDLE_AMOUNT * growth);
-    float gain = growth * smoothstep(threshold - 0.5 * PUDDLE_EDGE, threshold + 0.5 * PUDDLE_EDGE, puddleNoise(pos));
+    float threshold = puddleReflectThreshold(cell, growth);
+    float gain = growth * puddleReflectExposure(floorPos) * smoothstep(threshold - 0.5 * PUDDLE_SHORE, threshold + 0.5 * PUDDLE_SHORE, puddleNoise(pos));
     if (gain <= 0.0) return;
 
     float maxPath = PUDDLE_REFLECT_DISTANCE;
@@ -209,7 +219,11 @@ void depositPuddleGrid(ivec3 cell, bool directional, int lampSlot, LightSample s
         fade *= lightFalloff(lampDist + path, lamp.posRadius.w) * sqr((nearDist + path) / nearDist);
     }
 #endif
-    float fresnel = mix(PUDDLE_F0, 1.0, pow5(1.0 - cosI));
+#if PUDDLE_RIPPLE_MODE == 1 && PUDDLE_RIPPLE_COUNT > 0
+    // 8〜16 点の格子で 3〜5 cm の輪は解像できない。法線の分散を反射角の広がりに移す
+    discRadius = sqrt(sqr(discRadius) + 4.0 * puddleSlopeVar());
+#endif
+    float fresnel = mix(PUDDLE_WATER_F0, 1.0, pow5(1.0 - cosI));
     vec3 e = incident * transmit * (cosI * fresnel * sqr(stepUv) * reflectorCausticUnit() * fade * gain);
 
     // グループ端では逆向きの隣を使い、波をもう一度評価しない

@@ -7,7 +7,7 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/uniforms.glsl"
-//@include "/lib/common/rain_impact.glsl"
+//@include "/lib/ids/block_ids.glsl"
 
 #if defined GBUF_TERRAIN || defined PUDDLE_CAUSTICS
 /*
@@ -26,6 +26,22 @@ const vec2 PUDDLE_SKYLIGHT = vec2(0.93, 0.965); // スカイライト 15 (0.97) 
 const float PUDDLE_F0 = 0.2;
 
 #if defined RAIN_PUDDLES && defined HAS_SKY
+#if RAIN_WET_MODE == 1
+const float PUDDLE_WATER_F0 = 0.02;          // 水面の F0 (水膜と同じ。斜めから見るとフレネルで強く映る)
+const float PUDDLE_SHORE = PUDDLE_EDGE * PUDDLE_EDGE_SOFTNESS;
+
+float puddleRetention(int kind) {
+    const float PLANK_HOLD = 0.18;
+    const float MASONRY_HOLD = 0.70;
+    if (kind == COLOR_KIND_PERMEABLE) return PUDDLE_PERMEABLE_GROUND * 0.01;
+    if (kind == COLOR_KIND_PLANKS) return PLANK_HOLD;
+    return kind == COLOR_KIND_MASONRY ? MASONRY_HOLD : 1.0;
+}
+#else
+const float PUDDLE_WATER_F0 = PUDDLE_F0;
+const float PUDDLE_SHORE = PUDDLE_EDGE;
+#endif
+
 // 2D の勾配ノイズ (格子点ごとにランダムな向きの勾配)。値ノイズより格子に沿った角が出にくく、水たまりの輪郭が丸くなる
 float puddleGradientNoise(vec2 p, uint seed) {
     vec2 i = floor(p);
@@ -45,7 +61,8 @@ float puddleGradientNoise(vec2 p, uint seed) {
 
 const mat2 PUDDLE_OCTAVE_ROT = mat2(0.8, 0.6, -0.6, 0.8);
 
-const float PUDDLE_REGION = 0.35;    // 地域差の重み (PUDDLE_CLUSTER_STRENGTH = 1)
+// 地域差が強いと窪みの間の細い首まで水がつながり、舗装のほとんどが一つの鏡になる
+const float PUDDLE_REGION = 0.17;    // 地域差の重み (PUDDLE_CLUSTER_STRENGTH = 1)
 
 // 水たまりの模様 (平均 0.5, 標準偏差 PUDDLE_NOISE_SIGMA)。3 オクターブ + 7 倍の大きさの地域差 (水たまりの多い窪地と少ない所)
 float puddleNoise(vec2 xz) {
@@ -61,6 +78,7 @@ float puddleNoise(vec2 xz) {
 
 // 地面を覆う割合 -> puddleNoise のしきい値 (正規分布とみなし、逆関数はロジスティック近似)
 float puddleThreshold(float coverage) {
+    if (coverage <= 0.0) return 2.0;
     float p = clamp(1.0 - coverage, 0.001, 0.999);
     // 地域差の重みを変えた分だけ模様の広がり (標準偏差) が変わるので、覆う割合が同じになるよう合わせる (各オクターブを独立とみなす)
     const float octaves = 1.0 + 0.5 * 0.5 + 0.25 * 0.25;

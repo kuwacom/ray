@@ -206,7 +206,6 @@ const float PUDDLE_SILT_LOD = 4.0;           // 濁りの色に使うミップ (
 const float PUDDLE_SILT_DARKEN = 0.7;        // 濁りの色の暗さ (濡れた泥)
 // 水の下の地面は、水面の全反射で返る光をもう一度吸うので、満ちた地面よりさらに少し暗い (Lekner & Dorf 1988)
 const float PUDDLE_BED_DARKEN = 0.85;
-const float PUDDLE_WATER_F0 = 0.02;          // 水面の F0 (水膜と同じ。斜めから見るとフレネルで強く映る)
 
 /*
  * 雨に打たれた雪 (MAT_SNOW)。乾いた新雪の可視の反射率 0.9-0.97 に対し、水を含んで粒が丸く大きくなった雪は 0.65-0.8、
