@@ -12,6 +12,7 @@
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/sky/precipitation.glsl"
+//@include "/lib/sky/rain_trail.glsl"
 
 #if SNOW_PARTICLES_MODE == 1
 /*
@@ -78,15 +79,15 @@ const float PRECIP_TRAIL_TIME = 0.12;
  * (候補を層ごとに全部調べるより、同じ本数を 1 回のハッシュで出せる。雨の四角形は画面を何重にも覆うので、画素ごとの手間がそのまま効く)
  * 濃さ m で採否の確率を変える (粒の数が変わる。明るさは変えない)。太さは画素の幅で広げ、細い筋は面積の割合だけ薄くする
  */
-const float RAIN_SLOTS = ceil(24.0 * RAIN_STREAK_DENSITY);
-const float RAIN_CELL = 1.05;
+const float RAIN_SLOTS = ceil(36.0 * RAIN_STREAK_DENSITY);
+const float RAIN_CELL = max(0.32, 2.0 * RAIN_STREAK_LENGTH);
 const float RAIN_CELL_JITTER = 0.2;     // 区画の中の筋の位置のずれ (区画の高さの割合)
 const float RAIN_TAIL_FADE = 0.65;      // 尾の端で弱める割合
 const float RAIN_PRESENCE = 0.4;        // 区画に筋がある確率 (濃さ m で増減し、1 で頭打ち)
 const float RAIN_VIEW_NEAR = 0.1;
 
 float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip, vec3 flow, vec4 plane,
-                          uint columnSeed, out vec3 dropPos, out vec3 headPos) {
+                          uint columnSeed, out vec3 dropPos, out vec3 headPos, out float glint) {
     float y = playerPos.y + cameraPosition.y;
     vec3 ray = playerPos - gbufferModelViewInverse[3].xyz;
     vec2 across = plane.xy;
@@ -96,12 +97,14 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     // 3D の跡をカメラから板へ投影すると、これらの線は同じ消失点へ向かう
     // 視点の高さを通る横座標 u はその線上で一定なので、太い板を回さず、1 候補だけ選べる
     float dy = flow.z;
-    float slope = flow.y / max(dy, trail.y * 0.15);
+    // 落下軸を越すと尾が下へ反転する。投影が潰れる狭い範囲だけ水平層に任せる
+    float minDy = trail.y * 0.08;
+    float slope = flow.y / (abs(dy) < minDy ? minDy : dy);
     float u = flow.x - slope * ray.y;
     float w = y + RAIN_FALL_SPEED * frameTimeCounter;
     float fwU = max(fwidth(u), 1e-5);
     float fwW = max(fwidth(w), 1e-5);
-    if (depth < 0.05 || dy <= trail.y * 0.15) return 0.0;
+    if (depth < 0.05 || abs(dy) < minDy) return 0.0;
 
     uint h;
     vec3 sc = precipSlotCell(columnSeed, u, w, RAIN_SLOTS, RAIN_CELL, 0u, h);
@@ -114,10 +117,13 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     #endif
     // 頭 (今の位置、w の小さい側) からの距離
     float head = (0.28 + (precipHashByte(h, 24u) - 0.5) * RAIN_CELL_JITTER) * sc.z;
+    if (dy < 0.0) head = sc.z - head;
     float headDy = head - sc.y;
     float headY = ray.y + headDy;
     float headStretch = 1.0 - depthSlope * headY / trail.y;
-    float footprint = max(RAIN_STREAK_WIDTH * sqrt(1.0 + slope * slope) / max(headStretch, 0.15), fwU);
+    vec2 shape = rainDropShape(precipHashByte(h, 8u));
+    float diameter = RAIN_STREAK_WIDTH * shape.x;
+    float footprint = max(diameter * sqrt(1.0 + slope * slope) / max(abs(headStretch), 0.08), fwU);
     // 隣の通り道へはみ出さないよう、太さと縁のぼかしの分だけ内側に置く
     float room = max(0.5 - footprint * RAIN_SLOTS, 0.0);
     float du = (sc.x - (precipHashByte(h, 16u) - 0.5) * 2.0 * room) / RAIN_SLOTS;
@@ -128,11 +134,12 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     // カメラが鉛直を向く時は周縁の尾も短くして、中央だけが抜ける輪を作らない
     vec2 board = rainBoardWeight(abs(gbufferModelView[1].z), axial);
     // 頭を動かさず、尾だけを短くする。板に投影した尾が次の縦区画まで伸びると候補から外れるので、区画内に収める
-    float margin = max(sc.z - head - fwW, 0.0);
-    float trailScale = min(board.x, 0.45 / max(-depthSlope, EPS));
-    float headDyProjected = trail.y - headY * depthSlope;
+    float margin = max((dy < 0.0 ? head : sc.z - head) - fwW, 0.0);
+    float trailScale = min(shape.y * board.x, 0.45 / max(-depthSlope, EPS));
+    float headDyProjected = abs(trail.y - headY * depthSlope);
     trailScale = min(trailScale, margin / max(headDyProjected - margin * depthSlope, EPS));
-    if (headDy > fwW || -headDy > trailScale * headDyProjected / (1.0 + trailScale * depthSlope) + fwW) return 0.0;
+    float along = -sign(dy) * headDy;
+    if (along < -fwW || along > trailScale * headDyProjected / (1.0 + trailScale * depthSlope) + fwW) return 0.0;
 
     float lateral = slope * headDy - du * headStretch;
     headPos = playerPos + vec3(across.x * lateral, headDy, across.y * lateral);
@@ -146,7 +153,7 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     vec2 tailPx = (tailClip.xy / tailClip.w * 0.5 + 0.5) * viewSize();
     vec2 segment = tailPx - headPx;
     float s = saturate(dot(pixel - headPx, segment) / max(dot(segment, segment), EPS));
-    float width = RAIN_STREAK_WIDTH * (0.5 * viewHeight * gbufferProjection[1][1]) / -viewHead.z;
+    float width = diameter * (0.5 * viewHeight * gbufferProjection[1][1]) / -viewHead.z;
     float radius = 0.5 * max(width, 1.0);
     float d = length(pixel - headPx - segment * s);
     #ifdef RAIN_BANDS
@@ -156,6 +163,7 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     if (pick >= presence) return 0.0;
     #endif
     dropPos = headPos + trail * (trailScale * s);
+    glint = rainDropGlint(shape, precipHashByte(h, 0u));
     // 粒の大きさのばらつきを濃さに (採否に使った乱数を [0,1) に引き伸ばして使い回す)
     return (1.0 - smoothstep(radius - 0.5, radius + 0.5, d)) * min(width, 1.0)
         * (1.0 - RAIN_TAIL_FADE * s) * (0.55 + 0.45 * pick / presence) * board.y;

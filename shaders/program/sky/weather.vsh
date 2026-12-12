@@ -11,6 +11,7 @@
 #endif
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     //@include "/lib/common/voxel_space.glsl"
+    //@include "/lib/sky/rain_trail.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -36,6 +37,11 @@
 #endif
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     #include "/lib/common/voxel_space.glsl"
+    #include "/lib/buffers/frame_data.glsl"
+    #include "/lib/common/look_presets.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/sky/rain_trail.glsl"
 #endif
 // END GENERATED includes
 
@@ -79,16 +85,17 @@ void main() {
         vec2 across = vec2(-n.y, n.x);
         vec3 ray = playerPos - gbufferModelViewInverse[3].xyz;
         float depth = dot(ray.xz, n);
-        vec2 wind = -precipitationWind() * (RAIN_STREAK_LENGTH / RAIN_FALL_SPEED);
+        float trailLength = rainTrailLength();
+        vec2 wind = -precipitationWind() * (trailLength / RAIN_FALL_SPEED);
         float depthSlope = dot(wind, n) / max(depth, 0.05);
 
         // 板の向きと種は列内で一定。投影速度の分子・分母は線形なので頂点から別々に補間できる
         rainColumnSeed = precipColumnSeed(ivec2(cell) + getCameraBlock().xz);
         rainPlane = vec4(across, depthSlope, depth);
         rainFlow = vec3(dot(grid - cell - 0.5, across), dot(wind - ray.xz * depthSlope, across),
-                        RAIN_STREAK_LENGTH - ray.y * depthSlope);
+                        trailLength - ray.y * depthSlope);
         rainPixelOffset = removeTaaJitter(vec2(0.0)) * viewSize();
-        rainTrail = vec3(wind.x, RAIN_STREAK_LENGTH, wind.y);
+        rainTrail = vec3(wind.x, trailLength, wind.y);
         rainTrailClip = gbufferProjection * vec4(playerToViewDir(rainTrail), 0.0);
     }
 #endif

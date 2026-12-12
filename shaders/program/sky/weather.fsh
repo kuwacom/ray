@@ -101,6 +101,9 @@
 #include "/lib/buffers/firework_light.glsl"
 #include "/lib/light/firework_light.glsl"
 #include "/lib/sky/precipitation.glsl"
+#include "/lib/post/post_constants.glsl"
+#include "/lib/post/camera_exposure.glsl"
+#include "/lib/sky/rain_trail.glsl"
 #include "/lib/sky/precipitation_particles.glsl"
 #include "/lib/sky/precipitation_light.glsl"
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
@@ -198,6 +201,7 @@ void main() {
     bool detailed = !snow || SNOW_PARTICLES_MODE == 1;
     vec3 dropPos = playerPos;
     vec3 headPos;
+    float glint;
     #define WEATHER_LIGHT_POS dropPos
     #else
     bool detailed = snow;
@@ -210,7 +214,7 @@ void main() {
         if (!snow) {
             if (isEyeInWater != 0 || near2 >= sqr(RAIN_STREAK_RANGE.y)) discard;
             cover = rainStreakCoverage(playerPos, gl_FragCoord.xy + rainPixelOffset, rainTrail, rainTrailClip,
-                                        rainFlow, rainPlane, rainColumnSeed, dropPos, headPos);
+                                        rainFlow, rainPlane, rainColumnSeed, dropPos, headPos, glint);
             // 遠い筋は幅が画素より細く、雨の濃淡は霧の内散乱に残る
             float rangeFade = 1.0 - smoothstep(sqr(RAIN_STREAK_RANGE.x), sqr(RAIN_STREAK_RANGE.y), near2);
             c = vec4(RAIN_STREAK_SRGB * glcolor.rgb, glcolor.a * rangeFade);
@@ -294,7 +298,7 @@ void main() {
         float coverage = c.a * cloudRainBelowDeck();
         if (lightningBoltPosition.w > 0.5) coverage *= 1.0 - RAIN_LIGHTNING_CLEAR;
         vec3 transmission = rainParticleTransmission(dropPos, length(dropPos));
-        vec3 color = srgbToLinear(c.rgb) * (rainSkyRadiance(ambient, V.y) + irradiance * RAIN_LIGHT_STRENGTH);
+        vec3 color = srgbToLinear(c.rgb) * (rainSkyRadiance(ambient, V.y) + irradiance * (glint * RAIN_LIGHT_STRENGTH));
         // 別の層に乗算済みの RGB を書くので、フォグと TAA は背景の色だけを処理できる
         outRain = vec4(hdrToStore(color * coverage * transmission), coverage * (1.0 - RAIN_TRANSPARENCY));
         outColor = vec4(0.0);
