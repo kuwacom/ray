@@ -89,7 +89,8 @@ const float MW_DETAIL_NOISE_SCALE = 5.41;
 
 // 肉眼風: 暗所視の量を同じ暗所視の量の白 (5,800 K の黒体の S/P) の輝度に直し、色はこの割合だけ残す
 const float MW_EYE_WHITE_SP = 2.32;
-const float MW_EYE_SATURATION = 0.15;
+// 天頂 21.95 等 / 平方秒角に相当する約 215 S10 の面を現像後の線形輝度 0.055 付近に置く
+const float MW_EYE_ADAPTATION = 12.0;
 // 肉眼風の現像 (celestial.glsl の DEEP_SKY_DEVELOPED_SOLID_ANGLE・STAR_DEVELOPED_ZERO_MAG・STAR_DEVELOPED_FLUX_EXPONENT と同じ値。
 // celestial.glsl より先に読むのでここに持つ)
 const float MW_DEVELOPED_SOLID_ANGLE = 1.68e-6;
@@ -266,7 +267,7 @@ vec3 milkyWayEye(vec3 stars, vec3 lines) {
                    + luminance(lines) * dot(MW_SCOTOPIC_LINE, vec3(1.0, lines.r / total, lines.b / total));
     vec3 sum = stars + lines;
     float eye = max(scotopic, 0.0) / MW_EYE_WHITE_SP;
-    return mix(vec3(eye), sum * (eye / max(luminance(sum), 1e-30)), MW_EYE_SATURATION);
+    return mix(vec3(eye), sum * (eye / max(luminance(sum), 1e-30)), MILKY_WAY_EYE_SATURATION);
 }
 
 // 天球の向き c を銀河座標へ (pole は銀河の北極、core は銀河中心の向き)
@@ -287,7 +288,7 @@ vec3 milkyWayRadiance(MilkyWaySurface s, float pointShare) {
     v *= telescopeVisualGain().y;
     #endif
     float pixelFlux = max(luminance(v) * MW_DEVELOPED_SOLID_ANGLE, 1e-20);
-    return v * (MW_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, MW_DEVELOPED_FLUX_EXPONENT - 1.0) * MW_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
+    return v * (MW_EYE_ADAPTATION * MILKY_WAY_EYE_BRIGHTNESS * MW_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, MW_DEVELOPED_FLUX_EXPONENT - 1.0) * MW_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
 #else
     vec3 v = s.stars * (1.0 - pointShare) + s.lines;
     return v * (MW_ZERO_MAG_SR * MW_S10_PER_ZERO_MAG_SR * PHYSICAL_NIGHT_SKY);

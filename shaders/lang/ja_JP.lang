@@ -973,6 +973,10 @@ option.STARS=星
 option.STAR_CATALOG=実在の星 (実験的)
 option.STAR_CATALOG.comment=オーバーワールドの空を、位置・等級・色のある約 300 の実在の星と、天の川に多く分布する暗い背景星、暦で求めた位置の 7 惑星と木星の 4 衛星、オリオン大星雲・すばる・アンドロメダ銀河など代表の星雲・銀河・星団で描く (ワールドの 0 日目は 2026 年 1 月 1 日。ズームすると金星の満ち欠け・木星の縞・土星の環、星雲や銀河の形が見える)。空は恒星時で回る: 同じ星は毎日約 4 分早く昇り、365 日で季節が一巡する (ワールドの 0 日目は 1 月 1 日)。緯度は太陽の通り道の傾きに従う (-30 = 北緯 30 度)
 option.STAR_DEVELOPMENT=星の現像
+option.MILKY_WAY_EYE_BRIGHTNESS=肉眼風の天の川の明るさ
+option.MILKY_WAY_EYE_BRIGHTNESS.comment=肉眼風のみ。1 は町明かりのない自然の空 (ボートル 1、天頂 21.9〜22.0 等 / 平方秒角) に目が慣れたときの見え方。天の川の帯を調整し、星の点には影響しない
+option.MILKY_WAY_EYE_SATURATION=肉眼風の天の川の彩度
+option.MILKY_WAY_EYE_SATURATION.comment=肉眼風のみ。暗さに慣れた目での明るさを保ちながら、0 で無彩色、1 で天の川の元の色にする
 value.STAR_DEVELOPMENT.0=肉眼風
 value.STAR_DEVELOPMENT.1=実露光
 option.STAR_DEVELOPMENT.comment=実在の星のみ。肉眼風は点像を現像し、暗い星まで見えるようにする。実露光は等級どおりの光をカメラで露光する。広角や短い露光では暗い星が写らないことがある

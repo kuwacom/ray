@@ -973,6 +973,10 @@ option.STARS=Stars
 option.STAR_CATALOG=Real Stars (Experimental)
 option.STAR_CATALOG.comment=Draws the Overworld sky with the positions, magnitudes and colors of about 300 real stars, plus faint background stars concentrated along the Milky Way, the seven planets and the four large moons of Jupiter at their computed positions, and representative nebulae, galaxies and clusters such as the Orion Nebula, the Pleiades and the Andromeda Galaxy (day 0 of the world is January 1, 2026; zoom in to see the phases of Venus, the bands of Jupiter, the rings of Saturn and the shapes of nebulae and galaxies). The sky turns with sidereal time: the same stars rise about 4 minutes earlier each day and the seasons go round in 365 days (day 0 of the world is January 1). The latitude follows the sun path rotation (-30 = 30 degrees north)
 option.STAR_DEVELOPMENT=Star Rendering
+option.MILKY_WAY_EYE_BRIGHTNESS=Milky Way Brightness (Eye)
+option.MILKY_WAY_EYE_BRIGHTNESS.comment=Naked Eye only. 1 assumes dark-adapted eyes under a pristine sky (Bortle 1, zenith 21.9–22.0 mag/arcsec²). Affects the diffuse Milky Way, not individual stars
+option.MILKY_WAY_EYE_SATURATION=Milky Way Saturation (Eye)
+option.MILKY_WAY_EYE_SATURATION.comment=Naked Eye only. 0 shows the Milky Way in shades of gray, 1 keeps the original colors at the same dark-adapted brightness
 value.STAR_DEVELOPMENT.0=Naked Eye
 value.STAR_DEVELOPMENT.1=Photometric
 option.STAR_DEVELOPMENT.comment=Real Stars only. Naked Eye develops star images so even faint stars are visible. Photometric uses each star's light and the camera exposure. Faint stars may not register in a wide view or short exposure
