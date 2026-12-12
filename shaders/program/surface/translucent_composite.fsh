@@ -671,9 +671,20 @@ void main() {
         // 光る粒 (lib/surface/particle_glow.glsl) の白を超えた分も渡す。遠くの数画素の火花が TAA の箱で潰れない (照らされる半透明はほとんど白を超えない)
         sparkle += luminance(sparkleExcess(translucent.rgb, getExposure()));
 #endif
+#if SNOW_PARTICLES_MODE == 1
+        // 作り直した雪片の輝度 (weather.fsh が速度の b へ加算) も TAA の外で運ぶ。装備の画素の b は鏡面の重み
+        if (!armor) sparkle += min(texelFetch(TEX_VELOCITY, texel, 0).b, luminance(translucent.rgb));
+#endif
         if (armor) {
             // 金属・宝石の装備: 前方で照らした色に、不透明の金属と同じ 反射 x 重み を足す (重みは colortex15 の rgb、gbuffers_translucent.fsh)
+#if SNOW_PARTICLES_MODE == 1
+            // 手前の雪片が b に輝度を足している。装備の F0 の b は r・g の大きい方をほぼ超えないので、その上は粒の分として切る
+            vec3 armorWeight = texelFetch(TEX_VELOCITY, texel, 0).rgb;
+            armorWeight.b = min(armorWeight.b, max(armorWeight.r, armorWeight.g));
+            vec3 armorEnv = surfaceEnv * (armorWeight / ARMOR_ENV_WEIGHT_SCALE);
+#else
             vec3 armorEnv = surfaceEnv * (texelFetch(TEX_VELOCITY, texel, 0).rgb / ARMOR_ENV_WEIGHT_SCALE);
+#endif
             result += armorEnv;
             sparkle += luminance(sparkleExcess(armorEnv, getExposure()));
         }

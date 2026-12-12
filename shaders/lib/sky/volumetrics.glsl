@@ -34,6 +34,7 @@
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/fog.glsl"
 //@include "/lib/sky/fog_styles.glsl"
+//@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/sh.glsl"
 //@include "/lib/sky/sky_color.glsl"
 
@@ -166,6 +167,23 @@ float vlCaveGate(float surfaceSkyLm) {
 #endif
 }
 
+#if defined RAIN_BANDS && defined HAS_SKY
+/*
+ * もやのうち、今降っている雨で増えた分の割合 (lib/sky/fog.glsl の fogMediumEval の雨の倍率から)
+ * 雨上がりに残る分 (rainWetness) と雪は濃淡で動かさない
+ */
+float rainHazeShare() {
+#ifdef FOG_WEATHER
+    float hazeRain = 1.0 + (FOG_HAZE_RAIN - 1.0) * optFogRainStrength;
+#else
+    float hazeRain = FOG_HAZE_RAIN;
+#endif
+    float rain = fogRainFactor();
+    float lingering = min(rainWetness * 0.4, rain);
+    return (1.0 - mix(1.0, hazeRain, lingering) / mix(1.0, hazeRain, rain)) * (1.0 - saturate(distantSnow));
+}
+#endif
+
 /*
  * 空気中のフォグ (全ディメンション)。endDist: 地形 (空なら描画距離) までの距離
  * farVisibility: 影マップの範囲の外にある遮蔽物による太陽の見え方 (画面空間の光芒。無ければ 1)
@@ -221,6 +239,9 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
     float aerialWeight = 0.0;
     float aerialShaded = 0.0;
 #endif
+#if defined RAIN_BANDS && defined HAS_SKY
+    float rainShare = rainHazeShare();
+#endif
     float tPrev = 0.0;
     for (int i = 0; i < VL_SAMPLES; i++) {
         float tNext = vlStepDistance(float(i + 1) / float(VL_SAMPLES), marchEnd);
@@ -233,6 +254,10 @@ vec4 marchAirFog(vec3 dir, float endDist, float dither, vec2 farVisibility, floa
         vec2 density = fogDensityAt(p, medium);
         // 景色の成分は写像した距離で積む
         density.x *= fogScenicStretch(t, invD);
+    #ifdef RAIN_BANDS
+        // 雨の増し分だけ、近くの雨と同じ濃淡で動かす (平均の濃さは変えない)
+        if (rainShare > 0.0) density.x *= 1.0 + rainShare * (rainBandDensity(p + cameraPosition, dt) - 1.0);
+    #endif
         density *= outdoor;
         float extinction = density.x + density.y + caveDensity;
 #else

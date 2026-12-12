@@ -118,6 +118,9 @@ layout(rgba16f) uniform image2D colorimg14;
 #ifdef IMG_COLORIMG12
 layout(rgba16f) uniform image2D colorimg12;
 #endif
+#ifdef IMG_COLORIMG13
+layout(rgba16f) uniform image2D colorimg13;
+#endif
 #if defined IMG_WATER_GLINT && defined RAY_WATER_GLINT_SPLIT
 layout(rgba16f) uniform image2D colorimg8;
 layout(rgba16f) uniform image2D colorimg15;

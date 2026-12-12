@@ -121,6 +121,7 @@
 #include "/lib/light/hand_light.glsl"
 #include "/lib/light/blocklight.glsl"
 #include "/lib/light/light.glsl"
+#include "/lib/sky/precipitation.glsl"
 #include "/lib/sky/volumetrics.glsl"
 // END GENERATED includes
 

@@ -108,6 +108,7 @@
 #include "/lib/common/water_columns.glsl"
 #include "/lib/common/water_refract.glsl"
 #include "/lib/common/shadow_volume.glsl"
+#include "/lib/sky/precipitation.glsl"
 #include "/lib/sky/volumetrics.glsl"
 #include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"

@@ -1,0 +1,134 @@
+/*
+ * 写実の雨粒と雨の跳ねを照らす光 (sky モジュール。gbuffers_weather と雨の跳ねの composite3 が読む)
+ * 水滴は屈折で前へ強く散らす: 光源を背にした粒 (逆光) は真横の約 500 倍、順光の約 160 倍明るい。位相は HG g=0.7 が 0〜50 度でよく合う
+ * 設置した光源は floodfill に向きが無いので、近くの光源の向きで位相を掛け直す。明るさは floodfill (壁の遮りを含む) に合わせる
+ * 数値の出典は docs/reference/techniques/rain-snow-weather.md
+ */
+#ifndef SKY_PRECIPITATION_LIGHT_GLSL
+#define SKY_PRECIPITATION_LIGHT_GLSL
+
+//@include "/lib/settings.glsl"
+//@include "/lib/common/color.glsl"
+//@include "/lib/common/constants.glsl"
+//@include "/lib/common/phase.glsl"
+//@include "/lib/common/uniforms.glsl"
+//@include "/lib/common/voxel_space.glsl"
+//@include "/lib/buffers/global_lights.glsl"
+//@include "/lib/buffers/light_bins.glsl"
+//@include "/lib/light/block_data.glsl"
+//@include "/lib/light/floodfill.glsl"
+//@include "/lib/light/hand_light.glsl"
+//@include "/lib/light/light_bins.glsl"
+//@include "/lib/light/light_select.glsl"
+//@include "/lib/sky/precipitation.glsl"
+//@include "/lib/sky/fog.glsl"
+
+#if RAIN_PARTICLES_MODE == 1 || defined RAIN_SPLASH
+const float RAIN_DROP_PHASE_G = 0.7;
+/*
+ * 逆光の側だけ物理の位相 (1) より白く寄せる。物理どおりでは光の中の雨が暗すぎる (ゲームの雨の経験則)
+ * 順光・横は寄せない。光源を背にした雨は現実でもほとんど見えない
+ */
+const float RAIN_SCATTER_GAIN = 3.0;
+// 雨粒を照らす光源の数 (ビンの先頭 = 重要度の高い順から)
+const uint RAIN_LAMP_LIGHTS = 2u;
+
+// 雨粒の散乱の位相 (1/sr)。光源と視線が一直線 (cosTheta = 1) で最大
+float rainDropPhase(float cosTheta) {
+    return phaseHG(cosTheta, RAIN_DROP_PHASE_G) * (1.0 + (RAIN_SCATTER_GAIN - 1.0) * saturate(cosTheta));
+}
+
+#if RAIN_PARTICLES_MODE == 1
+vec3 rainSkyRadiance(vec3 skyIrradiance, float rayY) {
+    const float RAIN_SKY_DAY = 0.12;
+    const float RAIN_SKY_DOWN_GAIN = 2.6;
+    // 暗い空は粒の屈折で拾いやすくする。固定照度は足さないので、空の色と露出に従う
+    float night = smoothstep(0.50, 0.59, sunAngle) * (1.0 - smoothstep(0.91, 1.0, sunAngle));
+    // 見下ろす先の面も空の光を受けるので、それに埋もれやすい短い滴を少し持ち上げる
+    float gain = mix(1.0, RAIN_SKY_DOWN_GAIN, smoothstep(0.70, 0.95, -rayY));
+    return skyIrradiance * (RCP_PI * (RAIN_SKY_DAY + night * RAIN_NIGHT_VISIBILITY * gain));
+}
+
+#ifdef HAND_LIGHT
+vec3 rainHandRadiance(vec3 dropPos, vec3 dir) {
+    const float RAIN_HAND_BACKSCATTER = 0.15;
+    const vec2 RAIN_HAND_FADE = vec2(1.5, 4.0);
+    vec3 radiance = vec3(0.0);
+    int handCount = heldBlockLightValue2 > 0 ? 2 : 1;
+    for (int i = 0; i < handCount; i++) {
+        bool mainHand = i == 0;
+        if ((mainHand ? heldBlockLightValue : heldBlockLightValue2) <= 0) continue;
+        HandLight h = handLightAt(mainHand);
+        vec3 toLight = h.pos - dropPos;
+        float dist = length(toLight);
+        if (dist >= h.range) continue;
+        float phase = rainDropPhase(dot(dir, toLight) / max(dist, EPS));
+        // 手の光はカメラとほぼ同じ向きにあるので、数ブロックの範囲だけ順光の戻りを補う
+        phase += RAIN_HAND_BACKSCATTER * (1.0 - smoothstep(RAIN_HAND_FADE.x, RAIN_HAND_FADE.y, dist));
+        radiance += handLightIrradiance(h, dist) * phase;
+    }
+    return radiance;
+}
+#endif
+#endif
+
+/*
+ * 設置した光源で照らされた雨粒の明るさ (照度 x 位相)。粒の中心で floodfill を読む (面の押し出しや背景のライトマップは使わない)
+ * 光源は辿らず、近くの光源の照度の和に対する floodfill の比を共通の可視率にして、壁の向こうの光源で雨が光らないようにする
+ */
+// 開けた所でも floodfill は解析の照度の数十分の 1 (撮影で確かめた)。この倍の比で可視率 1 にする。壁の裏は比がさらに 1 桁以上下がる
+const float RAIN_LAMP_FLOOD_GAIN = 64.0;
+const float RAIN_EMITTER_FILTER_RANGE = 1.5;
+
+vec3 rainLampRadiance(vec3 playerPos, vec3 V) {
+    vec3 fromVoxel = playerToVoxel(playerPos);
+    if (!isInVoxelVolume(fromVoxel)) return vec3(0.0);
+    // 細かい窓の中のビンだけを読む (lightBinIndex などは窓の外のビンの分岐も展開する)。溢れたビンの境界の重みも掛けない
+    ivec3 b = lightBinCoord(ivec3(fromVoxel));
+    int bin = b.x + b.y * LIGHT_BIN_GRID.x + b.z * LIGHT_BIN_GRID.x * LIGHT_BIN_GRID.y;
+    uint n = min(lightBins.binCount[bin], RAIN_LAMP_LIGHTS);
+    if (n == 0u) return vec3(0.0);
+#ifdef FLOODFILL
+    vec3 direct = vec3(0.0);
+    float nearestLight = RAIN_EMITTER_FILTER_RANGE;
+#endif
+    vec3 scattered = vec3(0.0);
+    for (uint k = 0u; k < n; k++) {
+        LightInstance L = globalLights.lights[int(lightBins.binLights[uint(bin * LIGHT_BIN_STRIDE) + k] & LIGHT_KEY_INDEX_MASK)];
+        vec3 toLight = L.posRadius.xyz - fromVoxel;
+        float dist = length(toLight);
+        // ランタンの窓・たいまつの棒の陰は掛けない (雨粒の照り方への効きが小さく、展開が増える)
+        vec3 E = L.colorSize.rgb * lightFalloff(dist, L.posRadius.w);
+#ifdef FLOODFILL
+        direct += E;
+        nearestLight = min(nearestLight, dist);
+#endif
+        scattered += E * rainDropPhase(dot(V, toLight) / max(dist, EPS));
+    }
+#ifdef FLOODFILL
+    float directLum = luminance(direct);
+    if (directLum <= 0.0) return scattered;
+    float requiredFlood = max(directLum, 1e-8 * PHYSICAL_DARKEST) / RAIN_LAMP_FLOOD_GAIN;
+    float flood = luminance(sampleFloodRaw(fromVoxel));
+    // 飽和した所では補間をやり直しても可視率 1。固体の発光セルが混ざる光源のすぐ横と、影の縁だけ手動で補間する
+    if (flood < requiredFlood || nearestLight < RAIN_EMITTER_FILTER_RANGE) flood = luminance(sampleFloodFiltered(fromVoxel));
+    scattered *= saturate(flood / requiredFlood);
+#endif
+    return scattered;
+}
+
+#ifdef WORLD_OVERWORLD
+// 近くの粒に届くまでの減衰だけを入れる。背景までマーチした透過率を使うと、同じ灯りの雨が空と地形の境で変わる
+vec3 rainParticleTransmission(vec3 playerPos, float dist) {
+    const float RAIN_LOCAL_EXTINCTION = 0.012;
+    float outdoor = fogCameraOutdoor();
+    vec3 aerial = fogAerialExtinction(cameraPosition.y, cameraPosition.y + playerPos.y) * outdoor;
+    float local = RAIN_LOCAL_EXTINCTION * rainStrength * LOOK_FOG_DENSITY * outdoor + fogCaveExtinction(outdoor);
+    float blind = max(blindness, darknessFactor * (0.6 + 0.4 * darknessLightFactor));
+    float blindT = mix(1.0, exp(-BLINDNESS_FOG_EXTINCTION * max(dist - BLINDNESS_CLEAR_DIST, 0.0)), blind);
+    return exp(-(aerial + local) * dist) * blindT;
+}
+#endif
+#endif
+
+#endif

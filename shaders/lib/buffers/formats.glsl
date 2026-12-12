@@ -16,7 +16,7 @@ const int colortex9Format  = RGBA16F; // C: GI / AO (出力と履歴) | deferred
 const int colortex10Format = RGBA16F; // C: GI 履歴の付属 (長さ, 視線距離, 速い履歴の輝度の平均・分散) | deferred11 (永続, GI_DENOISE >= 1)
 const int colortex11Format = RGBA16F; // B: 雲履歴            | deferred21 (永続) -> deferred30 / composite*
 const int colortex12Format = RGBA16F; // B: ボリューメトリック | composite1_a -> composite19
-const int colortex13Format = RGBA16F; // D: TAA 履歴          | composite20 (永続)
+const int colortex13Format = RGBA16F; // D: TAA 履歴          | composite20 (永続)。写実の雨と跳ねは反対側 | deferred30 -> composite4
 const int colortex14Format = RGBA16F; // B: 雲 (低解像度) | deferred20 -> deferred21、水の奥の半透明の層 | deferred30 -> composite1、水の屈折先の色 + 水の中の経路長 | composite1 -> composite2 (水の画素だけ)、半透明の透過率 | composite2 -> composite20_a、D: DoF の層分け | composite22 (compute -> fragment)、ブルームタイル | composite23 -> composite24 -> final
 const int colortex15Format = RGBA16F; // 速度ベクトル         | gbuffers (エンティティ/手) -> composite20 / 21
 
