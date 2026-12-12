@@ -3,6 +3,7 @@
 #define SKY_ZOOM_STAR_CANDIDATES
 #define SSBO_SKY_ZOOM_STAR_TILES
 //@include "/lib/sky/faint_star_zoom.glsl"
+//@include "/lib/common/transforms.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -35,7 +36,8 @@ const vec2 workGroupsRender = vec2(0.0625, 0.0625);
 void main() {
 #if defined STAR_CATALOG && defined STAR_FAINT && defined STARS && defined WORLD_OVERWORLD && SKY_ZOOM_DETAIL > 0
     float pixelAngle = zoomStarPixelAngle();
-    if (pixelAngle >= ZOOM_STAR_ANGLE) return;
+    // skyNightFactor が 0 の昼は読み手も破棄する。正の太陽高度には薄明の補正がない
+    if (pixelAngle >= ZOOM_STAR_ANGLE || getSunDir().y >= 0.05) return;
     uvec2 tile = gl_GlobalInvocationID.xy;
     uvec2 viewSize = uvec2(viewWidth, viewHeight);
     uint tileSize = zoomStarTileSize(viewSize);

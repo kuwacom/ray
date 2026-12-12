@@ -148,7 +148,7 @@ def load() -> list[dict]:
         for row in csv.DictReader(r for r in f if not r.startswith("#")):
             bv = row["bv"].strip()
             stars.append({
-                "key": row["wikidata"],
+                "key": row["wikidata"] or row["name"],
                 "v": unit_vector(float(row["ra_deg"]), float(row["dec_deg"])),
                 "flux": 10.0 ** (-0.4 * float(row["vmag"])),
                 "color": star_color(float(bv) if bv else None),
@@ -252,14 +252,17 @@ DEEP_SKY_MODEL = {
     ]},
     # 星団の星は星の表。反射星雲はメローペの南に扇形に広がり、マイア・エレクトラ・アルキオネの周りと全体の淡い筋。
     # 反射星雲の積分の明るさは測定値が無く、メローペの南の最も明るい所が暗い空 (約 21 等 / 平方秒角) 程度になる見た目の値
-    "M45": {"noise_scale": 4.0, "nebula_vmag": 6.0, "components": [
+    "M45": {"noise_scale": 4.0, "nebula_vmag": 6.0, "members": ("Celaeno", "Asterope", "Pleione"), "components": [
         {"share": 0.18, "at": "Q13436", "offset": (-1.5, -3.0), "h": 3.0, "ratio": 0.5, "pa": 200, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
         {"share": 0.04, "at": "Q13436", "offset": (0.0, -0.5), "h": 0.8, "ratio": 0.7, "pa": 200, "n": 1.0, "color": REFLECTION_BLUE},
         {"share": 0.10, "at": "Q13434", "h": 3.0, "ratio": 0.7, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
         {"share": 0.08, "at": "Q13429", "h": 3.0, "ratio": 0.7, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
         {"share": 0.12, "at": "Q13425", "h": 4.0, "ratio": 0.75, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
         {"share": 0.05, "at": "Q13439", "h": 2.5, "ratio": 0.75, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
-        {"share": 0.43, "h": 14.0, "ratio": 0.75, "pa": 140, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.9},
+        {"share": 0.07, "at": "Q13436", "offset": (-2.6, -7.8), "h": 5.8, "ratio": 0.24, "pa": 197, "n": 0.6, "color": REFLECTION_BLUE, "noise": 0.9},
+        {"share": 0.04, "at": "Q13436", "offset": (-5.2, -6.0), "h": 5.5, "ratio": 0.15, "pa": 219, "n": 0.6, "color": REFLECTION_BLUE, "noise": 0.8},
+        {"share": 0.05, "at": "Q13434", "offset": (3.1, 0.5), "h": 6.0, "ratio": 0.21, "pa": 65, "n": 0.7, "color": REFLECTION_BLUE, "noise": 0.7},
+        {"share": 0.27, "h": 14.0, "ratio": 0.75, "pa": 140, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.9},
     ]},
     # 星のような核、Sérsic n 2 のバルジ、指数の円盤 (RC3 の有効径 41.7 分角に合う尺度)、半径約 45 分角の青い星形成の輪。
     # 塵の輪は中心を南東 (奥) へずらし、手前の北西では弧がバルジの近くを横切る暗い帯に、南東では淡い外側に外れるようにする

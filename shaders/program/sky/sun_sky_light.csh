@@ -323,7 +323,7 @@ void main() {
     float handPrev = frameData.skyParams[3].w;
     bool handReset = eyeReset || isnan(handPrev) || isinf(handPrev);
     frameData.skyParams[3].w = handReset ? eyeNow : mix(handPrev, eyeNow, 1.0 - exp(-HAND_SUN_SPEED * clamp(frameTime, 0.0, 0.5)));
-    #if defined STAR_CATALOG && defined WORLD_OVERWORLD
+    #if defined STAR_CATALOG && defined STARS && defined WORLD_OVERWORLD
         planetEphemerisStore();
     #endif
 #else

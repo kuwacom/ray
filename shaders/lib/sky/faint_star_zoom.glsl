@@ -24,6 +24,8 @@ const int ZOOM_STAR_BANDS = SKY_ZOOM_DETAIL + 1;
 const float ZOOM_STAR_MAX_MAG = ZOOM_STAR_FIRST_MAG + ZOOM_STAR_BAND_WIDTH * float(ZOOM_STAR_BANDS);
 const float ZOOM_STAR_FLUX_SLOPE = 1.32877124; // 0.4 log2(10)
 const float ZOOM_STAR_COUNT_GROWTH = 2.6;
+// 帯ごとの件数は等比級数。12 個の枠に平均 4 個を目安に、暗い端は面光に残す
+const float ZOOM_STAR_BUDGET = float(ZOOM_STAR_TILE_CAPACITY) / 3.0;
 const float ZOOM_STAR_LIGHT_GROWTH = 0.65309;
 const float ZOOM_STAR_BASE_CELL_COUNT = 5756.0; // 14–15.5 等の帯のセルの一辺をさらに 2 倍に分ける
 const uint ZOOM_STAR_TILE_SIZE = 16u;
@@ -77,6 +79,12 @@ float zoomStarPhotoLimit(float pixelAngle, float variance, float transmit) {
 }
 #endif
 
+// 裾を含む区画の面積 (平方度)。星の属する天球のセルで等級を制限し、画面上の走査順による選別を避ける
+float zoomStarArea(float pixelAngle, float variance) {
+    float width = float(zoomStarTileSize(uvec2(viewWidth, viewHeight))) + 6.0 * sqrt(variance);
+    return sqr(degrees(pixelAngle) * width);
+}
+
 #ifdef SKY_ZOOM_STAR_CANDIDATES
 float zoomStarCandidateLimit(float pixelAngle, float variance) {
     #if STAR_DEVELOPMENT == 0
@@ -119,6 +127,7 @@ void zoomStarCandidates(uvec2 tile, uint tileSize, uvec2 viewSize, float pixelAn
     }
 
     float reach = 3.0 * sqrt(variance);
+    float maxDensity = ZOOM_STAR_BUDGET / zoomStarArea(pixelAngle, variance);
     vec2 lo = vec2(tile * tileSize);
     vec2 hi = min(lo + float(tileSize), vec2(viewSize));
     vec2 center = (lo + hi) * (0.5 / vec2(viewSize));
@@ -158,7 +167,11 @@ void zoomStarCandidates(uvec2 tile, uint tileSize, uvec2 viewSize, float pixelAn
                     float r2 = uv2.x + uv2.y - 1.0;
                     vec2 coord = milkyWayCoord(milkyWayGalactic(cellDir, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE));
                     float density = milkyWayBand(milkyWayBandCode(coord, 5), 5).x;
-                    float occupancy = density * densityGrowth * angularArea * (uv2.x * uv2.y / (r2 * sqrt(r2)));
+                    // この帯より明るい星の累積密度を先に引く。セルごとに上限を等級に戻す対数は不要
+                    float bandDensity = density * densityGrowth;
+                    float remaining = maxDensity - (bandDensity - density * ZOOM_STAR_COUNT_GROWTH) / (ZOOM_STAR_COUNT_GROWTH - 1.0);
+                    if (remaining <= 0.0) continue;
+                    float occupancy = bandDensity * angularArea * (uv2.x * uv2.y / (r2 * sqrt(r2)));
                     uint key = uint(x) * 0x27d4eb2du ^ uint(y) * 0x165667b1u ^ (face + 6u * uint(band)) * 0x9e3779b9u;
                     for (int slot = 0; slot < min(4, int(ceil(occupancy))) && count < ZOOM_STAR_TILE_CAPACITY; slot++) {
                         uint hash = pcgHash(key ^ uint(slot) * 0x85ebca6bu);
@@ -173,6 +186,7 @@ void zoomStarCandidates(uvec2 tile, uint tileSize, uvec2 viewSize, float pixelAn
                         if (any(lessThan(pixel, lo - reach)) || any(greaterThan(pixel, hi + reach))) continue;
                         hash = pcgHash(hash);
                         float u = float(hash >> 16u) / 65536.0;
+                        if (u * bandDensity >= remaining) continue;
                         float magnitude = firstMagnitude + ZOOM_STAR_BAND_WIDTH * log(1.0 + (ZOOM_STAR_COUNT_GROWTH - 1.0) * u) / log(ZOOM_STAR_COUNT_GROWTH);
                         if (magnitude >= limitingMagnitude) continue;
                         float color = float(hash & 0xFFFFu) / 32768.0;
@@ -213,12 +227,18 @@ vec3 zoomStarPoints(vec2 pixel, float variance) {
 }
 
 #if STAR_DEVELOPMENT == 1
-float zoomStarLight(vec2 uv, float limit) {
+float zoomStarDensityLimit(float density, float area) {
+    float bands = log(1.0 + ZOOM_STAR_BUDGET * (1.0 - 1.0 / ZOOM_STAR_COUNT_GROWTH) / max(density * area, 1e-8)) / log(ZOOM_STAR_COUNT_GROWTH);
+    return ZOOM_STAR_FIRST_MAG + ZOOM_STAR_BAND_WIDTH * bands;
+}
+
+float zoomStarLight(vec2 uv, float limit, float area) {
     // 面の連続光から、点へ移した帯に対応する平均光量を除く
-    float bands = clamp((limit - ZOOM_STAR_FIRST_MAG - 0.25) / ZOOM_STAR_BAND_WIDTH, 0.0, float(ZOOM_STAR_BANDS));
+    vec2 previous = milkyWayBand(milkyWayBandCode(uv, 5), 5);
+    float resolved = min(limit - 0.25, zoomStarDensityLimit(previous.x, area));
+    float bands = clamp((resolved - ZOOM_STAR_FIRST_MAG) / ZOOM_STAR_BAND_WIDTH, 0.0, float(ZOOM_STAR_BANDS));
     float weight = pow(ZOOM_STAR_LIGHT_GROWTH, floor(bands));
     float bandShare = ZOOM_STAR_LIGHT_GROWTH * ((1.0 - weight) / (1.0 - ZOOM_STAR_LIGHT_GROWTH) + weight * fract(bands));
-    vec2 previous = milkyWayBand(milkyWayBandCode(uv, 5), 5);
     return previous.x * previous.y * (bandShare / MW_S10_TO_ZERO_MAG);
 }
 #endif

@@ -243,7 +243,8 @@ void starOverlayPlanets(inout vec4 acc, StarOverlayPixel px, vec3 q, mat3 eqToVi
     if (abs(dot(q, STAR_OVERLAY_ECLIPTIC_POLE)) > STAR_OVERLAY_PLANET_BAND_SIN + (STAR_OVERLAY_PLANET_RADIUS + 2.0) * px.angle) return;
     for (int i = 0; i < PLANET_COUNT; i++) {
         vec4 body = frameData.planetDir[i];
-        float radius = STAR_OVERLAY_PLANET_RADIUS + body.w * (i == PLANET_SATURN ? SATURN_RING_OUTER : 1.0) / px.angle;
+        // 辺と中心の距離は頂点までの距離の 1 / √2
+        float radius = STAR_OVERLAY_PLANET_RADIUS + sqrt(2.0) * body.w * (i == PLANET_SATURN ? SATURN_RING_OUTER : 1.0) / px.angle;
         vec3 dc = q - body.xyz;
         if (dot(dc, dc) > sqr((radius + 2.0) * px.angle)) continue;
         vec2 a = abs(px.pixel - starOverlayScreen(eqToView * body.xyz));
