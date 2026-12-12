@@ -21,6 +21,8 @@
 #ifndef IDS_BLOCK_IDS_GLSL
 #define IDS_BLOCK_IDS_GLSL
 
+//@include "/lib/settings/surface.glsl"
+
 const int BLOCK_AIR = 0;
 const int BLOCK_SOLID = 1;
 
@@ -145,6 +147,29 @@ int blockLightModelBaseId(int id) {
 }
 
 bool isSeagrassOrKelp(int id) { return uint(id - BLOCK_SEAGRASS) <= uint(BLOCK_KELP - BLOCK_SEAGRASS); }
+#if defined RAIN_PUDDLES && RAIN_WET_MODE == 1 && (defined GBUF_TERRAIN || defined PUDDLE_REFLECT_PASS || (defined PUDDLE_REFLECT_MARK && defined PUDDLE_CAUSTICS))
+
+// 色の付いた固体 (2000 番台) の種類。0 = その他 (種類の混ざった ID も 0)
+const int COLOR_KIND_CONCRETE = 1; // コンクリート・コンクリートパウダー
+const int COLOR_KIND_WOOL = 2; // 羊毛
+const int COLOR_KIND_TERRACOTTA = 3; // テラコッタ (彩釉テラコッタは BLOCK_GLAZED_TERRACOTTA)
+const int COLOR_KIND_PERMEABLE = 4; // 水が染み込む地面 (砂・砂利・草)
+const int COLOR_KIND_SOIL = 5; // 土 (水たまりが泥で濁る)
+const int COLOR_KIND_PLANKS = 6; // 板材 (板の隙間に水が抜ける)
+const int COLOR_KIND_MASONRY = 7; // 石畳・煉瓦 (目地に水が抜ける)
+const uint BLOCK_COLOR_KINDS[36] = uint[36](
+    0x03281401u, 0x3FC78FC9u, 0x18002200u, 0x05000000u, 0x38030402u, 0x00E03039u, 0x002C00C9u, 0x00418000u,
+    0x00200020u, 0x01200001u, 0x000061F8u, 0x000000F8u, 0x18080000u, 0x03C02E00u, 0x07000006u, 0x20000010u,
+    0x0803F020u, 0x00000B00u, 0x00000201u, 0x18001000u, 0x28007800u, 0x19000007u, 0x00080000u, 0x1802B000u,
+    0x03680207u, 0x08D80140u, 0x00000031u, 0x00000000u, 0x22600000u, 0x30180181u, 0x00007000u, 0x002181C8u,
+    0x00100000u, 0x00181078u, 0x1200E041u, 0x0001000Au
+);
+int blockColorKind(int id) {
+    uint i = uint(id - BLOCK_COLOR_FIRST);
+    if (i >= 356u) return 0;
+    return int((BLOCK_COLOR_KINDS[i / 10u] >> ((i % 10u) * 3u)) & 7u);
+}
+#else
 
 // 色の付いた固体 (2000 番台) の種類。0 = その他 (種類の混ざった ID も 0)
 const int COLOR_KIND_CONCRETE = 1; // コンクリート・コンクリートパウダー
@@ -164,5 +189,6 @@ int blockColorKind(int id) {
     if (i >= 356u) return 0;
     return int((BLOCK_COLOR_KINDS[i / 10u] >> ((i % 10u) * 3u)) & 7u);
 }
+#endif
 
 #endif

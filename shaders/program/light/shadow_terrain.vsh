@@ -231,10 +231,16 @@ void main() {
         ivec3 terrainCell = playerToVoxelCell(playerPos + midOffset);
     #ifdef PUDDLE_REFLECT
         // 影の頂点にあるライトマップで露天の上面だけを記録し、画面外の水たまりも光を返せるようにする
-        if (puddleReflectWet() && (gl_VertexID & 3) == 0 && normalPlayer.y > 0.95 && skyLight >= PUDDLE_SKYLIGHT.y
-            && renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT && blockId != BLOCK_LEAVES
+        // 風があるときは軒下も候補に残し、屋根と側壁は列とボクセルの記録が済んでから見る
+        bool candidateSky = skyLight >= PUDDLE_SKYLIGHT.y;
+        #ifdef RAIN_ROOF_WIND
+        if (WEATHER_WIND_SPEED > 0.0) candidateSky = skyLight > 0.0;
+        #endif
+        if (puddleReflectWet() && (gl_VertexID & 3) == 0 && normalPlayer.y > 0.95 && candidateSky
+            && renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT && blockId != BLOCK_LEAVES && blockIdToMaterial(blockId) != MAT_SNOW
+            && metalGateOfId(rawBlockId) != METAL_GATE_RAIL
             && midOffset.y < -0.49 && all(greaterThan(abs(midOffset.xz), vec2(0.49)))) {
-            markPuddleReflectCell(terrainCell);
+            markPuddleReflectCell(terrainCell, blockColorKind(blockId));
         }
     #endif
     #ifdef RAIN_ROOF_COLUMNS
@@ -243,8 +249,8 @@ void main() {
          * 列のいちばん上の面の上は空が開いて天空光 15 になるので、天空光の暗い面 (洞窟の床・屋根の下の床) は書かない。
          * 全部の上向きの面を書くと、影の範囲の洞窟の床まで同じ列へ atomic が重なり、雨の間だけ 1 ms ほど重くなった
          */
-        if (rainWetness > RAIN_WET_MIN && (gl_VertexID & 3) == 0 && normalPlayer.y > 0.9 && skyLight > RAIN_ROOF_MIN_SKY
-            && blockId != BLOCK_WATER && all(greaterThan(abs(midOffset.xz), vec2(0.45)))) {
+        if (max(rainWetness, rainStrength) > RAIN_WET_MIN && (gl_VertexID & 3) == 0 && normalPlayer.y > 0.9 && skyLight > RAIN_ROOF_MIN_SKY
+            && all(greaterThan(abs(midOffset.xz), vec2(0.45)))) {
             recordRainRoof(terrainCell - VOXEL_HALF);
         }
     #endif

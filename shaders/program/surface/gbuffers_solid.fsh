@@ -23,6 +23,7 @@
 #ifdef GBUF_TERRAIN
     // テラコッタの反射率がブロックの平均の色を引く (colorBlockMeanMax)
     //@include "/lib/light/block_data.glsl"
+    //@include "/lib/common/rain_impact.glsl"
     //@include "/lib/surface/rain_wet.glsl"
     //@include "/lib/surface/puddle_ripples.glsl"
 #endif
@@ -104,7 +105,10 @@
 #ifdef GBUF_TERRAIN
     #include "/lib/light/block_data.glsl"
     #include "/lib/sky/precipitation.glsl"
+    #include "/lib/common/rain_impact.glsl"
     #include "/lib/buffers/rain_roof.glsl"
+    #include "/lib/light/voxel_read.glsl"
+    #include "/lib/sky/precipitation_roof.glsl"
     #include "/lib/surface/rain_wet.glsl"
     #include "/lib/surface/puddle_ripples.glsl"
 #endif
@@ -542,6 +546,7 @@ void main() {
     if (rainWetness > RAIN_WET_MIN && biome_precipitation != 0 && (!isPlant || isRail)) {
         float footprint = waterFootprint(length(playerPos), abs(dot(geoN, -viewDirPlayer)));
         vec3 worldPos = playerPos + cameraPosition;
+        worldPos.xz = rainPatternPos(playerPos.xz);
         float climate = rainClimate(worldPos.y);
     #if RAIN_WET_MODE == 1
         int wetAxis = rainSurfaceAxis(geoN);
@@ -570,7 +575,8 @@ void main() {
         #elif RAIN_WET_EXPOSURE_MODE == 1
         float exposure = rainSkyExposure(sky, skyWidth);
         #else
-        float exposure = rainRoofExposure(exposurePos, geoN, footprint, rainSkyExposure(sky, skyWidth));
+        vec2 roofExposure = rainRoofExposure(exposurePos, geoN, footprint, rainSkyExposure(sky, skyWidth), true);
+        float exposure = roofExposure.y;
         #endif
         if (geoN.y < -0.5) exposure = 0.0;
     #else
@@ -584,7 +590,11 @@ void main() {
             float growth = smoothstep(PUDDLE_GROWTH.x, PUDDLE_GROWTH.y, rainWetness);
     #if RAIN_WET_MODE == 1
             // 水膜では雨の当たる所 (屋根の判定) に合わせる。屋根の下の乾いた床に水たまりだけが出ないように
+        #ifdef RAIN_ROOF_COLUMNS
+            float puddleArea = smoothstep(0.7, 0.95, geoN.y) * roofExposure.x * climate * growth;
+        #else
             float puddleArea = smoothstep(0.7, 0.95, geoN.y) * exposure * growth;
+        #endif
     #else
             float puddleArea = smoothstep(0.7, 0.95, geoN.y) * smoothstep(PUDDLE_SKYLIGHT.x, PUDDLE_SKYLIGHT.y, lmcoord.y) * growth;
     #endif
@@ -614,10 +624,10 @@ void main() {
         #endif
                 float n = puddleNoise(puddlePos);
                 // 砂・砂利・草は水が染み込み、普通の雨ではほとんど溜まらない
-                float hold = groundKind == COLOR_KIND_PERMEABLE ? PUDDLE_PERMEABLE_GROUND * 0.01 : 1.0;
+                float hold = puddleRetention(groundKind);
                 float th = puddleThreshold(PUDDLE_AMOUNT * growth * hold);
                 float depth = n - th;
-                float shore = PUDDLE_EDGE * PUDDLE_EDGE_SOFTNESS;
+                float shore = PUDDLE_SHORE;
                 puddle = smoothstep(-0.5 * shore, 0.5 * shore, depth) * puddleArea;
                 fringe = smoothstep(-PUDDLE_FRINGE - 0.5 * shore, 0.0, depth) * puddleArea;
                 nearPuddle = smoothstep(-2.0 * PUDDLE_FRINGE, -PUDDLE_FRINGE, depth) * puddleArea;
@@ -660,7 +670,9 @@ void main() {
                 coverage = rainRoundCoverage(wetPlane, wetBlock[wetAxis], progress, footprint);
         #endif
             }
-            float W = saturate(progress * RAIN_WETNESS);
+            float retained = frameData.screenState.z / max(frameData.screenState.w, 1e-5);
+            coverage *= retained;
+            float W = saturate(progress * retained * RAIN_WETNESS);
             float soak = saturate(coverage * RAIN_WETNESS) * exposure;
             float variation = smoothstep(-0.45, 0.45, puddleGradientNoise(wetPlane / RAIN_FILM_VARIATION_SCALE, 10u));
             // 水膜: 張り始めは多孔度で遅れ、全面に張った後の厚みは露天でも場所ごとに異なる
@@ -728,7 +740,12 @@ void main() {
                 if (rippleArea > 0.0) {
     #if PUDDLE_RIPPLE_MODE == 1
         #if PUDDLE_RIPPLE_COUNT > 0
-                    ripple += puddleRainGradient(worldPos.xz, footprint);
+            #if RAIN_WET_MODE == 1
+                    float ringDepth = puddleDepth;
+            #else
+                    float ringDepth = 0.02;
+            #endif
+                    ripple += puddleRainGradient(worldPos.xz, playerPos + cameraPosition, footprint, ringDepth);
         #endif
     #else
                     ripple += rainRipples(worldPos.xz, rainStrength * PUDDLE_RIPPLES);

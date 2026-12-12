@@ -666,27 +666,31 @@ COLOR_KINDS = [
      "水が染み込む地面 (砂・砂利・草)"),
     ("COLOR_KIND_SOIL", re.compile(r"^(coarse_|rooted_)?dirt$|^mud$|^dirt_path$|^farmland(:.*)?$|^clay$"), "土 (水たまりが泥で濁る)"),
 ]
+PUDDLE_KINDS = [
+    ("COLOR_KIND_PLANKS", re.compile(r"^\w+_planks$|^bamboo_mosaic$"), "板材 (板の隙間に水が抜ける)"),
+    ("COLOR_KIND_MASONRY", re.compile(r"^(\w+_)?(cobblestone|bricks)$"), "石畳・煉瓦 (目地に水が抜ける)"),
+]
 COLOR_KIND_BITS = 3
 
 
-def color_kind(names: list[str]) -> int:
-    for k, (_, pat, _) in enumerate(COLOR_KINDS, start=1):
+def color_kind(names: list[str], kinds: list[tuple[str, re.Pattern[str], str]]) -> int:
+    for k, (_, pat, _) in enumerate(kinds, start=1):
         if all(pat.match(n.split(":")[0]) for n in names):
             return k
     return 0
 
 
-def render_color_kinds(colored: list[tuple[int, str, list[str]]]) -> list[str]:
+def render_color_kinds(colored: list[tuple[int, str, list[str]]], tags: list[tuple[str, re.Pattern[str], str]]) -> list[str]:
     per_word = 32 // COLOR_KIND_BITS
     # 添字は ID から取る。サンゴを移した後の空いた枠は項目が無く、並びの番号と ID がずれる
     kinds = [0] * (colored[-1][0] - COLOR_BAND_FIRST + 1)
     for bid, _, names in colored:
-        kinds[bid - COLOR_BAND_FIRST] = color_kind(names)
+        kinds[bid - COLOR_BAND_FIRST] = color_kind(names, tags)
     words = [0] * ((len(kinds) + per_word - 1) // per_word)
     for i, k in enumerate(kinds):
         words[i // per_word] |= k << ((i % per_word) * COLOR_KIND_BITS)
     lines = ["", "// 色の付いた固体 (2000 番台) の種類。0 = その他 (種類の混ざった ID も 0)"]
-    lines += [f"const int {name} = {k}; // {label}" for k, (name, _, label) in enumerate(COLOR_KINDS, start=1)]
+    lines += [f"const int {name} = {k}; // {label}" for k, (name, _, label) in enumerate(tags, start=1)]
     lines.append(f"const uint BLOCK_COLOR_KINDS[{len(words)}] = uint[{len(words)}](")
     for j in range(0, len(words), 8):
         chunk = ", ".join("0x%08Xu" % w for w in words[j:j + 8])
@@ -728,6 +732,8 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]], masks: dict[str,
         "#ifndef IDS_BLOCK_IDS_GLSL",
         "#define IDS_BLOCK_IDS_GLSL",
         "",
+        '//@include "/lib/settings/surface.glsl"',
+        "",
     ]
     for row in BLOCK_CONSTS:
         if row[0] == "raw":
@@ -766,7 +772,12 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]], masks: dict[str,
             lines.append(f"    if (id >= BLOCK_LIGHT_MODEL_{first} && id <= BLOCK_LIGHT_MODEL_{last}) return {base};")
     lines += ["    return id;", "}"]
     lines += ["", "bool isSeagrassOrKelp(int id) { return uint(id - BLOCK_SEAGRASS) <= uint(BLOCK_KELP - BLOCK_SEAGRASS); }"]
-    lines += render_color_kinds(colored)
+    # 濡れのための分類で無関係なパスまで再リンクされないよう、床を調べる所だけ表を切り替える
+    lines.append("#if defined RAIN_PUDDLES && RAIN_WET_MODE == 1 && (defined GBUF_TERRAIN || defined PUDDLE_REFLECT_PASS || (defined PUDDLE_REFLECT_MARK && defined PUDDLE_CAUSTICS))")
+    lines += render_color_kinds(colored, COLOR_KINDS + PUDDLE_KINDS)
+    lines.append("#else")
+    lines += render_color_kinds(colored, COLOR_KINDS)
+    lines.append("#endif")
     lines += ["", "#endif", ""]
     return "\n".join(lines)
 

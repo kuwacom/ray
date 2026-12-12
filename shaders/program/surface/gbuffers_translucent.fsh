@@ -56,6 +56,9 @@
 //@include "/lib/surface/surface_lights.glsl"
 //@include "/lib/surface/entity_sss.glsl"
 //@include "/lib/surface/water_self.glsl"
+#ifdef GBUF_WATER
+    //@include "/lib/surface/water_rain.glsl"
+#endif
 //@include "/lib/surface/generated_normal.glsl"
 //@include "/lib/light/hand_pose.glsl"
 //@include "/lib/light/glass_pane.glsl"
@@ -196,6 +199,12 @@
 #include "/lib/surface/surface_lights.glsl"
 #include "/lib/surface/entity_sss.glsl"
 #include "/lib/surface/water_self.glsl"
+#ifdef GBUF_WATER
+    #include "/lib/sky/precipitation.glsl"
+    #include "/lib/common/rain_impact.glsl"
+    #include "/lib/buffers/rain_roof.glsl"
+    #include "/lib/surface/water_rain.glsl"
+#endif
 #include "/lib/surface/generated_normal.glsl"
 #if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     #include "/lib/light/glass_sprite.glsl"
@@ -730,7 +739,7 @@ void main() {
         if (dot(faceNormal, geoNormal) < 0.0) faceNormal = -faceNormal;
         vec2 flow = waterFlowVelocity(faceNormal, geoNormal);
         if (geoNormal.y > 0.5 && dot(flow, flow) < 1e-4) worldPos = waterParallax(sea, lod, worldPos, -V);
-        vec3 normal = getWaterNormal(lod, worldPos, geoNormal, flow);
+        vec3 normal = getWaterNormal(lod, worldPos, geoNormal, flow, playerPos, lmcoord.y);
         outData = encodeTranslucentDataTint(normal, lmcoord, MAT_WATER, 0);
 #if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
         if (recordLayer) recordWaterBehindGlass(texel, -viewPos.z, outData.rg, lmcoord.y);

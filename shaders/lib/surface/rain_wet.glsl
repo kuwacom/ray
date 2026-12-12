@@ -17,6 +17,7 @@
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/rain_roof.glsl"
 //@include "/lib/surface/puddle.glsl"
+//@include "/lib/sky/precipitation_roof.glsl"
 
 #if defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1
 /*
@@ -26,12 +27,9 @@
 const float RAIN_SKY_EDGE = 14.5 / 15.0;
 const float RAIN_SKY_PER_BLOCK = 1.0 / 15.0;  // 屋根の縁で天空光が 1 ブロックに変わる量
 /*
- * 境目の作り方: 列の 0/1 を半幅 RAIN_EDGE_BLUR の滑らかな山でぼかし (どの向きにも同じ広がりのぼかしなので、屋根の角は半径 0.47 ブロックほどに丸まる)、
- * 屋根の端の真下 (ぼかした値 0.5) で濡れきり、そこから屋根の下へ境の幅 (RAIN_WET_EDGE_WIDTH) で乾く。
+ * 屋根の端の真下で濡れきり、そこから屋根の下へ境の幅 (RAIN_WET_EDGE_WIDTH) で乾く。
  * 屋根の下の帯は外に落ちた雨の跳ねが届く幅 (土の跳ねの 7-9 割は 20 cm 以内、50 cm まで届く)。帯を途中で切らず連続させる
  */
-const float RAIN_EDGE_BLUR = 0.49;             // ぼかしの半幅 (ブロック、2x2 列で足りる大きさ)
-const float RAIN_EDGE_SLOPE = 0.75;            // ぼかした値の境での傾き (1 / ブロック) x RAIN_EDGE_BLUR。smoothstep の中央の傾き 1.5 / 全幅
 // 側面の模様にも高さを使い、水平座標をそのまま使った縦筋を防ぐ
 int rainSurfaceAxis(vec3 normal) {
     vec3 axis = abs(normal);
@@ -47,10 +45,10 @@ vec2 rainSurfacePos(vec3 pos, int axis) {
 float rainCoverageProgress() {
 #if RAIN_WET_FULL_TIME > 0
     // 降り始めに跡が付き、残った隙間が埋まるにつれて濡れる面積の増加は遅くなる
-    float remaining = 1.0 - frameData.screenState.z;
+    float remaining = 1.0 - frameData.screenState.w;
     return 1.0 - remaining * sqrt(remaining);
 #else
-    return 0.7 * rainWetness;
+    return frameData.screenState.w;
 #endif
 }
 
@@ -104,49 +102,63 @@ float rainRoofColumn(int index, uint ground, float skyExposure) {
     return top == 0u ? skyExposure : float(top <= ground);
 }
 
+#ifdef RAIN_ROOF_WIND
+// 屋根のある所だけ風上へたどる。ブロックの中心を絶対高度で投影すると、風が少し変わるだけで境が 1 列飛ぶ
+bool rainWindReaches(vec3 p, uint top) {
+    vec3 dir = rainUpwindDirection();
+    ivec3 cell = ivec3(floor(p)) + VOXEL_HALF;
+    int endY = int(top) - RAIN_ROOF_Y_BIAS + VOXEL_HALF.y;
+    ivec3 advance = ivec3(sign(dir));
+    vec3 stepTime = 1.0 / max(abs(dir), vec3(1e-6));
+    vec3 edge = mix(fract(p), 1.0 - fract(p), greaterThan(dir, vec3(0.0)));
+    vec3 next = mix(edge * stepTime, vec3(1e6), equal(advance, ivec3(0)));
+    // 上面だけでなく途中の壁にも当たる。遠い屋根や記録範囲外は真上の判定を残す
+    const int WIND_MAX_CELLS = 32;
+    for (int i = 0; i < WIND_MAX_CELLS; ++i) {
+        if (!isInVoxelVolume(cell) || !rainPassesBlock(fetchVoxelBlockId(cell))) return false;
+        int a = next.x < next.y ? (next.x < next.z ? 0 : 2) : (next.y < next.z ? 1 : 2);
+        cell[a] += advance[a];
+        if (cell.y > endY) return true;
+        next[a] += stepTime[a];
+    }
+    return false;
+}
+#endif
+
 /*
  * 上のブロックの列で決める雨の当たり方 (0-1)。面のブロックのセルより高い所に雨を遮る面があれば乾く
  * 側面は面の前の列、上向きの面は自分の列を見る。記録の無い列 (影パスの範囲の外) は天空光 (skyExposure) を使う
- * 風を使う時は、雨粒と平行な列のうち自分より高い所に遮りがあるかを調べる
+ * x は直接届く雨、y は屋根の下の跳ねも含めた水膜。風を使う時も真上が開いた所は濡らす
  */
-float rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExposure) {
-    if (geoN.y < -0.5) return 0.0;
+vec2 rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExposure, bool splash) {
+    if (geoN.y < -0.5) return vec2(0.0);
     vec3 p = playerPos + getCameraFract();
     int cellY = int(floor(p.y - geoN.y * 0.01));
     vec2 q = p.xz + geoN.xz * 0.5;
     ivec2 cell = ivec2(floor(q));
-    // 外周の 1 列を近似に戻すと、4 タップとも同じ範囲チェックで安全に読める
-    if (any(greaterThanEqual(uvec2(cell + RAIN_ROOF_SIDE / 2 - 1), uvec2(RAIN_ROOF_SIDE - 2)))) return skyExposure;
+    // 外周の 1 列を近似に戻すと、隣の列も同じ範囲チェックで安全に読める
+    if (any(greaterThanEqual(uvec2(cell + RAIN_ROOF_SIDE / 2 - 1), uvec2(RAIN_ROOF_SIDE - 2)))) return vec2(skyExposure);
     int index = (cell.y + RAIN_ROOF_SIDE / 2) * RAIN_ROOF_SIDE + cell.x + RAIN_ROOF_SIDE / 2;
     // 側面の前の列では、同じ高さの遮蔽物も雨をさえぎる
     uint ground = uint(cellY + RAIN_ROOF_Y_BIAS - int(geoN.y < 0.5));
-    float unrecordedExposure = skyExposure;
-#ifdef RAIN_ROOF_PROJECTED
-    if (WEATHER_WIND_SPEED > 0.0) {
-        vec2 projected = q + rainRoofProjection(p.y);
-        ivec2 projectedCell = ivec2(floor(projected));
-        if (all(lessThan(uvec2(projectedCell + RAIN_ROOF_SIDE / 2 - 1), uvec2(RAIN_ROOF_SIDE - 2)))) {
-            // 真上に屋根の記録があれば、斜めの列が空なのは風で雨が当たるため。地下や記録の外では天空光へ戻す
-            if (rainRoof.columns[index] > ground) unrecordedExposure = 1.0;
-            q = projected;
-            index = RAIN_ROOF_COUNT + rainRoofIndex(projectedCell);
-        }
-    }
+    uint top = rainRoof.columns[index];
+    if (top == 0u) return vec2(skyExposure);
+    if (top <= ground) return vec2(1.0);
+#ifdef RAIN_ROOF_WIND
+    if (WEATHER_WIND_SPEED > 0.0 && rainWindReaches(p + geoN * 0.01, top)) return vec2(1.0);
 #endif
-
-    // 近い方の隣の列と斜めの列を混ぜる。自分の列の重みは列の境で 0.5、境から RAIN_EDGE_BLUR 離れると 1
-    vec2 local = fract(q);
-    ivec2 stepColumn = ivec2(step(vec2(0.5), local)) * 2 - 1;
-    vec2 own = smoothstep(-RAIN_EDGE_BLUR, RAIN_EDGE_BLUR, min(local, 1.0 - local));
-    int next = index + stepColumn.y * RAIN_ROOF_SIDE;
-    float row = mix(rainRoofColumn(index + stepColumn.x, ground, unrecordedExposure), rainRoofColumn(index, ground, unrecordedExposure), own.x);
-    float nextRow = mix(rainRoofColumn(next + stepColumn.x, ground, unrecordedExposure), rainRoofColumn(next, ground, unrecordedExposure), own.x);
-    float blurred = mix(nextRow, row, own.y);
-
-    // 屋根の端の真下で濡れきり、境の幅 (画素より細くしない) だけ屋根の下へ減っていく
-    float width = max(optRainWetEdge, 2.0 * footprint);
-    float band = clamp(RAIN_EDGE_SLOPE * width / RAIN_EDGE_BLUR, 1e-3, 0.5);
-    return smoothstep(0.5 - band, 0.5, blurred);
+    if (!splash) return vec2(0.0);
+    // 隣の露天の列までの最短距離。半ブロックを超える設定では遠い側の列も見る
+    float width = clamp(max(optRainWetEdge, 2.0 * footprint), 1e-4, 1.0);
+    float nearest = width * width;
+    vec2 local = fract(q) - 0.5;
+    for (int i = 0; i < 9; ++i) {
+        ivec2 offset = ivec2(i % 3, i / 3) - 1;
+        vec2 d = max(abs(local - vec2(offset)) - 0.5, 0.0);
+        float d2 = dot(d, d);
+        if (i != 4 && d2 < nearest && rainRoofColumn(index + offset.x + offset.y * RAIN_ROOF_SIDE, ground, skyExposure) > 0.5) nearest = d2;
+    }
+    return vec2(0.0, 1.0 - smoothstep(0.0, width, sqrt(nearest)));
 }
 #endif
 
@@ -193,7 +205,6 @@ const float PUDDLE_SILT_LOD = 4.0;           // 濁りの色に使うミップ (
 const float PUDDLE_SILT_DARKEN = 0.7;        // 濁りの色の暗さ (濡れた泥)
 // 水の下の地面は、水面の全反射で返る光をもう一度吸うので、満ちた地面よりさらに少し暗い (Lekner & Dorf 1988)
 const float PUDDLE_BED_DARKEN = 0.85;
-const float PUDDLE_WATER_F0 = 0.02;          // 水面の F0 (水膜と同じ。斜めから見るとフレネルで強く映る)
 
 /*
  * 雨に打たれた雪 (MAT_SNOW)。乾いた新雪の可視の反射率 0.9-0.97 に対し、水を含んで粒が丸く大きくなった雪は 0.65-0.8、

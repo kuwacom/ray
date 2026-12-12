@@ -163,7 +163,7 @@ void prepareZenithGrids(float side, vec3 axis, bool snow) {
     float yPhase = (cameraPosition.y + origin.y + speed * frameTimeCounter) / gap;
     int firstLayer = int(side * ceil(side * yPhase + ZENITH_NEAR / gap));
     ivec2 cameraBlock = getCameraBlock().xz;
-    vec2 position = getCameraFract().xz + origin.xz - PRECIP_WIND_DIR * (frameData.screenState.w * (snow ? 0.12 : 1.0));
+    vec2 position = getCameraFract().xz + origin.xz - PRECIP_WIND_DIR * (frameData.rainDrift * (snow ? 0.12 : 1.0));
     zenithAxis = axis;
     zenithTrail = axis * (snow ? 0.006 : min(rainTrailLength() * (side > 0.0 ? 0.55 : 0.42), ZENITH_MAX_TRAIL));
     zenithJitterUv = removeTaaJitter(vec2(0.0));

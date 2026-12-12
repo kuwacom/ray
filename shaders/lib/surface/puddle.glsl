@@ -7,6 +7,7 @@
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/uniforms.glsl"
+//@include "/lib/ids/block_ids.glsl"
 
 #if defined GBUF_TERRAIN || defined PUDDLE_CAUSTICS
 /*
@@ -25,21 +26,23 @@ const vec2 PUDDLE_SKYLIGHT = vec2(0.93, 0.965); // スカイライト 15 (0.97) 
 const float PUDDLE_F0 = 0.2;
 
 #if defined RAIN_PUDDLES && defined HAS_SKY
-/*
- * 高さで雨が雪に変わる割合 (1 = 雨)。Minecraft は海面 + 17 (y 80) より上で 40 ブロックに 0.05 気温を下げ、0.15 未満は雪を降らせる
- * (Biome.getHeightAdjustedTemperature。高さに足す +-8 ブロックの揺らぎは幅で近似する)
- * biome_precipitation はプレイヤーの居る所の 1 点なので、山の下は雨・上は雪の時に画面全体が同じ判定になっていた
- * 気温はプレイヤーのバイオームのもの。隣の別のバイオームの地面は分からない
- */
-const float RAIN_SNOW_TEMPERATURE = 0.15;
-const float RAIN_SNOW_LAPSE_START = 80.0;
-const float RAIN_SNOW_LAPSE = 0.05 / 40.0;
-const float RAIN_SNOW_BLUR = 8.0 * RAIN_SNOW_LAPSE;
+#if RAIN_WET_MODE == 1
+const float PUDDLE_WATER_F0 = 0.02;          // 水面の F0 (水膜と同じ。斜めから見るとフレネルで強く映る)
+const float PUDDLE_SHORE = PUDDLE_EDGE * PUDDLE_EDGE_SOFTNESS;
 
-float rainClimate(float worldY) {
-    float t = temperature - max(worldY - RAIN_SNOW_LAPSE_START, 0.0) * RAIN_SNOW_LAPSE;
-    return smoothstep(RAIN_SNOW_TEMPERATURE - RAIN_SNOW_BLUR, RAIN_SNOW_TEMPERATURE + RAIN_SNOW_BLUR, t);
+#if defined GBUF_TERRAIN || defined PUDDLE_REFLECT_PASS
+float puddleRetention(int kind) {
+    const float PLANK_HOLD = 0.18;
+    const float MASONRY_HOLD = 0.70;
+    if (kind == COLOR_KIND_PERMEABLE) return PUDDLE_PERMEABLE_GROUND * 0.01;
+    if (kind == COLOR_KIND_PLANKS) return PLANK_HOLD;
+    return kind == COLOR_KIND_MASONRY ? MASONRY_HOLD : 1.0;
 }
+#endif
+#else
+const float PUDDLE_WATER_F0 = PUDDLE_F0;
+const float PUDDLE_SHORE = PUDDLE_EDGE;
+#endif
 
 // 2D の勾配ノイズ (格子点ごとにランダムな向きの勾配)。値ノイズより格子に沿った角が出にくく、水たまりの輪郭が丸くなる
 float puddleGradientNoise(vec2 p, uint seed) {
@@ -60,22 +63,46 @@ float puddleGradientNoise(vec2 p, uint seed) {
 
 const mat2 PUDDLE_OCTAVE_ROT = mat2(0.8, 0.6, -0.6, 0.8);
 
-const float PUDDLE_REGION = 0.35;    // 地域差の重み (PUDDLE_CLUSTER_STRENGTH = 1)
+// 地域差が強いと窪みの間の細い首まで水がつながり、舗装のほとんどが一つの鏡になる
+const float PUDDLE_REGION = 0.17;    // 地域差の重み (PUDDLE_CLUSTER_STRENGTH = 1)
 
 // 水たまりの模様 (平均 0.5, 標準偏差 PUDDLE_NOISE_SIGMA)。3 オクターブ + 7 倍の大きさの地域差 (水たまりの多い窪地と少ない所)
 float puddleNoise(vec2 xz) {
     vec2 p = xz / (PUDDLE_SCALE * PUDDLE_SIZE);
+    const vec2 scale = vec2(2.03, 2.07);
+    const vec2 bias = vec2(17.1, 31.7);
+    vec2 region = p / 7.0 + vec2(5.3, 9.1);
+    float regionWeight = PUDDLE_REGION * optPuddleCluster;
+#ifdef PUDDLE_REFLECT_PASS
+    vec2 q = p;
+    float n = 0.0;
+    float weight = 1.0;
+    // 光子の計算では少数の地点しか読まない。地域差がない時の 4 層目を省き、重い勾配計算の展開を 1 か所に抑える
+    int count = optPuddleCluster > 0.0 ? 4 : 3;
+    for (int i = 0; i < count; ++i) {
+        if (i == 3) {
+            q = region;
+            weight = regionWeight;
+        }
+        n += puddleGradientNoise(q, uint(i + 1)) * weight;
+        q = PUDDLE_OCTAVE_ROT * q * (i == 0 ? scale.x : scale.y) + (i == 0 ? bias.x : bias.y);
+        weight *= 0.5;
+    }
+#else
+    // 地形は毎画素で読むので、4 回固定でもループが残るドライバに合わせて展開しておく
     float n = puddleGradientNoise(p, 1u);
-    vec2 q = PUDDLE_OCTAVE_ROT * p * 2.03 + 17.1;
+    vec2 q = PUDDLE_OCTAVE_ROT * p * scale.x + bias.x;
     n += puddleGradientNoise(q, 2u) * 0.5;
-    q = PUDDLE_OCTAVE_ROT * q * 2.07 + 31.7;
+    q = PUDDLE_OCTAVE_ROT * q * scale.y + bias.y;
     n += puddleGradientNoise(q, 3u) * 0.25;
-    n += puddleGradientNoise(p / 7.0 + vec2(5.3, 9.1), 4u) * (PUDDLE_REGION * optPuddleCluster);
+    n += puddleGradientNoise(region, 4u) * regionWeight;
+#endif
     return 0.5 + 0.5 * n;
 }
 
 // 地面を覆う割合 -> puddleNoise のしきい値 (正規分布とみなし、逆関数はロジスティック近似)
 float puddleThreshold(float coverage) {
+    if (coverage <= 0.0) return 2.0;
     float p = clamp(1.0 - coverage, 0.001, 0.999);
     // 地域差の重みを変えた分だけ模様の広がり (標準偏差) が変わるので、覆う割合が同じになるよう合わせる (各オクターブを独立とみなす)
     const float octaves = 1.0 + 0.5 * 0.5 + 0.25 * 0.25;

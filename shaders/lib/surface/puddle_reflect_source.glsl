@@ -17,7 +17,8 @@ const int PUDDLE_REFLECT_COUNT = 0;
 const int PUDDLE_REFLECT_RING_START = 1;
 const int PUDDLE_REFLECT_LIST_START = PUDDLE_REFLECT_RING_START + PUDDLE_REFLECT_RANGE;
 const int PUDDLE_REFLECT_MASK_START = PUDDLE_REFLECT_LIST_START + PUDDLE_REFLECT_RANGE * PUDDLE_REFLECT_CELLS;
-const int PUDDLE_REFLECT_MASK_WORDS = PUDDLE_REFLECT_SIDE * PUDDLE_REFLECT_SIDE * PUDDLE_REFLECT_SIDE / 32;
+// 1 セル 4 bit。0 は印なし、上面は blockColorKind + 1。光子ごとに材質表を引くとローカルメモリを使う
+const int PUDDLE_REFLECT_MASK_WORDS = PUDDLE_REFLECT_SIDE * PUDDLE_REFLECT_SIDE * PUDDLE_REFLECT_SIDE / 8;
 const int PUDDLE_REFLECT_ALLOC = PUDDLE_REFLECT_MASK_START + PUDDLE_REFLECT_MASK_WORDS;
 // 最大でも使うビンは 49×17×49。細かいビンの末尾の 143 ビンは確保だけなので、後続の光源表や水の番地を動かさずに使える
 #ifdef PUDDLE_REFLECT_CLEAR
@@ -36,17 +37,18 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer PuddleBinsBuffer {
 bool puddleReflectWet() { return biome_precipitation != 0 && rainWetness > PUDDLE_GROWTH.x && PUDDLE_AMOUNT > 0.0; }
 
 #ifdef PUDDLE_REFLECT_MARK
-void markPuddleReflectCell(ivec3 cell) {
+void markPuddleReflectCell(ivec3 cell, int kind) {
     ivec3 offset = cell - VOXEL_HALF + PUDDLE_REFLECT_RANGE;
     if (any(lessThan(offset, ivec3(0))) || any(greaterThanEqual(offset, ivec3(PUDDLE_REFLECT_SIDE)))) return;
-    int bit = offset.x + PUDDLE_REFLECT_SIDE * (offset.y + PUDDLE_REFLECT_SIDE * offset.z);
-    atomicOr(PUDDLE_REFLECT_ENTRY(PUDDLE_REFLECT_MASK_START + (bit >> 5)), 1u << uint(bit & 31));
+    int index = offset.x + PUDDLE_REFLECT_SIDE * (offset.y + PUDDLE_REFLECT_SIDE * offset.z);
+    atomicOr(PUDDLE_REFLECT_ENTRY(PUDDLE_REFLECT_MASK_START + (index >> 3)), uint(kind + 1) << uint(4 * (index & 7)));
 }
 #else
 // 24³ の格子は 14 bit で表せる。上半分に光源ビンの枠または手、最上位に天体光の印を持つ
 const uint PUDDLE_REFLECT_CELL_MASK = 0x3fffu;
 const uint PUDDLE_REFLECT_LAMP_SHIFT = 16u;
 const uint PUDDLE_REFLECT_LAMP_MASK = 0x1fu;
+const uint PUDDLE_REFLECT_KIND_SHIFT = 21u;
 const uint PUDDLE_REFLECT_SUN_BIT = 1u << 31u;
 const int PUDDLE_REFLECT_HAND_START = 16;
 
