@@ -30,6 +30,7 @@ const float PUDDLE_F0 = 0.2;
 const float PUDDLE_WATER_F0 = 0.02;          // 水面の F0 (水膜と同じ。斜めから見るとフレネルで強く映る)
 const float PUDDLE_SHORE = PUDDLE_EDGE * PUDDLE_EDGE_SOFTNESS;
 
+#if defined GBUF_TERRAIN || defined PUDDLE_REFLECT_PASS
 float puddleRetention(int kind) {
     const float PLANK_HOLD = 0.18;
     const float MASONRY_HOLD = 0.70;
@@ -37,6 +38,7 @@ float puddleRetention(int kind) {
     if (kind == COLOR_KIND_PLANKS) return PLANK_HOLD;
     return kind == COLOR_KIND_MASONRY ? MASONRY_HOLD : 1.0;
 }
+#endif
 #else
 const float PUDDLE_WATER_F0 = PUDDLE_F0;
 const float PUDDLE_SHORE = PUDDLE_EDGE;

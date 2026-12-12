@@ -10,6 +10,7 @@
 
 //@include "/lib/common/dimension.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/sky/precipitation.glsl"
 
 // 雨の濡れを描く下限。begin・影・gbuffers が同じ値で消す・書く・読むを揃える (晴れのフレームは何もしない)
 const float RAIN_WET_MIN = 0.001;
@@ -31,6 +32,13 @@ const float RAIN_ROOF_MIN_SKY = 0.9;
 layout(std430, binding = 1) SSBO_RAIN_ROOF_ACCESS buffer RainRoofBuffer {
     layout(offset = 98368) uint columns[];
 } rainRoof;
+
+#ifdef RAIN_ROOF_WIND
+vec3 rainUpwindDirection() {
+    vec2 slope = precipitationWind() / RAIN_FALL_SPEED;
+    return vec3(-slope.x, 1.0, -slope.y);
+}
+#endif
 
 // rel: カメラのブロックからの相対の列。範囲の外は -1
 int rainRoofIndex(ivec2 rel) {

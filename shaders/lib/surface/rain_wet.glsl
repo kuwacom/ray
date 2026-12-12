@@ -17,7 +17,6 @@
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/rain_roof.glsl"
 //@include "/lib/surface/puddle.glsl"
-//@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/precipitation_roof.glsl"
 
 #if defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1
@@ -106,8 +105,7 @@ float rainRoofColumn(int index, uint ground, float skyExposure) {
 #ifdef RAIN_ROOF_WIND
 // 屋根のある所だけ風上へたどる。ブロックの中心を絶対高度で投影すると、風が少し変わるだけで境が 1 列飛ぶ
 bool rainWindReaches(vec3 p, uint top) {
-    vec2 slope = precipitationWind() / RAIN_FALL_SPEED;
-    vec3 dir = vec3(-slope.x, 1.0, -slope.y);
+    vec3 dir = rainUpwindDirection();
     ivec3 cell = ivec3(floor(p)) + VOXEL_HALF;
     int endY = int(top) - RAIN_ROOF_Y_BIAS + VOXEL_HALF.y;
     if (endY >= VOXEL_SIZE.y) return false;
