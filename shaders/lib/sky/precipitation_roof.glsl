@@ -26,7 +26,7 @@ bool rainUnderRoof(vec3 pos) {
 }
 
 #if RAIN_PARTICLES_MODE == 1 && defined RAIN_WIND_OCCLUSION
-bool rainUpwindBlocked(vec3 head, vec3 trail) {
+bool rainUpwindBlocked(vec3 head, vec3 trail, float height) {
     const int RAIN_WIND_TRACE_CELLS = 32;
     if (WEATHER_WIND_SPEED == 0.0) return false;
     vec3 origin = playerToVoxel(head);
@@ -42,7 +42,7 @@ bool rainUpwindBlocked(vec3 head, vec3 trail) {
         if (!isInVoxelVolume(cell)) break;
         if (!rainPassesBlock(fetchVoxelBlockId(cell))) return true;
         int a = next.x < next.y ? (next.x < next.z ? 0 : 2) : (next.y < next.z ? 1 : 2);
-        if (next[a] >= RAIN_WIND_TRACE_HEIGHT) break;
+        if (next[a] >= height) break;
         cell[a] += stepCell[a];
         next[a] += invDir[a];
     }
@@ -53,7 +53,7 @@ bool rainUpwindBlocked(vec3 head, vec3 trail) {
 // 濡れの風投影が有効なとき、斜めに吹き込める軒下は真上の屋根で二重に遮らない
 bool rainPathBlocked(vec3 head) {
 #if RAIN_PARTICLES_MODE == 1 && defined RAIN_WIND_OCCLUSION
-    if (rainUpwindBlocked(head, vec3(-precipitationWind(), RAIN_FALL_SPEED).xzy)) return true;
+    if (rainUpwindBlocked(head, vec3(-precipitationWind(), RAIN_FALL_SPEED).xzy, RAIN_WIND_TRACE_HEIGHT)) return true;
     #if defined RAIN_WET_WIND && defined RAIN_ROOF_COLUMNS
     if (WEATHER_WIND_SPEED > 0.0) return false;
     #endif

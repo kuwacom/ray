@@ -14,6 +14,7 @@
 #endif
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
     //@include "/lib/sky/precipitation_roof.glsl"
+    //@include "/lib/sky/precipitation.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -246,11 +247,14 @@ void main() {
         c.a *= cover * smoothstep(sqr(PRECIP_NEAR_CLIP), sqr(PRECIP_NEAR_FADE), near2);
         if (c.a < WEATHER_MIN_OPACITY) discard;
         #if defined DETAILED_RAIN && defined RAIN_WIND_OCCLUSION
-        bool traceWind = !snow;
+        if (!snow) {
+            float height = RAIN_WIND_TRACE_HEIGHT;
         #ifdef RAIN_ROOF_COLUMNS
-        traceWind = traceWind && (headPos.y < rainRoofBound.z || any(greaterThanEqual(abs(headPos.xz - rainRoofBound.xy), vec2(1.5))));
+            // 街灯や低い塀がある列でも、最も高い遮蔽物を越えた所で探索を止める
+            if (all(lessThan(abs(headPos.xz - rainRoofBound.xy), vec2(1.5)))) height = min(height, rainRoofBound.z - headPos.y);
         #endif
-        if (traceWind && rainUpwindBlocked(headPos, rainTrail)) discard;
+            if (height > 0.0 && rainUpwindBlocked(headPos, rainTrail, height)) discard;
+        }
         #endif
     } else {
         c = texture(gtexture, texcoord) * glcolor;
