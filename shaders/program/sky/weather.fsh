@@ -273,7 +273,7 @@ void main() {
         #endif
     } else {
         ambient += getBlockLightForward(playerPos, -V, lmcoord.x) + MIN_AMBIENT;
-        irradiance = ambient * RCP_PI + celestial.irradiance * (0.5 * RCP_PI * sunVisibility);
+        irradiance = ambient * (1.6 * RCP_PI) + celestial.irradiance * (0.5 * RCP_PI * sunVisibility);
     }
 #else
     vec3 ambient = getSkyIrradiance(vec3(0.0, 1.0, 0.0)) * skyLight + getBlockLightForward(playerPos, -V, lmcoord.x) + MIN_AMBIENT;

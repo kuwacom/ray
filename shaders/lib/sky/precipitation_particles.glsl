@@ -178,13 +178,13 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
  * 雪は風に流されやすいので、見かけの傾きに上限を置く (横殴りでも四角形の中で粒が途切れて見えないように)
  * 揺れても通り道からはみ出さない幅にする (通り道の半分 > 揺れ + 半径の上限)
  */
-const float SNOW_SLOTS = 6.0;
+const float SNOW_SLOTS = 7.0;
 const float SNOW_FALL_SPEED = 0.6;      // m/s (雪片の終端速度の代表 0.4〜1.0)
 const float SNOW_CELL = 0.6;
-const float SNOW_FLAKE_RADIUS = 0.011;  // m (大粒は径 3 cm ほどのぼたん雪の塊)
+const float SNOW_FLAKE_RADIUS = 0.014;  // m (大粒は径 4 cm ほどのぼたん雪の塊)
 const float SNOW_PRESENCE = 0.5;
 const float SNOW_SLOPE_MAX = 1.25;
-const float SNOW_FLUTTER = 0.04;        // 左右の揺れの振れ幅 (m)
+const float SNOW_FLUTTER = 0.03;        // 左右の揺れの振れ幅 (m)
 const float SNOW_FLUTTER_RATE = 3.5;    // 揺れの角速度 (rad/s)
 const float SNOW_TAIL_FADE = 0.7;
 

@@ -126,7 +126,9 @@ const float ZENITH_DOWN_GAP = 0.30;
 const float ZENITH_NEAR = 0.65;
 const vec2 ZENITH_RAY_FADE = vec2(0.60, 0.84);
 const vec2 ZENITH_HANDOFF_RAYS = vec2(0.81, 0.95);
-const vec2 ZENITH_WIND_AXIS = vec2(0.84, 0.98);
+const vec2 ZENITH_WIND_AXIS = vec2(0.84, 0.94);
+const float ZENITH_WIND_SKY_GAIN = 4.0;
+const float ZENITH_SNOW_RADIUS = 0.014;
 const float ZENITH_DROPS_PER_AREA = 40.0;
 const float ZENITH_HEIGHT_JITTER = 0.025;
 const float ZENITH_MAX_TRAIL = 0.065;
@@ -220,7 +222,8 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
         if (dist - ZENITH_HEIGHT_JITTER / absY - ZENITH_MAX_TRAIL >= limit) break;
         float pixelRadius = 0.6 * dist * pixelAngle;
         vec2 grid = g.phase + (dir.xz * g.axes) * (dist / g.cellSize);
-        float aaReach = max(0.72 * RAIN_STREAK_WIDTH, pixelRadius) / absY;
+        float maxRadius = snow ? 1.4 * ZENITH_SNOW_RADIUS : 0.72 * RAIN_STREAK_WIDTH;
+        float aaReach = max(maxRadius, pixelRadius) / absY;
         vec2 radiusReach = (abs(slope * g.axes) * ZENITH_HEIGHT_JITTER + aaReach) / g.cellSize;
         vec2 tail = (trailOnPlane * g.axes) * (1.4 / g.cellSize);
         // 尾は一方向にだけ伸びるので、その向きから視線まで届くセルだけを拾う
@@ -230,7 +233,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
         ivec2 last = ivec2(floor(grid + hi));
         // 真上では筋が点に近くなり画面で占める面積が減るので、粒の数で補う
         float rate = ZENITH_DROPS_PER_AREA * sqr(g.cellSize) * RAIN_STREAK_DENSITY * mix(1.0, 1.45, overhead);
-        if (snow) rate = 6.0 * sqr(g.cellSize);
+        if (snow) rate = 10.0 * sqr(g.cellSize);
         // カメラの近くに入る層と一番遠い層を淡くして、層の入れ替わりを隠す
         float fadeIn = smoothstep(ZENITH_NEAR, ZENITH_NEAR + gap, abs(g.height));
         float fadeOut = 1.0 - smoothstep(farHeight - gap, farHeight, abs(g.height));
@@ -254,7 +257,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
                 float lengthScale = mix(0.5, 1.4, variations.y);
                 float s = clamp(-dot(fromRay, trailInView) * invTrail2, 0.0, lengthScale);
                 float radius = RAIN_STREAK_WIDTH * mix(0.40, 0.72, variations.z);
-                if (snow) radius = 0.011 * (0.4 + sqr(variations.z));
+                if (snow) radius = ZENITH_SNOW_RADIUS * (0.4 + sqr(variations.z));
                 float radiusPx = max(radius, pixelRadius);
                 vec3 miss = fromRay + trailInView * s;
                 float w = saturate(1.0 - dot(miss, miss) / sqr(radiusPx));
@@ -268,7 +271,10 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
                 if (!snow) density *= max(RAIN_BAND_MIN_DENSITY, rainBandDensity(drop + cameraPosition, 0.0));
                 #endif
                 if (variations.x >= min(0.98, density) || rainPathBlocked(drop - trail * s)) continue;
-                w *= sqr(radius / radiusPx) * fadeIn * fadeOut;
+                // 一画素より長い筋は幅だけが画素未満。面積の二乗で弱めるのは点になった粒だけ
+                float ratio = radius / radiusPx;
+                float line = saturate(dot(trailInView, trailInView) / sqr(2.0 * radiusPx));
+                w *= ratio * mix(ratio, 1.0, line) * fadeIn * fadeOut;
                 cover += w;
                 if (dot(drop - origin, dir) > glass.a) behindGlass += w;
                 litCover += w * mix(0.62, 1.48, variations.w);
@@ -295,10 +301,12 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     vec3 through = mix(vec3(1.0), glass.rgb, behindGlass / cover);
     if (snow) {
         float opacity = coverage * 0.85;
-        return vec4(hdrToStore(sky * (RCP_PI * opacity) * through), opacity * luminance(through));
+        return vec4(hdrToStore(sky * (1.6 * RCP_PI * opacity) * through), opacity * luminance(through));
     }
     float alpha = coverage * (1.0 - RAIN_TRANSPARENCY) * luminance(through);
-    vec3 color = srgbToLinear(ZENITH_SRGB) * (ambient * mix(1.06, 1.90, overhead) + direct * RAIN_LIGHT_STRENGTH)
+    // 風上では露光中に同じ画素を長く占める。手持ち光まで増幅せず、空を映す分を補う
+    float skyGain = mix(1.9, ZENITH_WIND_SKY_GAIN, atWind * (1.0 - overhead));
+    vec3 color = srgbToLinear(ZENITH_SRGB) * (ambient * skyGain + direct * RAIN_LIGHT_STRENGTH)
         * rainParticleTransmission(dropPos, length(dropPos)) * (coverage * litCover / cover) * through;
     return vec4(hdrToStore(color), alpha);
 }
