@@ -1,7 +1,7 @@
 /*
  * 写実の雨粒と雨の跳ねを照らす光 (sky モジュール。gbuffers_weather と雨の跳ねの composite3 が読む)
  * 水滴は屈折で前へ強く散らす: 光源を背にした粒 (逆光) は真横の約 500 倍、順光の約 160 倍明るい。位相は HG g=0.7 が 0〜50 度でよく合う
- * 設置した光源は floodfill に向きが無いので、近くの光源の向きで位相を掛け直す。明るさは floodfill (壁の遮りを含む) に合わせる
+ * 設置した光源は floodfill に向きが無いので、粒から各光源への遮りを調べ、その向きで位相を掛け直す
  * 数値の出典は docs/reference/techniques/rain-snow-weather.md
  */
 #ifndef SKY_PRECIPITATION_LIGHT_GLSL
@@ -20,6 +20,8 @@
 //@include "/lib/light/hand_light.glsl"
 //@include "/lib/light/light_bins.glsl"
 //@include "/lib/light/light_select.glsl"
+//@include "/lib/light/voxel.glsl"
+//@include "/lib/light/voxel_read.glsl"
 //@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/fog.glsl"
 
@@ -72,14 +74,33 @@ vec3 rainHandRadiance(vec3 dropPos, vec3 dir) {
 #endif
 #endif
 
-/*
- * 設置した光源で照らされた雨粒の明るさ (照度 x 位相)。粒の中心で floodfill を読む (面の押し出しや背景のライトマップは使わない)
- * 光源は辿らず、近くの光源の照度の和に対する floodfill の比を共通の可視率にして、壁の向こうの光源で雨が光らないようにする
- */
-// 開けた所でも floodfill は解析の照度の数十分の 1 (撮影で確かめた)。この倍の比で可視率 1 にする。壁の裏は比がさらに 1 桁以上下がる
+// 回り込んだ光や別の灯りも floodfill には入るので、色を足す前に光源ごとに遮りを調べる
+bool rainLampBlocked(vec3 fromVoxel, vec3 lightVoxel) {
+    ivec3 cell = ivec3(floor(fromVoxel));
+    ivec3 target = ivec3(floor(lightVoxel));
+    vec3 delta = lightVoxel - fromVoxel;
+    ivec3 stepCell = ivec3(sign(delta));
+    vec3 stride = 1.0 / max(abs(delta), vec3(1e-6));
+    vec3 edge = mix(fract(fromVoxel), 1.0 - fract(fromVoxel), greaterThan(delta, vec3(0.0)));
+    vec3 next = mix(edge * stride, vec3(2.0), equal(stepCell, ivec3(0)));
+    // 光源自身のセルと、辺に触れただけで通過しないセルは遮りに数えない
+    while (cell != target && isInVoxelVolume(cell)) {
+        int id = fetchVoxelBlockId(cell);
+        if (id != BLOCK_AIR && (isVoxelOpaque(id) || isShapeOccluderWithoutTrace(id))) return true;
+        float t = min(next.x, min(next.y, next.z));
+        if (t >= 1.0) break;
+        bvec3 crossed = lessThanEqual(next, vec3(t));
+        cell += ivec3(crossed) * stepCell;
+        next += vec3(crossed) * stride;
+    }
+    return false;
+}
+
+// 開けた所でも floodfill は解析の照度の数十分の 1 (撮影で確かめた)。可視光源の明るさを以前と同じ比で補う
 const float RAIN_LAMP_FLOOD_GAIN = 64.0;
 const float RAIN_EMITTER_FILTER_RANGE = 1.5;
 
+// 粒の中心で floodfill を読む (面の押し出しや背景のライトマップは使わない)
 vec3 rainLampRadiance(vec3 playerPos, vec3 V) {
     vec3 fromVoxel = playerToVoxel(playerPos);
     if (!isInVoxelVolume(fromVoxel)) return vec3(0.0);
@@ -97,6 +118,7 @@ vec3 rainLampRadiance(vec3 playerPos, vec3 V) {
         LightInstance L = globalLights.lights[int(lightBins.binLights[uint(bin * LIGHT_BIN_STRIDE) + k] & LIGHT_KEY_INDEX_MASK)];
         vec3 toLight = L.posRadius.xyz - fromVoxel;
         float dist = length(toLight);
+        if (dist >= L.posRadius.w || rainLampBlocked(fromVoxel, L.posRadius.xyz)) continue;
         // ランタンの窓・たいまつの棒の陰は掛けない (雨粒の照り方への効きが小さく、展開が増える)
         vec3 E = L.colorSize.rgb * lightFalloff(dist, L.posRadius.w);
 #ifdef FLOODFILL

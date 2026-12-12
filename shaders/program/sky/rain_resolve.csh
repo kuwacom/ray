@@ -117,8 +117,8 @@ const vec2 workGroupsRender = vec2(1.0, 1.0);
 const vec2 ZENITH_VIEW = vec2(0.74, 0.90);
 const int ZENITH_LAYERS = 3;
 const float ZENITH_GAP = 1.62;
+const float ZENITH_DOWN_GAP = 0.30;
 const float ZENITH_NEAR = 0.65;
-const float ZENITH_FAR = ZENITH_NEAR + float(ZENITH_LAYERS) * ZENITH_GAP;
 const vec2 ZENITH_RAY_FADE = vec2(0.60, 0.84);
 const vec2 ZENITH_HANDOFF_RAYS = vec2(0.81, 0.95);
 const float ZENITH_DROPS_PER_AREA = 40.0;
@@ -142,13 +142,17 @@ shared ZenithGrid zenithGrids[ZENITH_LAYERS];
 shared vec3 zenithAxis;
 shared vec3 zenithTrail;
 shared vec2 zenithJitterUv;
+shared float zenithGap;
 
 void prepareZenithGrids() {
     vec3 origin = gbufferModelViewInverse[3].xyz;
     float side = -sign(gbufferModelView[1].z);
     vec2 wind = precipitationWind();
-    float yPhase = (cameraPosition.y + origin.y + RAIN_FALL_SPEED * frameTimeCounter) / ZENITH_GAP;
-    int firstLayer = int(side * ceil(side * yPhase + ZENITH_NEAR / ZENITH_GAP));
+    // 見下ろすと床までが短いので、入れ替わる 2 層以外も足元の床より手前に残す
+    float gap = side < 0.0 ? ZENITH_DOWN_GAP : ZENITH_GAP;
+    zenithGap = gap;
+    float yPhase = (cameraPosition.y + origin.y + RAIN_FALL_SPEED * frameTimeCounter) / gap;
+    int firstLayer = int(side * ceil(side * yPhase + ZENITH_NEAR / gap));
     ivec2 cameraBlock = getCameraBlock().xz;
     vec2 position = getCameraFract().xz + origin.xz - wind * frameTimeCounter;
     zenithAxis = normalize(vec3(-wind.x, RAIN_FALL_SPEED, -wind.y));
@@ -168,7 +172,7 @@ void prepareZenithGrids() {
         float cellSize = float(divisor) * 0.04;
         vec2 shift = vec2(uvec2(h, h >> 16u) & 0x7fffu) * (4.0 / 32768.0);
         vec2 phase = vec2(grid - base * divisor) / float(divisor) + (position * axes) / cellSize + shift;
-        zenithGrids[i] = ZenithGrid(axes, base, phase, cellSize, (float(layer) - yPhase) * ZENITH_GAP, h);
+        zenithGrids[i] = ZenithGrid(axes, base, phase, cellSize, (float(layer) - yPhase) * gap, h);
     }
 }
 
@@ -198,6 +202,8 @@ vec4 zenithRain(ivec2 texel, float pole) {
     float cover = 0.0;
     float litCover = 0.0;
     vec3 positionSum = vec3(0.0);
+    float gap = zenithGap;
+    float farHeight = ZENITH_NEAR + float(ZENITH_LAYERS) * gap;
     for (int i = 0; i < ZENITH_LAYERS; i++) {
         ZenithGrid g = zenithGrids[i];
         float dist = g.height / dir.y;
@@ -215,8 +221,8 @@ vec4 zenithRain(ivec2 texel, float pole) {
         // 真上では筋が点に近くなり画面で占める面積が減るので、粒の数で補う
         float rate = ZENITH_DROPS_PER_AREA * sqr(g.cellSize) * RAIN_STREAK_DENSITY * mix(1.0, 1.45, overhead);
         // カメラの近くに入る層と一番遠い層を淡くして、層の入れ替わりを隠す
-        float fadeIn = smoothstep(ZENITH_NEAR, ZENITH_NEAR + ZENITH_GAP, abs(g.height));
-        float fadeOut = 1.0 - smoothstep(ZENITH_FAR - ZENITH_GAP, ZENITH_FAR, abs(g.height));
+        float fadeIn = smoothstep(ZENITH_NEAR, ZENITH_NEAR + gap, abs(g.height));
+        float fadeOut = 1.0 - smoothstep(farHeight - gap, farHeight, abs(g.height));
         for (int z = first.y; z <= last.y; z++) {
             for (int x = first.x; x <= last.x; x++) {
                 ivec2 cell = ivec2(x, z);
