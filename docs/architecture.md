@@ -134,7 +134,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 20b | deferred28.vsh/fsh | sky | 表の星を除く夜空の天体 (深天体・惑星・統計で置く暗い星 (STAR_FAINT) と天の川) を空の画素に描く (`program/sky/faint_stars.fsh`)。星の候補の探索・天の川の模様・惑星の円盤は、最適化の打ち切りの限度に近く、コードがあるだけで重くなる deferred30 から外した。強く拡大すると M42・M31 のタイルに切り替え、天の川の塵と輝線の残差と、区画で共有した暗い星の候補を読む | depthtex0, star_catalog.dat, milky_way.dat, milky_way_stars.dat, SSBO0 (露出・惑星の暦)。拡大解像度が有効なら深天体・天の川の細部の表と SSBO5 | colortex14 (TEX_FAINT_STARS、空の画素だけ、P 倍。a は惑星が表の星を透かす割合) | 画面 (空でない画素は捨てる) | STAR_CATALOG・STARS、world0 (STAR_FAINT が OFF でも点を外した面の光を描く) |
 | 20c | deferred29.vsh/fsh | surface | 半透明の地形のうち輪郭を除いた色を持つ面を初期化。不透明のシェーダーの出力を増やさないよう分ける | - | colortex8 (履歴の反対側) | 画面 | ガラスの輪郭 (2/3) と屈折、ボクセルが有効 |
 | 21 | deferred30.vsh/fsh | surface | 不透明シェーディング (平面の反射光・光子のコースティクス・水底の詳細なコースティクスを含む) + 空の描画 | G バッファ, colortex6/9/11, SSBO0, SSBO3 (コースティクス), blockLightRawImg | colortex0, colortex14 (TEX_WATER_BEHIND の初期化) | 画面 | 常時 |
-| 21a | deferred31.csh | sky | 雨粒を重ねる前に TAA 履歴の反対側を透明に戻す | SSBO0 (間接 dispatch) | TEX_RAIN_LIT | local 8², 雨の間だけ画面大 | 写実の雨または RAIN_SPLASH, world0 |
+| 21a | deferred31.vsh/fsh | sky | 雨粒を重ねる前に TAA 履歴の反対側を透明に戻す (雨のない次元は裏表を替えるだけ) | 雨量 | TEX_RAIN_LIT | 雨の間だけ画面大 | 写実の雨または RAIN_SPLASH |
 | 22 | gbuffers_water / hand_water / particles_translucent / weather / clouds | surface (weather・clouds は sky) | 半透明の前方シェーディング (clouds は CLOUDS=1 のバニラの雲。deferred の後に描かれるので前方で色を決め、colortex4 だけに書く) | アトラス, 影, flood | colortex4 (乗算済み), colortex5, colortex14 (gbuffers_water のガラスなど水以外の層だけ。colortex4 と同じブレンド)、colortex15.b (写実の雪片の輝度、加算)、TEX_RAIN_LIT (写実の雨筋、RGB は P 倍) | 画面 | 常時 |
 | 23 | composite.csh | surface | 水面とブロックの映り込み (SSR / ラフ / ボクセル補完 / ボクセルのみ) | colortex0/2–5, depthtex0/1, voxel | reflectionImg | local 8², 0.5 | REFLECTIONS>0 または RAY_BLOCK_REFLECTIONS>0 |
 | 23a | composite_a.csh | surface | 粗い不透明面の反射を同じ平面・ローブの近傍で空間にぼかす (時間蓄積の後、明るさの重み c/(1+L))。鏡面・半透明はそのまま写す | reflectionImg (上の半分), depthtex0/1, colortex2/5 | reflectionImg (下の半分) | 同上 |
@@ -176,7 +176,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 補足
 - shadowcomp は使わない。floodfill を deferred に置くのは、gbuffers_entities (deferred より前) が登録した画面内のエンティティ光源を同じフレームで取り込むため (voxelEmitImg は毎フレームクリアされる)
 - Iris は同じパスの compute (composite1_a) を fragment (composite1) の前に走らせる。VL の有効条件は `program.<world>/composite1_a.enabled` で、composite1 の fragment (水の光線を辿る処理) は止まらない
-- 雨粒の初期化・跳ね・遠方の灯りの選別・転送は `begin` が決めた間接 dispatch で動く。`frameData` のバイト 0 は画面分、16 は灯りの選別用。間接 dispatch の前にコマンドのメモリバリアを発行する Iris 1.11.2 以降で使い、古いローダーでは起動後に降水の有無を見て終了する
+- 雨粒の跳ね・遠方の灯りの選別・転送は `begin` が決めた間接 dispatch で動く。`frameData` のバイト 0 は画面分、16 は灯りの選別用。間接 dispatch の前にコマンドのメモリバリアを発行する Iris 1.11.2 以降で使い、古いローダーでは起動後に降水の有無を見て終了する。雨層の初期化は後の雨のブレンドと同じ描画の順序で行うため、晴れでは頂点を画面外へ出す
 - `RAY_BLOCK_REFLECTIONS` はブロックの映り込み (`BLOCK_REFLECTIONS`) の実効値。「水と同じ」なら `REFLECTIONS` を使う
 - 方式 D では composite1 の fragment が画面外の屈折先の候補に印を付け、composite2_c が光路を辿って SSBO6 から面のテクスチャとスカイライトを補う。水中から見上げる画素では、屈折した向きで空を読み、`WATER_DISPERSION` が有効なら窓の縁を色ごとにずらす
 - ネザー・エンドは大気 LUT と雲のパスを外す (shaders.properties)。shadow パスはボクセル化のため全ディメンションで回す

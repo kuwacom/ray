@@ -107,7 +107,7 @@ FXS: list[Fx] = [
        "水面の深度がラスタライズの深度以下であることをドライバに伝える"),
     Fx("FX_RAIN_INDIRECT_DISPATCH", "defined CAP_INDIRECT_DISPATCH_BARRIER && (RAIN_PARTICLES_MODE == 1 || defined RAIN_SPLASH)",
        "雨のパスの workgroup 数を決め、晴れでは 0 にする", properties_if_enabled=(
-           "indirect.deferred31 = 0 0", "indirect.composite3 = 0 0", "indirect.composite3_a = 0 16", "indirect.composite4 = 0 0",
+           "indirect.composite3 = 0 0", "indirect.composite3_a = 0 16", "indirect.composite4 = 0 0",
        )),
 ]
 
