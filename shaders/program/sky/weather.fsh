@@ -3,7 +3,9 @@
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
 //@include "/lib/light/firework_light.glsl"
-//@include "/lib/sky/precipitation_particles.glsl"
+#if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
+    //@include "/lib/sky/precipitation_particles.glsl"
+#endif
 //@include "/lib/sky/precipitation_light.glsl"
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     //@include "/lib/common/pre_exposure.glsl"
@@ -102,11 +104,14 @@
 #include "/lib/light/light.glsl"
 #include "/lib/buffers/firework_light.glsl"
 #include "/lib/light/firework_light.glsl"
+#if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
+    #include "/lib/sky/precipitation.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/sky/rain_trail.glsl"
+    #include "/lib/sky/precipitation_particles.glsl"
+#endif
 #include "/lib/sky/precipitation.glsl"
-#include "/lib/post/post_constants.glsl"
-#include "/lib/post/camera_exposure.glsl"
-#include "/lib/sky/rain_trail.glsl"
-#include "/lib/sky/precipitation_particles.glsl"
 #include "/lib/sky/precipitation_light.glsl"
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     #include "/lib/sky/rain_layer.glsl"

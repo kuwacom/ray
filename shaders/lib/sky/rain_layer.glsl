@@ -24,7 +24,9 @@ float rainFraction(float playerY) {
 float rainAt(float playerY) { return precipitationChance * rainFraction(playerY); }
 bool snowParticlesActive() { return rainStrength > 0.0 && rainFraction(11.0) < 1.0; }
 #else
+#ifdef RAIN_PARTICLE_LAYER
 float rainAt(float playerY) { return float(biome_precipitation == 1); }
+#endif
 bool snowParticlesActive() { return rainStrength > 0.0 && biome_precipitation == 2; }
 #endif
 
