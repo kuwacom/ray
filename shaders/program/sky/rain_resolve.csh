@@ -263,10 +263,7 @@ vec4 zenithRain(ivec2 texel, float pole) {
                 #ifdef RAIN_BANDS
                 density *= max(RAIN_BAND_MIN_DENSITY, rainBandDensity(drop + cameraPosition, 0.0));
                 #endif
-                if (variations.x >= min(0.98, density) || rainUnderRoof(drop)) continue;
-                #ifdef RAIN_WIND_OCCLUSION
-                if (rainUpwindBlocked(drop - trail * s, trail)) continue;
-                #endif
+                if (variations.x >= min(0.98, density) || rainPathBlocked(drop - trail * s)) continue;
                 w *= sqr(radius / radiusPx) * fadeIn * fadeOut;
                 cover += w;
                 if (dot(drop - origin, dir) > glass.a) behindGlass += w;

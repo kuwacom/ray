@@ -70,7 +70,7 @@ void prepareRainFarTile(uvec2 tileSize) {
 
 vec3 rainFarLit(vec3 drop, vec3 dir, RainFarLight lamp, float distToLight) {
     vec3 voxel = playerToVoxel(drop);
-    if (!isInVoxelVolume(voxel) || rainUnderRoof(drop)) return vec3(0.0);
+    if (!isInVoxelVolume(voxel)) return vec3(0.0);
     LightInstance light = globalLights.lights[lamp.lightIndex];
     if (rainLampBlocked(voxel, light.posRadius.xyz)) return vec3(0.0);
     vec3 direct = light.colorSize.rgb * lightFalloff(distToLight, light.posRadius.w);
@@ -152,9 +152,7 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight
         float lightDistance = length(drop - lamp.sphere.xyz);
         float falloff = 1.0 - smoothstep(radius * 0.5, radius, lightDistance);
         if (falloff <= 0.0) continue;
-        #ifdef RAIN_WIND_OCCLUSION
-        if (rainUpwindBlocked(head, rainFarTrail)) continue;
-        #endif
+        if (rainPathBlocked(head)) continue;
         float rangeFade = smoothstep(RAIN_STREAK_RANGE.x, RAIN_STREAK_RANGE.y, dist)
                         * (1.0 - smoothstep(RAIN_FAR_DISTANCE - 5.0, RAIN_FAR_DISTANCE, dist));
         float width = min(1.0, RAIN_STREAK_WIDTH * shape.x * 0.5 / aa);

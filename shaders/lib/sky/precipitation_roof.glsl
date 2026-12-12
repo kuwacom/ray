@@ -2,9 +2,11 @@
 #define SKY_PRECIPITATION_ROOF_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/ids/block_ids.glsl"
 //@include "/lib/light/voxel_read.glsl"
+//@include "/lib/sky/precipitation.glsl"
 
 const int RAIN_ROOF_CELLS = 24; // この上は雨が当たるとみなす
 
@@ -25,11 +27,12 @@ bool rainUnderRoof(vec3 pos) {
 
 #if RAIN_PARTICLES_MODE == 1 && defined RAIN_WIND_OCCLUSION
 bool rainUpwindBlocked(vec3 head, vec3 trail) {
-    const float RAIN_WIND_TRACE_DISTANCE = 4.0;
-    const int RAIN_WIND_TRACE_CELLS = 8;
-    if (dot(trail.xz, trail.xz) < 0.0001) return false;
+    const float RAIN_WIND_TRACE_HEIGHT = 12.0;
+    const int RAIN_WIND_TRACE_CELLS = 32;
+    if (WEATHER_WIND_SPEED == 0.0) return false;
     vec3 origin = playerToVoxel(head);
-    vec3 dir = normalize(trail);
+    // 真上までの高さで打ち切ると、雷雨で傾いても高い壁の雨陰が縮まらない
+    vec3 dir = trail / trail.y;
     ivec3 cell = ivec3(floor(origin));
     ivec3 stepCell = ivec3(sign(dir));
     vec3 invDir = 1.0 / max(abs(dir), vec3(1e-6));
@@ -40,12 +43,23 @@ bool rainUpwindBlocked(vec3 head, vec3 trail) {
         if (!isInVoxelVolume(cell)) break;
         if (!rainPassesBlock(fetchVoxelBlockId(cell))) return true;
         int a = next.x < next.y ? (next.x < next.z ? 0 : 2) : (next.y < next.z ? 1 : 2);
-        if (next[a] >= RAIN_WIND_TRACE_DISTANCE) break;
+        if (next[a] >= RAIN_WIND_TRACE_HEIGHT) break;
         cell[a] += stepCell[a];
         next[a] += invDir[a];
     }
     return false;
 }
 #endif
+
+// 濡れの風投影が有効なとき、斜めに吹き込める軒下は真上の屋根で二重に遮らない
+bool rainPathBlocked(vec3 head) {
+#if RAIN_PARTICLES_MODE == 1 && defined RAIN_WIND_OCCLUSION
+    if (rainUpwindBlocked(head, vec3(-precipitationWind(), RAIN_FALL_SPEED).xzy)) return true;
+    #if defined RAIN_WET_WIND && defined RAIN_ROOF_COLUMNS
+    if (WEATHER_WIND_SPEED > 0.0) return false;
+    #endif
+#endif
+    return rainUnderRoof(head);
+}
 
 #endif

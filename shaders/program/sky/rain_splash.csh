@@ -16,6 +16,7 @@
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/sky/celestial.glsl"
 //@include "/lib/sky/clouds.glsl"
+//@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/precipitation_light.glsl"
 //@include "/lib/sky/precipitation_roof.glsl"
 //@include "/lib/sky/sh.glsl"
@@ -61,6 +62,7 @@
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/sky/cloud_styles.glsl"
 #include "/lib/sky/clouds.glsl"
+#include "/lib/sky/precipitation.glsl"
 #include "/lib/buffers/global_lights.glsl"
 #include "/lib/buffers/light_bins.glsl"
 #include "/lib/buffers/block_data.glsl"
@@ -94,7 +96,6 @@
 #include "/lib/light/water_lamp.glsl"
 #include "/lib/surface/visible_emission.glsl"
 #include "/lib/light/hand_light.glsl"
-#include "/lib/sky/precipitation.glsl"
 #include "/lib/common/look_presets.glsl"
 #include "/lib/sky/sh.glsl"
 #include "/lib/common/polarizer.glsl"
@@ -141,7 +142,8 @@ vec3 splashDropAt(vec3 center, vec3 velocity, float age) {
 }
 
 void main() {
-    if (rainStrength < 0.01 || biome_precipitation != 1 || isEyeInWater != 0) return;
+    float belowDeck = cloudRainBelowDeck();
+    if (rainStrength < 0.01 || biome_precipitation != 1 || isEyeInWater != 0 || belowDeck <= 0.0) return;
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
     float d0 = texelFetch(depthtex0, texel, 0).r;
@@ -170,10 +172,9 @@ void main() {
     if (normal.y < 0.9 || lm.y < 0.75) return;
 
     float t = frameTimeCounter;
-    float rate = SPLASH_RATE * RAIN_SPLASH_STRENGTH * rainStrength;
-#ifdef RAIN_BANDS
-    rate *= rainBandDensity(surface + cameraPosition, 0.0);
-#endif
+    // 多い設定では確率を飽和させず、次の着水までの間隔も短くする
+    const float period = max(SPLASH_LIFE, SPLASH_PERIOD / max(RAIN_SPLASH_STRENGTH, 1.0));
+    float rate = SPLASH_RATE * RAIN_SPLASH_STRENGTH * rainStrength * (period / SPLASH_PERIOD);
     vec3 camFract = getCameraFract();
     ivec2 camCell = getCameraBlock().xz * int(SPLASH_CELLS);
     vec3 mid = dir * (dist - SPLASH_MID_HEIGHT / -dir.y);
@@ -192,11 +193,12 @@ void main() {
         ivec2 cell = base + ivec2(n & 1, n >> 1);
         uvec2 key = uvec2(cell + camCell + 32768);
         uint seed = pcgHash(key.x * 73856093u ^ key.y * 19349663u);
-        float cycle = t / SPLASH_PERIOD + float(seed) / UINT32_MAX_F;
-        float age = fract(cycle) * SPLASH_PERIOD;
+        float cycle = t / period + float(seed) / UINT32_MAX_F;
+        float age = fract(cycle) * period;
         if (age >= SPLASH_LIFE) continue;
         uint h = pcgHash(seed ^ (uint(int(floor(cycle))) * 2654435761u));
-        if (float(h & 0xffffu) / 65535.0 >= rate) continue;
+        float pick = float(h & 0xffffu) / 65535.0;
+        if (pick >= 2.0 * rate) continue;
         vec2 jitter = vec2(float((h >> 16u) & 0xffu), float(h >> 24u)) / 255.0;
         vec3 center = vec3((vec2(cell) + 0.2 + 0.6 * jitter) / SPLASH_CELLS - camFract.xz, surface.y).xzy;
         vec2 toCenter = center.xz - rayLow;
@@ -204,7 +206,17 @@ void main() {
         // 生まれたばかりの飛沫は外周まで届かないので、その時点の到達距離で軌道の評価を省く
         float reach = min(SPLASH_REACH, (SPLASH_OUT_SPEED.x + SPLASH_OUT_SPEED.y) * age + pixelReach);
         if (dot(miss, miss) > sqr(reach)) continue;
+        float chance = rate;
+        #ifdef RAIN_BANDS
+        // 帯を age 秒分だけ戻し、飛沫全体で着水した瞬間の同じ種を採否に使う
+        vec3 impact = center + cameraPosition;
+        impact.xz += PRECIP_WIND_DIR * (RAIN_BANDS_SPEED * age);
+        chance *= rainBandDensity(impact, 0.0);
+        #endif
+        if (pick >= chance) continue;
         float fade = 1.0 - age / SPLASH_LIFE;
+        float splashCover = 0.0;
+        vec3 splashSum = vec3(0.0);
         for (int i = 0; i < SPLASH_DROPS; i++) {
             uint hr = pcgHash(h + uint(i) * 0x9e3779b9u);
             vec3 r = vec3(uvec3(hr, hr >> 10u, hr >> 20u) & 0x3ffu) / 1023.0;
@@ -226,12 +238,17 @@ void main() {
             float off = length(a + ab * saturate(-dot(a, ab) / max(dot(ab, ab), 1e-8)));
             float re = max(SPLASH_DROP_RADIUS, 0.6 * along * pixelAngle);
             float weight = sqr(SPLASH_DROP_RADIUS / re) * saturate(1.0 - sqr(off / re)) * fade;
-            cover += weight;
-            dropSum += q0 * weight;
+            splashCover += weight;
+            splashSum += q0 * weight;
+        }
+        // 画素に掛かった飛沫だけ、着水点から風上へたどる
+        if (splashCover > 0.0 && !rainPathBlocked(center + vec3(0.0, 0.01, 0.0))) {
+            cover += splashCover;
+            dropSum += splashSum;
         }
     }
-    float coverage = saturate(cover) * grazing;
-    if (coverage < 1.0 / 255.0 || rainUnderRoof(surface)) return;
+    float coverage = saturate(cover) * grazing * belowDeck;
+    if (coverage < 1.0 / 255.0) return;
     float alpha = coverage * (1.0 - RAIN_TRANSPARENCY);
     vec3 dropPos = dropSum / cover;
 
@@ -242,6 +259,9 @@ void main() {
     vec3 ambient = getSkyIrradiance(vec3(0.0, 1.0, 0.0)) * skyLight;
     vec3 directional = rainLampRadiance(dropPos, V)
                      + celestial.irradiance * (rainDropPhase(dot(V, celestial.direction)) * getCloudShadow(dropPos) * skyLight);
+    #if defined HAND_LIGHT && RAIN_PARTICLES_MODE == 1
+    directional += 0.5 * rainHandRadiance(dropPos, V);
+    #endif
     vec3 color = srgbToLinear(SPLASH_SRGB) * (ambient * (RCP_PI * SPLASH_SKY) + directional * (SPLASH_STRENGTH * RAIN_LIGHT_STRENGTH)) * coverage;
 
     // 跳ねは数フレームで消えるので、雨粒と同じ層で TAA の履歴から外す
