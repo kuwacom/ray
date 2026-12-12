@@ -90,7 +90,7 @@ uv run tools/gen_capabilities.py --check            # 能力と機能の生成�
 uv run tools/check_slots.py --intervals --all       # colortex の論理名の区間の外の使用
 ```
 
-ローダーは `capabilities.py` の `ENVS` の名前で選びます。`latest` は colortex 32 枚に対応するローダーの代表で、Minecraft 26.1.2 / Iris 1.11.0 のマクロを使います。Minecraft 26.2 以降と Iris 1.11.4 以降を組み合わせた reversed-Z の分岐は、この組には含まれません。`mid` は Iris 1.8〜1.10.4、`1.7.6` は Iris 1.7.x と Oculus です。`validate_shaders.py` は `--env` を省くと 3 つとも検証し、`gl_compile_check.py` と `equiv_check.py` は省くと `latest` だけです
+ローダーは `capabilities.py` の `ENVS` の名前で選びます。`latest` は colortex 32 枚に対応するローダーの代表で、Minecraft 26.1.2 / Iris 1.11.2 のマクロを使います。Minecraft 26.2 以降と Iris 1.11.4 以降を組み合わせた reversed-Z の分岐は、この組には含まれません。`mid` は Iris 1.8〜1.10.4、`1.7.6` は Iris 1.7.x と Oculus です。`validate_shaders.py` は `--env` を省くと 3 つとも検証し、`gl_compile_check.py` と `equiv_check.py` は省くと `latest` だけです
 
 - 編集の途中: `validate_shaders.py`、`gl_compile_check.py`、`check_slots.py --intervals` に `--changed <基準>` を足すと、変更が届くプログラムだけ検証します。必要なら変更した設定で回し、打ち切りだけなら `--iris-print --cliff-only` を使います
 - 合流の前: 絞り込みなしで既定の構文・実機 GL を検証し、変更した設定・ディメンション・旧ローダーも見ます
