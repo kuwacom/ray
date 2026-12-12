@@ -181,7 +181,7 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
  */
 const float SNOW_SLOTS = 10.0;
 const float SNOW_FALL_SPEED = 0.6;      // m/s (雪片の終端速度の代表 0.4〜1.0)
-const float SNOW_CELL = 0.36;
+const float SNOW_CELL = 0.30;
 const float SNOW_FLAKE_RADIUS = 0.014;  // m (大粒は径 4 cm ほどのぼたん雪の塊)
 const float SNOW_PRESENCE = 0.72;
 const float SNOW_SLOPE_MAX = 1.25;

@@ -203,7 +203,8 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     float atWind = smoothstep(ZENITH_WIND_AXIS.x, ZENITH_WIND_AXIS.y, axial) * smoothstep(0.15, 0.40, absY);
     if (max(atPole, atWind) <= 0.0 || limit * absY < ZENITH_NEAR - ZENITH_HEIGHT_JITTER) return vec4(0.0);
     vec2 board = rainBoardWeight(pole, axial);
-    float angleFade = (1.0 - board.x * board.y) * max(atPole, atWind);
+    // 風下の斜め上では板を横から見る分も薄くなる。尾を短くした分だけでは層の境を埋められない
+    float angleFade = max(atPole * atPole, (1.0 - board.x * board.y) * max(atPole, atWind));
     if (snow) angleFade = atPole;
 
     vec3 origin = gbufferModelViewInverse[3].xyz;
