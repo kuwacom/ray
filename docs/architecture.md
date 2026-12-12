@@ -835,10 +835,15 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | GODRAYS | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | GODRAYS_RES | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | GODRAYS_SAMPLES | 8 | **6** | **6** | **6** | **6** | **6** | **6** | **6** | **6** | 8 | 8 | **12** | **12** | **16** | **16** |
-| RAIN_PARTICLES_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| SNOW_PARTICLES_MODE | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| RAIN_BANDS | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
-| RAIN_SPLASH | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
+| RAIN_PARTICLES_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| RAIN_ZENITH_DROPS | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| RAIN_FAR_LAMPS | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| RAIN_FAR_LAMP_DISTANCE | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
+| RAIN_WIND_OCCLUSION | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| SNOW_PARTICLES_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| RAIN_BANDS | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| RAIN_BANDS_SCALE | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| RAIN_SPLASH | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 
 #### post (`lib/settings/post.glsl`)
 

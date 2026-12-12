@@ -161,7 +161,7 @@
 #define NETHER_FOG_DENSITY 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0]
 #define END_FOG_DENSITY 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0]
 // 天候の粒 (雨・雪の粒、風に流れる雨の濃淡、雨の跳ね)
-#define RAIN_PARTICLES_MODE 0 // [0 1] 雨粒 0=標準 (バニラの絵) 1=写実 (細い雨筋を作り直して風で傾ける)
+#define RAIN_PARTICLES_MODE 1 // [0 1] 雨粒 0=標準 (バニラの絵) 1=写実 (細い雨筋を作り直して風で傾ける)
 #define RAIN_STREAK_WIDTH 0.006 // [0.003 0.004 0.006 0.008 0.010 0.012] 写実の雨筋の見かけの太さ (m)
 #define RAIN_STREAK_LENGTH 0.36 // [0.12 0.18 0.24 0.36 0.48 0.60 0.78] 写実の雨筋の長さ (m)
 #define RAIN_STREAK_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0] 写実の雨粒の数の倍率
@@ -170,15 +170,16 @@
 #define RAIN_NIGHT_VISIBILITY 0.60 // [0.00 0.15 0.30 0.45 0.60 0.80 1.00] 夜の空の光で写実の雨粒を見せる強さ
 #define RAIN_TRANSPARENCY 0.96 // [0.75 0.85 0.9 0.94 0.96 0.98 1.0] 写実の雨粒と跳ねが背景を透かす割合
 #define RAIN_ZENITH_DROPS // 写実の雨で真上・真下を向いたときに近くの滴を補う
-//#define RAIN_FAR_LAMPS // 写実の雨で遠くの灯りに浮かぶ雨筋を補う
-//#define RAIN_WIND_OCCLUSION // 写実の雨で風上の壁にさえぎられた雨筋を消す
-#define SNOW_PARTICLES_MODE 0 // [0 1] 雪片 0=標準 (バニラの絵) 1=写実 (揺れながら落ちる小さな雪片)
+#define RAIN_FAR_LAMPS // 写実の雨で遠くの灯りに浮かぶ雨筋を補う
+#define RAIN_FAR_LAMP_DISTANCE 64 // [24 32 38 48 64 80 96] 遠くの灯りの雨筋を描く距離 (ブロック)
+#define RAIN_WIND_OCCLUSION // 写実の雨で風上の壁にさえぎられた雨筋を消す
+#define SNOW_PARTICLES_MODE 1 // [0 1] 雪片 0=標準 (バニラの絵) 1=写実 (揺れながら落ちる小さな雪片)
 #define WEATHER_WIND_SPEED 3.0 // [0.0 1.0 2.0 3.0 4.0 6.0 8.0 10.0] 写実の雨粒・雪片を横に流す地表の風 (m/s、向きは低層の雲。雷雨で強まる)
-//#define RAIN_BANDS // 風に流れる雨の濃淡 (近くの雨と奥の霞が同じ帯で濃くなる)
+#define RAIN_BANDS // 風に流れる雨の濃淡 (近くの雨と奥の霞が同じ帯で濃くなる)
 #define RAIN_BANDS_STRENGTH 0.8 // [0.0 0.15 0.25 0.35 0.5 0.65 0.8 1.0 1.2] 雨の濃い帯と薄い帯の差
 #define RAIN_BANDS_SPEED 5.0 // [0.0 1.0 2.0 3.0 5.0 7.0 10.0 14.0] 雨の帯が風下へ動く速さ (m/s)
-#define RAIN_BANDS_SCALE 3 // [2 3 4 6 8 12 16 24 32 48 64 96] 雨の濃淡の大きさ (ブロック)
-//#define RAIN_SPLASH // 雨が当たる面の近くの短い跳ね
+#define RAIN_BANDS_SCALE 2 // [0.5 1 2 3 4 6 8 12 16 24 32 48 64 96] 雨の濃淡の大きさ (ブロック)
+#define RAIN_SPLASH // 雨が当たる面の近くの短い跳ね
 #define RAIN_SPLASH_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0] 跳ねの量 (明るさは変えない)
 #define RAIN_SPLASH_SIZE 0.75 // [0.5 0.75 1.0 1.25 1.5 2.0] 跳ねた滴の大きさの倍率
 
