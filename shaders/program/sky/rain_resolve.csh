@@ -215,6 +215,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     float behindGlass = 0.0;
     vec3 positionSum = vec3(0.0);
     float gap = zenithGap;
+    float dropWidth = RAIN_STREAK_WIDTH * mix(1.0, 1.65, smoothstep(0.0, 0.65, dir.y));
     float farHeight = ZENITH_NEAR + float(ZENITH_LAYERS) * gap;
     for (int i = 0; i < ZENITH_LAYERS; i++) {
         ZenithGrid g = zenithGrids[i];
@@ -222,7 +223,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
         if (dist - ZENITH_HEIGHT_JITTER / absY - ZENITH_MAX_TRAIL >= limit) break;
         float pixelRadius = 0.6 * dist * pixelAngle;
         vec2 grid = g.phase + (dir.xz * g.axes) * (dist / g.cellSize);
-        float maxRadius = snow ? 1.4 * ZENITH_SNOW_RADIUS : 0.72 * RAIN_STREAK_WIDTH;
+        float maxRadius = snow ? 1.4 * ZENITH_SNOW_RADIUS : 0.72 * dropWidth;
         float aaReach = max(maxRadius, pixelRadius) / absY;
         vec2 radiusReach = (abs(slope * g.axes) * ZENITH_HEIGHT_JITTER + aaReach) / g.cellSize;
         vec2 tail = (trailOnPlane * g.axes) * (1.4 / g.cellSize);
@@ -233,7 +234,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
         ivec2 last = ivec2(floor(grid + hi));
         // 真上では筋が点に近くなり画面で占める面積が減るので、粒の数で補う
         float rate = ZENITH_DROPS_PER_AREA * sqr(g.cellSize) * RAIN_STREAK_DENSITY * mix(1.0, 1.45, overhead);
-        if (snow) rate = 10.0 * sqr(g.cellSize);
+        if (snow) rate = 26.0 * sqr(g.cellSize);
         // カメラの近くに入る層と一番遠い層を淡くして、層の入れ替わりを隠す
         float fadeIn = smoothstep(ZENITH_NEAR, ZENITH_NEAR + gap, abs(g.height));
         float fadeOut = 1.0 - smoothstep(farHeight - gap, farHeight, abs(g.height));
@@ -256,7 +257,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
                 vec3 fromRay = delta - dir * dot(delta, dir);
                 float lengthScale = mix(0.5, 1.4, variations.y);
                 float s = clamp(-dot(fromRay, trailInView) * invTrail2, 0.0, lengthScale);
-                float radius = RAIN_STREAK_WIDTH * mix(0.40, 0.72, variations.z);
+                float radius = dropWidth * mix(0.40, 0.72, variations.z);
                 if (snow) radius = ZENITH_SNOW_RADIUS * (0.4 + sqr(variations.z));
                 float radiusPx = max(radius, pixelRadius);
                 vec3 miss = fromRay + trailInView * s;

@@ -318,7 +318,8 @@ void main() {
         float coverage = c.a * cloudRainBelowDeck();
         if (lightningBoltPosition.w > 0.5) coverage *= 1.0 - RAIN_LIGHTNING_CLEAR;
         vec3 transmission = rainParticleTransmission(dropPos, length(dropPos));
-        vec3 color = srgbToLinear(c.rgb) * (rainSkyRadiance(ambient, V.y) + irradiance * (glint * RAIN_LIGHT_STRENGTH));
+        float skyGain = mix(1.0, 2.4, smoothstep(0.10, 0.60, -gbufferModelView[1].z));
+        vec3 color = srgbToLinear(c.rgb) * (rainSkyRadiance(ambient, V.y) * skyGain + irradiance * (glint * RAIN_LIGHT_STRENGTH));
         // 別の層に乗算済みの RGB を書くので、フォグと TAA は背景の色だけを処理できる
         outRain = vec4(hdrToStore(color * coverage * transmission), coverage * (1.0 - RAIN_TRANSPARENCY));
         outColor = vec4(0.0);

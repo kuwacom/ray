@@ -126,7 +126,9 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     float headStretch = 1.0 - depthSlope * headY / trail.y;
     // 採否と同じビットで粒径を決めると薄い帯で大粒が消える
     vec2 shape = rainDropShape(hash1(h));
-    float diameter = RAIN_STREAK_WIDTH * shape.x;
+    // 空を見上げると短い筋が一画素にも満たなくなる。屈折した空の広がりは灯りの像と分ける
+    float sky = smoothstep(0.10, 0.60, -gbufferModelView[1].z);
+    float diameter = RAIN_STREAK_WIDTH * (shape.x + sky);
     float footprint = max(diameter * sqrt(1.0 + slope * slope) / max(abs(headStretch), 0.08), fwU);
     // 隣の通り道へはみ出さないよう、太さと縁のぼかしの分だけ内側に置く
     float room = max(0.5 - footprint * RAIN_SLOTS, 0.0);
@@ -166,7 +168,7 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     if (pick >= presence) return 0.0;
     #endif
     dropPos = headPos + trail * (trailScale * s);
-    glint = rainDropGlint(shape, precipHashByte(h, 0u));
+    glint = rainDropGlint(shape, precipHashByte(h, 0u)) * shape.x / (shape.x + sky);
     // 粒の大きさのばらつきを濃さに (採否に使った乱数を [0,1) に引き伸ばして使い回す)
     return (1.0 - smoothstep(radius - 0.5, radius + 0.5, d)) * min(width, 1.0)
         * (1.0 - RAIN_TAIL_FADE * s) * (0.55 + 0.45 * pick / presence) * board.y;
@@ -179,13 +181,13 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
  * 雪は風に流されやすいので、見かけの傾きに上限を置く (横殴りでも四角形の中で粒が途切れて見えないように)
  * 揺れても通り道からはみ出さない幅にする (通り道の半分 > 揺れ + 半径の上限)
  */
-const float SNOW_SLOTS = 7.0;
+const float SNOW_SLOTS = 10.0;
 const float SNOW_FALL_SPEED = 0.6;      // m/s (雪片の終端速度の代表 0.4〜1.0)
-const float SNOW_CELL = 0.6;
+const float SNOW_CELL = 0.36;
 const float SNOW_FLAKE_RADIUS = 0.014;  // m (大粒は径 4 cm ほどのぼたん雪の塊)
-const float SNOW_PRESENCE = 0.5;
+const float SNOW_PRESENCE = 0.72;
 const float SNOW_SLOPE_MAX = 1.25;
-const float SNOW_FLUTTER = 0.03;        // 左右の揺れの振れ幅 (m)
+const float SNOW_FLUTTER = 0.02;        // 左右の揺れの振れ幅 (m)
 const float SNOW_FLUTTER_RATE = 3.5;    // 揺れの角速度 (rad/s)
 const float SNOW_TAIL_FADE = 0.7;
 
