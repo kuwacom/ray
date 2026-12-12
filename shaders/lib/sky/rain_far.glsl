@@ -143,7 +143,7 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight
         float coverage = 1.0 - smoothstep(0.0, sqr(aa), dot(miss, miss));
         if (coverage <= 0.0) continue;
         #ifdef RAIN_BANDS
-        float density = max(RAIN_BAND_MIN_DENSITY, rainBandDensity(head + cameraPosition, 0.0));
+        float density = clamp(rainBandDensity(head + cameraPosition, 0.0), RAIN_BAND_MIN_DENSITY, RAIN_BAND_MAX_DENSITY);
         #else
         const float density = 1.0;
         #endif

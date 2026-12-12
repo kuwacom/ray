@@ -140,6 +140,7 @@ flat in vec4 rainTrailClip;
 in vec3 rainFlow;
 flat in vec4 rainPlane;
 flat in uint rainColumnSeed;
+flat in vec3 rainPattern;
 #if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
 flat in vec3 rainRoofBound;
 #endif
@@ -231,7 +232,7 @@ void main() {
         if (!snow) {
             if (isEyeInWater != 0 || near2 >= sqr(RAIN_STREAK_RANGE.y)) discard;
             cover = rainStreakCoverage(playerPos, gl_FragCoord.xy + rainPixelOffset, rainTrail, rainTrailClip,
-                                        rainFlow, rainPlane, rainColumnSeed, dropPos, headPos, glint);
+                                        rainFlow, rainPlane, rainColumnSeed, rainPattern, dropPos, headPos, glint);
             // 遠い筋は幅が画素より細く、雨の濃淡は霧の内散乱に残る
             float rangeFade = 1.0 - smoothstep(sqr(RAIN_STREAK_RANGE.x), sqr(RAIN_STREAK_RANGE.y), near2);
             c = vec4(RAIN_STREAK_SRGB * glcolor.rgb, glcolor.a * rangeFade);
@@ -253,7 +254,13 @@ void main() {
             // 街灯や低い塀がある列でも、最も高い遮蔽物を越えた所で探索を止める
             if (all(lessThan(abs(headPos.xz - rainRoofBound.xy), vec2(1.5)))) height = min(height, rainRoofBound.z - headPos.y);
         #endif
-            if (height > 0.0 && rainUpwindBlocked(headPos, rainTrail, height)) discard;
+            float rise;
+            if (height > 0.0 && rainUpwindBlocked(headPos, rainTrail, height, rise)) {
+                // 壁際には雨陰を残し、壁から離れた所は回り込んだ細かい飛沫を弱く残す
+                float drift = 0.35 * smoothstep(0.6, 3.0, rise);
+                if (drift <= 0.0 || rainUnderRoof(headPos)) discard;
+                c.a *= drift;
+            }
         }
         #endif
     } else {

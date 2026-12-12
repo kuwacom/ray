@@ -211,7 +211,7 @@ void main() {
         // 帯を age 秒分だけ戻し、飛沫全体で着水した瞬間の同じ種を採否に使う
         vec3 impact = center + cameraPosition;
         impact.xz += PRECIP_WIND_DIR * (RAIN_BANDS_SPEED * age);
-        chance *= rainBandDensity(impact, 0.0);
+        chance *= clamp(rainBandDensity(impact, 0.0), RAIN_BAND_MIN_DENSITY, RAIN_BAND_MAX_DENSITY);
         #endif
         if (pick >= chance) continue;
         float fade = 1.0 - age / SPLASH_LIFE;

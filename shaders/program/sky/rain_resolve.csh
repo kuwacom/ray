@@ -269,7 +269,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
                 drop += origin;
                 float density = rate;
                 #ifdef RAIN_BANDS
-                if (!snow) density *= max(RAIN_BAND_MIN_DENSITY, rainBandDensity(drop + cameraPosition, 0.0));
+                if (!snow) density *= clamp(rainBandDensity(drop + cameraPosition, 0.0), RAIN_BAND_MIN_DENSITY, RAIN_BAND_MAX_DENSITY);
                 #endif
                 if (variations.x >= min(0.98, density) || rainPathBlocked(drop - trail * s)) continue;
                 // 一画素より長い筋は幅だけが画素未満。面積の二乗で弱めるのは点になった粒だけ
