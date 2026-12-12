@@ -58,10 +58,9 @@ vec2 waterRainRipples(vec2 p, vec3 worldPos, float footprint) {
 #endif
 
 // 水の上下、反射光、透過光に同じ屋根と雪線を使う。視差で位置をずらす前の水面で判定する
-vec2 waterRainAt(vec3 playerPos, float sky, float footprint) {
 #if defined HAS_SKY && defined WATER_WAVES && WATER_RAIN_RIPPLE_COUNT >= 0
-    if (biome_precipitation == 0 || max(rainStrength, rainImpactMean) <= RAIN_WET_MIN) return vec2(0.0);
-    vec3 worldPos = playerPos + cameraPosition;
+float waterRainExposure(vec3 playerPos, float sky) {
+    if (biome_precipitation == 0 || max(rainStrength, rainImpactMean) <= RAIN_WET_MIN) return 0.0;
     float exposure = smoothstep(0.88, 0.97, sky);
 #ifdef RAIN_ROOF_COLUMNS
     ivec3 cell = ivec3(floor(playerPos + getCameraFract() - vec3(0.0, 0.01, 0.0)));
@@ -71,11 +70,17 @@ vec2 waterRainAt(vec3 playerPos, float sky, float footprint) {
         if (top != 0u) exposure = float(top <= uint(cell.y + RAIN_ROOF_Y_BIAS));
     }
 #endif
-    exposure *= rainClimate(worldPos.y);
+    return exposure * rainClimate(playerPos.y + cameraPosition.y);
+}
+#endif
+
+vec2 waterRainAt(vec3 playerPos, float sky, float footprint) {
+#if defined HAS_SKY && defined WATER_WAVES && WATER_RAIN_RIPPLE_COUNT >= 0
+    float exposure = waterRainExposure(playerPos, sky);
     if (exposure <= 0.0) return vec2(0.0);
     vec2 p = rainPatternPos(playerPos.xz);
     #if WATER_RAIN_RIPPLE_COUNT > 0
-        return waterRainRipples(p, worldPos, footprint) * exposure;
+        return waterRainRipples(p, playerPos + cameraPosition, footprint) * exposure;
     #else
         return rainRipples(p, rainStrength * exposure);
     #endif
