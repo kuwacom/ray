@@ -119,11 +119,11 @@ const int SCREEN_STAR_TAPS_MIN = 6;                // 光条 1 本 (片側) の�
 const int SCREEN_STAR_TAPS_MAX = 32;
 // 上限のタップ数でも間隔が広い長い光条は、この倍率 x 双線形の半径 (2^level 画素) が間隔を覆う粗いレベルで読む
 const float SCREEN_STAR_SPACING_PER_RADIUS = 2.0;
-const float LENS_SCREEN_STAR_LENGTH = 0.03;    // 光条の長さの目安 (画面の高さ比, F2.14 の時)
+const float LENS_SCREEN_STAR_LENGTH = 0.035;    // 光条の長さの目安 (画面の高さ比, F2.14 の時)
 const float LENS_SCREEN_STAR_THRESHOLD = 1.5;  // 露出後の明るさの閾値 (1/4 タイル)
 // ニーの幅。回折の光条は本来明るさに比例するので、閾値の付近で明るさが揺れる点の光条が点いたり消えたりしないよう、閾値と同じ幅で 0 からなめらかに立ち上げる
 const float LENS_SCREEN_STAR_KNEE = LENS_SCREEN_STAR_THRESHOLD;
-const float LENS_SCREEN_STAR_GAIN = 0.22;
+const float LENS_SCREEN_STAR_GAIN = 0.28;
 /*
  * 光条の太さ・先端の鋭さ (LENS_STARBURST_WIDTH / TAPER)。筋に直交する向きの 3 タップ (中心と両脇 1 テクセル) で
  * 元の像の横の広がりだけを絞る (中心 x (1 + 2k) - 両脇 x k)、または広げる (k < 0)。筋に沿う向きは絞らないので、
@@ -159,10 +159,12 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
     // 解析的な光条と同じく、絞るほど長く強く、丸い羽根と開放付近では弱い
     float n = fNumber / LENS_F_REFERENCE;
     // 6 本を基準に光を筋に分配し、強度が距離の二乗に反比例する裾の見える長さも合わせる
-    const float share = 6.0 / float(spikes);
+    const float share = sqrt(6.0 / float(spikes));
     float len = LENS_SCREEN_STAR_LENGTH * LP_STAR_SIZE * sqrt(n * share);
-    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * share * clamp(n, 0.5, 3.0) * (1.0 - 0.7 * LP_BLADE_ROUNDNESS);
-    gain *= mix(LENS_STAR_OPEN, 1.0, saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE));
+    const float curvature = abs(LP_BLADE_ROUNDNESS);
+    float stopDown = saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE);
+    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * share * clamp(n, 0.5, 4.0) * (1.0 - 0.7 * curvature);
+    gain *= mix(LENS_STAR_OPEN, 1.0, stopDown);
     float lenPx = len * viewHeight;
     int taps = clamp(int(ceil(lenPx / SCREEN_STAR_SPACING_PX)), SCREEN_STAR_TAPS_MIN, SCREEN_STAR_TAPS_MAX);
     int level = clamp(int(ceil(log2(max(lenPx / float(taps) / SCREEN_STAR_SPACING_PER_RADIUS, 1.0)))), 1, BLOOM_LEVELS - 2);
@@ -178,13 +180,16 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
     for (int j = 0; j < lines; j++) {
         float a = DOF_BLADE_ROTATION + float(j) * TAU / float(spikes);
         vec2 dir = vec2(cos(a) / aspectRatio, sin(a)) * len;
-        // 筋に直交する向きの 1 テクセル (読むレベル)
-        vec2 across = vec2(-sin(a) / aspectRatio, cos(a)) * (exp2(float(level)) / viewHeight);
+        // 筋に直交する向きの 1 テクセル (読むレベル) を下限に、街灯の発光面の両端まで広げる
+        const float lampRadius = 0.009;
+        float straight = stopDown * (1.0 - curvature);
+        float reach = max(exp2(float(level)) / viewHeight, lampRadius * straight);
+        vec2 across = vec2(-sin(a) / aspectRatio, cos(a)) * reach;
         for (int t = 0; t < taps; t++) {
             // 以前は光源の近くほど細かく刻んでいたが、外側の間隔が広がって明るい光源で点に割れたので、等間隔にして光条の長さでタップ数を決める
             // 重みは光条の裾 (指数減衰) x 刻み幅
             float x = (float(t) + 0.5) / float(taps);
-            float w = exp(-x / 0.3) * (1.0 - smoothstep(0.7, 1.0, x)) / float(taps);
+            float w = exp(-x / 0.4) * (1.0 - smoothstep(0.7, 1.0, x)) / float(taps);
             // 先端の細り: 光源からの距離 (光条の長さ比) に比例して太さを絞る (太陽・月の光条と同じ)
             float k = SCREEN_STAR_SHAPED ? screenStarSharpen(LENS_STARBURST_WIDTH * (1.0 - LENS_STARBURST_TAPER * x)) : 0.0;
             float centerNorm = 1.0 / (1.0 + SCREEN_STAR_CENTER_PER_K * k);
@@ -207,8 +212,13 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
                     float g = saturate((lum - shapeMin) * shapeRampInv);
                     g *= g * (3.0 - 2.0 * g);
                     // 溶岩の倍率は混ぜた後に 1 回だけ外す (色の比は線形の混合でほぼ保たれる)
-                    vec4 c = center + (center * 2.0 - sampleBloomRectLinear4(localRect, src + across) - sampleBloomRectLinear4(localRect, src - across)) * (k * g);
-                    local = bloomWithoutLavaGain(max(c, 0.0)) * mix(1.0, centerNorm, g);
+                    vec4 left = sampleBloomRectLinear4(localRect, src + across);
+                    vec4 right = sampleBloomRectLinear4(localRect, src - across);
+                    vec4 c = center + (center * 2.0 - left - right) * (k * g);
+                    // 面の幅いっぱいの帯にせず、両脇の明るさが釣り合う芯に光を集める。丸い羽根は柔らかいまま
+                    float skew = abs(luminance(left.rgb - right.rgb)) * exposure / lum;
+                    float ridge = 1.0 - straight * g * smoothstep(0.0, 0.8, skew);
+                    local = bloomWithoutLavaGain(max(c, 0.0)) * (mix(1.0, centerNorm, g) * ridge);
                 }
                 vec3 surround = sampleBloomRectLinear(surroundRect, src);
                 sum += flareHighlight(max(local - surround, 0.0), exposure, LENS_SCREEN_STAR_THRESHOLD * dilution, LENS_SCREEN_STAR_KNEE * dilution)
