@@ -12,8 +12,7 @@
 //@include "/lib/common/uniforms.glsl"
 
 // 夜空を描くパス (SKY_DRAW_BACKGROUND) と重ね表示のパス (STAR_OVERLAY_PASS) だけに入れる
-#if defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS \
-    && ((!defined SKY_SKIP_BACKGROUND && defined SKY_DRAW_BACKGROUND) || defined STAR_OVERLAY_PASS)
+#if defined STAR_CATALOG && defined WORLD_OVERWORLD && defined STARS && ((!defined SKY_SKIP_BACKGROUND && defined SKY_DRAW_BACKGROUND) || defined STAR_OVERLAY_PASS)
 // ワールドの 0 日目の 0 時 (worldTime 0 = 6 時) を 2026-01-01 にする。J2000.0 (2000-01-01 12 時) からの日数
 const float STAR_EPOCH_DAYS = 9496.5;
 
