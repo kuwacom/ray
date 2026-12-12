@@ -152,7 +152,8 @@ const float RAIN_SOAK_DARKEN = 0.8;
 const float RAIN_SOAK_POROSITY_REF = 0.6;
 const vec2 RAIN_FILM_ONSET = vec2(0.18, 0.62); // 多孔度 0 / 1 での膜の張り始めの濡れ
 const float RAIN_FILM_RISE = 0.3;            // 張り始めから上限までの濡れの幅
-const vec2 RAIN_FILM_CAP = vec2(0.32, 0.95); // 全面が濡れても光が一様に写らないよう膜の厚さに差を残す
+// 全面が濡れても光が一様に写らないよう膜の厚さに差を残す
+const vec2 RAIN_FILM_CAP = vec2(min(RAIN_WET_GLOSS_MIN, RAIN_WET_GLOSS_MAX), RAIN_WET_GLOSS_MAX) * 0.01;
 const float RAIN_FILM_NEAR_PUDDLE = 0.30;    // 水たまりの周りから先に膜が張る
 // 膜が張りきった所の滑らかさ。下の凹凸が透けて平らな水面より粗い。0.88 では膜の斑が水たまりと同じ鋭さで空を映し、水たまりが目立たなかった
 // 降り続いて一面に膜が張ると、0.82 でも遠くの地面全体が鏡に近づき、空を映す水たまりと見分けられなかった
