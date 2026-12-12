@@ -315,7 +315,7 @@ void main() {
         uvec2 rainGroups = (uvec2(size) + RAIN_LAYER_TILE - 1u) / RAIN_LAYER_TILE;
         frameData.rainDispatch = uvec4(rain ? rainGroups : uvec2(0u, 1u), 1u, 0u);
         #if RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
-        frameData.rainSelectDispatch = uvec4(uint(rain && biome_precipitation == 1), 1u, 1u, 0u);
+        frameData.rainSelectDispatch = uvec4(uint(rain && rainAt(-float(RAIN_FAR_LAMP_DISTANCE)) > 0.0), 1u, 1u, 0u);
         #endif
 #endif
         bool resized = any(notEqual(abs(frameData.screenState.xy), size));

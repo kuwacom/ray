@@ -11,6 +11,7 @@
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/uniforms.glsl"
+//@include "/lib/common/voxel_space.glsl"
 //@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/rain_trail.glsl"
 
@@ -27,13 +28,13 @@ struct PrecipColumn {
 };
 
 PrecipColumn precipitationColumn(vec3 playerPos) {
-    vec2 rel = playerPos.xz + cameraPositionFract.xz;
+    vec2 rel = playerPos.xz + getCameraFract().xz;
     vec2 cellRel = floor(rel);
     // 向きはバニラと同じくカメラの列からの整数の差で決まる (中央の列は退化するので任意の向き)
     vec2 off = cellRel;
     vec2 perp = dot(off, off) > 0.0 ? normalize(vec2(-off.y, off.x)) : vec2(1.0, 0.0);
     PrecipColumn c;
-    c.cell = ivec2(cellRel) + cameraPositionInt.xz;
+    c.cell = ivec2(cellRel) + getCameraBlock().xz;
     c.lateral = dot(rel - cellRel - 0.5, perp);
     c.windLat = dot(precipitationWind(), perp);
     return c;
@@ -70,7 +71,7 @@ float precipHashByte(uint hash, uint shift) { return float((hash >> shift) & 0xf
  * 目に見える雨は筋で、長さは目の時間の積分 (30〜100 ms) で決まる。1 フレームの位置の点では雨に見えない
  */
 #if SNOW_PARTICLES_MODE == 1
-const float PRECIP_TRAIL_TIME = 0.12;
+const float PRECIP_TRAIL_TIME = 0.015;
 #endif
 
 #if RAIN_PARTICLES_MODE == 1
@@ -179,11 +180,10 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
  */
 const float SNOW_SLOTS = 6.0;
 const float SNOW_FALL_SPEED = 0.6;      // m/s (雪片の終端速度の代表 0.4〜1.0)
-const float SNOW_TRAIL = SNOW_FALL_SPEED * PRECIP_TRAIL_TIME;
 const float SNOW_CELL = 0.6;
-const float SNOW_FLAKE_RADIUS = 0.015;  // m (径 1.5〜4.5 cm のぼたん雪の塊)
+const float SNOW_FLAKE_RADIUS = 0.011;  // m (大粒は径 3 cm ほどのぼたん雪の塊)
 const float SNOW_PRESENCE = 0.5;
-const float SNOW_SLOPE_MAX = 0.6;
+const float SNOW_SLOPE_MAX = 1.25;
 const float SNOW_FLUTTER = 0.04;        // 左右の揺れの振れ幅 (m)
 const float SNOW_FLUTTER_RATE = 3.5;    // 揺れの角速度 (rad/s)
 const float SNOW_TAIL_FADE = 0.7;
@@ -191,24 +191,29 @@ const float SNOW_TAIL_FADE = 0.7;
 float snowFlakeCoverage(vec3 playerPos, PrecipColumn col) {
     float y = playerPos.y + cameraPosition.y;
     float t = frameTimeCounter;
-    float slope = clamp(col.windLat / SNOW_FALL_SPEED, -SNOW_SLOPE_MAX, SNOW_SLOPE_MAX);
-    float u = col.lateral + slope * y;
-    float w = y + SNOW_FALL_SPEED * t;
-    float fw = max(max(fwidth(u), fwidth(w)), 1e-5);
+    uint seed = precipColumnSeed(col.cell);
+    float speed = SNOW_FALL_SPEED * mix(0.7, 1.3, hash1(seed));
+    float slope = clamp(0.12 * col.windLat / speed, -SNOW_SLOPE_MAX, SNOW_SLOPE_MAX);
+    float u = col.lateral + slope * playerPos.y;
+    float w = y + speed * t;
+    float fw = max(max(fwidth(col.lateral), fwidth(w)), 1e-5);
     uint h;
-    vec3 sc = precipSlotCell(precipColumnSeed(col.cell), u, w, SNOW_SLOTS, SNOW_CELL, 0x9e3779b9u, h);
+    vec3 sc = precipSlotCell(seed, u, w, SNOW_SLOTS, SNOW_CELL, 0x9e3779b9u, h);
     float pick = float(h & 0xffffu) / 65535.0 / SNOW_PRESENCE;
     if (pick >= 1.0) return 0.0;
     float size = precipHashByte(h, 16u);
-    float r = SNOW_FLAKE_RADIUS * (0.5 + size);
+    float r = SNOW_FLAKE_RADIUS * (0.4 + size * size);
     // 頭 (今の位置) は区画の下寄り、跡は w の大きい側へ伸びる
     float head = (0.2 + 0.4 * precipHashByte(h, 24u)) * sc.z;
-    float back = clamp(sc.y - head, 0.0, SNOW_TRAIL);
+    float trail = speed * PRECIP_TRAIL_TIME * (0.4 + size);
+    float back = clamp(sc.y - head, 0.0, trail);
     float rate = SNOW_FLUTTER_RATE * (1.0 + 0.5 * pick);
-    float sway = SNOW_FLUTTER * sin(rate * (t - back / SNOW_FALL_SPEED) + TAU * size);
-    vec2 d = vec2(sc.x / SNOW_SLOTS - sway, sc.y - head - back);
+    float sway = SNOW_FLUTTER * sin(rate * (t - back / speed) + TAU * size);
+    // 風で傾けた格子の中で距離だけを板の座標へ戻し、丸い粒を斜めに引き伸ばさない
+    float dy = sc.y - head - back;
+    vec2 d = vec2(sc.x / SNOW_SLOTS - sway - slope * dy, dy);
     float re = max(r, fw);
-    return sqr(r / re) * (1.0 - smoothstep(0.25, 1.0, dot(d, d) / (re * re))) * (1.0 - SNOW_TAIL_FADE * back / SNOW_TRAIL);
+    return sqr(r / re) * (1.0 - smoothstep(0.25, 1.0, dot(d, d) / (re * re))) * (1.0 - SNOW_TAIL_FADE * back / trail);
 }
 #endif
 

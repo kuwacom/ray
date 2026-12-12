@@ -15,6 +15,7 @@
 //@include "/lib/sky/precipitation_light.glsl"
 //@include "/lib/sky/precipitation_roof.glsl"
 //@include "/lib/sky/rain_far_range.glsl"
+//@include "/lib/sky/rain_layer.glsl"
 //@include "/lib/sky/rain_trail.glsl"
 
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && (defined RAIN_FAR_LAMPS || defined RAIN_ZENITH_DROPS)
@@ -150,7 +151,7 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight
         vec3 drop = head + rainFarTrail * s;
         if (dot(drop - origin, dir) >= limit) continue;
         float lightDistance = length(drop - lamp.sphere.xyz);
-        float falloff = 1.0 - smoothstep(radius * 0.5, radius, lightDistance);
+        float falloff = (1.0 - smoothstep(radius * 0.5, radius, lightDistance)) * rainAt(drop.y);
         if (falloff <= 0.0) continue;
         if (rainPathBlocked(head)) continue;
         float rangeFade = smoothstep(RAIN_STREAK_RANGE.x, RAIN_STREAK_RANGE.y, dist)

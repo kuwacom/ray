@@ -69,7 +69,7 @@ void main() {
     vec3 viewPos = (gl_ModelViewMatrix * gl_Vertex).xyz;
     playerPos = viewToPlayer(viewPos);
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
-    if (biome_precipitation != 2) {
+    if (SNOW_PARTICLES_MODE == 1 || biome_precipitation != 2) {
         vec2 cameraFract = getCameraFract().xz;
         vec2 grid = playerPos.xz + cameraFract;
         vec2 cell = floor(grid);

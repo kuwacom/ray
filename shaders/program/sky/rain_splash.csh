@@ -143,7 +143,7 @@ vec3 splashDropAt(vec3 center, vec3 velocity, float age) {
 
 void main() {
     float belowDeck = cloudRainBelowDeck();
-    if (rainStrength < 0.01 || biome_precipitation != 1 || isEyeInWater != 0 || belowDeck <= 0.0) return;
+    if (rainStrength < 0.01 || rainAt(-SPLASH_RANGE) <= 0.0 || isEyeInWater != 0 || belowDeck <= 0.0) return;
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
     float d0 = texelFetch(depthtex0, texel, 0).r;
@@ -247,7 +247,7 @@ void main() {
             dropSum += splashSum;
         }
     }
-    float coverage = saturate(cover) * grazing * belowDeck;
+    float coverage = saturate(cover) * grazing * belowDeck * rainAt(surface.y);
     if (coverage < 1.0 / 255.0) return;
     float alpha = coverage * (1.0 - RAIN_TRANSPARENCY);
     vec3 dropPos = dropSum / cover;

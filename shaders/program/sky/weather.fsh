@@ -7,6 +7,8 @@
 //@include "/lib/sky/precipitation_light.glsl"
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     //@include "/lib/common/pre_exposure.glsl"
+    //@include "/lib/sky/rain_layer.glsl"
+    //@include "/lib/common/noise.glsl"
 #endif
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
     //@include "/lib/sky/precipitation_roof.glsl"
@@ -107,6 +109,7 @@
 #include "/lib/sky/precipitation_particles.glsl"
 #include "/lib/sky/precipitation_light.glsl"
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    #include "/lib/sky/rain_layer.glsl"
 #endif
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
     #include "/lib/sky/precipitation_roof.glsl"
@@ -195,7 +198,12 @@ float weatherPointScatter(bool snow, float cosTheta) {
 void main() {
 #if defined DETAILED_RAIN || SNOW_PARTICLES_MODE == 1
     vec4 c;
+    #if defined DETAILED_RAIN && SNOW_PARTICLES_MODE == 1
+    // 雨雪の変わり目では列ごとに切り替える。視点が境を一歩跨いでも全列は入れ替わらない
+    bool snow = hash1(rainColumnSeed ^ 0x71c39a45u) < 1.0 - rainFraction(playerPos.y);
+    #else
     bool snow = biome_precipitation == 2;
+    #endif
     float cover;
     #ifdef DETAILED_RAIN
     bool detailed = !snow || SNOW_PARTICLES_MODE == 1;

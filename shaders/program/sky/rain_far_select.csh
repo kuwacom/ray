@@ -89,7 +89,7 @@ vec4 rainFarBounds(vec3 viewPos, float radius) {
 void main() {
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
     uint lane = gl_LocalInvocationIndex;
-    if (!rainLayerActive() || biome_precipitation != 1) {
+    if (!rainLayerActive() || rainAt(-RAIN_FAR_DISTANCE) <= 0.0) {
         if (lane == 0u) rainFar.count = 0u;
         return;
     }
