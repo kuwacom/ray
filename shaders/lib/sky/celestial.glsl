@@ -254,12 +254,14 @@ const float STAR_CORE_RADIUS = 1.5;
  */
 const float STAR_CAMERA_PSF_SIGMA = 1.0;
 const float STAR_CAMERA_PSF_REACH = 2.5;
-const float STAR_CAMERA_PSF_NORM = 1.0 / (TAU * STAR_CAMERA_PSF_SIGMA * STAR_CAMERA_PSF_SIGMA * (1.0 - exp(-0.5 * STAR_CAMERA_PSF_REACH * STAR_CAMERA_PSF_REACH)));
+// 裾が画素をまたぐたびに光量が跳ねないよう、境界の高さを引いた山の積分で割る
+const float STAR_CAMERA_PSF_EDGE = exp(-0.5 * STAR_CAMERA_PSF_REACH * STAR_CAMERA_PSF_REACH);
+const float STAR_CAMERA_PSF_NORM = 1.0 / (TAU * STAR_CAMERA_PSF_SIGMA * STAR_CAMERA_PSF_SIGMA * (1.0 - STAR_CAMERA_PSF_EDGE * (1.0 + 0.5 * STAR_CAMERA_PSF_REACH * STAR_CAMERA_PSF_REACH)));
 
 // 写真の点像の重み (d は点の中心からの画素の距離。画面の全画素での和が 1)
 float starCameraWeight(vec2 d) {
     float r2 = dot(d, d) / sqr(STAR_CAMERA_PSF_SIGMA);
-    return r2 < sqr(STAR_CAMERA_PSF_REACH) ? exp(-0.5 * r2) * STAR_CAMERA_PSF_NORM : 0.0;
+    return max(exp(-0.5 * r2) - STAR_CAMERA_PSF_EDGE, 0.0) * STAR_CAMERA_PSF_NORM;
 }
 #endif
 
@@ -617,12 +619,11 @@ vec4 planetRadiance(StarFrame f, vec3 dir, vec3 q) {
      */
     /*
      * 目で覗いた時の点の光の倍率。肉眼風の現像の縮め方 (0.75 乗) の前に掛けたのと同じ。
-     * 解像した円盤は掛けない: 肉眼風の現像は円盤の 1 画素の明るさを止めて明るい面への目の順応を表すので、射出瞳による面の暗さもその順応に含める
+     * 解像した円盤では倍率を 1 に近づける: 肉眼風の現像は円盤の 1 画素の明るさを止めて明るい面への目の順応を表すので、射出瞳による面の暗さもその順応に含める
      * (面の暗さを掛けると、高い倍率の 80 mm で木星が実視より大幅に暗い茶色になった)
      */
-    float visual = 1.0;
     #if STAR_DEVELOPMENT == 0
-    visual = pow(telescopeVisualGain().x, STAR_DEVELOPED_FLUX_EXPONENT);
+    float visual = pow(telescopeVisualGain().x, STAR_DEVELOPED_FLUX_EXPONENT);
     #endif
 #endif
 
@@ -662,12 +663,17 @@ vec4 planetRadiance(StarFrame f, vec3 dir, vec3 q) {
         float develop = 1.0;
     #if STAR_DEVELOPMENT == 0
         develop = pow(flux, STAR_DEVELOPED_FLUX_EXPONENT - 1.0);
+        #ifdef LENS_TELESCOPE
+        // 視野に占める面積に沿って点像と円盤を同時に順応させる。衛星も木星の近くでは同じ目で見る
+        float radius = (i >= PLANET_COUNT ? jupiter.w : body.w) / pixelAngle;
+        develop *= 1.0 + (visual - 1.0) / (1.0 + visual * sqr(radius));
+        #endif
     #endif
         float disk = smoothstep(PLANET_DISK_BLEND.x, PLANET_DISK_BLEND.y, 2.0 * body.w / pixelAngle);
         vec3 light = vec3(0.0);
     #ifdef LENS_TELESCOPE
         // 肉眼風の明るい点の裾 (目のにじみ) は使わない (flux 0 で芯だけ)
-        if (disk < 1.0) light += color * (flux * starPointWeight(starPixelDistance(planetPlayerDir(f, body.xyz)), 0.0) * (1.0 - disk) * visual);
+        if (disk < 1.0) light += color * (flux * starPointWeight(starPixelDistance(planetPlayerDir(f, body.xyz)), 0.0) * (1.0 - disk));
     #else
         if (disk < 1.0) light += color * (flux * starPointWeight(starPixelDistance(planetPlayerDir(f, body.xyz)), flux) * (1.0 - disk));
     #endif
@@ -840,7 +846,7 @@ const float STAR_FAINT_BLACK = 8.6234e-4; // 2^-10.18
 const float STAR_FAINT_CULL = 0.01;
     #ifndef LENS_TELESCOPE
 // 点像の峰の重み
-const float STAR_FAINT_PEAK_WEIGHT = STAR_CAMERA_PSF_NORM;
+const float STAR_FAINT_PEAK_WEIGHT = (1.0 - STAR_CAMERA_PSF_EDGE) * STAR_CAMERA_PSF_NORM;
 /*
  * 点にする帯の、点像の届く範囲のセルの単位の上限と、そこから点を淡くして面へ移す幅 (帯の点の有無が天球の線で切り替わらないように)。
  * 範囲がセルより広い帯は近くのセルを多く読む。それより細かい帯は点像の中に星が多く入り、写真でもほぼなめらかな面になる
@@ -1017,7 +1023,8 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
                             #if defined SSBO_SKY_ZOOM_STAR_TILES && defined STAR_FAINT && SKY_ZOOM_DETAIL > 0
                             if (faintest > eyeLimit) {
                                 float fade = smoothstep(0.0, 1.0, faintest - eyeLimit);
-                                flux = max(flux, fade * zoomStarVisualFlux(starMag, faintest) * smoothstep(eyeLimit - 1.0, eyeLimit + 1.0, starMag));
+                                // 両方とも等級に対して単調な曲線にし、補助の立ち上がりで明暗が逆転するのを避ける
+                                flux = max(flux, fade * zoomStarVisualFlux(starMag, faintest));
                             }
                             #endif
                             color = max(mix(vec3(1.0), color, mix(0.30, 1.45, smoothstep(0.18, 0.63, sqrt(flux)))), vec3(0.0));
@@ -1041,7 +1048,7 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
         if (limit > ZOOM_STAR_FIRST_MAG) {
             points += zoomStarPoints(gl_FragCoord.xy, variance);
             #if STAR_DEVELOPMENT == 1
-            pointLight += zoomStarLight(surface.coord, limit);
+            pointLight += zoomStarLight(surface.coord, limit, zoomStarArea(skyPixelAngle(), variance));
             #endif
         }
     }

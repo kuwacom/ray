@@ -28,9 +28,11 @@ struct StarFrame {
  * 1 日で約 0.986 度進むので、同じ時刻の星が日ごとに西へずれ、365 日で季節が一巡する
  */
 float starSunRightAscension() {
-    float n = STAR_EPOCH_DAYS + float(worldDay) + float(worldTime) / 24000.0 + 0.25;
-    float meanLongitude = radians(mod(280.460 + 0.9856474 * n, 360.0));
-    float anomaly = radians(mod(357.528 + 0.9856003 * n, 360.0));
+    // 元期からの日数と合わせる前に角度を折り返し、日内の時刻の桁落ちを避ける
+    float n = STAR_EPOCH_DAYS + float(worldDay) + 0.25;
+    float t = float(worldTime) / 24000.0;
+    float meanLongitude = radians(mod(280.460 + 0.9856474 * n, 360.0) + 0.9856474 * t);
+    float anomaly = radians(mod(357.528 + 0.9856003 * n, 360.0) + 0.9856003 * t);
     float lambda = meanLongitude + radians(1.915) * sin(anomaly) + radians(0.020) * sin(2.0 * anomaly);
     const float obliquity = radians(23.439);
     return atan(cos(obliquity) * sin(lambda), cos(lambda));

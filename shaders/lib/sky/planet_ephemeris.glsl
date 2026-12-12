@@ -15,7 +15,7 @@
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/sky/planets.glsl"
 
-#ifdef STAR_CATALOG
+#if defined STAR_CATALOG && defined STARS
 uniform sampler2D planetEphemerisTex;
 // 表の並び (tools/gen_planet_ephemeris.py と揃える)
 const int PLANET_EPHEMERIS_WIDTH = 256;
