@@ -30,7 +30,11 @@ vec3 waterSideFaceNormal(vec3 N) {
 const float PUDDLE_RAIN_SLOPE_VAR = 0.002;   // 本降りの雨粒の跳ねと画素より細かい波紋の傾きの分散 (PUDDLE_RIPPLES = 1)
 
 float puddleSlopeVar() {
+#if PUDDLE_RIPPLE_MODE == 1 && PUDDLE_RIPPLE_COUNT == 0
+    return 0.0;
+#else
     return PUDDLE_RAIN_SLOPE_VAR * rainStrength * PUDDLE_RIPPLES;
+#endif
 }
 
 /*

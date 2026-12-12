@@ -740,7 +740,12 @@ void main() {
                 if (rippleArea > 0.0) {
     #if PUDDLE_RIPPLE_MODE == 1
         #if PUDDLE_RIPPLE_COUNT > 0
-                    ripple += puddleRainGradient(worldPos.xz, footprint);
+            #if RAIN_WET_MODE == 1
+                    float ringDepth = puddleDepth;
+            #else
+                    float ringDepth = 0.02;
+            #endif
+                    ripple += puddleRainGradient(worldPos.xz, playerPos + cameraPosition, footprint, ringDepth);
         #endif
     #else
                     ripple += rainRipples(worldPos.xz, rainStrength * PUDDLE_RIPPLES);
