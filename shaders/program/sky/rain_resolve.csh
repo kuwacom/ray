@@ -119,13 +119,13 @@ layout(local_size_x = RAIN_LAYER_TILE, local_size_y = RAIN_LAYER_TILE) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);
 
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
-const vec2 ZENITH_VIEW = vec2(0.74, 0.90);
+const vec2 ZENITH_VIEW = vec2(0.63, 0.84);
 const int ZENITH_LAYERS = 3;
 const float ZENITH_GAP = 1.62;
 const float ZENITH_DOWN_GAP = 0.30;
 const float ZENITH_NEAR = 0.65;
 const vec2 ZENITH_RAY_FADE = vec2(0.60, 0.84);
-const vec2 ZENITH_HANDOFF_RAYS = vec2(0.81, 0.95);
+const vec2 ZENITH_HANDOFF_RAYS = vec2(0.66, 0.86);
 const vec2 ZENITH_WIND_AXIS = vec2(0.84, 0.94);
 const float ZENITH_WIND_SKY_GAIN = 4.0;
 const float ZENITH_SNOW_RADIUS = 0.014;
@@ -163,7 +163,7 @@ void prepareZenithGrids(float side, vec3 axis, bool snow) {
     ivec2 cameraBlock = getCameraBlock().xz;
     vec2 position = getCameraFract().xz + origin.xz - PRECIP_WIND_DIR * (frameData.screenState.w * (snow ? 0.12 : 1.0));
     zenithAxis = axis;
-    zenithTrail = axis * (snow ? 0.006 : min(rainTrailLength() * 0.42, ZENITH_MAX_TRAIL));
+    zenithTrail = axis * (snow ? 0.006 : min(rainTrailLength() * (side > 0.0 ? 0.55 : 0.42), ZENITH_MAX_TRAIL));
     zenithJitterUv = removeTaaJitter(vec2(0.0));
 
     for (int i = 0; i < ZENITH_LAYERS; i++) {
@@ -192,7 +192,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     vec3 dir = viewToPlayerDir(view / limit);
     vec4 glass = rainWindow(texel, uv, limit);
     float absY = abs(dir.y);
-    float overhead = smoothstep(0.89, 0.99, pole);
+    float overhead = smoothstep(0.76, 0.92, pole);
     // 斜め上では板の雨を保ち、薄くなる上部への視線にだけ近い滴を補う
     vec2 rayFade = mix(ZENITH_HANDOFF_RAYS, ZENITH_RAY_FADE, overhead);
     float axial = abs(dot(dir, zenithAxis));
@@ -215,7 +215,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     float behindGlass = 0.0;
     vec3 positionSum = vec3(0.0);
     float gap = zenithGap;
-    float dropWidth = RAIN_STREAK_WIDTH * mix(1.0, 1.65, smoothstep(0.0, 0.65, dir.y));
+    float dropWidth = RAIN_STREAK_WIDTH * mix(1.0, 2.05, smoothstep(0.0, 0.65, dir.y));
     float farHeight = ZENITH_NEAR + float(ZENITH_LAYERS) * gap;
     for (int i = 0; i < ZENITH_LAYERS; i++) {
         ZenithGrid g = zenithGrids[i];
@@ -306,7 +306,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     }
     float alpha = coverage * (1.0 - RAIN_TRANSPARENCY) * luminance(through);
     // 風上では露光中に同じ画素を長く占める。手持ち光まで増幅せず、空を映す分を補う
-    float skyGain = mix(1.9, ZENITH_WIND_SKY_GAIN, atWind * (1.0 - overhead));
+    float skyGain = mix(dir.y > 0.0 ? 2.8 : 1.9, ZENITH_WIND_SKY_GAIN, atWind * (1.0 - overhead));
     vec3 color = srgbToLinear(ZENITH_SRGB) * (ambient * skyGain + direct * RAIN_LIGHT_STRENGTH)
         * rainParticleTransmission(dropPos, length(dropPos)) * (coverage * litCover / cover) * through;
     return vec4(hdrToStore(color), alpha);
