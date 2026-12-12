@@ -130,7 +130,7 @@ bool rainWindReaches(vec3 p, uint top) {
  * 側面は面の前の列、上向きの面は自分の列を見る。記録の無い列 (影パスの範囲の外) は天空光 (skyExposure) を使う
  * x は直接届く雨、y は屋根の下の跳ねも含めた水膜。風を使う時も真上が開いた所は濡らす
  */
-vec2 rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExposure) {
+vec2 rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExposure, bool splash) {
     if (geoN.y < -0.5) return vec2(0.0);
     vec3 p = playerPos + getCameraFract();
     int cellY = int(floor(p.y - geoN.y * 0.01));
@@ -147,6 +147,7 @@ vec2 rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExpos
 #ifdef RAIN_ROOF_WIND
     if (WEATHER_WIND_SPEED > 0.0 && rainWindReaches(p + geoN * 0.01, top)) return vec2(1.0);
 #endif
+    if (!splash) return vec2(0.0);
     // 隣の露天の列までの最短距離。半ブロックを超える設定では遠い側の列も見る
     float width = clamp(max(optRainWetEdge, 2.0 * footprint), 1e-4, 1.0);
     float nearest = width * width;

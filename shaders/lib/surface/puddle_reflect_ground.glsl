@@ -21,7 +21,7 @@ float puddleReflectThreshold(int kind, float growth) {
 float puddleReflectExposure(vec3 playerPos) {
     float climate = rainClimate(playerPos.y + cameraPosition.y);
     #ifdef RAIN_ROOF_COLUMNS
-    return climate * rainRoofExposure(playerPos, vec3(0.0, 1.0, 0.0), 0.0, 0.0).x;
+    return climate * rainRoofExposure(playerPos, vec3(0.0, 1.0, 0.0), 0.0, 0.0, false).x;
     #else
     return climate;
     #endif

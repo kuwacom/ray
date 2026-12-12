@@ -575,7 +575,7 @@ void main() {
         #elif RAIN_WET_EXPOSURE_MODE == 1
         float exposure = rainSkyExposure(sky, skyWidth);
         #else
-        vec2 roofExposure = rainRoofExposure(exposurePos, geoN, footprint, rainSkyExposure(sky, skyWidth));
+        vec2 roofExposure = rainRoofExposure(exposurePos, geoN, footprint, rainSkyExposure(sky, skyWidth), true);
         float exposure = roofExposure.y;
         #endif
         if (geoN.y < -0.5) exposure = 0.0;

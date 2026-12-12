@@ -132,7 +132,7 @@ shared LightInstance puddleLamp;
 shared float puddleCloud;
 shared vec3 puddleRays[256];
 
-void depositPuddleGrid(ivec3 cell, bool directional, int lampSlot, LightSample sun, float sourceWeight) {
+void depositPuddleGrid(ivec3 cell, bool directional, int lampSlot, LightSample sun, float sourceWeight, float threshold) {
     uint lane = gl_LocalInvocationIndex;
     uvec2 pi = gl_LocalInvocationID.xy;
     uint side = directional ? 16u : 8u;
@@ -167,9 +167,7 @@ void depositPuddleGrid(ivec3 cell, bool directional, int lampSlot, LightSample s
     if (!activeRay) return;
     float cosI = dot(n, L);
     if (r.y <= REFLECTOR_MIN_COS || cosI <= 0.0 || L.y <= 0.0) return;
-    float growth = puddleReflectGrowth();
-    float threshold = puddleReflectThreshold(int((puddleCode >> PUDDLE_REFLECT_KIND_SHIFT) & 7u), growth);
-    float gain = growth * puddleReflectExposure(floorPos) * smoothstep(threshold - 0.5 * PUDDLE_SHORE, threshold + 0.5 * PUDDLE_SHORE, puddleNoise(pos));
+    float gain = puddleReflectExposure(floorPos) * smoothstep(threshold - 0.5 * PUDDLE_SHORE, threshold + 0.5 * PUDDLE_SHORE, puddleNoise(pos));
     if (gain <= 0.0) return;
 
     float maxPath = PUDDLE_REFLECT_DISTANCE;
@@ -286,8 +284,11 @@ void main() {
     sunActive = sunActive && maxOf(sun.irradiance) > 0.0 && puddleCloud > 0.0;
     float cutoff = float(puddleCutoff);
     float weight = 1.0 - smoothstep(max(cutoff - PUDDLE_REFLECT_FADE, 0.0), cutoff, reflectorCausticSourceDistance(cell));
+    // 上面の水位は光源と光子の刻みによらないため、光源ごとのループの外で決める
+    float growth = puddleReflectGrowth();
+    float threshold = puddleReflectThreshold(int((code >> PUDDLE_REFLECT_KIND_SHIFT) & 7u), growth);
     for (int source = sunActive ? -1 : 0; source < int(lampSlot != 0); source++) {
-        depositPuddleGrid(cell, source < 0, lampSlot, sun, weight);
+        depositPuddleGrid(cell, source < 0, lampSlot, sun, weight * growth, threshold);
         barrier();
     }
 #endif
