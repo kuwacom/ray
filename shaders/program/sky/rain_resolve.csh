@@ -130,6 +130,8 @@ const vec2 ZENITH_WIND_AXIS = vec2(0.84, 0.94);
 const float ZENITH_WIND_SKY_GAIN = 4.0;
 const float ZENITH_SNOW_RADIUS = 0.014;
 const float ZENITH_DROPS_PER_AREA = 40.0;
+// 足元では小粒の投影が短い。被覆を太さで戻さず、狭い床までの体積に多くの滴を置く
+const float ZENITH_DOWN_DENSITY = 1.8;
 const float ZENITH_HEIGHT_JITTER = 0.025;
 const float ZENITH_MAX_TRAIL = 0.065;
 const vec3 ZENITH_SRGB = vec3(0.85, 0.9, 1.0);
@@ -170,7 +172,8 @@ void prepareZenithGrids(float side, vec3 axis, bool snow) {
         int layer = firstLayer + int(side) * i;
         uint h = pcgHash(uint(layer) ^ 0x620bc3d1u);
         // 面積が違うと一セル一粒の上限で層ごとに密度が変わる。向きと位相だけをずらす
-        const int divisor = 3;
+        // 下向きは一セル一粒の確率が飽和しないよう、三層とも 8 cm に細分する
+        int divisor = side < 0.0 && !snow ? 2 : 3;
         ivec2 x = ZENITH_AXES[layer & 3];
         ivec2 z = ivec2(-x.y, x.x);
         ivec2 grid = 5 * ivec2(x.x * cameraBlock.x + x.y * cameraBlock.y, z.x * cameraBlock.x + z.y * cameraBlock.y);
@@ -234,6 +237,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
         ivec2 last = ivec2(floor(grid + hi));
         // 真上では筋が点に近くなり画面で占める面積が減るので、粒の数で補う
         float rate = ZENITH_DROPS_PER_AREA * sqr(g.cellSize) * RAIN_STREAK_DENSITY * mix(1.0, 1.45, overhead);
+        if (dir.y < 0.0) rate *= ZENITH_DOWN_DENSITY;
         if (snow) rate = 26.0 * sqr(g.cellSize);
         // カメラの近くに入る層と一番遠い層を淡くして、層の入れ替わりを隠す
         float fadeIn = smoothstep(ZENITH_NEAR, ZENITH_NEAR + gap, abs(g.height));
