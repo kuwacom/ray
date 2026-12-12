@@ -107,6 +107,7 @@ float rainRoofColumn(int index, uint ground, float skyExposure) {
 /*
  * 上のブロックの列で決める雨の当たり方 (0-1)。面のブロックのセルより高い所に雨を遮る面があれば乾く
  * 側面は面の前の列、上向きの面は自分の列を見る。記録の無い列 (影パスの範囲の外) は天空光 (skyExposure) を使う
+ * 風を使う時は、雨粒と平行な列のうち自分より高い所に遮りがあるかを調べる
  */
 float rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExposure) {
     if (geoN.y < -0.5) return 0.0;
@@ -119,14 +120,27 @@ float rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExpo
     int index = (cell.y + RAIN_ROOF_SIDE / 2) * RAIN_ROOF_SIDE + cell.x + RAIN_ROOF_SIDE / 2;
     // 側面の前の列では、同じ高さの遮蔽物も雨をさえぎる
     uint ground = uint(cellY + RAIN_ROOF_Y_BIAS - int(geoN.y < 0.5));
+    float unrecordedExposure = skyExposure;
+#ifdef RAIN_ROOF_PROJECTED
+    if (WEATHER_WIND_SPEED > 0.0) {
+        vec2 projected = q + rainRoofProjection(p.y);
+        ivec2 projectedCell = ivec2(floor(projected));
+        if (all(lessThan(uvec2(projectedCell + RAIN_ROOF_SIDE / 2 - 1), uvec2(RAIN_ROOF_SIDE - 2)))) {
+            // 真上に屋根の記録があれば、斜めの列が空なのは風で雨が当たるため。地下や記録の外では天空光へ戻す
+            if (rainRoof.columns[index] > ground) unrecordedExposure = 1.0;
+            q = projected;
+            index = RAIN_ROOF_COUNT + rainRoofIndex(projectedCell);
+        }
+    }
+#endif
 
     // 近い方の隣の列と斜めの列を混ぜる。自分の列の重みは列の境で 0.5、境から RAIN_EDGE_BLUR 離れると 1
     vec2 local = fract(q);
     ivec2 stepColumn = ivec2(step(vec2(0.5), local)) * 2 - 1;
     vec2 own = smoothstep(-RAIN_EDGE_BLUR, RAIN_EDGE_BLUR, min(local, 1.0 - local));
     int next = index + stepColumn.y * RAIN_ROOF_SIDE;
-    float row = mix(rainRoofColumn(index + stepColumn.x, ground, skyExposure), rainRoofColumn(index, ground, skyExposure), own.x);
-    float nextRow = mix(rainRoofColumn(next + stepColumn.x, ground, skyExposure), rainRoofColumn(next, ground, skyExposure), own.x);
+    float row = mix(rainRoofColumn(index + stepColumn.x, ground, unrecordedExposure), rainRoofColumn(index, ground, unrecordedExposure), own.x);
+    float nextRow = mix(rainRoofColumn(next + stepColumn.x, ground, unrecordedExposure), rainRoofColumn(next, ground, unrecordedExposure), own.x);
     float blurred = mix(nextRow, row, own.y);
 
     // 屋根の端の真下で濡れきり、境の幅 (画素より細くしない) だけ屋根の下へ減っていく

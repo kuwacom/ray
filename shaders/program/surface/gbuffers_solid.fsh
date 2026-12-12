@@ -103,6 +103,7 @@
 #include "/lib/post/post.glsl"
 #ifdef GBUF_TERRAIN
     #include "/lib/light/block_data.glsl"
+    #include "/lib/sky/precipitation.glsl"
     #include "/lib/buffers/rain_roof.glsl"
     #include "/lib/surface/rain_wet.glsl"
     #include "/lib/surface/puddle_ripples.glsl"

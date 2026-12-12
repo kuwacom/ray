@@ -53,6 +53,9 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/common/noise.glsl"
+#include "/lib/sky/precipitation.glsl"
 #include "/lib/buffers/rain_roof.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/buffers/glass_atlas.glsl"
@@ -68,12 +71,10 @@
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
-#include "/lib/common/noise.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/light/block_data.glsl"
-#include "/lib/common/voxel_space.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/light/voxel_read.glsl"
 #include "/lib/light/voxel_color.glsl"
@@ -288,7 +289,7 @@ void main() {
 #ifdef RAIN_ROOF_COLUMNS
     // 影パスが今フレームの屋根を atomicMax で書き直す。晴れは影パスも gbuffers も使わない
     if (rainWetness > RAIN_WET_MIN) {
-        for (uint k = i; k < uint(RAIN_ROOF_COUNT); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) rainRoof.columns[k] = 0u;
+        for (uint k = i; k < uint(RAIN_ROOF_CLEAR_COUNT); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) rainRoof.columns[k] = 0u;
     }
 #endif
 #if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && defined ENTITY_LIGHTS
