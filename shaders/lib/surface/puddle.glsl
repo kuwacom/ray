@@ -69,24 +69,34 @@ const float PUDDLE_REGION = 0.17;    // 地域差の重み (PUDDLE_CLUSTER_STREN
 // 水たまりの模様 (平均 0.5, 標準偏差 PUDDLE_NOISE_SIGMA)。3 オクターブ + 7 倍の大きさの地域差 (水たまりの多い窪地と少ない所)
 float puddleNoise(vec2 xz) {
     vec2 p = xz / (PUDDLE_SCALE * PUDDLE_SIZE);
+    const vec2 scale = vec2(2.03, 2.07);
+    const vec2 bias = vec2(17.1, 31.7);
+    vec2 region = p / 7.0 + vec2(5.3, 9.1);
+    float regionWeight = PUDDLE_REGION * optPuddleCluster;
+#ifdef PUDDLE_REFLECT_PASS
     vec2 q = p;
     float n = 0.0;
     float weight = 1.0;
-#ifdef PUDDLE_REFLECT_PASS
     // 光子の計算では少数の地点しか読まない。地域差がない時の 4 層目を省き、重い勾配計算の展開を 1 か所に抑える
     int count = optPuddleCluster > 0.0 ? 4 : 3;
-#else
-    const int count = 4;
-#endif
     for (int i = 0; i < count; ++i) {
         if (i == 3) {
-            q = p / 7.0 + vec2(5.3, 9.1);
-            weight = PUDDLE_REGION * optPuddleCluster;
+            q = region;
+            weight = regionWeight;
         }
         n += puddleGradientNoise(q, uint(i + 1)) * weight;
-        q = PUDDLE_OCTAVE_ROT * q * (i == 0 ? 2.03 : 2.07) + (i == 0 ? 17.1 : 31.7);
+        q = PUDDLE_OCTAVE_ROT * q * (i == 0 ? scale.x : scale.y) + (i == 0 ? bias.x : bias.y);
         weight *= 0.5;
     }
+#else
+    // 地形は毎画素で読むので、4 回固定でもループが残るドライバに合わせて展開しておく
+    float n = puddleGradientNoise(p, 1u);
+    vec2 q = PUDDLE_OCTAVE_ROT * p * scale.x + bias.x;
+    n += puddleGradientNoise(q, 2u) * 0.5;
+    q = PUDDLE_OCTAVE_ROT * q * scale.y + bias.y;
+    n += puddleGradientNoise(q, 3u) * 0.25;
+    n += puddleGradientNoise(region, 4u) * regionWeight;
+#endif
     return 0.5 + 0.5 * n;
 }
 
