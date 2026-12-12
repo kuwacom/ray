@@ -25,20 +25,27 @@ uniform sampler2D milkyWayStarTex;
 uniform sampler2D milkyWayDetailTex;
 
 const float MW_DETAIL_ARCSEC = PI / (180.0 * 3600.0);
-const vec2 MW_ZOOM_DETAIL_ANGLE = vec2(4.0, 15.0) * MW_DETAIL_ARCSEC;
-const float MW_ZOOM_DUST_SIGMA = 0.115;
-const float MW_ZOOM_LINE_SIGMA = 0.35;
+const vec2 MW_ZOOM_DETAIL_ANGLE = vec2(6.0, 24.0) * MW_DETAIL_ARCSEC;
+const float MW_ZOOM_DUST_SIGMA = 0.17;
+const float MW_ZOOM_LINE_SIGMA = 0.54;
+
+// 塵と電離面の独立の残差。各成分の平均は 0、標準偏差は約 1
+vec2 skyFilaments(vec2 phase) {
+    return (textureLod(milkyWayDetailTex, phase, 0.0).rg * 255.0 - 128.0) / 30.0;
+}
 
 vec2 milkyWayZoomDetail(vec2 uv, float pixelAngle, float weight) {
     // 天の川の経度の境で位相を接続し、緯度によってフィラメントの向きを緩やかに変える
     // 圧縮した銀緯の写像をそのまま拡大すると、銀河面で塵が平行な細い筋に潰れる
     vec2 phase = vec2(uv.x * 64.0 + 0.2 * sin(TAU * uv.y * 13.0), uv.y * 15.0 + 0.28 * sin(TAU * uv.x * 19.0));
-    vec2 detail = (textureLod(milkyWayDetailTex, phase, 0.0).rg * 255.0 - 128.0) * (weight / 30.0);
+    vec2 detail = skyFilaments(phase) * weight;
     #if SKY_ZOOM_DETAIL == 3
     float fine = 1.0 - smoothstep(0.8 * MW_DETAIL_ARCSEC, 2.6 * MW_DETAIL_ARCSEC, pixelAngle);
     if (fine > 0.0) {
-        vec2 grain = textureLod(milkyWayDetailTex, phase * 8.0 + vec2(0.43, 0.17), 0.0).rg * 255.0 - 128.0;
-        detail += grain * (fine * 0.29 / 30.0);
+        vec2 grain = skyFilaments(phase * 8.0 + vec2(0.43, 0.17));
+        detail += grain * (fine * 0.45);
+        float micro = 1.0 - smoothstep(0.08 * MW_DETAIL_ARCSEC, 0.32 * MW_DETAIL_ARCSEC, pixelAngle);
+        if (micro > 0.0) detail += skyFilaments(phase * 64.0 + 0.017 * grain) * (micro * 0.32);
     }
     #endif
     return detail;
@@ -222,11 +229,12 @@ struct MilkyWaySurface {
 
 MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle) {
     vec2 uv = milkyWayCoord(g);
-    vec4 high = milkyWayHigh(uv);
     vec4 chroma = milkyWayStar(uv, 3.0);
     vec4 extra = milkyWayStar(uv, 4.0);
     float unresolvedVar;
     float detail = milkyWayDetail(q, pixelAngle, unresolvedVar);
+    // 暗黒帯と発光域の境目が地図の双一次補間で一直線に延びないよう、解像した塵で縁だけを揺らす
+    vec4 high = milkyWayHigh(uv + (detail - 1.0) * vec2(2.7, -3.2) / MW_HIGH_SIZE);
     float tau = sqr(high.b / 255.0) * MW_TAU_MAX;
     vec3 transmit = milkyWayTransmit(tau * detail * MW_DUST_K, unresolvedVar);
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
@@ -247,6 +255,9 @@ MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle) {
     vec2 share = extra.xy / 255.0;
     vec3 line = vec3(share.x, max(1.0 - share.x - share.y, 0.0), share.y);
     s.lines = milkyWayDecodeLog2(high.a, MW_LINE_LOG2) * line / max(luminance(line), 1e-6);
+    // 明るい HII 領域は薄い殻に発光が偏る。広角でも周囲の塵の縁に沿わせ、淡い背景の輝線には足さない
+    float shell = smoothstep(145.0, 200.0, high.a);
+    s.lines *= 1.0 + shell * clamp(6.0 * (1.0 - detail), -0.8, 1.5);
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
     s.lines *= max(1.0 + MW_ZOOM_LINE_SIGMA * zoom.y, 0.0);
 #endif

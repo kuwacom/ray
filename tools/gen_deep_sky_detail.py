@@ -27,12 +27,20 @@ ORION_FRONTS = (
     (0.092, 0.43, ((-3.3, -0.3), (-4.3, -2.0), (-3.2, -3.3), (-2.2, -3.7), (-1.9, -5.1), (-3.4, -7.3))),
     (0.160, 0.35, ((-1.3, -9.8), (1.5, -8.3), (2.9, -6.6), (4.6, -5.0), (6.7, -4.5), (8.6, -3.2))),
     (0.050, 0.39, ((-0.95, -0.95), (-0.73, -1.26), (-0.84, -1.71), (-1.38, -2.16), (-2.09, -2.35))),
+    (0.14, 0.76, ((-2.6, -4.0), (-4.6, -5.7), (-6.3, -5.2), (-8.4, -3.1), (-10.2, 1.8), (-12.6, 6.2))),
+    (0.11, 0.67, ((-4.7, -5.7), (-8.0, -4.9), (-10.4, -2.8), (-11.1, 1.6))),
+    (0.16, 0.91, ((3.0, -1.2), (6.8, 0.0), (9.6, 1.6), (11.8, 4.4), (12.6, 6.7))),
+    (0.10, 0.62, ((-0.3, -10.0), (3.7, -8.5), (7.6, -4.8), (10.4, -3.2), (11.9, 0.5))),
+    (0.21, 0.70, ((-7.0, -4.3), (-9.1, -8.1), (-8.0, -13.3), (-4.7, -16.2), (2.3, -16.1), (6.5, -13.2))),
 )
 ORION_BAYS = (
     (0.32, 0.75, ((0.12, 0.65), (0.62, 0.6), (1.10, 0.84), (1.45, 1.45), (2.48, 1.88), (4.55, 2.64))),
     (0.19, 0.48, ((0.92, 0.26), (1.25, 0.54), (1.58, 1.09), (2.3, 1.47), (3.8, 1.23))),
     (0.28, 0.45, ((-3.1, 0.31), (-2.47, -0.76), (-2.5, -2.15), (-3.87, -3.8), (-5.2, -4.15))),
     (0.22, 0.42, ((0.16, -4.12), (0.65, -3.64), (1.1, -3.2), (1.54, -3.04), (2.5, -2.43))),
+    (0.78, 1.15, ((2.4, 1.2), (4.8, 2.2), (6.4, 4.5), (8.5, 4.9), (10.9, 9.0))),
+    (0.46, 0.68, ((2.1, 1.7), (5.8, 0.6), (8.2, 1.3), (11.8, 4.5))),
+    (0.55, 0.81, ((-2.7, 1.0), (-5.1, -0.5), (-6.2, -3.8), (-5.9, -7.6), (-4.2, -8.9))),
 )
 
 
@@ -98,18 +106,28 @@ def filaments(x, y, data, pitch, gaps):
 
 
 def orion(x, y, pitch):
-    cloud = noise(x, y, 1.25, 17) + 0.65 * noise(x, y, 0.44, 71)
-    pieces = noise(x + 0.43*y, 1.35*y, 0.26, 49) + 0.5 * noise(x, y, 0.096, 112)
-    gaps = np.clip(0.50 + 1.8 * cloud + 0.95 * pieces, 0.0, 1.0)
+    # 電離面のうねりと、その背後に連なる暗いガスを同じ変位で曲げる
+    warp = noise(x, y, 2.1, 201) + 0.4 * noise(x, y, 0.7, 186)
+    cloud = noise(x + warp, y, 1.25, 17) + 0.65 * noise(x, y - warp, 0.44, 71)
+    along = 0.65*x + 0.76*y
+    across = 0.76*x - 0.65*y + 0.72*warp + 0.18*cloud
+    pieces = noise(0.38*along, across, 0.26, 49) + 0.5 * noise(along, across, 0.096, 112)
+    gaps = np.clip(0.69 + 1.1*cloud + 0.95*pieces, 0.08, 1.0)
     fronts = filaments(x, y, ORION_FRONTS, pitch, gaps)
     bays = filaments(x, y, ORION_BAYS, pitch, np.clip(0.78 + 0.8 * cloud, 0.10, 1.0))
     fine = 0.0
     for wavelength, amplitude in ((0.16, 0.22), (0.078, 0.16), (0.038, 0.112), (0.018, 0.074), (0.009, 0.05)):
         weight = np.clip(wavelength / (2 * pitch) - 0.5, 0.0, 1.0)
-        fine += weight * amplitude * noise(x + 0.33*cloud, y - 0.22*cloud, wavelength, int(10000*wavelength))
-    clumps = np.clip(0.30 * cloud + 0.5 * pieces + fine, -0.38, 0.42)
-    emission = (1 + clumps - 0.15 * bays)[..., None] + fronts[..., None] * (1.52, 0.81, 0.94)
-    return emission, bays * 0.65
+        fine += weight * amplitude * noise(0.4*along, across + 0.12*pieces, wavelength, int(10000*wavelength))
+    # 密度の等高線に沿う薄い層。輪郭を連続した線にせず、照らされた側だけを青白く残す
+    sheet = cloud + 0.48*pieces + fine
+    rim = np.exp(-((sheet + 0.09) / (0.06 + pitch))**2) * np.clip(0.35 + warp + pieces, 0, 1)
+    fronts = fronts * (1.7 + 1.5*pieces) + rim
+    cavity = np.exp(-((x+1.4)**2 + (y+2.2)**2) / 65.0)
+    gas = np.exp(0.76*warp + 0.48*sheet + 0.57*pieces + fine)
+    emission = gas[..., None] * (1 + cavity[..., None] * (-0.33, 0.23, 0.42))
+    emission += fronts[..., None] * (1.65, 0.96, 1.22)
+    return emission, bays * np.maximum(1.35 + 1.5*sheet, 0.25) + np.maximum(sheet - 0.21, 0) * 1.6
 
 
 def disk_arc(radius, start, stop, expansion, seed):
@@ -136,14 +154,16 @@ def andromeda(x, y, pitch):
         main = disk_arc(radius, start, stop, expansion, radius)
         width = 0.13 + radius * 0.0035
         brush(x, y, dust, main, np.hypot(width, 0.45*pitch), strength, gaps)
-        for offset in (0.6, 1.4):
-            count = int(rng.integers(21, 46))
+        for offset in (-1.3, 0.6, 1.4, -0.58, 2.1):
+            count = int(rng.integers(12, 37))
             index = int(rng.integers(1, len(main) - count))
             branch = main[index:index+count].copy()
             along = np.linspace(0.0, 1.0, count)
-            branch[:, 0] += np.sign(branch[:, 0]) * along**2 * offset * 2.3
-            branch[:, 1] += (along**2 - 0.12 * along) * offset
-            brush(x, y, dust, branch, np.hypot(width * 0.39, 0.41*pitch), strength * 0.62, gaps)
+            # 一部の枝は元の腕に合流させ、投影した短軸方向へ細く裂く
+            split = along**2 if offset > 0 else np.sin(np.pi * along)
+            branch[:, 0] += np.sign(branch[0, 0]) * split * offset * 1.6
+            branch[:, 1] += split * (offset + 0.09*rng.standard_normal(count))
+            brush(x, y, dust, branch, np.hypot(width * 0.36, 0.41*pitch), strength * 1.28, gaps)
         if radius < 24:
             continue
         for index in rng.integers(1, len(main) - 1, size=31):
@@ -160,12 +180,14 @@ def andromeda(x, y, pitch):
                 rect = np.s_[k:l, i:j]
                 radius_squared = (x[rect] - center[0])**2 + (y[rect] - center[1])**2
                 knots[rect] += rng.uniform(0.45, 2.4) * (width / sigma)**2 * np.exp(-0.5 * radius_squared / sigma**2)
-    shreds = noise(x + 0.40*haze, y, 0.63, 871) + 0.48 * noise(x, y - 0.20*haze, 0.32, 14)
-    fine = noise(x, y, 0.23, 31) + 0.50 * noise(x + 0.08*haze, y, 0.091, 421)
+    radius = np.hypot(x * M31_AXIS_RATIO, y)
+    shreds = noise(0.44*x + 0.40*haze, radius, 0.63, 871) + 0.48 * noise(x, y - 0.20*haze, 0.32, 14)
+    cross = radius + 0.26*haze + 0.15*shreds
+    fine = noise(0.21*x, cross, 0.17, 31) + 0.50 * noise(0.48*x, cross, 0.064, 421)
     emission = (1 + 0.16*haze + 0.16*fine)[..., None] + knots[..., None] * (0.82, 0.65, 1.06)
     # 平らな帯を描かず、塵の腕の周囲で切れた雲の端が分かれるようにする
     diffuse = (1.0 - np.exp(-2.8*dust)) * np.maximum(shreds + 0.12*fine + 0.22, 0.0)
-    return emission, dust * (0.91 + 0.48*shreds + 0.25*fine) + 0.5*diffuse
+    return emission, dust * np.exp(0.91*shreds + 0.85*fine) + 0.85*diffuse
 
 
 def model(name, x, y, catalog):
@@ -205,6 +227,10 @@ def tile(name, catalog, size, extent):
     emission, extra_depth = (orion if name == "M42" else andromeda)(x, y, pitch)
     light, depth = model(name, x, y, catalog)
     reference = light * np.exp(-depth)
+    if name == "M31":
+        # 基底の滑らかな二重の輪も塵の切れ目を通して見る
+        strand = noise(x, y, 1.7, 813) + 0.65*noise(x, y, 0.48, 748)
+        depth *= np.exp(1.6*strand - 0.24)[..., None]
     rgb = light * emission * np.exp(-depth - extra_depth[..., None] * (0.80, 1.0, 1.30))
     # 台地と中心タイルで同じ現像になるよう、大きい地図で求めた正規化を共有する
     return rgb, reference

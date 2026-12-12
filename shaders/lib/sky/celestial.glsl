@@ -773,6 +773,14 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
             depth += max(-value.rgb, 0.0) * f;
         }
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
+        // M45 はメローペの南へなびく反射の筋とマイア側で走向が異なる
+        if (i == 2 && pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y) {
+            vec2 xy = u / DEEP_SKY_DETAIL_ARCMIN;
+            float northLight = skyFilaments(vec2(xy.x * 0.12, xy.y - 0.43 * xy.x) / 74.0).x;
+            float southLight = skyFilaments(vec2(xy.y * 0.12, xy.x - 0.36 * xy.y) / 74.0).x;
+            float w = 1.0 - smoothstep(DEEP_SKY_DETAIL_BLEND_ANGLE.x, DEEP_SKY_DETAIL_BLEND_ANGLE.y, pixelAngle);
+            light *= max(0.0, 1.0 + 0.63 * w * mix(southLight, northLight, smoothstep(-6.0, 6.0, xy.y)));
+        }
         if (zoom.a > 0.0) {
             sum += mix(light * exp(-depth), zoom.rgb, zoom.a);
             continue;
