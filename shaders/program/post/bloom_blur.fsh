@@ -111,14 +111,15 @@ float sunMask(vec2 uv, float spreadPx) {
  * 光条 1 本 (片側) のタップの間隔 (画素) と数の範囲。間隔は光条の長さに依らず一定にする
  * 間隔が広いと、白を大きく超えた光源 (夜の長時間露光・明るい溶岩) で光条がタップごとの点に割れ、光源の周りに点の輪が何重にも並んだ
  * (6 タップを光源の近くほど細かく刻んでいた時、外側の間隔は F8 で 20 画素を超えた)
- * 8 画素は 1/4 タイルの双線形 (半径 4 画素) と、フレアのタイルの拡大のぼけで線につながる間隔
+ * 8 画素は 1/4 タイルの双線形 (半径 4 画素) と、フレアのタイルの拡大のぼけで線につながる間隔。
+ * 短い筋は 1/2 タイルで横幅を半分に抑え、間隔も 4 画素に詰める
  */
-const float SCREEN_STAR_SPACING_PX = 8.0;
+const float SCREEN_STAR_SPACING_PX = 4.0;
 const int SCREEN_STAR_TAPS_MIN = 6;                // 光条 1 本 (片側) のタップ数の下限 (以前の固定のタップ数)
 const int SCREEN_STAR_TAPS_MAX = 32;
 // 上限のタップ数でも間隔が広い長い光条は、この倍率 x 双線形の半径 (2^level 画素) が間隔を覆う粗いレベルで読む
 const float SCREEN_STAR_SPACING_PER_RADIUS = 2.0;
-const float LENS_SCREEN_STAR_LENGTH = 0.07;    // 光条の長さの目安 (画面の高さ比, F2.14 の時)
+const float LENS_SCREEN_STAR_LENGTH = 0.03;    // 光条の長さの目安 (画面の高さ比, F2.14 の時)
 const float LENS_SCREEN_STAR_THRESHOLD = 1.5;  // 露出後の明るさの閾値 (1/4 タイル)
 // ニーの幅。回折の光条は本来明るさに比例するので、閾値の付近で明るさが揺れる点の光条が点いたり消えたりしないよう、閾値と同じ幅で 0 からなめらかに立ち上げる
 const float LENS_SCREEN_STAR_KNEE = LENS_SCREEN_STAR_THRESHOLD;
@@ -157,14 +158,16 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
     int lines = min(int(frameData.postParams[4].z), LENS_SCREEN_STAR_LINES);
     // 解析的な光条と同じく、絞るほど長く強く、丸い羽根と開放付近では弱い
     float n = fNumber / LENS_F_REFERENCE;
-    float len = LENS_SCREEN_STAR_LENGTH * LP_STAR_SIZE * sqrt(n);
-    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * clamp(n, 0.5, 3.0) * (1.0 - 0.7 * LP_BLADE_ROUNDNESS);
+    // 6 本を基準に光を筋に分配し、強度が距離の二乗に反比例する裾の見える長さも合わせる
+    const float share = 6.0 / float(spikes);
+    float len = LENS_SCREEN_STAR_LENGTH * LP_STAR_SIZE * sqrt(n * share);
+    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * share * clamp(n, 0.5, 3.0) * (1.0 - 0.7 * LP_BLADE_ROUNDNESS);
     gain *= mix(LENS_STAR_OPEN, 1.0, saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE));
     float lenPx = len * viewHeight;
     int taps = clamp(int(ceil(lenPx / SCREEN_STAR_SPACING_PX)), SCREEN_STAR_TAPS_MIN, SCREEN_STAR_TAPS_MAX);
-    int level = clamp(int(ceil(log2(max(lenPx / float(taps) / SCREEN_STAR_SPACING_PER_RADIUS, 1.0)))), 2, BLOOM_LEVELS - 2);
+    int level = clamp(int(ceil(log2(max(lenPx / float(taps) / SCREEN_STAR_SPACING_PER_RADIUS, 1.0)))), 1, BLOOM_LEVELS - 2);
     // 粗いレベルほど小さな光源は薄まるので、閾値もその分だけ下げる (画面ゴーストと同じ)
-    float dilution = exp2(-2.0 * float(level - 2));
+    float dilution = min(1.0, exp2(-2.0 * float(level - 2)));
     float spreadPx = 3.0 * exp2(float(level));
     vec4 localRect = vec4(bloomTileRectPx(level));
     vec4 surroundRect = vec4(bloomTileRectPx(level + 2));
@@ -180,7 +183,7 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
             // 以前は光源の近くほど細かく刻んでいたが、外側の間隔が広がって明るい光源で点に割れたので、等間隔にして光条の長さでタップ数を決める
             // 重みは光条の裾 (指数減衰) x 刻み幅
             float x = (float(t) + 0.5) / float(taps);
-            float w = exp(-x / 0.3) / float(taps);
+            float w = exp(-x / 0.3) * (1.0 - smoothstep(0.7, 1.0, x)) / float(taps);
             // 先端の細り: 光源からの距離 (光条の長さ比) に比例して太さを絞る (太陽・月の光条と同じ)
             float k = SCREEN_STAR_SHAPED ? screenStarSharpen(LENS_STARBURST_WIDTH * (1.0 - LENS_STARBURST_TAPER * x)) : 0.0;
             float centerNorm = 1.0 / (1.0 + SCREEN_STAR_CENTER_PER_K * k);

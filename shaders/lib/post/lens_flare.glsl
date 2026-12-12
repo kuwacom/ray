@@ -213,7 +213,7 @@ vec3 lensGhosts(vec2 yTan, vec2 lightTan, float fNumber, float pxTan, LensSource
  * 戻り値は照度 1 あたりの輝度。光条は Airy 円盤のピーク輝度 (1.17 / 半径^2) に対する比で焼いてある
  * d: 光源からのずれ (tan)
  */
-vec3 lensStarburst(vec2 d, float airyTan) {
+vec3 lensStarburst(vec2 d, float airyTan, float sourceRadius, float pxTan) {
     float r = length(d) / airyTan;
     if (r >= LENS_STAR_R_MAX) return vec3(0.0);
 #if LENS_BLADES > 0
@@ -230,13 +230,16 @@ vec3 lensStarburst(vec2 d, float airyTan) {
 #else
     float local = 0.0;
 #endif
-    float v = log(max(r, LENS_STAR_R_MIN) / LENS_STAR_R_MIN) / log(LENS_STAR_R_MAX / LENS_STAR_R_MIN);
+    // 中心の強い回折縞は拡大せず、滑らかにした筋を光源の縁まで延ばす
+    const float rootAiry = 3.5;
+    float v = log(max(r, rootAiry) / LENS_STAR_R_MIN) / log(LENS_STAR_R_MAX / LENS_STAR_R_MIN);
     const float tileW = 1.0 / 8.0;
     float u = clamp(local, 0.5 / 128.0, 1.0 - 0.5 / 128.0);
     vec3 e = textureLod(lensStarburstTex, vec2((float(LENS_STAR_TILE) + u) * tileW, v), 0.0).rgb;
     e *= e;
     e *= e;
-    float window = smoothstep(1.5, 4.0, r) * (1.0 - smoothstep(0.8, 1.0, v));
+    float edge = smoothstep(sourceRadius - pxTan, sourceRadius + pxTan, length(d));
+    float window = edge * (1.0 - smoothstep(0.8, 1.0, v));
     return e * window * (1.17 / (airyTan * airyTan));
 }
 
@@ -302,8 +305,10 @@ vec3 lensFlare(vec2 uv, vec2 lightUv, vec3 lightTint, float starGain, vec4 visib
     if (LP_STARBURST > 0.0) {
         // 絞るほど光条は長く強い (回折角は F 値に比例)。丸い羽根ほど光条は弱い
         float n = fNumber / LENS_F_REFERENCE;
-        float airy = LENS_STAR_AIRY * LP_STAR_SIZE * sqrt(n);
-        float gain = LP_STARBURST * LENS_STAR_GAIN * clamp(n, 0.5, 3.0) * (1.0 - 0.7 * LP_BLADE_ROUNDNESS);
+        // 回折表を広角で見える寸法まで縮める。半径の二乗で割る前に面積比を掛け、芯を白飛びさせない
+        const float scale = 0.4;
+        float airy = LENS_STAR_AIRY * scale * LP_STAR_SIZE * sqrt(n);
+        float gain = LP_STARBURST * LENS_STAR_GAIN * (scale * scale) * clamp(n, 0.5, 3.0) * (1.0 - 0.7 * LP_BLADE_ROUNDNESS);
         // 開放付近は羽根が開口の外へ退いて開口がほぼ円になり、光条はほとんど出ない (オールドレンズの開放でくっきりした星にしない)
         float stopDown = saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE);
         gain *= mix(LENS_STAR_OPEN, 1.0, stopDown);
@@ -318,10 +323,10 @@ vec3 lensFlare(vec2 uv, vec2 lightUv, vec3 lightTint, float starGain, vec4 visib
             vec2 dNear = qOut.x * src.ex + qOut.y * vec2(-src.ex.y, src.ex.x);
             float sigma = airy * LENS_STAR_SOURCE_SIGMA;
             gain *= lensWidePsfRect(q, src.halfSize, sigma) / lensWidePsf(length(qOut), sigma);
-            flare += lensStarburst(dNear, airy) * (gain * starGain);
+            flare += lensStarburst(dNear, airy, pxTan, pxTan) * (gain * starGain);
         }
     #else
-        flare += lensStarburst(d, airy) * (gain * starGain * pointGain);
+        flare += lensStarburst(d, airy, src.radius, pxTan) * (gain * starGain * pointGain);
     #endif
     }
 #endif
