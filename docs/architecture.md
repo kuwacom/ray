@@ -176,6 +176,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 補足
 - shadowcomp は使わない。floodfill を deferred に置くのは、gbuffers_entities (deferred より前) が登録した画面内のエンティティ光源を同じフレームで取り込むため (voxelEmitImg は毎フレームクリアされる)
 - Iris は同じパスの compute (composite1_a) を fragment (composite1) の前に走らせる。VL の有効条件は `program.<world>/composite1_a.enabled` で、composite1 の fragment (水の光線を辿る処理) は止まらない
+- 雨粒の初期化・跳ね・遠方の灯りの選別・転送は `begin` が決めた間接 dispatch で動く。`frameData` のバイト 0 は画面分、16 は灯りの選別用。間接 dispatch の前にコマンドのメモリバリアを発行する Iris 1.11.2 以降で使い、古いローダーでは起動後に降水の有無を見て終了する
 - `RAY_BLOCK_REFLECTIONS` はブロックの映り込み (`BLOCK_REFLECTIONS`) の実効値。「水と同じ」なら `REFLECTIONS` を使う
 - 方式 D では composite1 の fragment が画面外の屈折先の候補に印を付け、composite2_c が光路を辿って SSBO6 から面のテクスチャとスカイライトを補う。水中から見上げる画素では、屈折した向きで空を読み、`WATER_DISPERSION` が有効なら窓の縁を色ごとにずらす
 - ネザー・エンドは大気 LUT と雲のパスを外す (shaders.properties)。shadow パスはボクセル化のため全ディメンションで回す
@@ -219,7 +220,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_TRANSLUCENT | colortex4 | gbuffers -> composite2 (composite2_f が近くの水面の鏡面を足す) |
 | TEX_GODRAYS | colortex4 | composite12 -> composite19 (左上 1/GODRAYS_RES、`scale.composite12`〜`14`) |
 | TEX_TAA_HISTORY | colortex13 | composite20 (永続) -> final |
-| TEX_RAIN_LIT | colortex13 | deferred30 -> composite4 (TAA 履歴の反対側を借り、composite19 の後に戻す) |
+| TEX_RAIN_LIT | colortex13 | deferred31 -> composite4 (TAA 履歴の反対側を借り、composite19 の後に戻す) |
 | TEX_RAIN_RESOLVE | blockLightRawSampler | composite4 -> composite20 (雨の色と透過を背景の TAA から分ける。RGB は P 倍、a は背景の減衰率) |
 | TEX_GI / TEX_GI_HIST | colortex9 | deferred11、設定により deferred12 / 13 で上書き (永続) -> composite2 / final (TEX_GI は今フレームの出力で、deferred10 / 11 が読む次フレームの履歴 TEX_GI_HIST と同じ値) |
 | TEX_GI_AUX | colortex10 | deferred11 (永続) -> deferred10 (前フレームの値、GI_EXTRA_RAYS) / deferred12 / 13 |

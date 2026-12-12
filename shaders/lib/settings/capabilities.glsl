@@ -8,6 +8,7 @@
 
 //@include "/lib/settings/light.glsl"
 //@include "/lib/settings/surface.glsl"
+//@include "/lib/settings/sky.glsl"
 
 // shadow_entities / shadow_block のプログラムが読まれる。無い環境: Iris 1.8 未満と Oculus。エンティティとブロックエンティティも shadow に来る
 #if defined IRIS_VERSION && IRIS_VERSION >= 10800
@@ -42,6 +43,11 @@
 // パックの射影と深度を書き換えて reversed-Z で描く。無い環境: MC 26.1 以前、または MC 26.2 の Iris 1.11.4 未満。パックを forward-Z で描く
 #if defined MC_VERSION && MC_VERSION >= 260200 && defined IRIS_VERSION && IRIS_VERSION >= 11104
 #define CAP_REVERSED_Z 1
+#endif
+
+// 間接 dispatch の前に GL_COMMAND_BARRIER_BIT を発行する。無い環境: Iris 1.11.2 未満または Oculus。雨のパスは直接 dispatch して早期終了する
+#if defined IRIS_VERSION && IRIS_VERSION >= 11102
+#define CAP_INDIRECT_DISPATCH_BARRIER 1
 #endif
 
 // エンティティを影とボクセルに描く (遮蔽とエンティティの光源)
@@ -87,6 +93,11 @@
 // 水面の深度がラスタライズの深度以下であることをドライバに伝える
 #if !defined CAP_REVERSED_Z
 #define FX_WATER_CONSERVATIVE_DEPTH 1
+#endif
+
+// 雨のパスの workgroup 数を決め、晴れでは 0 にする
+#if defined CAP_INDIRECT_DISPATCH_BARRIER && (RAIN_PARTICLES_MODE == 1 || defined RAIN_SPLASH)
+#define FX_RAIN_INDIRECT_DISPATCH 1
 #endif
 
 #endif // SETTINGS_CAPABILITIES_GLSL

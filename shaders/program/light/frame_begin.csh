@@ -19,6 +19,7 @@
 #define SSBO_FIREWORK_LIGHT_WRITE
 #define WATER_VOXEL_FACE_WRITE
 #define SSBO_RAIN_ROOF_WRITE
+//@include "/lib/settings/capabilities.glsl"
 //@include "/lib/sky/rain_layer.glsl"
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/rain_roof.glsl"
@@ -39,11 +40,12 @@
     //@include "/lib/buffers/firework_light.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
-#include "/lib/common/samplers.glsl"
-#include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
 #include "/lib/settings/surface.glsl"
 #include "/lib/settings/sky.glsl"
+#include "/lib/settings/capabilities.glsl"
+#include "/lib/common/samplers.glsl"
+#include "/lib/settings/look.glsl"
 #include "/lib/settings/post.glsl"
 #include "/lib/settings/internal.glsl"
 #include "/lib/settings/bool_refs.glsl"
@@ -94,7 +96,6 @@
 #include "/lib/common/frame_offset.glsl"
 #include "/lib/light/far_lights.glsl"
 #include "/lib/light/light_select.glsl"
-#include "/lib/settings/capabilities.glsl"
 #include "/lib/light/hand_pose.glsl"
 #include "/lib/light/entity_light.glsl"
 #include "/lib/common/water_columns.glsl"
@@ -307,7 +308,7 @@ void main() {
     if (i == 0u) {
         // 画面の大きさ。変わったフレームは負にして、画面の大きさの履歴をこのフレームだけ捨てさせる (screenHistoryValid)。begin はどのパスより先に毎フレーム走る
         vec2 size = viewSize();
-#if defined RAIN_PARTICLE_LAYER && defined WORLD_OVERWORLD
+#if defined FX_RAIN_INDIRECT_DISPATCH && defined WORLD_OVERWORLD
         bool rain = rainLayerActive();
         uvec2 rainGroups = (uvec2(size) + RAIN_LAYER_TILE - 1u) / RAIN_LAYER_TILE;
         frameData.rainDispatch = uvec4(rain ? rainGroups : uvec2(0u, 1u), 1u, 0u);

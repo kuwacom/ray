@@ -61,7 +61,7 @@ def table_problems(shaders: Path = SHADERS) -> list[str]:
             if ident == "defined" or ident in seen or ident in settings:
                 continue
             problems.append(f"capabilities.py: {f.name} の条件の {ident} が設定にも、先に書いた CAP_* / FX_* にもない")
-        for key in f.properties:
+        for key in (*f.properties, *f.properties_if_enabled):
             if not key.isascii():
                 problems.append(f"capabilities.py: {f.name} の properties の項目 {key} が ASCII でない")
         seen.add(f.name)
@@ -119,10 +119,14 @@ def render_glsl(shaders: Path = SHADERS) -> str:
 def render_properties() -> str:
     groups = []
     for f in FXS:
-        if not f.properties:
+        if not f.properties and not f.properties_if_enabled:
             continue
         lines = [f"# {f.name}", f"#if {properties_expr(f.name)}"]
-        lines += [f"{k} = true" for k in f.properties] + ["#else"] + [f"{k} = false" for k in f.properties] + ["#endif"]
+        lines += [f"{k} = true" for k in f.properties]
+        lines += f.properties_if_enabled
+        if f.properties:
+            lines += ["#else"] + [f"{k} = false" for k in f.properties]
+        lines += ["#endif"]
         groups.append("\n".join(lines))
     text = "\n".join(groups)
     if not text.isascii():
