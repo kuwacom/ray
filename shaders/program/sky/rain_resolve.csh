@@ -6,6 +6,7 @@
 #define IMG_COLORIMG13
 #define IMG_BLOCKLIGHT_RAW
 //@include "/lib/buffers/images.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/color.glsl"
 //@include "/lib/common/jitter.glsl"
@@ -20,6 +21,7 @@
 //@include "/lib/sky/precipitation_roof.glsl"
 //@include "/lib/sky/rain_far.glsl"
 //@include "/lib/sky/rain_layer.glsl"
+//@include "/lib/sky/rain_trail.glsl"
 //@include "/lib/sky/sky_color.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -31,6 +33,7 @@
 #include "/lib/settings/bool_refs.glsl"
 #include "/lib/settings.glsl"
 #include "/lib/buffers/images.glsl"
+#include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/samplers.glsl"
 #include "/lib/buffers/slots.glsl"
 #include "/lib/common/constants.glsl"
@@ -39,7 +42,6 @@
 #include "/lib/common/uniforms.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/common/noise.glsl"
-#include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/pre_exposure.glsl"
 #include "/lib/common/transforms.glsl"
 #include "/lib/common/voxel_space.glsl"
@@ -124,6 +126,7 @@ const float ZENITH_DOWN_GAP = 0.30;
 const float ZENITH_NEAR = 0.65;
 const vec2 ZENITH_RAY_FADE = vec2(0.60, 0.84);
 const vec2 ZENITH_HANDOFF_RAYS = vec2(0.81, 0.95);
+const vec2 ZENITH_WIND_AXIS = vec2(0.84, 0.98);
 const float ZENITH_DROPS_PER_AREA = 40.0;
 const float ZENITH_HEIGHT_JITTER = 0.025;
 const float ZENITH_MAX_TRAIL = 0.065;
@@ -147,26 +150,24 @@ shared vec3 zenithTrail;
 shared vec2 zenithJitterUv;
 shared float zenithGap;
 
-void prepareZenithGrids() {
+void prepareZenithGrids(float side, vec3 axis) {
     vec3 origin = gbufferModelViewInverse[3].xyz;
-    float side = -sign(gbufferModelView[1].z);
-    vec2 wind = precipitationWind();
     // 見下ろすと床までが短いので、入れ替わる 2 層以外も足元の床より手前に残す
     float gap = side < 0.0 ? ZENITH_DOWN_GAP : ZENITH_GAP;
     zenithGap = gap;
     float yPhase = (cameraPosition.y + origin.y + RAIN_FALL_SPEED * frameTimeCounter) / gap;
     int firstLayer = int(side * ceil(side * yPhase + ZENITH_NEAR / gap));
     ivec2 cameraBlock = getCameraBlock().xz;
-    vec2 position = getCameraFract().xz + origin.xz - wind * frameTimeCounter;
-    zenithAxis = normalize(vec3(-wind.x, RAIN_FALL_SPEED, -wind.y));
-    zenithTrail = zenithAxis * min(RAIN_STREAK_LENGTH * 0.18, ZENITH_MAX_TRAIL);
+    vec2 position = getCameraFract().xz + origin.xz - PRECIP_WIND_DIR * frameData.screenState.w;
+    zenithAxis = axis;
+    zenithTrail = axis * min(rainTrailLength() * 0.42, ZENITH_MAX_TRAIL);
     zenithJitterUv = removeTaaJitter(vec2(0.0));
 
     for (int i = 0; i < ZENITH_LAYERS; i++) {
         int layer = firstLayer + int(side) * i;
         uint h = pcgHash(uint(layer) ^ 0x620bc3d1u);
-        int sizeIndex = layer - 3 * (layer / 3);
-        int divisor = 3 + (sizeIndex < 0 ? sizeIndex + 3 : sizeIndex);
+        // 面積が違うと一セル一粒の上限で層ごとに密度が変わる。向きと位相だけをずらす
+        const int divisor = 3;
         ivec2 x = ZENITH_AXES[layer & 3];
         ivec2 z = ivec2(-x.y, x.x);
         ivec2 grid = 5 * ivec2(x.x * cameraBlock.x + x.y * cameraBlock.y, z.x * cameraBlock.x + z.y * cameraBlock.y);
@@ -186,14 +187,17 @@ vec4 zenithRain(ivec2 texel, float pole) {
     vec3 view = screenToView(vec3(uv, depth));
     float limit = length(view);
     vec3 dir = viewToPlayerDir(view / limit);
+    vec4 glass = rainWindow(texel, uv, limit);
     float absY = abs(dir.y);
     float overhead = smoothstep(0.89, 0.99, pole);
     // 斜め上では板の雨を保ち、薄くなる上部への視線にだけ近い滴を補う
     vec2 rayFade = mix(ZENITH_HANDOFF_RAYS, ZENITH_RAY_FADE, overhead);
-    if (absY <= rayFade.x || limit * absY < ZENITH_NEAR - ZENITH_HEIGHT_JITTER) return vec4(0.0);
-    vec2 board = rainBoardWeight(pole, abs(dot(dir, zenithAxis)));
-    float angleFade = (1.0 - board.x * board.y) * smoothstep(ZENITH_VIEW.x, ZENITH_VIEW.y, pole)
-                    * smoothstep(rayFade.x, rayFade.y, absY);
+    float axial = abs(dot(dir, zenithAxis));
+    float atPole = smoothstep(ZENITH_VIEW.x, ZENITH_VIEW.y, pole) * smoothstep(rayFade.x, rayFade.y, absY);
+    float atWind = smoothstep(ZENITH_WIND_AXIS.x, ZENITH_WIND_AXIS.y, axial) * smoothstep(0.15, 0.40, absY);
+    if (max(atPole, atWind) <= 0.0 || limit * absY < ZENITH_NEAR - ZENITH_HEIGHT_JITTER) return vec4(0.0);
+    vec2 board = rainBoardWeight(pole, axial);
+    float angleFade = (1.0 - board.x * board.y) * max(atPole, atWind);
 
     vec3 origin = gbufferModelViewInverse[3].xyz;
     vec3 trail = zenithTrail;
@@ -204,6 +208,7 @@ vec4 zenithRain(ivec2 texel, float pole) {
     vec2 trailOnPlane = trail.xz - slope * trail.y;
     float cover = 0.0;
     float litCover = 0.0;
+    float behindGlass = 0.0;
     vec3 positionSum = vec3(0.0);
     float gap = zenithGap;
     float farHeight = ZENITH_NEAR + float(ZENITH_LAYERS) * gap;
@@ -264,6 +269,7 @@ vec4 zenithRain(ivec2 texel, float pole) {
                 #endif
                 w *= sqr(radius / radiusPx) * fadeIn * fadeOut;
                 cover += w;
+                if (dot(drop - origin, dir) > glass.a) behindGlass += w;
                 litCover += w * mix(0.62, 1.48, variations.w);
                 positionSum += w * drop;
             }
@@ -280,9 +286,10 @@ vec4 zenithRain(ivec2 texel, float pole) {
     direct += rainHandRadiance(dropPos, dir);
     #endif
     float coverage = saturate(cover) * rainStrength * cloudRainBelowDeck() * angleFade;
-    float alpha = coverage * (1.0 - RAIN_TRANSPARENCY);
-    vec3 color = srgbToLinear(ZENITH_SRGB) * (ambient + direct * RAIN_LIGHT_STRENGTH)
-        * rainParticleTransmission(dropPos, length(dropPos)) * (coverage * litCover / cover) * mix(1.06, 1.90, overhead);
+    vec3 through = mix(vec3(1.0), glass.rgb, behindGlass / cover);
+    float alpha = coverage * (1.0 - RAIN_TRANSPARENCY) * luminance(through);
+    vec3 color = srgbToLinear(ZENITH_SRGB) * (ambient * mix(1.06, 1.90, overhead) + direct * RAIN_LIGHT_STRENGTH)
+        * rainParticleTransmission(dropPos, length(dropPos)) * (coverage * litCover / cover) * through;
     return vec4(hdrToStore(color), alpha);
 }
 #endif
@@ -300,9 +307,14 @@ void main() {
     #endif
     #if RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
     float pole = abs(gbufferModelView[1].z);
-    bool drawZenith = pole > ZENITH_VIEW.x && rainStrength >= 0.01 && biome_precipitation == 1;
+    // カメラが水平に近くても風上の消失点が画面に入る。水平層の用意はその周囲のタイルだけ
+    vec2 tileUv = (vec2(gl_WorkGroupID.xy) + 0.5) * vec2(gl_WorkGroupSize.xy) / viewSize();
+    vec3 tileRay = viewToPlayerDir(normalize(screenToView(vec3(tileUv, 0.5))));
+    vec3 axis = normalize(vec3(-precipitationWind(), RAIN_FALL_SPEED).xzy);
+    bool atWind = abs(dot(tileRay, axis)) > ZENITH_WIND_AXIS.x - 0.04 && abs(tileRay.y) > 0.1;
+    bool drawZenith = (pole > ZENITH_VIEW.x || atWind) && rainStrength >= 0.01 && biome_precipitation == 1;
     if (drawZenith) {
-        if (gl_LocalInvocationIndex == 0u) prepareZenithGrids();
+        if (gl_LocalInvocationIndex == 0u) prepareZenithGrids(sign(tileRay.y), axis);
         barrier();
     }
     #endif
