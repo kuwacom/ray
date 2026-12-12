@@ -110,6 +110,7 @@ bool rainWindReaches(vec3 p, uint top) {
     vec3 dir = vec3(-slope.x, 1.0, -slope.y);
     ivec3 cell = ivec3(floor(p)) + VOXEL_HALF;
     int endY = int(top) - RAIN_ROOF_Y_BIAS + VOXEL_HALF.y;
+    if (endY >= VOXEL_SIZE.y) return false;
     ivec3 advance = ivec3(sign(dir));
     vec3 stepTime = 1.0 / max(abs(dir), vec3(1e-6));
     vec3 edge = mix(fract(p), 1.0 - fract(p), greaterThan(dir, vec3(0.0)));
@@ -118,10 +119,11 @@ bool rainWindReaches(vec3 p, uint top) {
     const int WIND_MAX_CELLS = 32;
     for (int i = 0; i < WIND_MAX_CELLS; ++i) {
         if (!isInVoxelVolume(cell) || !rainPassesBlock(fetchVoxelBlockId(cell))) return false;
-        int a = next.x < next.y ? (next.x < next.z ? 0 : 2) : (next.y < next.z ? 1 : 2);
-        cell[a] += advance[a];
+        // 可変添字で軸を選ぶと DDA のベクトルがローカルメモリへ落ちる。角では両軸を同時に進める
+        bvec3 crossed = lessThanEqual(next, vec3(minOf(next)));
+        cell += ivec3(crossed) * advance;
         if (cell.y > endY) return true;
-        next[a] += stepTime[a];
+        next += mix(vec3(0.0), stepTime, crossed);
     }
     return false;
 }
