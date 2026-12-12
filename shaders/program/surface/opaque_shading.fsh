@@ -252,15 +252,15 @@ float polarizerSpecularMaterial(Material m, vec3 V, vec3 L) {
  * slopeVar > 0 (水たまり): 鏡面の粗さを傾きの分散の分だけ広げる (雨粒の跳ねと画素より細かい波紋)
  * specVis: 光の円盤の見え方 (太陽は雨雲の層の下で隠れる。他の光は 1)。拡散には掛けない
  */
-#ifdef GLINT_SURFACE
-// 金属・鉱物ブロックと濡れた地面のキラキラ。鏡面だけを、セルごとの微小面の法線と狭いローブに置き換える (拡散は元の法線のまま)
+#ifdef REFLECTOR_GLINT
+// 金属・鉱物ブロックのキラキラ。鏡面だけを、セルごとの微小面の法線と狭いローブに置き換える (拡散は元の法線のまま)
 GlintSurface glintSurface;
 #endif
 
 vec3 directLight(Material m, vec3 N, vec3 V, LightSample L, float slopeVar, float specVis, float discScale, float strength, inout vec3 specSum) {
     vec3 spec;
     vec3 diffuse = evalDirectLight(m, N, V, L, discScale, spec);
-#ifdef GLINT_SURFACE
+#ifdef REFLECTOR_GLINT
     if (glintSurface.on) spec = evalDirectSpecular(glintSurface.m, glintSurface.N, V, L, discScale);
 #endif
     if (slopeVar > 0.0) {
@@ -280,7 +280,7 @@ void directSpecular(Material m, vec3 N, vec3 V, LightSample L, float slopeVar, f
 #ifdef CAMERA_PL
     strength *= polarizerSpecularMaterial(m, V, L.direction);
 #endif
-#ifdef GLINT_SURFACE
+#ifdef REFLECTOR_GLINT
     // 式を各光源の通常面と微小面へ二重に展開しないよう、鏡面の入力だけを先に選ぶ
     if (glintSurface.on) {
         rough.roughness = glintSurface.m.roughness;
@@ -453,16 +453,12 @@ void main() {
     float puddleWeight = hand ? 0.0 : saturate(puddle * 2.0);
     float puddleVar = puddleSlopeVar() * puddleWeight;
     vec3 specSum = vec3(0.0);
-#ifdef GLINT_SURFACE
+#ifdef REFLECTOR_GLINT
     {
-        float glintWeight = 0.0;
-        int glintCells = GLINT_CELLS_PER_BLOCK;
-    #ifdef REFLECTOR_GLINT
-        glintWeight = (g.materialId == MAT_METAL ? 1.0 : (g.materialId == MAT_GLOSSY ? GLINT_GLOSSY_WEIGHT : 0.0)) * REFLECTOR_GLINT_STRENGTH;
-    #endif
         // 水膜のきらめきは地形で艶を決める。ここでワールド座標のセルを重ねるとテクスチャより細かい点になる
-        float cellPx = (1.0 / float(glintCells)) / max(waterFootprint(length(playerPos), abs(dot(g.geoNormal, V))), 1e-5);
-        glintSurface = reflectorGlintSurface(m, g.normal, g.geoNormal, playerPos, hand ? 0.0 : glintWeight * smoothstep(GLINT_CELL_PX.x, GLINT_CELL_PX.y, cellPx), glintCells);
+        float glintWeight = (g.materialId == MAT_METAL ? 1.0 : (g.materialId == MAT_GLOSSY ? GLINT_GLOSSY_WEIGHT : 0.0)) * REFLECTOR_GLINT_STRENGTH;
+        float cellPx = (1.0 / float(GLINT_CELLS_PER_BLOCK)) / max(waterFootprint(length(playerPos), abs(dot(g.geoNormal, V))), 1e-5);
+        glintSurface = reflectorGlintSurface(m, g.normal, g.geoNormal, playerPos, hand ? 0.0 : glintWeight * smoothstep(GLINT_CELL_PX.x, GLINT_CELL_PX.y, cellPx), GLINT_CELLS_PER_BLOCK);
     }
 #endif
 

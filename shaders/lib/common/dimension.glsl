@@ -49,6 +49,9 @@
 #if defined HAS_SKY && defined RAIN_PUDDLES && RAIN_WET_MODE == 1
     #if RAIN_WET_EXPOSURE_MODE == 2
         #define RAIN_ROOF_COLUMNS
+        #if defined RAIN_WET_WIND && RAIN_PARTICLES_MODE == 1
+            #define RAIN_ROOF_PROJECTED
+        #endif
     #endif
     #if RAIN_WET_GLINT_STRENGTH > 0
         #define RAIN_WET_GLINT

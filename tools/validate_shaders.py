@@ -196,6 +196,7 @@ VALIDATION_SETS: dict[str, dict[str, str]] = {
     "WEATHER_SHELTERED": {"RAIN_PARTICLES_MODE": "1", "RAIN_BANDS": "true", "RAIN_FAR_LAMPS": "true", "RAIN_WIND_OCCLUSION": "true"},
     "WEATHER_RAIN_ONLY": {"RAIN_PARTICLES_MODE": "1", "RAIN_BANDS": "true"},
     "WEATHER_SNOW_ONLY": {"SNOW_PARTICLES_MODE": "1", "RAIN_SPLASH": "true"},
+    "RAIN_WET_WIND": {"RAIN_WET_WIND": "true", "RAIN_PARTICLES_MODE": "1"},
     # 実在の星 (実験的。プロファイルに入れない)。またたきあり・なしと、現実の光の比 (カメラの露出)
     "STAR_CATALOG": {"STAR_CATALOG": "true", "STAR_TURBULENCE": "true"},
     "STAR_CATALOG_STILL_CAMERA": {"STAR_CATALOG": "true", "STAR_TURBULENCE": "false", "STAR_DEVELOPMENT": "1", "EXPOSURE_MODE": "3"},
