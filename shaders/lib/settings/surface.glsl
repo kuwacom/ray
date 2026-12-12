@@ -260,7 +260,7 @@ const float sunPathRotation = -30.0; // [-60.0 -50.0 -40.0 -30.0 -20.0 -10.0 0.0
 #define WATER_WIND_SPEED 6.0 // [0.5 1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 10.0 12.0 15.0 20.0 25.0] 海の風速 (m/s)。強いほど長く高い波と白波
 #define WATER_CHOPPINESS 1.5 // [0.0 0.5 1.0 1.5 2.0 2.5 3.0 4.0 5.0] 波頭の尖り
 #define WATER_RIPPLES 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0] さざ波 (1 ブロックより短い波) の強さ
-#define WATER_RAIN_RIPPLE_COUNT 2 // [0 1 2 3 4] 水面に落ちる雨粒の数の倍率。0=従来の少ない波紋
+#define WATER_RAIN_RIPPLE_COUNT 2 // [-1 0 1 2 3 4] 水面に落ちる雨粒の数の倍率。-1=無効、0=従来の少ない波紋
 #define WATER_FOAM 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0] 泡 (沖の白波) の量
 #define WATER_GLITTER // 画素より細かいさざ波が太陽・月を映す点のきらめき (OFF は滑らかな照り返し)
 #define WATER_NEAR_GLINT // 近くの日向の水面では、画素の大きさでなく実寸の径を持つ点で太陽を映す

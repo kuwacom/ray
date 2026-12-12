@@ -9,6 +9,7 @@
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/front_depth.glsl"
 //@include "/lib/common/water_normal.glsl"
+//@include "/lib/surface/water_rain.glsl"
 //@include "/lib/surface/water_shading.glsl"
 //@include "/lib/surface/composite_specular.glsl"
 //@include "/lib/common/specular_sparkle.glsl"
@@ -42,11 +43,15 @@
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"
+#include "/lib/common/voxel_space.glsl"
+#include "/lib/sky/precipitation.glsl"
+#include "/lib/common/rain_impact.glsl"
+#include "/lib/buffers/rain_roof.glsl"
+#include "/lib/surface/water_rain.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/common/exposure.glsl"
 #include "/lib/common/gbuffer.glsl"
 #include "/lib/common/joint_bilateral.glsl"
-#include "/lib/common/voxel_space.glsl"
 #include "/lib/common/water_glitter.glsl"
 #include "/lib/common/water.glsl"
 #include "/lib/buffers/images.glsl"
@@ -238,7 +243,7 @@ void main() {
     vec3 up = vec3(0.0, 1.0, 0.0);
     vec3 sunVis = surfaceSunVisibility(rearPoint, up, sky, interleavedGradientNoise(vec2(texel) + 0.5, frameCounter));
     WaterLod lod = waterLod(waterSeaState(sky), length(rearPoint), -rearDir.y);
-    vec3 rearN = getWaterNormal(lod, rearPoint + cameraPosition, up, vec2(0.0));
+    vec3 rearN = getWaterNormal(lod, rearPoint + cameraPosition, up, vec2(0.0), rearPoint, sky);
     float slopeVar = lod.unresolved.x;
     float f = fresnelDielectric(waterRoughNoV(saturate(dot(rearN, -rearDir)), slopeVar, lod.roughFar), WATER_IOR);
     vec3 skyDir = reflect(rearDir, waterReflectNormal(rearN, -rearDir));

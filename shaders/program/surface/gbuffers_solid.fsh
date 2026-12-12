@@ -23,6 +23,7 @@
 #ifdef GBUF_TERRAIN
     // テラコッタの反射率がブロックの平均の色を引く (colorBlockMeanMax)
     //@include "/lib/light/block_data.glsl"
+    //@include "/lib/common/rain_impact.glsl"
     //@include "/lib/surface/rain_wet.glsl"
     //@include "/lib/surface/puddle_ripples.glsl"
 #endif
@@ -96,6 +97,8 @@
 #include "/lib/common/exposure.glsl"
 #include "/lib/common/specular_sparkle.glsl"
 #include "/lib/surface/material_emission.glsl"
+#include "/lib/sky/precipitation.glsl"
+#include "/lib/common/rain_impact.glsl"
 #include "/lib/surface/puddle.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/post/velocity.glsl"
@@ -104,7 +107,6 @@
 #ifdef GBUF_TERRAIN
     #include "/lib/light/block_data.glsl"
     #include "/lib/buffers/rain_roof.glsl"
-    #include "/lib/sky/precipitation.glsl"
     #include "/lib/light/voxel_read.glsl"
     #include "/lib/sky/precipitation_roof.glsl"
     #include "/lib/surface/rain_wet.glsl"
@@ -544,6 +546,7 @@ void main() {
     if (rainWetness > RAIN_WET_MIN && biome_precipitation != 0 && (!isPlant || isRail)) {
         float footprint = waterFootprint(length(playerPos), abs(dot(geoN, -viewDirPlayer)));
         vec3 worldPos = playerPos + cameraPosition;
+        worldPos.xz = rainPatternPos(playerPos.xz);
         float climate = rainClimate(worldPos.y);
     #if RAIN_WET_MODE == 1
         int wetAxis = rainSurfaceAxis(geoN);

@@ -10,6 +10,7 @@
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/water_columns.glsl"
 //@include "/lib/common/water_normal.glsl"
+//@include "/lib/surface/water_rain.glsl"
 //@include "/lib/light/trace.glsl"
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/sky_color.glsl"
@@ -44,6 +45,10 @@
 #include "/lib/common/water_waves.glsl"
 #include "/lib/common/water_lod.glsl"
 #include "/lib/common/water_normal.glsl"
+#include "/lib/sky/precipitation.glsl"
+#include "/lib/common/rain_impact.glsl"
+#include "/lib/buffers/rain_roof.glsl"
+#include "/lib/surface/water_rain.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/buffers/images.glsl"
 #include "/lib/ids/block_ids.glsl"
@@ -291,11 +296,7 @@ void emitWaterGrid(ivec3 cell, LightSample sun, int s, float openSky, float sour
         vec2 pos = vec2(worldCell.xz) + uv;
         vec3 wave = waterChoppy(waterWaveSum(waterReflectSea, pos, 0, WATER_LAYERS, footprint));
         vec2 g = wave.yz;
-#if defined HAS_SKY && WATER_RAIN_RIPPLE_COUNT > 0
-        if (biome_precipitation == 1) g += waterRainRipples(pos, rainStrength * openSky, footprint);
-#else
-        if (biome_precipitation == 1) g += rainRipples(pos, rainStrength * openSky);
-#endif
+        g += waterRainAt(voxelToPlayer(vec3(cell) + vec3(uv.x, WATER_SELF_SURFACE, uv.y)), openSky, footprint);
         n = normalize(vec3(-g.x, 1.0, -g.y));
         h = wave.x;
 #if WATER_CAUSTICS_STRENGTH != 100
@@ -417,11 +418,7 @@ void emitWaterTransmitGrid(ivec3 cell, int s, float weight) {
         vec2 pos = vec2((getCameraBlock() - VOXEL_HALF + cell).xz) + uv;
         vec3 wave = waterChoppy(waterWaveSum(waterReflectSea, pos, 0, WATER_LAYERS, 0.0));
         vec2 g = wave.yz;
-#if defined HAS_SKY && WATER_RAIN_RIPPLE_COUNT > 0
-        if (biome_precipitation == 1) g += waterRainRipples(pos, rainStrength * waterTransmitColumn.sky, 0.0);
-#else
-        if (biome_precipitation == 1) g += rainRipples(pos, rainStrength * waterTransmitColumn.sky);
-#endif
+        g += waterRainAt(voxelToPlayer(o), waterTransmitColumn.sky, 0.0);
         g += waterTransmitGradient;
 #if WATER_CAUSTICS_STRENGTH != 100
         g *= WATER_CAUSTICS_STRENGTH / 100.0;

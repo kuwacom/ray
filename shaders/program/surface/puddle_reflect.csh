@@ -106,6 +106,8 @@
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/reflector_light.glsl"
 #include "/lib/surface/caustic_deposit.glsl"
+#include "/lib/sky/precipitation.glsl"
+#include "/lib/common/rain_impact.glsl"
 #include "/lib/surface/puddle.glsl"
 #include "/lib/surface/puddle_reflect_source.glsl"
 #include "/lib/surface/puddle_reflect_trace.glsl"

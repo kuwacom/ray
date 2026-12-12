@@ -91,6 +91,8 @@
 #include "/lib/surface/waving.glsl"
 #include "/lib/buffers/surface_scratch.glsl"
 #include "/lib/surface/water_voxel_face.glsl"
+#include "/lib/sky/precipitation.glsl"
+#include "/lib/common/rain_impact.glsl"
 #include "/lib/surface/puddle.glsl"
 #include "/lib/surface/puddle_reflect_source.glsl"
 #include "/lib/settings/capabilities.glsl"
