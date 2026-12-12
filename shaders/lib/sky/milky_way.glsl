@@ -98,6 +98,8 @@ const float MW_DETAIL_NOISE_SCALE = 5.41;
 const float MW_EYE_WHITE_SP = 2.32;
 // 天頂 21.95 等 / 平方秒角に相当する約 215 S10 の面を現像後の線形輝度 0.055 付近に置く
 const float MW_EYE_ADAPTATION = 12.0;
+// 銀河面を外れた淡い前景まで同じ強さで持ち上げると、星団の反射光や銀河の淡い腕が埋もれる
+const vec2 MW_EYE_BAND_S10 = vec2(48.0, 154.0);
 // 肉眼風の現像 (celestial.glsl の DEEP_SKY_DEVELOPED_SOLID_ANGLE・STAR_DEVELOPED_ZERO_MAG・STAR_DEVELOPED_FLUX_EXPONENT と同じ値。
 // celestial.glsl より先に読むのでここに持つ)
 const float MW_DEVELOPED_SOLID_ANGLE = 1.68e-6;
@@ -294,12 +296,15 @@ vec3 milkyWayRadiance(MilkyWaySurface s, float pointShare) {
      * 肉眼風は深天体の面 (celestial.glsl の deepSkyRadiance) と同じ現像: 基準の 1 画素の立体角の光を星と同じ式で縮め、露出で割る。
      * 現実の明るさのままの面は、夜の自動露出では大気光より暗く沈んで見えなかった
      */
-    vec3 v = milkyWayEye(s.stars, s.lines) * MW_S10_PER_ZERO_MAG_SR;
+    vec3 eye = milkyWayEye(s.stars, s.lines);
+    float band = smoothstep(MW_EYE_BAND_S10.x, MW_EYE_BAND_S10.y, luminance(eye));
+    float adaptation = mix(1.0, MW_EYE_ADAPTATION, band);
+    vec3 v = eye * MW_S10_PER_ZERO_MAG_SR;
     #ifdef LENS_TELESCOPE
     v *= telescopeVisualGain().y;
     #endif
     float pixelFlux = max(luminance(v) * MW_DEVELOPED_SOLID_ANGLE, 1e-20);
-    return v * (MW_EYE_ADAPTATION * MILKY_WAY_EYE_BRIGHTNESS * MW_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, MW_DEVELOPED_FLUX_EXPONENT - 1.0) * MW_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
+    return v * (adaptation * MILKY_WAY_EYE_BRIGHTNESS * MW_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, MW_DEVELOPED_FLUX_EXPONENT - 1.0) * MW_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
 #else
     vec3 v = s.stars * (1.0 - pointShare) + s.lines;
     return v * (MW_ZERO_MAG_SR * MW_S10_PER_ZERO_MAG_SR * PHYSICAL_NIGHT_SKY);
