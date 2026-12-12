@@ -60,8 +60,6 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/voxel_space.glsl"
-#include "/lib/common/noise.glsl"
-#include "/lib/sky/precipitation.glsl"
 #include "/lib/buffers/rain_roof.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/buffers/glass_atlas.glsl"
@@ -77,6 +75,7 @@
 #include "/lib/light/light_def.glsl"
 #include "/lib/light/light_table_data.glsl"
 #include "/lib/light/light_table.glsl"
+#include "/lib/common/noise.glsl"
 #include "/lib/ids/entity_ids.glsl"
 #include "/lib/ids/material_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
@@ -291,8 +290,8 @@ void main() {
     clearEntityTriangles(i);
 #ifdef RAIN_ROOF_COLUMNS
     // 影パスが今フレームの屋根を atomicMax で書き直す。晴れは影パスも gbuffers も使わない
-    if (rainWetness > RAIN_WET_MIN) {
-        for (uint k = i; k < uint(RAIN_ROOF_CLEAR_COUNT); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) rainRoof.columns[k] = 0u;
+    if (max(rainWetness, rainStrength) > RAIN_WET_MIN) {
+        for (uint k = i; k < uint(RAIN_ROOF_COUNT); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) rainRoof.columns[k] = 0u;
     }
 #endif
 #if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && defined ENTITY_LIGHTS
@@ -318,13 +317,20 @@ void main() {
         #endif
 #endif
         bool resized = any(notEqual(abs(frameData.screenState.xy), size));
-#if defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1 && RAIN_WET_FULL_TIME > 0
-        // 秒をそのまま足せば、雨の強さが上がる速さや smooth() によらず指定時間で跡がつながる
-        bool raining = rainStrength > 0.0;
-        float wetting = frameCounter <= 1 ? float(raining) : frameData.screenState.z;
-        wetting = raining ? min(1.0, wetting + frameTime * rainSaturation)
-                          : wetting * exp2(-frameTime / float(RAIN_DRY_HALFLIFE));
-        frameData.screenState = vec4(resized ? -size : size, wetting, 0.0);
+#if defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1
+        // frameCounter は長時間遊ぶと 0 に戻るので、初回はまだ画面の大きさが書かれていないことで判定する
+        bool first = frameData.screenState.x == 0.0;
+    #if RAIN_WET_FULL_TIME > 0
+        // 本降りでは秒をそのまま足し、弱い雨の間だけ滴が隙間を埋める速さを下げる
+        float wetting = first ? rainStrength : frameData.screenState.z;
+        wetting = rainStrength > 0.0 ? min(1.0, wetting + frameTime * rainSaturation * smoothstep(0.0, 0.5, rainStrength))
+                                    : wetting * exp2(-frameTime / float(RAIN_DRY_HALFLIFE));
+    #else
+        float wetting = 0.7 * rainWetness;
+    #endif
+        // 乾く間は跡の位置と広がりを固定し、再び降っても前回の濡れを越えるまでは同じ面を濡らす
+        float peak = first || rainWetness <= RAIN_WET_MIN ? wetting : max(wetting, frameData.screenState.w);
+        frameData.screenState = vec4(resized ? -size : size, wetting, peak);
 #else
         frameData.screenState = vec4(resized ? -size : size, 0.0, 0.0);
 #endif

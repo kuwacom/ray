@@ -103,8 +103,10 @@
 #include "/lib/post/post.glsl"
 #ifdef GBUF_TERRAIN
     #include "/lib/light/block_data.glsl"
-    #include "/lib/sky/precipitation.glsl"
     #include "/lib/buffers/rain_roof.glsl"
+    #include "/lib/sky/precipitation.glsl"
+    #include "/lib/light/voxel_read.glsl"
+    #include "/lib/sky/precipitation_roof.glsl"
     #include "/lib/surface/rain_wet.glsl"
     #include "/lib/surface/puddle_ripples.glsl"
 #endif
@@ -570,7 +572,8 @@ void main() {
         #elif RAIN_WET_EXPOSURE_MODE == 1
         float exposure = rainSkyExposure(sky, skyWidth);
         #else
-        float exposure = rainRoofExposure(exposurePos, geoN, footprint, rainSkyExposure(sky, skyWidth));
+        vec2 roofExposure = rainRoofExposure(exposurePos, geoN, footprint, rainSkyExposure(sky, skyWidth));
+        float exposure = roofExposure.y;
         #endif
         if (geoN.y < -0.5) exposure = 0.0;
     #else
@@ -584,7 +587,11 @@ void main() {
             float growth = smoothstep(PUDDLE_GROWTH.x, PUDDLE_GROWTH.y, rainWetness);
     #if RAIN_WET_MODE == 1
             // 水膜では雨の当たる所 (屋根の判定) に合わせる。屋根の下の乾いた床に水たまりだけが出ないように
+        #ifdef RAIN_ROOF_COLUMNS
+            float puddleArea = smoothstep(0.7, 0.95, geoN.y) * roofExposure.x * climate * growth;
+        #else
             float puddleArea = smoothstep(0.7, 0.95, geoN.y) * exposure * growth;
+        #endif
     #else
             float puddleArea = smoothstep(0.7, 0.95, geoN.y) * smoothstep(PUDDLE_SKYLIGHT.x, PUDDLE_SKYLIGHT.y, lmcoord.y) * growth;
     #endif
@@ -660,7 +667,9 @@ void main() {
                 coverage = rainRoundCoverage(wetPlane, wetBlock[wetAxis], progress, footprint);
         #endif
             }
-            float W = saturate(progress * RAIN_WETNESS);
+            float retained = frameData.screenState.z / max(frameData.screenState.w, 1e-5);
+            coverage *= retained;
+            float W = saturate(progress * retained * RAIN_WETNESS);
             float soak = saturate(coverage * RAIN_WETNESS) * exposure;
             float variation = smoothstep(-0.45, 0.45, puddleGradientNoise(wetPlane / RAIN_FILM_VARIATION_SCALE, 10u));
             // 水膜: 張り始めは多孔度で遅れ、全面に張った後の厚みは露天でも場所ごとに異なる

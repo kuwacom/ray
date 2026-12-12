@@ -50,7 +50,7 @@
     #if RAIN_WET_EXPOSURE_MODE == 2
         #define RAIN_ROOF_COLUMNS
         #if defined RAIN_WET_WIND && RAIN_PARTICLES_MODE == 1
-            #define RAIN_ROOF_PROJECTED
+            #define RAIN_ROOF_WIND
         #endif
     #endif
     #if RAIN_WET_GLINT_STRENGTH > 0

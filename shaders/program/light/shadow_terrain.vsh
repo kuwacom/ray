@@ -57,8 +57,6 @@
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
 #include "/lib/common/voxel_space.glsl"
-#include "/lib/common/noise.glsl"
-#include "/lib/sky/precipitation.glsl"
 #include "/lib/buffers/rain_roof.glsl"
 #include "/lib/buffers/glass_atlas.glsl"
 #include "/lib/common/color.glsl"
@@ -69,6 +67,7 @@
 #include "/lib/ids/reflector_ids.glsl"
 #include "/lib/ids/id_decode.glsl"
 #include "/lib/buffers/images.glsl"
+#include "/lib/common/noise.glsl"
 #include "/lib/buffers/block_data.glsl"
 #include "/lib/light/block_data.glsl"
 #include "/lib/light/voxel_read.glsl"
@@ -243,8 +242,8 @@ void main() {
          * 列のいちばん上の面の上は空が開いて天空光 15 になるので、天空光の暗い面 (洞窟の床・屋根の下の床) は書かない。
          * 全部の上向きの面を書くと、影の範囲の洞窟の床まで同じ列へ atomic が重なり、雨の間だけ 1 ms ほど重くなった
          */
-        if (rainWetness > RAIN_WET_MIN && (gl_VertexID & 3) == 0 && normalPlayer.y > 0.9 && skyLight > RAIN_ROOF_MIN_SKY
-            && blockId != BLOCK_WATER && all(greaterThan(abs(midOffset.xz), vec2(0.45)))) {
+        if (max(rainWetness, rainStrength) > RAIN_WET_MIN && (gl_VertexID & 3) == 0 && normalPlayer.y > 0.9 && skyLight > RAIN_ROOF_MIN_SKY
+            && all(greaterThan(abs(midOffset.xz), vec2(0.45)))) {
             recordRainRoof(terrainCell - VOXEL_HALF);
         }
     #endif

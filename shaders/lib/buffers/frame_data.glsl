@@ -29,7 +29,7 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
     float averageLuminance;   // 計測した平均輝度 (露出前)
     float focusDistance;      // オートフォーカス距離 (ブロック, 平滑化済み。composite25 または composite25_a)
 
-    // begin で書く: xy = 画面の大きさ (変わったフレームだけ負、screenHistoryValid が読む)、z = 濡れの進み具合 (雨粒の跡が面を覆うまで、0-1)
+    // begin で書く: xy = 画面の大きさ (変わったフレームだけ負、screenHistoryValid が読む)、z = 濡れの進み具合 (雨粒の跡が面を覆うまで、0-1)、w = 乾ききるまでの z の最大値
     vec4 screenState;
 
     // sky (prepare1 で書く)
