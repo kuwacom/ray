@@ -112,11 +112,11 @@ float sunMask(vec2 uv, float spreadPx) {
  * 間隔が広いと、白を大きく超えた光源 (夜の長時間露光・明るい溶岩) で光条がタップごとの点に割れ、光源の周りに点の輪が何重にも並んだ
  * (6 タップを光源の近くほど細かく刻んでいた時、外側の間隔は F8 で 20 画素を超えた)
  * 8 画素は 1/4 タイルの双線形 (半径 4 画素) と、フレアのタイルの拡大のぼけで線につながる間隔。
- * 短い筋は 1/2 タイルで横幅を半分に抑え、間隔も 4 画素に詰める
+ * 細い筋の位置を左右の光量差から求めるので、明るさと位置がタップごとに揺れないよう間隔を 4 画素に詰める
  */
 const float SCREEN_STAR_SPACING_PX = 4.0;
 const int SCREEN_STAR_TAPS_MIN = 6;                // 光条 1 本 (片側) のタップ数の下限 (以前の固定のタップ数)
-const int SCREEN_STAR_TAPS_MAX = 32;
+const int SCREEN_STAR_TAPS_MAX = 48;
 // 上限のタップ数でも間隔が広い長い光条は、この倍率 x 双線形の半径 (2^level 画素) が間隔を覆う粗いレベルで読む
 const float SCREEN_STAR_SPACING_PER_RADIUS = 2.0;
 const float LENS_SCREEN_STAR_LENGTH = 0.035;    // 光条の長さの目安 (画面の高さ比, F2.14 の時)
@@ -151,8 +151,8 @@ float screenStarSharpen(float width) {
     return clamp(k, SCREEN_STAR_K_MIN, SCREEN_STAR_K_MAX);
 }
 
-vec3 screenStars(vec2 uv, float exposure, float fNumber) {
-    if (LP_STARBURST <= 0.0) return vec3(0.0);
+vec4 screenStars(vec2 uv, float exposure, float fNumber) {
+    if (LP_STARBURST <= 0.0) return vec4(0.0);
     const int spikes = LENS_BLADES % 2 == 0 ? LENS_BLADES : LENS_BLADES * 2;
     // 線の数は SSBO の値で決め、展開させない (理由は lib/post/lens_flare.glsl の lensGhosts)
     int lines = min(int(frameData.postParams[4].z), LENS_SCREEN_STAR_LINES);
@@ -160,25 +160,26 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
     float n = fNumber / LENS_F_REFERENCE;
     // 6 本を基準に光を筋に分配し、強度が距離の二乗に反比例する裾の見える長さも合わせる
     const float share = sqrt(6.0 / float(spikes));
-    float len = LENS_SCREEN_STAR_LENGTH * LP_STAR_SIZE * sqrt(n * share);
+    // F8 より絞ると回折角に比例して伸びる。線を長くした分だけ積分の刻みも補い、先端の光を保つ
+    const float referenceStop = 8.0;
+    float extension = sqrt(max(fNumber / referenceStop, 1.0));
+    float len = LENS_SCREEN_STAR_LENGTH * LP_STAR_SIZE * sqrt(n * share) * extension;
     const float curvature = abs(LP_BLADE_ROUNDNESS);
     float stopDown = saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE);
-    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * share * clamp(n, 0.5, 4.0) * (1.0 - 0.7 * curvature);
+    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * share * max(n, 0.5) * extension * (1.0 - 0.7 * curvature);
     gain *= mix(LENS_STAR_OPEN, 1.0, stopDown);
     float lenPx = len * viewHeight;
     int taps = clamp(int(ceil(lenPx / SCREEN_STAR_SPACING_PX)), SCREEN_STAR_TAPS_MIN, SCREEN_STAR_TAPS_MAX);
-    int level = clamp(int(ceil(log2(max(lenPx / float(taps) / SCREEN_STAR_SPACING_PER_RADIUS, 1.0)))), 1, BLOOM_LEVELS - 2);
+    int level = clamp(int(ceil(log2(max(lenPx / float(taps) / SCREEN_STAR_SPACING_PER_RADIUS, 1.0)))), 2, BLOOM_LEVELS - 2);
     // 粗いレベルほど小さな光源は薄まるので、閾値もその分だけ下げる (画面ゴーストと同じ)
-    float dilution = min(1.0, exp2(-2.0 * float(level - 2)));
+    float dilution = exp2(-2.0 * float(level - 2));
     float spreadPx = 3.0 * exp2(float(level));
     vec4 localRect = vec4(bloomTileRectPx(level));
-    // 細かいテクセルの左右差では炎の点ごとに筋が分裂するため、灯具を包む一段粗い像で軸を探す
-    vec4 axisRect = vec4(bloomTileRectPx(level + 1));
     // 筋を細くする時も周囲は従来の 1/16 以上の範囲で測り、数画素に広がる街灯自体を背景に含めない
-    vec4 surroundRect = vec4(bloomTileRectPx(max(4, level + 2)));
+    vec4 surroundRect = vec4(bloomTileRectPx(level + 2));
     float shapeRampInv = 1.0 / (SCREEN_STAR_SHAPE_RAMP * LENS_SCREEN_STAR_THRESHOLD * dilution);
     float shapeMin = SCREEN_STAR_SHAPED ? SCREEN_STAR_SHAPE_MIN * LENS_SCREEN_STAR_THRESHOLD * dilution + luminance(sampleBloomRectLinear(surroundRect, uv)) * exposure : 0.0;
-    vec3 sum = vec3(0.0);
+    vec4 sum = vec4(0.0);
     for (int j = 0; j < lines; j++) {
         float a = DOF_BLADE_ROTATION + float(j) * TAU / float(spikes);
         vec2 dir = vec2(cos(a) / aspectRatio, sin(a)) * len;
@@ -216,8 +217,8 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
                     float g = saturate((lum - shapeMin) * shapeRampInv);
                     g *= g * (3.0 - 2.0 * g);
                     // 溶岩の倍率は混ぜた後に 1 回だけ外す (色の比は線形の混合でほぼ保たれる)
-                    vec4 left = sampleBloomRectLinear4(axisRect, src + across);
-                    vec4 right = sampleBloomRectLinear4(axisRect, src - across);
+                    vec4 left = sampleBloomRectLinear4(localRect, src + across);
+                    vec4 right = sampleBloomRectLinear4(localRect, src - across);
                     vec4 c = center + (center * 2.0 - left - right) * (k * g);
                     local = bloomWithoutLavaGain(max(c, 0.0)) * mix(1.0, centerNorm, g);
                     // タップごとに芯を求めると斜めの筋が点に割れるので、筋に沿って両脇の明るさを積分する
@@ -229,16 +230,19 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
             }
         }
         // 面の幅いっぱいの帯にせず、両脇の明るさが釣り合う芯に光を集める。丸い羽根は柔らかいまま
-        float skew = abs(sides.x) / max(sides.y, 1e-6 * PHYSICAL_DARKEST);
+        float skew = sides.x / max(sides.y, 1e-6 * PHYSICAL_DARKEST);
         // 横の分布を途中で切ると、タイルの格子を斜めに横切るたびに先端が明滅する
-        const float halfWidth = 0.28;
-        sum += line * mix(1.0, exp2(-sqr(skew / halfWidth)), straight);
+        const float halfWidth = 0.6;
+        line *= mix(1.0, exp2(-sqr(skew / halfWidth)), straight);
+        // 拡大後にも芯の位置が分かるように、空き成分に輝度で重み付けした符号付きのずれを残す
+        // 絞るほど白飛びする範囲も広がるので、追加で伸ばした分だけ現像前の芯を細める
+        sum += vec4(line, luminance(line) * skew * straight * sqrt(extension));
     }
     return sum * gain;
 }
 #endif
 
-vec3 screenFlare(vec2 uv) {
+vec4 screenFlare(vec2 uv) {
     // タイルは P 倍の colortex0 から作ったまま読むので、閾値に掛ける露出もそろえる (出力のフレアも P 倍で、final が戻す)
     float exposure = getExposure() / preExposure();
     vec2 yTan = uvToTan(uv);
@@ -315,10 +319,11 @@ vec3 screenFlare(vec2 uv) {
         sum += tint * luminance(streak / wSum) * (LP_STREAK * LENS_STREAK_GAIN);
     }
 
+    vec4 flare = vec4(sum, 0.0);
 #if defined LENS_STARBURST && LENS_BLADES > 0
-    sum += screenStars(uv, exposure, fNumber);
+    flare += screenStars(uv, exposure, fNumber);
 #endif
-    return sum * FLARE_GAIN;
+    return flare * FLARE_GAIN;
 }
 #endif
 
@@ -328,7 +333,7 @@ void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     if (all(greaterThanEqual(pixel, flareRect.xy)) && all(lessThan(pixel, flareRect.xy + flareRect.zw))) {
         vec2 uv = (gl_FragCoord.xy - vec2(flareRect.xy)) / vec2(flareRect.zw);
-        outBloom = vec4(screenFlare(uv), 1.0);
+        outBloom = screenFlare(uv);
         return;
     }
 #endif

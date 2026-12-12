@@ -128,7 +128,14 @@ vec3 sampleFlareTile(vec2 uv) {
     vec2 tileUv = (rect.xy + uv * rect.zw) / screen;
     vec2 rectMin = (rect.xy + 0.5) / screen;
     vec2 rectMax = (rect.xy + rect.zw - 0.5) / screen;
-    return hdrFromStore(sampleBSplineClamped(TEX_BLOOM, tileUv, screen, rectMin, rectMax));
+    vec4 flare = sampleBSplineClamped4(TEX_BLOOM, tileUv, screen, rectMin, rectMax);
+#if defined LENS_STARBURST && LENS_BLADES > 0
+    // 低解像度で細く描くと斜めの光条が点に割れる。両脇の光量差を補間してから芯の周りだけを残す
+    const float halfWidth = 0.12;
+    float skew = flare.a / max(luminance(flare.rgb), 1e-6 * PHYSICAL_DARKEST);
+    flare.rgb *= exp2(-sqr(skew / halfWidth));
+#endif
+    return hdrFromStore(flare.rgb);
 }
 
 // 矩形 rect (bloomTileRectPx) のタイルを双線形で読む。レベルがループの中で定数にならない時は、矩形を外で求めて渡す
