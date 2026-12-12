@@ -23,6 +23,9 @@ vec2 precipitationWind() {
 
 #if RAIN_PARTICLES_MODE == 1
 const vec2 RAIN_STREAK_RANGE = vec2(8.0, 11.0);
+#ifdef RAIN_WIND_OCCLUSION
+#define RAIN_WIND_TRACE_HEIGHT 12.0
+#endif
 
 // x は尾の長さ、y は被覆。別の層は、この両方で減った分を補う
 vec2 rainBoardWeight(float pole, float axial) {
@@ -47,7 +50,8 @@ uint precipColumnSeed(ivec2 cell) {
 const float RAIN_BANDS_SLANT = 0.3;
 const float RAIN_BANDS_SLANT_BASE = 64.0;
 const float RAIN_BANDS_SIGMA = 0.15;   // 値ノイズの標準偏差 (平均 0.5)。単位の振れ幅に直す
-const float RAIN_BAND_MIN_DENSITY = 0.15;
+const float RAIN_BAND_MIN_DENSITY = 0.60;
+const float RAIN_BAND_MAX_DENSITY = 1.40;
 // frameTimeCounter は 3600 秒で 0 に戻るので、最後の数秒は 0 に戻った後の位相へ寄せておく
 const float RAIN_BANDS_WRAP = 3600.0;
 const float RAIN_BANDS_WRAP_BLEND = 6.0;

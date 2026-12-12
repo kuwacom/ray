@@ -8,9 +8,9 @@
 const int RAIN_FAR_LIGHT_COUNT = 12;
 
 struct RainFarLight {
-    vec4 bounds;
     vec4 sphere;
     uint lightIndex;
+    float power;
 };
 
 #ifdef SSBO_RAIN_FAR_WRITE
@@ -19,7 +19,7 @@ struct RainFarLight {
     #define RAIN_FAR_BUFFER_ACCESS readonly
 #endif
 
-// SSBO 6 の面テーブルの先頭を、半透明の合成が終わってから使う (16 + 12 × 48 B)
+// SSBO 6 の面テーブルの先頭を、半透明の合成が終わってから使う (16 + 12 × 32 B)
 layout(std430, binding = 6) RAIN_FAR_BUFFER_ACCESS buffer RainFarBuffer {
     uint count;
     RainFarLight lights[RAIN_FAR_LIGHT_COUNT];

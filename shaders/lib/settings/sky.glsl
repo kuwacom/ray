@@ -162,8 +162,8 @@
 #define END_FOG_DENSITY 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0]
 // 天候の粒 (雨・雪の粒、風に流れる雨の濃淡、雨の跳ね)
 #define RAIN_PARTICLES_MODE 1 // [0 1] 雨粒 0=標準 (バニラの絵) 1=写実 (細い雨筋を作り直して風で傾ける)
-#define RAIN_STREAK_WIDTH 0.006 // [0.003 0.004 0.006 0.008 0.010 0.012] 写実の雨筋の見かけの太さ (m)
-#define RAIN_STREAK_LENGTH 0.36 // [0.12 0.18 0.24 0.36 0.48 0.60 0.78] 写実の雨筋の長さ (m)
+#define RAIN_STREAK_WIDTH 0.003 // [0.003 0.004 0.006 0.008 0.010 0.012] 写実の雨筋の見かけの太さ (m)
+#define RAIN_STREAK_LENGTH 0.12 // [0.12 0.18 0.24 0.36 0.48 0.60 0.78] 写実の雨筋の長さ (m)
 #define RAIN_STREAK_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0] 写実の雨粒の数の倍率
 #define RAIN_FALL_SPEED 8.0 // [4.0 5.0 6.5 7.0 8.0 9.0] 写実の雨粒の落下速度 (m/s)
 #define RAIN_LIGHT_STRENGTH 0.4 // [0.0 0.25 0.4 0.5 0.65 0.8 1.0 1.25] 灯りと天体で照らされた雨の強さ
@@ -171,6 +171,7 @@
 #define RAIN_TRANSPARENCY 0.96 // [0.75 0.85 0.9 0.94 0.96 0.98 1.0] 写実の雨粒と跳ねが背景を透かす割合
 #define RAIN_ZENITH_DROPS // 写実の雨で真上・真下を向いたときに近くの滴を補う
 #define RAIN_FAR_LAMPS // 写実の雨で遠くの灯りに浮かぶ雨筋を補う
+#define RAIN_FAR_PLANES 3 // [1 2 3] 遠くの灯りの周りに置く雨の層数
 #define RAIN_FAR_LAMP_DISTANCE 64 // [24 32 38 48 64 80 96] 遠くの灯りの雨筋を描く距離 (ブロック)
 #define RAIN_WIND_OCCLUSION // 写実の雨で風上の壁にさえぎられた雨筋を消す
 #define SNOW_PARTICLES_MODE 1 // [0 1] 雪片 0=標準 (バニラの絵) 1=写実 (揺れながら落ちる小さな雪片)

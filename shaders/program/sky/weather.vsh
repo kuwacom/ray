@@ -11,6 +11,8 @@
 #endif
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     //@include "/lib/common/voxel_space.glsl"
+    //@include "/lib/sky/rain_trail.glsl"
+    //@include "/lib/buffers/rain_roof.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -36,6 +38,14 @@
 #endif
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     #include "/lib/common/voxel_space.glsl"
+    #include "/lib/buffers/frame_data.glsl"
+    #include "/lib/common/look_presets.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/sky/rain_trail.glsl"
+    #include "/lib/common/noise.glsl"
+    #include "/lib/sky/precipitation.glsl"
+    #include "/lib/buffers/rain_roof.glsl"
 #endif
 // END GENERATED includes
 
@@ -50,6 +60,30 @@ flat out vec4 rainTrailClip;
 out vec3 rainFlow;
 flat out vec4 rainPlane;
 flat out uint rainColumnSeed;
+flat out vec3 rainPattern;
+#if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
+flat out vec3 rainRoofBound;
+
+// 板から風上へ通る列の最高点を頂点で一度だけ取る。開けた場所の全粒でボクセルを辿らずに済む
+float upwindRoofTop(ivec2 cell) {
+    const float unknown = 1e6;
+    if (rainWetness <= RAIN_WET_MIN) return unknown;
+    vec2 span = -precipitationWind() * (RAIN_WIND_TRACE_HEIGHT / RAIN_FALL_SPEED);
+    // 投影で頭が隣の列に来る分を一列ずつ含める。板は 11 m、風の最大移動は 75 m なので範囲内
+    ivec2 lo = cell + ivec2(floor(min(span, vec2(0.0)))) - 1;
+    ivec2 hi = cell + ivec2(ceil(max(span, vec2(0.0)))) + 1;
+    uint top = 0u;
+    for (int z = lo.y; z <= hi.y; z++) {
+        int index = rainRoofIndex(ivec2(lo.x, z));
+        for (int x = lo.x; x <= hi.x; x++) {
+            uint height = rainRoof.columns[index++];
+            if (height == 0u) return unknown;
+            top = max(top, height);
+        }
+    }
+    return float(int(top) - RAIN_ROOF_Y_BIAS + 1) - getCameraFract().y;
+}
+#endif
 #endif
 #if defined RAIN_BANDS && !(RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD)
 // 濃淡の帯は個々の雨筋より広いので頂点で求める (雨の四角形は画面を何重にも覆う)
@@ -63,7 +97,7 @@ void main() {
     vec3 viewPos = (gl_ModelViewMatrix * gl_Vertex).xyz;
     playerPos = viewToPlayer(viewPos);
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
-    if (biome_precipitation != 2) {
+    if (SNOW_PARTICLES_MODE == 1 || biome_precipitation != 2) {
         vec2 cameraFract = getCameraFract().xz;
         vec2 grid = playerPos.xz + cameraFract;
         vec2 cell = floor(grid);
@@ -79,16 +113,27 @@ void main() {
         vec2 across = vec2(-n.y, n.x);
         vec3 ray = playerPos - gbufferModelViewInverse[3].xyz;
         float depth = dot(ray.xz, n);
-        vec2 wind = -precipitationWind() * (RAIN_STREAK_LENGTH / RAIN_FALL_SPEED);
+        // ライトマップは細粒を増やす列の選択だけに使う。照度と遮りは粒の位置で判定する
+        // 灯りの近くでは長い一本の代わりに、短い露光の間に光を返す多数の滴を置く
+        const float LAMP_TRAIL_RATIO = 0.35;
+        bool lit = lmcoord.x > 2.5 / 15.0 && RAIN_LIGHT_STRENGTH > 0.0;
+        float trailLength = min(rainTrailLength(), RAIN_STREAK_LENGTH * (lit ? LAMP_TRAIL_RATIO : 1.0));
+        float slots = ceil((lit ? 58.0 : 30.0) * RAIN_STREAK_DENSITY);
+        float cellHeight = lit ? max(0.115, 2.0 * LAMP_TRAIL_RATIO * RAIN_STREAK_LENGTH) : max(0.38, 2.0 * RAIN_STREAK_LENGTH);
+        rainPattern = vec3(slots, cellHeight, lit ? 0.68 : 0.40);
+        vec2 wind = -precipitationWind() * (trailLength / RAIN_FALL_SPEED);
         float depthSlope = dot(wind, n) / max(depth, 0.05);
 
         // 板の向きと種は列内で一定。投影速度の分子・分母は線形なので頂点から別々に補間できる
         rainColumnSeed = precipColumnSeed(ivec2(cell) + getCameraBlock().xz);
+        #if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
+        rainRoofBound = vec3(center, upwindRoofTop(ivec2(cell)));
+        #endif
         rainPlane = vec4(across, depthSlope, depth);
         rainFlow = vec3(dot(grid - cell - 0.5, across), dot(wind - ray.xz * depthSlope, across),
-                        RAIN_STREAK_LENGTH - ray.y * depthSlope);
+                        trailLength - ray.y * depthSlope);
         rainPixelOffset = removeTaaJitter(vec2(0.0)) * viewSize();
-        rainTrail = vec3(wind.x, RAIN_STREAK_LENGTH, wind.y);
+        rainTrail = vec3(wind.x, trailLength, wind.y);
         rainTrailClip = gbufferProjection * vec4(playerToViewDir(rainTrail), 0.0);
     }
 #endif

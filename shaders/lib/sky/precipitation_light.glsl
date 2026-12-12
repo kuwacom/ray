@@ -31,7 +31,7 @@ const float RAIN_DROP_PHASE_G = 0.7;
  * 逆光の側だけ物理の位相 (1) より白く寄せる。物理どおりでは光の中の雨が暗すぎる (ゲームの雨の経験則)
  * 順光・横は寄せない。光源を背にした雨は現実でもほとんど見えない
  */
-const float RAIN_SCATTER_GAIN = 3.0;
+const float RAIN_SCATTER_GAIN = 1.6;
 // 雨粒を照らす光源の数 (ビンの先頭 = 重要度の高い順から)
 const uint RAIN_LAMP_LIGHTS = 2u;
 
@@ -52,8 +52,10 @@ vec3 rainSkyRadiance(vec3 skyIrradiance, float rayY) {
 }
 
 #ifdef HAND_LIGHT
+bool rainLampBlocked(vec3 fromVoxel, vec3 lightVoxel);
+
 vec3 rainHandRadiance(vec3 dropPos, vec3 dir) {
-    const float RAIN_HAND_BACKSCATTER = 0.15;
+    const float RAIN_HAND_BACKSCATTER = 0.058;
     const vec2 RAIN_HAND_FADE = vec2(1.5, 4.0);
     vec3 radiance = vec3(0.0);
     int handCount = heldBlockLightValue2 > 0 ? 2 : 1;
@@ -63,7 +65,8 @@ vec3 rainHandRadiance(vec3 dropPos, vec3 dir) {
         HandLight h = handLightAt(mainHand);
         vec3 toLight = h.pos - dropPos;
         float dist = length(toLight);
-        if (dist >= h.range) continue;
+        if (dist >= min(h.range, RAIN_HAND_FADE.y)) continue;
+        if (rainLampBlocked(playerToVoxel(dropPos), playerToVoxel(h.pos))) continue;
         float phase = rainDropPhase(dot(dir, toLight) / max(dist, EPS));
         // 手の光はカメラとほぼ同じ向きにあるので、数ブロックの範囲だけ順光の戻りを補う
         phase += RAIN_HAND_BACKSCATTER * (1.0 - smoothstep(RAIN_HAND_FADE.x, RAIN_HAND_FADE.y, dist));

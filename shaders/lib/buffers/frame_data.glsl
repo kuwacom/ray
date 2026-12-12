@@ -30,7 +30,7 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
     float focusDistance;      // オートフォーカス距離 (ブロック, 平滑化済み。composite25 または composite25_a)
 
     // begin で書く: xy = 画面の大きさ (変わったフレームだけ負、screenHistoryValid が読む)、z = 濡れの進み具合 (雨粒の跡が面を覆うまで、0-1)
-    vec4 screenState;
+    vec4 screenState; // w = 降水中の風下への移動距離 (m)
 
     // sky (prepare1 で書く)
     vec4 sunIrradiance;          // rgb = 地表での太陽直達照度 (大気透過込み), a = 太陽高度の sin

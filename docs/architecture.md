@@ -151,9 +151,9 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 26d | composite2_e.csh | surface | 光路追跡が有効なガラスの輪郭。composite2_b の代表光線が輪郭の近くを通らず、手前の面が同じ画素では交点の探索を省く | depthtex0/1, colortex4/5/8/14, blockLightAuxImg, voxel | colortex4 (屈折したガラスの輪郭) | local 8², 1.0 | ガラスの輪郭 (2/3) と光路追跡が有効 (DEBUG_VIEW 16 を除く) |
 | 26e | composite2_f.csh | surface | 近くの水の照り返しをワールドの径を持つ点に置き換える。半透明の合成に渡す可視率を減らし、その分の内散乱・波頭・泡の日向を戻す | colortex4/5/7/14, depthtex0/1, blockLightRawImg, 波テクスチャ | colortex4 (鏡面と日向の補償), blockLightRawImg (可視率と白飛び分) | local 8², 1.0 | world0、WATER_WAVES かつ WATER_NEAR_GLINT |
 | 27 | composite2.vsh/fsh | surface | 半透明合成 (水中吸収・反射・太陽の鏡面・泡、ガラスの透過、奥の水面との合成) | colortex0/4/5/7/14, blockLightRawImg, blockLightAuxImg, giRawImg, reflectionImg | colortex0, colortex14 (半透明の透過率、光芒・ビーコン・火花・フォグが読む) | 画面 | 常時 |
-| 27a | composite3.csh | sky | 雨の跳ね (`program/sky/rain_splash.csh`)。近くの雨の当たる上向きの地面と水面に、世界のセルと時間の区切りから種を決めた短い飛沫の滴を描き足す。屋根はボクセルを上へ辿って確かめ、照明と霧の減衰は飛沫の位置で求める | depthtex0/1, colortex2/5, voxel, flood, SSBO3 (光源のビン) | TEX_RAIN_LIT (RGB は P 倍、跳ねの画素だけ) | local 8², 1.0 | RAIN_SPLASH, world0 |
-| 27b | composite3_a.csh | sky | 雨の中にある遠くの設置光源と、その光が届く範囲の画面上の矩形を最大 12 個選ぶ | SSBO2, voxel | SSBO6 の先頭 | (1,1,1)、local 64 | 写実の雨かつ RAIN_FAR_LAMPS, world0 |
-| 27c | composite4.csh | sky | 雨層の転送 (`program/sky/rain_resolve.csh`)。雨が降っていないフレームは転送を省く。真上・真下の近距離は水平 3 層、遠くの灯りのオプションは灯りの周りの垂直 3 層で、地形と屋根で遮り、粒の位置で照らした雨を足す | TEX_RAIN_LIT, depthtex0, voxel, flood, SSBO2/3, SSBO6 の先頭 (遠くの灯り) | TEX_RAIN_RESOLVE (RGB は P 倍) | local 8², 1.0 | 写実の雨または RAIN_SPLASH, world0 |
+| 27a | composite3.csh | sky | 雨の跳ね (`program/sky/rain_splash.csh`)。近くの雨の当たる上向きの地面と水面に、世界のセルと着水時刻から種を決めた短い飛沫の滴を描き足す。屋根と風上の壁は着水点からボクセルを辿って確かめ、照明と霧の減衰は飛沫の位置で求める | depthtex0/1, colortex2/5, voxel, flood, SSBO3 (光源のビン) | TEX_RAIN_LIT (RGB は P 倍、跳ねの画素だけ) | local 8², 1.0 | RAIN_SPLASH, world0 |
+| 27b | composite3_a.csh | sky | 雨の中にある遠くの設置光源を最大 12 個選び、光が届く球と光量を渡す | SSBO2, voxel | SSBO6 の先頭 | (1,1,1)、local 64 | 写実の雨かつ RAIN_FAR_LAMPS, world0 |
+| 27c | composite4.csh | sky | 雨層の転送 (`program/sky/rain_resolve.csh`)。降水のないフレームは転送を省く。真上・真下の雪片や雨粒と風上の消失点は水平 3 層、遠くの灯りの周りは垂直 1〜3 層で補う。ガラスの奥の粒は透過率を掛ける | TEX_RAIN_LIT, TEX_TRANSLUCENT_TRANSMISSION, depthtex0/1, voxel, flood, SSBO2/3, SSBO6 の先頭 (遠くの灯り) | TEX_RAIN_RESOLVE (RGB は P 倍) | local 8², 1.0 | 写実の雨または RAIN_SPLASH, world0 |
 | 28 | composite12.vsh/fsh | sky | 画面空間の光芒 1/3: 空のマスク (深度 x 雲とガラスの透過率 x 光源からの角度) をタップごとに求め、光源へ向かう最短のスパンでぼかす | depthtex2, colortex11/14 | colortex4 (左上) | 画面 (1/GODRAYS_RES、\scale.*\) | GODRAYS, world0 |
 | 29 | composite13.vsh/fsh | sky | 同 2/3: 中のスパン | colortex4 | colortex4 | 同上 | 同上 |
 | 30 | composite14.vsh/fsh | sky | 同 3/3: 全長のスパン | colortex4 | colortex4 | 同上 | 同上 |
@@ -313,6 +313,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 - 大きな途中の配列は、使うプログラムだけが宣言し、ほかのプログラムは後ろのメンバーに `layout(offset)` を付けて同じ番地に置く。SSBO 3 の `causticTiles` (TILES 1024 で約 400 万要素) は本体の先頭で `SSBO_LIGHT_BINS_TILES` を定義したプログラムだけが、同じ binding 3 の別のブロック (`lightBinsTiles`) の大きさなしの配列として宣言する (固定長の配列を読むプログラムは、宣言だけの時よりさらにリンクが重い。小さな compute で 0.14 秒 -> 1.3 秒。別のブロックにしても NV の asm は SSBO の番号以外同じ)。番地は宣言しない側も `lib/buffers/light_bins.glsl` の `LIGHT_BINS_*_OFFSET` の式で同じになる (`equiv_check.py --layout`)。固定長の配列は使わなくても要素数に比例してリンクが伸び (GTX 1070 の小さな compute で 400 万要素の宣言 1 つ 0.14 秒、Ray の gbuffers・影では 1 本 2〜7 秒)、`layout(offset)` で飛ばすと消える。大きさなしの `binLights[]` の後ろへ移す形は、タイルを使う重い 3 本のリンクが数十倍になったので採らない
 - SSBO 0 の `reflectorShapeFlags` / `reflectorInnerSlices[3]` は begin で空にし、deferred が内部に反射面を持つ形と位置を記録する。鏡像のレイの軸に沿い、セル座標を 32 で折り返した bit がある所だけ内部面を引く。折り返しで同じ bit を共有しても、余分に調べるだけで反射は欠けない
 - SSBO 0 の `screenState.z` は雨粒の跡で露天が覆われる進み具合 (0〜1)。begin がフレームの秒数で進め、地形が読む。画面サイズが変わっても維持する
+- `screenState.w` は降水中の風下への移動距離 (m)。begin が風速を積分し、composite4 が水平層の粒に使う
 
 | binding | 名前 (アクセサ) | ファイル | サイズ | 内容 | 書くプログラム (`SSBO_<名前>_WRITE`) |
 |---|---|---|---|---|---|
@@ -324,7 +325,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | 5 | FireworkLightBuffer (`fireworkLight`) | `firework_light.glsl` | 80 | `posRadius` (花火の光の player 空間の位置, 広がりの半径。0 = 光っていない), `intensity` (放射強度), `acc[]` (光る粒の固定小数点の和 8 個: 数, 重み, 位置 x 重み, 色 x 重み), `sparkDraw` (バイト 64、xyz は火花の合成の間接 dispatch、w は前フレームに粒があったか) | `FIREWORK_LIGHT`: begin (光を決めて acc を空にする)、gbuffers_particles_translucent / 旧版の gbuffers_particles の vsh (acc に足す)。`FIREWORK_GLOW`: begin (引数をリセット)、gbuffers_particles_translucent の vsh (粒が来たら X を設定) |
 | 5 | ZoomStarTiles (`zoomStarTiles`) | `zoom_star_tiles.glsl` | 6,553,680 (花火の 80 バイトを含む) | バイト 80 から、最大 256×256 区画。1 区画は件数 1 語と星 12 件の投影位置・対数の色付きの光 (1 件 2 語) | `deferred27` が書き、`deferred28` が拡大時だけ読む |
 | 6 | AnalogSmearBuffer (`analogSmear`) | `analog_smear.glsl` | 131072 (ANALOG かつ ANALOG_SMEAR の時だけ確保) | `vec4 columns[]` (8192 列。rgb = colortex0 の列の平均 (露出前の線形。空でない画素は露出の後の明るさがしきい値を超えた分を灯りの倍率で増やしてから足す)、a 予備)。宣言は opt-in: 読むプログラム (composite27 の現像) は `SSBO_ANALOG_SMEAR_USE` を定義し、ANALOG と ANALOG_SMEAR の時だけブロックが入る | `ANALOG_SMEAR`: composite26 |
-| 6 | RainFarBuffer (`rainFar`) | `rain_far.glsl` | 雨単独で 1024 | 半透明の合成が終わってから面の表の先頭を共用。灯りが届く球、画面上の矩形、光源の配列添字を最大 12 件 (592 B)。面の表の後にある前フレームからの間接光には書かない | composite3_a が書き、composite4 が読む |
+| 6 | RainFarBuffer (`rainFar`) | `rain_far.glsl` | 雨単独で 1024 | 半透明の合成が終わってから面の表の先頭を共用。灯りが届く球、光源の配列添字、光量を最大 12 件 (400 B)。面の表の後にある前フレームからの間接光には書かない | composite3_a が書き、composite4 が読む |
 | 6 | WaterVoxelFaceBuffer (`waterVoxelFace`) | `surface_scratch.glsl` | 655360 (屈折 ON かつ方式 D)。ボクセルの反射のテクスチャ (`REFLECTION_VOXEL_TEXTURE` R、反射 3 以上) では 2R x R x 2R セル x 6 面 (R 16 で 1572864、32 で 12582912)。反射のテクスチャなしでガラスの光路追跡が有効な場合は R 16 と同サイズ | `uvec4 faces[]`。方式 D 単独ではカメラの下の 32 x 8 x 32 セル (上面・四側面)、反射またはガラスの光路追跡ではカメラを中心とした窓に、3 頂点のアトラス UV と色・スカイライトを持つ (各語の最上位 bit は頂点色の無い四角形の印。草ブロックの側面の地と色を掛ける重ねのうち地を選ぶ)。`begin` でクリアし、`shadow` の不透明地形 (反射またはガラスの光路追跡では切り抜きも) で記録、`composite2_c` で水とガラスの屈折先のテクスチャを読む。反射のテクスチャでは水中にいると窓を R/4 下げる (サイズ不変)。`composite` / `composite2_b` が画面外のボクセルの当たりの模様を読む (窓の外・単位面でない面は面の平均の色)。残りのパスでは不要なので CCD の縦スミアと共用 | `begin`, `shadow` |
 | 6 | 面の間接光 (`waterVoxelFace` の末尾) | `lib/surface/offscreen_gi.glsl` | 面の表の直後に有効時だけ追加。軽量 294912、標準 98304 | 4096 バケツ。世界座標・面の向き・更新の進み具合とフレーム・既存の環境光からの線形照度差 (符号付き RGB と共通指数、露出倍率なし) を 1 件 16 B、次の更新要求と 16 回分を集める途中の平均を各 4 B で持つ。軽量だけその後にバケツあたり 3 行 48 B の補間用の値を置く。UV の表のクリアと CCD の書き込みの範囲外 | `composite2_c` が要求・読取、`deferred10_b` が消費・更新、`deferred14` が補間用の行を更新 |
 | 7 | ShutterAccumBuffer (`shutterAccum`) | `shutter.glsl` | 画面比 16 バイト/画素 (`16 true 1.0 1.0`、1080p で 33.2 MB。SHUTTER の時だけ確保) | `vec4 accum[]` (画素ごと、添字 y x int(viewWidth) + x。rgb = 溜めた平均の色 (露出前の線形、fp32)、a = colortex0.a の平均)。宣言は opt-in (`SSBO_SHUTTER_USE`) | `SHUTTER`: composite21 |
@@ -844,6 +845,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | RAIN_PARTICLES_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
 | RAIN_ZENITH_DROPS | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | RAIN_FAR_LAMPS | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| RAIN_FAR_PLANES | 3 | **1** | **1** | **1** | **1** | **1** | **1** | **2** | **2** | 3 | 3 | 3 | 3 | 3 | 3 |
 | RAIN_FAR_LAMP_DISTANCE | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 | 64 |
 | RAIN_WIND_OCCLUSION | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | SNOW_PARTICLES_MODE | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |

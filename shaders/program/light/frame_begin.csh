@@ -23,6 +23,7 @@
 //@include "/lib/sky/rain_layer.glsl"
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/rain_roof.glsl"
+//@include "/lib/sky/precipitation.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/glass_atlas.glsl"
 //@include "/lib/buffers/global_lights.glsl"
@@ -314,20 +315,29 @@ void main() {
         uvec2 rainGroups = (uvec2(size) + RAIN_LAYER_TILE - 1u) / RAIN_LAYER_TILE;
         frameData.rainDispatch = uvec4(rain ? rainGroups : uvec2(0u, 1u), 1u, 0u);
         #if RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
-        frameData.rainSelectDispatch = uvec4(uint(rain && biome_precipitation == 1), 1u, 1u, 0u);
+        frameData.rainSelectDispatch = uvec4(uint(rain && rainAt(-float(RAIN_FAR_LAMP_DISTANCE)) > 0.0), 1u, 1u, 0u);
         #endif
 #endif
         bool resized = any(notEqual(abs(frameData.screenState.xy), size));
+#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
+        // 雷雨の入りと抜けで過去の移動まで今の風速で動かさない。風向は設定で一定
+        float drift = 0.0;
+        if (rainStrength > 0.0 && frameCounter > 1)
+            drift = frameData.screenState.w + dot(precipitationWind(), PRECIP_WIND_DIR) * frameTime;
+#else
+        #define drift 0.0
+#endif
 #if defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1 && RAIN_WET_FULL_TIME > 0
         // 秒をそのまま足せば、雨の強さが上がる速さや smooth() によらず指定時間で跡がつながる
         bool raining = rainStrength > 0.0;
         float wetting = frameCounter <= 1 ? float(raining) : frameData.screenState.z;
         wetting = raining ? min(1.0, wetting + frameTime * rainSaturation)
                           : wetting * exp2(-frameTime / float(RAIN_DRY_HALFLIFE));
-        frameData.screenState = vec4(resized ? -size : size, wetting, 0.0);
+        frameData.screenState = vec4(resized ? -size : size, wetting, drift);
 #else
-        frameData.screenState = vec4(resized ? -size : size, 0.0, 0.0);
+        frameData.screenState = vec4(resized ? -size : size, 0.0, drift);
 #endif
+        #undef drift
 
         frameData.lightStats.x = globalLights.count;
         frameData.lightStats.y = globalLights.overflow;

@@ -3,13 +3,18 @@
 //@include "/lib/sky/sky.glsl"
 //@include "/lib/light/light.glsl"
 //@include "/lib/light/firework_light.glsl"
-//@include "/lib/sky/precipitation_particles.glsl"
+#if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
+    //@include "/lib/sky/precipitation_particles.glsl"
+#endif
 //@include "/lib/sky/precipitation_light.glsl"
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     //@include "/lib/common/pre_exposure.glsl"
+    //@include "/lib/sky/rain_layer.glsl"
+    //@include "/lib/common/noise.glsl"
 #endif
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
     //@include "/lib/sky/precipitation_roof.glsl"
+    //@include "/lib/sky/precipitation.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -100,10 +105,17 @@
 #include "/lib/light/light.glsl"
 #include "/lib/buffers/firework_light.glsl"
 #include "/lib/light/firework_light.glsl"
+#if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
+    #include "/lib/sky/precipitation.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/sky/rain_trail.glsl"
+    #include "/lib/sky/precipitation_particles.glsl"
+#endif
 #include "/lib/sky/precipitation.glsl"
-#include "/lib/sky/precipitation_particles.glsl"
 #include "/lib/sky/precipitation_light.glsl"
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    #include "/lib/sky/rain_layer.glsl"
 #endif
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
     #include "/lib/sky/precipitation_roof.glsl"
@@ -128,6 +140,10 @@ flat in vec4 rainTrailClip;
 in vec3 rainFlow;
 flat in vec4 rainPlane;
 flat in uint rainColumnSeed;
+flat in vec3 rainPattern;
+#if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
+flat in vec3 rainRoofBound;
+#endif
 #endif
 
 #if defined DETAILED_RAIN && SNOW_PARTICLES_MODE == 1
@@ -192,12 +208,18 @@ float weatherPointScatter(bool snow, float cosTheta) {
 void main() {
 #if defined DETAILED_RAIN || SNOW_PARTICLES_MODE == 1
     vec4 c;
+    #if defined DETAILED_RAIN && SNOW_PARTICLES_MODE == 1
+    // 雨雪の変わり目では列ごとに切り替える。視点が境を一歩跨いでも全列は入れ替わらない
+    bool snow = hash1(rainColumnSeed ^ 0x71c39a45u) < 1.0 - rainFraction(playerPos.y);
+    #else
     bool snow = biome_precipitation == 2;
+    #endif
     float cover;
     #ifdef DETAILED_RAIN
     bool detailed = !snow || SNOW_PARTICLES_MODE == 1;
     vec3 dropPos = playerPos;
     vec3 headPos;
+    float glint;
     #define WEATHER_LIGHT_POS dropPos
     #else
     bool detailed = snow;
@@ -210,7 +232,7 @@ void main() {
         if (!snow) {
             if (isEyeInWater != 0 || near2 >= sqr(RAIN_STREAK_RANGE.y)) discard;
             cover = rainStreakCoverage(playerPos, gl_FragCoord.xy + rainPixelOffset, rainTrail, rainTrailClip,
-                                        rainFlow, rainPlane, rainColumnSeed, dropPos, headPos);
+                                        rainFlow, rainPlane, rainColumnSeed, rainPattern, dropPos, headPos, glint);
             // 遠い筋は幅が画素より細く、雨の濃淡は霧の内散乱に残る
             float rangeFade = 1.0 - smoothstep(sqr(RAIN_STREAK_RANGE.x), sqr(RAIN_STREAK_RANGE.y), near2);
             c = vec4(RAIN_STREAK_SRGB * glcolor.rgb, glcolor.a * rangeFade);
@@ -226,7 +248,20 @@ void main() {
         c.a *= cover * smoothstep(sqr(PRECIP_NEAR_CLIP), sqr(PRECIP_NEAR_FADE), near2);
         if (c.a < WEATHER_MIN_OPACITY) discard;
         #if defined DETAILED_RAIN && defined RAIN_WIND_OCCLUSION
-        if (!snow && rainUpwindBlocked(headPos, rainTrail)) discard;
+        if (!snow) {
+            float height = RAIN_WIND_TRACE_HEIGHT;
+        #ifdef RAIN_ROOF_COLUMNS
+            // 街灯や低い塀がある列でも、最も高い遮蔽物を越えた所で探索を止める
+            if (all(lessThan(abs(headPos.xz - rainRoofBound.xy), vec2(1.5)))) height = min(height, rainRoofBound.z - headPos.y);
+        #endif
+            float rise;
+            if (height > 0.0 && rainUpwindBlocked(headPos, rainTrail, height, rise)) {
+                // 壁際には雨陰を残し、壁から離れた所は回り込んだ細かい飛沫を弱く残す
+                float drift = 0.35 * smoothstep(0.6, 3.0, rise);
+                if (drift <= 0.0 || rainUnderRoof(headPos)) discard;
+                c.a *= drift;
+            }
+        }
         #endif
     } else {
         c = texture(gtexture, texcoord) * glcolor;
@@ -256,7 +291,7 @@ void main() {
         #endif
     } else {
         ambient += getBlockLightForward(playerPos, -V, lmcoord.x) + MIN_AMBIENT;
-        irradiance = ambient * RCP_PI + celestial.irradiance * (0.5 * RCP_PI * sunVisibility);
+        irradiance = ambient * (1.6 * RCP_PI) + celestial.irradiance * (0.5 * RCP_PI * sunVisibility);
     }
 #else
     vec3 ambient = getSkyIrradiance(vec3(0.0, 1.0, 0.0)) * skyLight + getBlockLightForward(playerPos, -V, lmcoord.x) + MIN_AMBIENT;
@@ -294,7 +329,8 @@ void main() {
         float coverage = c.a * cloudRainBelowDeck();
         if (lightningBoltPosition.w > 0.5) coverage *= 1.0 - RAIN_LIGHTNING_CLEAR;
         vec3 transmission = rainParticleTransmission(dropPos, length(dropPos));
-        vec3 color = srgbToLinear(c.rgb) * (rainSkyRadiance(ambient, V.y) + irradiance * RAIN_LIGHT_STRENGTH);
+        float skyGain = mix(1.0, 2.4, smoothstep(0.10, 0.60, -gbufferModelView[1].z));
+        vec3 color = srgbToLinear(c.rgb) * (rainSkyRadiance(ambient, V.y) * skyGain + irradiance * (glint * RAIN_LIGHT_STRENGTH));
         // 別の層に乗算済みの RGB を書くので、フォグと TAA は背景の色だけを処理できる
         outRain = vec4(hdrToStore(color * coverage * transmission), coverage * (1.0 - RAIN_TRANSPARENCY));
         outColor = vec4(0.0);
