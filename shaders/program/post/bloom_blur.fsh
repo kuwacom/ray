@@ -123,7 +123,7 @@ const float LENS_SCREEN_STAR_LENGTH = 0.03;    // 光条の長さの目安 (画�
 const float LENS_SCREEN_STAR_THRESHOLD = 1.5;  // 露出後の明るさの閾値 (1/4 タイル)
 // ニーの幅。回折の光条は本来明るさに比例するので、閾値の付近で明るさが揺れる点の光条が点いたり消えたりしないよう、閾値と同じ幅で 0 からなめらかに立ち上げる
 const float LENS_SCREEN_STAR_KNEE = LENS_SCREEN_STAR_THRESHOLD;
-const float LENS_SCREEN_STAR_GAIN = 0.12;
+const float LENS_SCREEN_STAR_GAIN = 0.22;
 /*
  * 光条の太さ・先端の鋭さ (LENS_STARBURST_WIDTH / TAPER)。筋に直交する向きの 3 タップ (中心と両脇 1 テクセル) で
  * 元の像の横の広がりだけを絞る (中心 x (1 + 2k) - 両脇 x k)、または広げる (k < 0)。筋に沿う向きは絞らないので、
@@ -170,7 +170,8 @@ vec3 screenStars(vec2 uv, float exposure, float fNumber) {
     float dilution = min(1.0, exp2(-2.0 * float(level - 2)));
     float spreadPx = 3.0 * exp2(float(level));
     vec4 localRect = vec4(bloomTileRectPx(level));
-    vec4 surroundRect = vec4(bloomTileRectPx(level + 2));
+    // 筋を細くする時も周囲は従来の 1/16 以上の範囲で測り、数画素に広がる街灯自体を背景に含めない
+    vec4 surroundRect = vec4(bloomTileRectPx(max(4, level + 2)));
     float shapeRampInv = 1.0 / (SCREEN_STAR_SHAPE_RAMP * LENS_SCREEN_STAR_THRESHOLD * dilution);
     float shapeMin = SCREEN_STAR_SHAPED ? SCREEN_STAR_SHAPE_MIN * LENS_SCREEN_STAR_THRESHOLD * dilution + luminance(sampleBloomRectLinear(surroundRect, uv)) * exposure : 0.0;
     vec3 sum = vec3(0.0);
