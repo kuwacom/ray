@@ -106,6 +106,9 @@
 #include "/lib/sky/precipitation_roof.glsl"
 #include "/lib/buffers/rain_far.glsl"
 #include "/lib/sky/rain_far_range.glsl"
+#include "/lib/post/post_constants.glsl"
+#include "/lib/post/camera_exposure.glsl"
+#include "/lib/sky/rain_trail.glsl"
 #include "/lib/sky/rain_far.glsl"
 #include "/lib/sky/rain_layer.glsl"
 // END GENERATED includes

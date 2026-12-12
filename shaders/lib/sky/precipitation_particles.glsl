@@ -121,7 +121,8 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     float headDy = head - sc.y;
     float headY = ray.y + headDy;
     float headStretch = 1.0 - depthSlope * headY / trail.y;
-    vec2 shape = rainDropShape(precipHashByte(h, 8u));
+    // 採否と同じビットで粒径を決めると薄い帯で大粒が消える
+    vec2 shape = rainDropShape(hash1(h));
     float diameter = RAIN_STREAK_WIDTH * shape.x;
     float footprint = max(diameter * sqrt(1.0 + slope * slope) / max(abs(headStretch), 0.08), fwU);
     // 隣の通り道へはみ出さないよう、太さと縁のぼかしの分だけ内側に置く

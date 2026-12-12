@@ -23,7 +23,7 @@ vec2 rainDropShape(float seed) {
 float rainDropGlint(vec2 shape, float phase) {
     const float REFERENCE_TRAIL = 0.12;
     float dwell = shape.x / shape.y * REFERENCE_TRAIL / rainTrailLength();
-    return min(dwell, 2.0) * mix(0.12, 0.68, phase * phase);
+    return min(dwell, 2.0) * mix(0.52, 1.70, phase * phase);
 }
 #endif
 
