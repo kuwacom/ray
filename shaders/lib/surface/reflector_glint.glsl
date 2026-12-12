@@ -10,25 +10,13 @@
 #define SURFACE_REFLECTOR_GLINT_GLSL
 
 //@include "/lib/settings.glsl"
-//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/surface/material.glsl"
 
-// 濡れた地面は微小面の点を使わず、旧来のセルの大きさを水膜の近景の範囲にだけ使う
-#if defined REFLECTOR_GLINT || defined RAIN_WET_GLINT
-    #define GLINT_SURFACE
-#endif
-
-#ifdef GLINT_SURFACE
+#ifdef REFLECTOR_GLINT
 const int GLINT_CELLS_PER_BLOCK = 16;
-#endif
-#if defined GLINT_SURFACE || (defined HAS_SKY && defined RAIN_PUDDLES && RAIN_WET_MODE == 1)
-// 以前の濡れた地面のセルは 1.6 cm。近景の変更は、このセルが従来の絵に出ていた距離でだけ見せる
-const int GLINT_WET_CELLS_PER_BLOCK = 64;
-#endif
-#ifdef GLINT_SURFACE
 // 強さ 1 での、微小面の法線の傾きの標準偏差 / 面のローブの alpha。1 に近いほどローブの中の点が少なく明るい
 const float GLINT_TILT_RATIO = 0.9;
 // 2 つの一様乱数の和 - 1 (三角分布、標準偏差 0.408) を標準偏差 1 にする倍率

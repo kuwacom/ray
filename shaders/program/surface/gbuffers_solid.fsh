@@ -26,9 +26,6 @@
     //@include "/lib/surface/rain_wet.glsl"
     //@include "/lib/surface/puddle_ripples.glsl"
 #endif
-#if defined GBUF_TERRAIN && defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1
-    //@include "/lib/surface/reflector_glint.glsl"
-#endif
 #ifdef GBUF_ENTITIES
     //@include "/lib/settings/capabilities.glsl"
     //@include "/lib/surface/lightning.glsl"
@@ -109,9 +106,6 @@
     #include "/lib/buffers/rain_roof.glsl"
     #include "/lib/surface/rain_wet.glsl"
     #include "/lib/surface/puddle_ripples.glsl"
-#endif
-#if defined GBUF_TERRAIN && defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1
-    #include "/lib/surface/reflector_glint.glsl"
 #endif
 #ifdef GBUF_ENTITIES
     #include "/lib/settings/capabilities.glsl"
@@ -601,7 +595,7 @@ void main() {
             float rippleArea = 0.0;
     #if RAIN_WET_MODE == 1
             // 近景だけで艶のテクセル差を残し、遠くへなだらかに平均化する
-            float filmClose = 1.0 - smoothstep(2.0 / 3.0, 2.0, footprint * float(GLINT_WET_CELLS_PER_BLOCK));
+            float filmClose = 1.0 - smoothstep(2.0 / 3.0, 2.0, footprint * float(RAIN_FILM_CELLS_PER_BLOCK));
             float filmGloss = RAIN_FILM_SMOOTHNESS;
         #if RAIN_WET_DETAIL_MODE == 0 && defined RAIN_WET_GLINT
             float texelGloss = 2.0 * hash3(uvec3(uvec2(atlasTexel), uint(blockBase))).x - 1.0;
