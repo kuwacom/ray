@@ -1,0 +1,230 @@
+"""観測の形を手掛かりに、深天体の拡大用の放射を接平面のタイルにする"""
+
+import numpy as np
+
+from gen_star_catalog import ARCMIN, DEEP_SKY_FIRST_TEXEL, DEEP_SKY_MODEL, OUT_DAT
+
+
+TEXTURES = OUT_DAT.parent
+SIZES = (192, 384, 768)
+LUMA = np.array((0.2126, 0.7152, 0.0722), np.float32)
+LOG_LUMA = (-22.0, 20.0)
+LOG_COLOR = 5.0
+EXTENTS = {
+    "M42": ((32.0, 32.0), (3.2, 3.2)),
+    "M31": ((104.0, 39.0), (7.5, 5.0)),
+}
+M31_AXIS = np.array((0.57357644, 0.81915204), np.float32)
+M31_AXIS_RATIO = 0.31
+
+# オリオンバー、魚の口、南西の翼。位置は θ1 Ori C から東・北へ分角で表す
+ORION_FRONTS = (
+    (0.060, 0.94, ((-1.4, -4.7), (-0.3, -3.9), (0.6, -2.9), (1.2, -2.5), (1.8, -1.7), (2.9, -1.1))),
+    (0.046, 0.45, ((-1.1, -4.3), (-0.05, -3.2), (0.8, -2.9), (1.2, -2.5))),
+    (0.024, 0.60, ((0.7, -3.1), (1.1, -3.0), (1.6, -2.4), (1.8, -1.9), (2.2, -1.7))),
+    (0.080, 0.53, ((0.22, 0.6), (0.65, 0.72), (1.0, 1.2), (1.8, 1.5), (2.4, 1.5), (3.6, 2.0))),
+    (0.045, 0.50, ((0.55, 0.59), (0.92, 0.38), (1.31, 0.45), (2.0, 0.89), (2.7, 1.2))),
+    (0.092, 0.43, ((-3.3, -0.3), (-4.3, -2.0), (-3.2, -3.3), (-2.2, -3.7), (-1.9, -5.1), (-3.4, -7.3))),
+    (0.160, 0.35, ((-1.3, -9.8), (1.5, -8.3), (2.9, -6.6), (4.6, -5.0), (6.7, -4.5), (8.6, -3.2))),
+    (0.050, 0.39, ((-0.95, -0.95), (-0.73, -1.26), (-0.84, -1.71), (-1.38, -2.16), (-2.09, -2.35))),
+)
+ORION_BAYS = (
+    (0.32, 0.75, ((0.12, 0.65), (0.62, 0.6), (1.10, 0.84), (1.45, 1.45), (2.48, 1.88), (4.55, 2.64))),
+    (0.19, 0.48, ((0.92, 0.26), (1.25, 0.54), (1.58, 1.09), (2.3, 1.47), (3.8, 1.23))),
+    (0.28, 0.45, ((-3.1, 0.31), (-2.47, -0.76), (-2.5, -2.15), (-3.87, -3.8), (-5.2, -4.15))),
+    (0.22, 0.42, ((0.16, -4.12), (0.65, -3.64), (1.1, -3.2), (1.54, -3.04), (2.5, -2.43))),
+)
+
+
+def grid(size, extent):
+    axis = (np.arange(size, dtype=np.float32) + 0.5) * (2.0 / size) - 1.0
+    return np.meshgrid(axis * extent[0], axis * extent[1])
+
+
+def noise(x, y, pitch, seed):
+    x, y = x / pitch, y / pitch
+    ix, iy = np.floor(x).astype(np.int32), np.floor(y).astype(np.int32)
+    tx, ty = x - ix, y - iy
+    tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+
+    def corner(dx, dy):
+        value = (ix + dx).astype(np.uint32) * np.uint32(374761393)
+        value += (iy + dy).astype(np.uint32) * np.uint32(668265263) + np.uint32(seed)
+        value = (value ^ (value >> 13)) * np.uint32(1274126177)
+        return (value ^ (value >> 16)).astype(np.float32) * np.float32(2.0**-32)
+
+    a = corner(0, 0) * (1 - tx) + corner(1, 0) * tx
+    b = corner(0, 1) * (1 - tx) + corner(1, 1) * tx
+    return (a * (1 - ty) + b * ty - 0.5).astype(np.float32)
+
+
+def smooth_curve(points):
+    p = np.asarray(points, dtype=np.float32)
+    p = np.concatenate((p[:1], p, p[-1:]))
+    t = np.linspace(0.0, 1.0, 12, endpoint=False, dtype=np.float32)[:, None]
+    pieces = []
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        pieces.append(0.5 * (2*b + (c-a)*t + (2*a-5*b+4*c-d)*t**2 + (3*b-a-3*c+d)*t**3))
+    return np.concatenate((*pieces, p[-1:]))
+
+
+def brush(x, y, target, points, width, strength, gaps):
+    # 曲線の重なりは和にしないので、点を増やしても明るさが変わらない
+    low, high = points.min(axis=0) - 4 * width, points.max(axis=0) + 4 * width
+    bounds_x = np.searchsorted(x[0], (low[0], high[0]))
+    bounds_y = np.searchsorted(y[:, 0], (low[1], high[1]))
+    rect = np.s_[bounds_y[0]:bounds_y[1], bounds_x[0]:bounds_x[1]]
+    u, v = x[rect], y[rect]
+    paint = np.zeros_like(u)
+    for index, (a, b) in enumerate(zip(points, points[1:])):
+        direction = b - a
+        dx, dy = u - a[0], v - a[1]
+        t = np.clip((dx * direction[0] + dy * direction[1]) / np.dot(direction, direction), 0.0, 1.0)
+        distance_squared = (dx - t * direction[0]) ** 2 + (dy - t * direction[1]) ** 2
+        position = (index + t) / (len(points) - 1)
+        fade = np.minimum(1.0, 9.0 * np.minimum(position, 1.0 - position))
+        ridge = fade * np.exp(-0.5 * distance_squared / width**2)
+        np.maximum(paint, ridge, out=paint)
+    target[rect] += strength * paint * gaps[rect]
+
+
+def filaments(x, y, data, pitch, gaps):
+    field = np.zeros_like(x)
+    for width, strength, points in data:
+        # サンプルより細い筋は光が一列に固まらないよう、面積を保って太くする
+        effective_width = np.hypot(width, 0.45 * pitch)
+        brush(x, y, field, smooth_curve(points), effective_width, strength * width / effective_width, gaps)
+    return field
+
+
+def orion(x, y, pitch):
+    cloud = noise(x, y, 1.25, 17) + 0.65 * noise(x, y, 0.44, 71)
+    pieces = noise(x + 0.43*y, 1.35*y, 0.26, 49) + 0.5 * noise(x, y, 0.096, 112)
+    gaps = np.clip(0.50 + 1.8 * cloud + 0.95 * pieces, 0.0, 1.0)
+    fronts = filaments(x, y, ORION_FRONTS, pitch, gaps)
+    bays = filaments(x, y, ORION_BAYS, pitch, np.clip(0.78 + 0.8 * cloud, 0.10, 1.0))
+    fine = 0.0
+    for wavelength, amplitude in ((0.16, 0.22), (0.078, 0.16), (0.038, 0.112), (0.018, 0.074), (0.009, 0.05)):
+        weight = np.clip(wavelength / (2 * pitch) - 0.5, 0.0, 1.0)
+        fine += weight * amplitude * noise(x + 0.33*cloud, y - 0.22*cloud, wavelength, int(10000*wavelength))
+    clumps = np.clip(0.30 * cloud + 0.5 * pieces + fine, -0.38, 0.42)
+    emission = (1 + clumps - 0.15 * bays)[..., None] + fronts[..., None] * (1.52, 0.81, 0.94)
+    return emission, bays * 0.65
+
+
+def disk_arc(radius, start, stop, expansion, seed):
+    angle = np.linspace(start, stop, 68, dtype=np.float32)
+    r = radius * np.exp(expansion * (angle - (start + stop) * 0.5))
+    r += 0.55 * np.sin(angle * 7.0 + seed) + 0.30 * np.sin(angle * 19.0 - seed)
+    return np.column_stack((r * np.cos(angle), -r * np.sin(angle) * M31_AXIS_RATIO))
+
+
+def andromeda(x, y, pitch):
+    dust = np.zeros_like(x)
+    knots = np.zeros_like(x)
+    haze = noise(x, y, 2.0, 42) + 0.52 * noise(x, y, 0.55, 851)
+    gaps = np.clip(0.58 + 1.28 * haze, 0.0, 1.0)
+    rng = np.random.default_rng(3151)
+    # 輪の一周を同じ密度にせず、近い側の暗い帯と不連続な星形成域を区別する
+    for radius, start, stop, expansion, strength in (
+        (8.8, -2.76, -0.33, 0.23, 0.22), (17.0, -2.99, -0.18, 0.17, 0.47),
+        (26.3, -2.92, -0.34, 0.18, 0.52), (35.7, -2.77, -0.08, 0.11, 0.55),
+        (44.0, -3.11, -0.11, 0.08, 0.83), (48.1, -2.45, -0.44, 0.13, 0.58),
+        (55.5, -1.82, 0.01, 0.13, 0.64), (40.5, 0.05, 2.81, 0.10, 0.40),
+        (47.5, 0.15, 2.72, 0.08, 0.41), (63.0, 0.32, 1.86, 0.12, 0.30),
+    ):
+        main = disk_arc(radius, start, stop, expansion, radius)
+        width = 0.13 + radius * 0.0035
+        brush(x, y, dust, main, np.hypot(width, 0.45*pitch), strength, gaps)
+        for offset in (0.6, 1.4):
+            count = int(rng.integers(21, 46))
+            index = int(rng.integers(1, len(main) - count))
+            branch = main[index:index+count].copy()
+            along = np.linspace(0.0, 1.0, count)
+            branch[:, 0] += np.sign(branch[:, 0]) * along**2 * offset * 2.3
+            branch[:, 1] += (along**2 - 0.12 * along) * offset
+            brush(x, y, dust, branch, np.hypot(width * 0.39, 0.41*pitch), strength * 0.62, gaps)
+        if radius < 24:
+            continue
+        for index in rng.integers(1, len(main) - 1, size=31):
+            location = main[index] + rng.normal(0.0, (1.3, 0.36))
+            # 大きな HII 域の周りにより細かい青い星団を寄せる
+            for _ in range(4):
+                center = location + rng.normal(0.0, (0.38, 0.19))
+                width = rng.uniform(0.038, 0.18)
+                sigma = np.hypot(width, 0.42 * pitch)
+                low = center - 4 * sigma
+                high = center + 4 * sigma
+                i, j = np.searchsorted(x[0], (low[0], high[0]))
+                k, l = np.searchsorted(y[:, 0], (low[1], high[1]))
+                rect = np.s_[k:l, i:j]
+                radius_squared = (x[rect] - center[0])**2 + (y[rect] - center[1])**2
+                knots[rect] += rng.uniform(0.45, 2.4) * (width / sigma)**2 * np.exp(-0.5 * radius_squared / sigma**2)
+    shreds = noise(x + 0.40*haze, y, 0.63, 871) + 0.48 * noise(x, y - 0.20*haze, 0.32, 14)
+    fine = noise(x, y, 0.23, 31) + 0.50 * noise(x + 0.08*haze, y, 0.091, 421)
+    emission = (1 + 0.16*haze + 0.16*fine)[..., None] + knots[..., None] * (0.82, 0.65, 1.06)
+    # 平らな帯を描かず、塵の腕の周囲で切れた雲の端が分かれるようにする
+    diffuse = (1.0 - np.exp(-2.8*dust)) * np.maximum(shreds + 0.12*fine + 0.22, 0.0)
+    return emission, dust * (0.91 + 0.48*shreds + 0.25*fine) + 0.5*diffuse
+
+
+def model(name, x, y, catalog):
+    index = tuple(DEEP_SKY_MODEL).index(name)
+    first, count, _, _ = catalog[DEEP_SKY_FIRST_TEXEL + 2 + index * 2]
+    light = np.zeros((*x.shape, 3), np.float32)
+    depth = np.zeros_like(light)
+    if name == "M31":
+        east, north = M31_AXIS
+        x, y = x*east - y*north, x*north + y*east
+    for shape, profile, value in catalog[int(first):int(first) + 3*int(count)].reshape(-1, 3, 4):
+        dx, dy = x * ARCMIN - shape[0], y * ARCMIN - shape[1]
+        east, north = np.sin(shape[2]), np.cos(shape[2])
+        r = np.hypot(dx*east + dy*north, (dy*east - dx*north) / profile[0]) / shape[3]
+        f = np.exp(-np.abs(r - profile[2])**profile[1])[..., None]
+        light += f * np.maximum(value[:3], 0.0)
+        depth += f * np.maximum(-value[:3], 0.0)
+    return light, depth
+
+
+def encode(rgb):
+    luminance = rgb @ LUMA
+    color = np.log2(np.maximum(rgb[..., (0, 2)], 1e-12) / np.maximum(rgb[..., 1:2], 1e-12))
+    bottom, top = LOG_LUMA
+    log_luminance = np.clip((np.log2(np.maximum(luminance, 2.0**bottom)) - bottom) / (top-bottom), 0.0, 1.0)
+    code = np.empty((*luminance.shape, 4), np.uint8)
+    word = np.rint(log_luminance * 65535.0).astype(np.uint16)
+    code[..., 0] = word >> 8
+    code[..., 1] = word & 255
+    code[..., 2:] = np.rint(np.clip(color / (2*LOG_COLOR) + 0.5, 0.0, 1.0) * 255.0)
+    return code
+
+
+def tile(name, catalog, size, extent):
+    x, y = grid(size, extent)
+    pitch = 2.0 * max(extent) / size
+    emission, extra_depth = (orion if name == "M42" else andromeda)(x, y, pitch)
+    light, depth = model(name, x, y, catalog)
+    reference = light * np.exp(-depth)
+    rgb = light * emission * np.exp(-depth - extra_depth[..., None] * (0.80, 1.0, 1.30))
+    # 台地と中心タイルで同じ現像になるよう、大きい地図で求めた正規化を共有する
+    return rgb, reference
+
+
+def main():
+    catalog = np.fromfile(OUT_DAT, "<f4").reshape(-1, 4)
+    for tier, size in enumerate(SIZES, start=1):
+        atlas = np.empty((2*size, 2*size, 4), np.uint8)
+        for index, (name, (outer, inner)) in enumerate(EXTENTS.items()):
+            rgb, reference = tile(name, catalog, size, outer)
+            scale = (reference @ LUMA).sum() / (rgb @ LUMA).sum()
+            columns = slice(index*size, (index+1)*size)
+            atlas[:size, columns] = encode(rgb * scale)
+            rgb, _ = tile(name, catalog, size, inner)
+            atlas[size:, columns] = encode(rgb * scale)
+        path = TEXTURES / f"deep_sky_detail_{tier}.dat"
+        atlas.tofile(path)
+        print(f"{path.name}: {2*size} x {2*size}, {atlas.nbytes / 2**20:.2f} MiB", flush=True)
+
+
+if __name__ == "__main__":
+    main()

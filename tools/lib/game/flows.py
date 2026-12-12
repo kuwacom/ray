@@ -108,7 +108,7 @@ def run_flow(session: GameSession, context: Context, flow: str, spec: dict, tag:
     def prepare(scene_name: str, tag_for_steps: str, following: str | None, *, first: bool = False) -> None:
         scene = scene_parts(conf["scenes"][scene_name])
         # 撮影の後始末は capture の撮影と待ち以外 (一人称に戻す・HUD・tag=ray の除去)
-        excluded = {"screenshot", "wait"} if standalone else {"screenshot", "burst", "wait", "turn"}
+        excluded = {"screenshot", "shot", "wait"} if standalone else {"screenshot", "shot", "burst", "wait", "turn"}
         cleanup = [s for s in conf["capture"] if not excluded & s.keys()] + after_steps(scene, conf["scenes"].get(following))
         set_pending(cleanup if standalone else rig_steps(cleanup, tag_for_steps, shoot))
         setup = list(conf["setup"]) + NO_TILE_DROPS if first and standalone else []

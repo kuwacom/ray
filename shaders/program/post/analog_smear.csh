@@ -53,6 +53,7 @@
 #include "/lib/post/bloom.glsl"
 #include "/lib/post/lens_presets.glsl"
 #include "/lib/post/camera_exposure.glsl"
+#include "/lib/post/telescope.glsl"
 #include "/lib/post/camera.glsl"
 #include "/lib/post/velocity.glsl"
 #include "/lib/post/lens_optics.glsl"

@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "inputs": {
+    "model.toml": "82867dd19a8496a8",
+    "hii_regions.csv": "d058c18608578a57",
+    "sources.csv": "8a31c4c755e89d7a",
+    "deep_sky.csv": "08288effc2f17322",
+    "gen_milky_way.py": "11fca63d0e329ebd",
+    "milky_way_table.py": "d889c2eb48ecfb3a",
+    "map": "729811026",
+    "map_2kpc": "780142770",
+    "map_dharmawardena": "50332482"
+  },
+  "map": true,
+  "dust_channels_rgbs": [
+    0.85047,
+    1.01347,
+    1.33879,
+    1.11008
+  ],
+  "dust_local_av_per_pc": 0.00062,
+  "detail": {
+    "sigma0_ln": 0.0456,
+    "octave_ratio": 0.7846,
+    "octaves_to_finest": 5.4,
+    "sigma_total_ln": 0.0715
+  },
+  "scotopic_fit": {
+    "star": [
+      2.40138,
+      -0.24123,
+      0.55536
+    ],
+    "star_error_95": 0.0076,
+    "star_error_max": 0.0625,
+    "line": [
+      8.87029,
+      -8.50464,
+      8.15707
+    ],
+    "line_error_95": 0.0037,
+    "line_error_max": 0.0963
+  },
+  "seconds": 318.5
+}

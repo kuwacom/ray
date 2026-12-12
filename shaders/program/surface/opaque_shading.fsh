@@ -18,6 +18,7 @@
 #define SSBO_LIGHT_BINS_TILES
 // 水底のコースティクスの網目を詳しく描く (lib/surface/sun_shadow.glsl)。画面の不透明面だけ
 #define WATER_CAUSTICS_DETAILED
+#define SKY_DRAW_BACKGROUND
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
 //@include "/lib/common/pre_exposure.glsl"
@@ -105,6 +106,14 @@
 #include "/lib/common/phase.glsl"
 #include "/lib/sky/atmosphere.glsl"
 #include "/lib/common/celestial_shape.glsl"
+#include "/lib/post/telescope.glsl"
+#include "/lib/sky/milky_way.glsl"
+#include "/lib/sky/planets.glsl"
+#include "/lib/sky/zodiacal_light.glsl"
+#include "/lib/sky/deep_sky_detail.glsl"
+#include "/lib/sky/star_frame.glsl"
+#include "/lib/buffers/zoom_star_tiles.glsl"
+#include "/lib/sky/faint_star_zoom.glsl"
 #include "/lib/sky/celestial.glsl"
 #include "/lib/common/polarizer.glsl"
 #include "/lib/sky/cloud_styles.glsl"
@@ -401,6 +410,12 @@ void main() {
 
     if (depth >= 1.0) {
         vec3 dir = normalize(viewToPlayerDir(screenToView(vec3(texcoord, 1.0))));
+    #ifdef SKY_FAINT_STARS
+        vec4 celestial = texelFetch(TEX_FAINT_STARS, texel, 0);
+        float stops = floor(0.5 * celestial.a);
+        skyFaintStored = hdrFromStore(celestial.rgb) * exp2(stops);
+        skyCelestialKeep = celestial.a - 2.0 * stops;
+    #endif
         vec3 sky = renderSky(dir, texelFetch(colortex0, texel, 0).rgb);
         vec4 clouds = getCloudLayer(texel);
         outColor = vec4(hdrToStore(sky * clouds.a + clouds.rgb), 1.0);

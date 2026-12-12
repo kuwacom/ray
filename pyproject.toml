@@ -22,3 +22,9 @@ package = false
 dev = [
     "pytest>=9.2.0",
 ]
+# 天の川の表の生成だけで使う (塵の地図の FITS と HEALPix の読み、プレビューの比べ)。uv run --group milky-way で入れる
+milky-way = [
+    "astropy>=6",
+    "astropy-healpix>=1",
+    "scipy>=1.11",
+]

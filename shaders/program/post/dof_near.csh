@@ -39,6 +39,7 @@
 #include "/lib/post/lens_presets.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/post/camera_exposure.glsl"
+#include "/lib/post/telescope.glsl"
 #include "/lib/post/camera.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/common/noise.glsl"

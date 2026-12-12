@@ -962,6 +962,22 @@ value.MOON_SIZE.30=3.0x
 value.MOON_SIZE.40=4.0x
 value.MOON_SIZE.50=5.0x
 option.STARS=Stars
+option.STAR_CATALOG=Real Stars (Experimental)
+option.STAR_CATALOG.comment=Draws the Overworld sky with the positions, magnitudes and colors of about 300 real stars, plus faint background stars concentrated along the Milky Way, the seven planets and the four large moons of Jupiter at their computed positions, and representative nebulae, galaxies and clusters such as the Orion Nebula, the Pleiades and the Andromeda Galaxy (day 0 of the world is January 1, 2026; zoom in to see the phases of Venus, the bands of Jupiter, the rings of Saturn and the shapes of nebulae and galaxies). The sky turns with sidereal time: the same stars rise about 4 minutes earlier each day and the seasons go round in 365 days (day 0 of the world is January 1). The latitude follows the sun path rotation (-30 = 30 degrees north)
+option.STAR_DEVELOPMENT=Star Rendering
+value.STAR_DEVELOPMENT.0=Naked Eye
+value.STAR_DEVELOPMENT.1=Photometric
+option.STAR_DEVELOPMENT.comment=Real Stars only. Naked Eye develops star images so even faint stars are visible. Photometric uses each star's light and the camera exposure. Faint stars may not register in a wide view or short exposure
+option.STAR_FAINT=Statistical Faint Stars
+option.SKY_ZOOM_DETAIL=Night Sky Zoom Detail
+option.SKY_ZOOM_DETAIL.comment=Reveals detail in nebulae, galaxies and Milky Way dust when zooming with Real Stars enabled. Smaller structures are synthesized from the shape of each object. Higher levels use larger textures and include fainter statistical stars
+value.SKY_ZOOM_DETAIL.0=Low
+value.SKY_ZOOM_DETAIL.1=Medium
+value.SKY_ZOOM_DETAIL.2=High
+value.SKY_ZOOM_DETAIL.3=Extreme
+option.STAR_FAINT.comment=Real Stars only. Places stars fainter than the catalog limit of magnitude 6.5 at fixed points on the sky, following statistical star counts. A brighter exposure records fainter stars in Photometric mode. Strong zoom also reveals fainter stars in Naked Eye mode. Extreme zoom detail reaches magnitude 21.5. Stars too dense to resolve stay as a faint glow. OFF removes the points and leaves the faint glow and the Milky Way
+option.STAR_TURBULENCE=Twinkling
+option.STAR_TURBULENCE.comment=Real Stars only. Twinkling (scintillation) that grows toward the horizon, with a slight color flicker near it, and the small image motion of seeing. The average brightness is the same as when OFF
 option.TWILIGHT_STRETCH=Twilight Length
 option.TWILIGHT_STRETCH.comment=Makes the colors of dawn and dusk last longer by compressing how far the sun sinks below the horizon, for the sky only. Civil twilight lasts about 20 seconds in Minecraft. 1 = real length. The sun disk, sunlight and shadows are unchanged
 
@@ -1461,6 +1477,17 @@ value.LENS_PRESET.15=Canon New FD 14/2.8L (FOV 72)
 value.LENS_PRESET.16=Minolta STF 135/2.8 [T4.5]
 value.LENS_PRESET.17=Pentax FA 28/2.8 Soft (FOV 40)
 value.LENS_PRESET.18=Canon 50/0.95 (1961)
+value.LENS_PRESET.19=Telescope
+screen.TELESCOPE=Telescope
+screen.TELESCOPE.comment=Only used when Lens is set to Telescope. Magnification follows the game's FOV (spyglass or a zoom mod); the aperture is fixed, so the f-number is focal length / aperture (2x magnification = 2 stops darker). Focus is at infinity and nearby objects blur. No aberrations, ghosts, flares or vignetting; real stars (experimental) become the diffraction pattern of the aperture, central obstruction and spider. With the naked-eye development of real stars, brightness is what the eye sees through the eyepiece (stars brighter by the light the aperture gathers, surfaces dimmer at high magnification)
+option.TELESCOPE_APERTURE=Aperture
+option.TELESCOPE_APERTURE.comment=Diameter of the main mirror (or lens). Larger = brighter stars and a smaller diffraction pattern. The first dark ring of the Airy pattern at 550 nm has a radius of 0.69 arcsec at 200 mm and 1.7 arcsec at 80 mm
+suffix.TELESCOPE_APERTURE= mm
+option.TELESCOPE_OBSTRUCTION=Central Obstruction
+option.TELESCOPE_OBSTRUCTION.comment=Fraction of the diameter hidden by the secondary mirror. Larger = more light moves from the core into the rings. 0 = an unobstructed refractor (no spider either)
+suffix.TELESCOPE_OBSTRUCTION=%
+option.TELESCOPE_SPIDER=Spider Vanes
+option.TELESCOPE_SPIDER.comment=Number of vanes (1 mm wide) holding the secondary mirror. Bright stars get spikes at right angles to the vanes (4 vanes = a cross of 4 spikes, 3 vanes = 6 spikes). None when the central obstruction is 0
 option.LENS_QUALITY=Lens Quality
 option.LENS_QUALITY.comment=Ghost count (8 / 12 / 16 / 24) and wavelength samples for dispersion (3 / 4 / 5 / 7)
 value.LENS_QUALITY.0=Low

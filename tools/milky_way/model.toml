@@ -1,0 +1,303 @@
+# 天の川の 3D の模型の値 (tools/gen_milky_way.py が読む)
+# 値ごとに value・文献の不確かさの範囲 (min, max)・出典 (sources.csv の source_id) を持つ。
+# 合格条件に合わせる調整は min〜max の中だけで行い、動かした値は adjusted に元の値と理由を書く。
+# 範囲の外で合わせたくなったら、模型に成分が足りない印として記録する
+# status: "confirmed" は原典か配布元で値を見たもの、"secondary" は引用で見たもの、"approx" は概数・推測 (原典で確かめる)
+
+[sun]
+r0_pc = { value = 8150.0, min = 8000.0, max = 8300.0, source = "reid2019", status = "confirmed" }
+# 星の密度に対する太陽の高さ (古い星の円盤・バルジ・塵に使う)
+z_old_pc = { value = 20.8, min = 20.5, max = 21.1, source = "bennett2019", status = "secondary" }
+# 若い星 (メーザー) の面に対する太陽の高さ
+z_young_pc = { value = 5.5, min = -0.3, max = 11.3, source = "reid2019", status = "confirmed" }
+
+[thin_disk]
+# 指数のスケール高とスケール長 (太陽の銀河中心距離での補正値)。誤差は表 10 の脚注の約 20 %
+scale_height_pc = { value = 360.0, min = 240.0, max = 360.0, source = "juric2008", status = "confirmed" }
+scale_length_pc = { value = 3120.0, min = 2080.0, max = 3120.0, source = "juric2008", status = "confirmed" }
+# 明るい主系列星 (A〜F 型) は薄い円盤の中でも低い。Bahcall & Soneira (1980) は M_V 2.3 より明るい星に 90 pc、5.1 より暗い星に 325 pc で、
+# その間は線形。ここでは bright_mag〜faint_mag の間で 2 つの高さの種族の割合を線形に移す (巨星も等級で決める)
+bright_scale_height_pc = { value = 90.0, min = 90.0, max = 90.0, source = "bahcall1980", status = "secondary" }
+bright_mag = { value = 2.3, min = 2.3, max = 2.3, source = "bahcall1980", status = "secondary" }
+faint_mag = { value = 5.1, min = 5.1, max = 5.1, source = "bahcall1980", status = "secondary" }
+
+[thick_disk]
+scale_height_pc = { value = 900.0, min = 720.0, max = 1080.0, source = "juric2008", status = "confirmed" }
+scale_length_pc = { value = 4320.0, min = 2880.0, max = 4320.0, source = "juric2008", status = "confirmed" }
+# 太陽の位置の中央面での薄い円盤に対する密度の比
+local_ratio = { value = 0.12, min = 0.10, max = 0.14, source = "juric2008", status = "confirmed" }
+
+[young_disk]
+# 腕の若い星の指数高。Reid の 19 pc は銀河中心から 7 kpc より外の非常に若い大質量星 (メーザー)。
+# B 型星まで含む成分なので、OB 星の値 (Reed 2000 の約 45 pc) までを範囲にする
+scale_height_pc = { value = 45.0, min = 19.0, max = 45.0, source = "reid2019", status = "confirmed" }
+scale_length_pc = { value = 2600.0, min = 2080.0, max = 3120.0, source = "juric2008", status = "approx", note = "薄い円盤と同じ値を仮に使う" }
+# 腕の幅 (ガウスの σ) w(R) = width_at_r0 + width_slope (R - R0)
+width_at_r0_pc = { value = 336.0, min = 300.0, max = 370.0, source = "reid2019", status = "confirmed" }
+width_slope_pc_per_kpc = { value = 36.0, min = 26.0, max = 46.0, source = "reid2019", status = "confirmed" }
+# 腕の間に残る若い星の割合 (腕の芯に対して)。値は推測
+interarm = { value = 0.2, min = 0.1, max = 0.4, source = "ray", status = "approx" }
+# 若い星の光度関数の割合 w_y(M): bright_mag より明るい星は全部、faint_mag で 0 (その間は線形)
+young_bright_mag = { value = -2.0, min = -2.0, max = 0.0, source = "ray", status = "approx" }
+young_faint_mag = { value = 0.5, min = 0.5, max = 2.5, source = "ray", status = "approx" }
+# 腕を当てはめた方位角の範囲の外へ延ばす角度 (腕は当てはめの範囲の外にも続く。接線の銀経に届かせる)
+arm_extension_deg = { value = 45.0, min = 30.0, max = 60.0, source = "ray", status = "approx" }
+
+# 腕の対数螺旋 ln(R / R_kink) = -(β - β_kink) tan ψ (Reid et al. 2019 の表 2。β は銀河中心から見た方位角で、太陽の向きが 0、銀経が増える向きに増える)
+[[arms]]
+name = "3-kpc"
+beta_min = 15.0
+beta_max = 18.0
+beta_kink = 15.0
+r_kink_kpc = 3.52
+psi_inner = -4.2
+psi_outer = -4.2
+[[arms]]
+name = "Norma"
+beta_min = 5.0
+beta_max = 54.0
+beta_kink = 18.0
+r_kink_kpc = 4.46
+psi_inner = -1.0
+psi_outer = 19.5
+[[arms]]
+name = "Sct-Cen"
+beta_min = 0.0
+beta_max = 104.0
+beta_kink = 23.0
+r_kink_kpc = 4.91
+psi_inner = 14.1
+psi_outer = 12.1
+[[arms]]
+name = "Sgr-Car"
+beta_min = 2.0
+beta_max = 97.0
+beta_kink = 24.0
+r_kink_kpc = 6.04
+psi_inner = 17.1
+psi_outer = 1.0
+[[arms]]
+name = "Local"
+beta_min = -8.0
+beta_max = 34.0
+beta_kink = 9.0
+r_kink_kpc = 8.26
+psi_inner = 11.4
+psi_outer = 11.4
+[[arms]]
+name = "Perseus"
+beta_min = -23.0
+beta_max = 115.0
+beta_kink = 40.0
+r_kink_kpc = 8.87
+psi_inner = 10.3
+psi_outer = 8.7
+[[arms]]
+name = "Outer"
+beta_min = -16.0
+beta_max = 71.0
+beta_kink = 18.0
+r_kink_kpc = 12.24
+psi_inner = 3.0
+psi_outer = 9.4
+
+[bar]
+# 棒の長軸と太陽・銀河中心の線の角度 (近い端が銀経の正の側)
+angle_deg = { value = 28.0, min = 28.0, max = 33.0, source = "wegg2015", status = "confirmed" }
+# 箱型のバルジ (Dwek et al. 1995 の G2 の形 exp(-r_s^2 / 2)、r_s^4 = ((x/x0)^2 + (y/y0)^2)^2 + (z/z0)^4)
+bulge_x0_pc = { value = 1580.0, min = 1240.0, max = 1700.0, source = "dwek1995", status = "secondary" }
+bulge_y0_pc = { value = 620.0, min = 520.0, max = 700.0, source = "dwek1995", status = "secondary" }
+bulge_z0_pc = { value = 380.0, min = 380.0, max = 480.0, source = "dwek1995", status = "secondary" }
+# 長い棒 (薄い成分): 半長、厚み (指数のスケール高)、幅 (ガウスの σ)
+long_bar_half_length_pc = { value = 5000.0, min = 4800.0, max = 5200.0, source = "wegg2015", status = "confirmed" }
+long_bar_scale_height_pc = { value = 180.0, min = 150.0, max = 210.0, source = "wegg2015", status = "confirmed" }
+long_bar_width_pc = { value = 500.0, min = 400.0, max = 700.0, source = "ray", status = "approx" }
+# 星の質量 (太陽質量)。バルジ・棒は数の密度が質量に比例するとして、円盤との比で正規化する
+bulge_mass = { value = 1.4e10, min = 1.4e10, max = 1.7e10, source = "blandhawthorn2016", status = "secondary" }
+long_bar_mass = { value = 0.7e10, min = 0.3e10, max = 0.7e10, source = "blandhawthorn2016", status = "approx" }
+disk_mass = { value = 4.1e10, min = 3.1e10, max = 5.1e10, source = "blandhawthorn2016", status = "secondary", note = "薄い円盤 3.5e10 + 厚い円盤 0.6e10" }
+
+[luminosity_function]
+# Bahcall & Soneira (1980) の円盤の光度関数 Φ(M) = n* 10^(βM) / (1 + 10^(-(α-β)δ(M-M*)))^(1/δ)、M_bright <= M <= M_c、M_c〜M_faint は Φ(M_c)
+# 正規化 n* は、模型の星の数が Allen の星数に合うように scale で掛ける (scale の範囲は BS80 と Allen の星数の差の程度)
+n_star = { value = 4.03e-3, min = 4.03e-3, max = 4.03e-3, source = "bahcall1980", status = "secondary" }
+m_star = { value = 1.28, min = 1.28, max = 1.28, source = "bahcall1980", status = "secondary" }
+alpha = { value = 0.74, min = 0.74, max = 0.74, source = "bahcall1980", status = "secondary" }
+beta = { value = 0.04, min = 0.04, max = 0.04, source = "bahcall1980", status = "secondary" }
+inv_delta = { value = 3.40, min = 3.40, max = 3.40, source = "bahcall1980", status = "secondary" }
+m_bright = { value = -6.0, min = -6.0, max = -6.0, source = "bahcall1980", status = "secondary" }
+m_c = { value = 15.0, min = 15.0, max = 15.0, source = "bahcall1980", status = "secondary" }
+m_faint = { value = 19.0, min = 19.0, max = 19.0, source = "bahcall1980", status = "secondary" }
+scale = { value = 1.0, min = 0.7, max = 1.4, source = "bahcall1981", status = "approx", note = "BS81 の表 1 で Allen の星数はモデルより 9〜16 等で 0〜0.14 dex 多い" }
+# 古い星の種族の主系列の折れ曲がり (これより明るい主系列星を除く)
+old_turnoff_mag = { value = 4.0, min = 3.5, max = 4.5, source = "ray", status = "approx" }
+# 巨星の割合 (同じ絶対等級の星の数のうち): giant_bright_mag より明るい所で giant_fraction、giant_faint_mag で 0
+giant_fraction = { value = 0.6, min = 0.4, max = 0.8, source = "ray", status = "approx" }
+giant_bright_mag = { value = 0.5, min = 0.0, max = 1.0, source = "ray", status = "approx" }
+giant_faint_mag = { value = 3.0, min = 2.5, max = 3.5, source = "ray", status = "approx" }
+giant_temperature_k = { value = 4600.0, min = 4300.0, max = 4900.0, source = "ray", status = "approx", note = "K 型の巨星 (赤い塊の星)" }
+
+# 主系列の絶対等級 M_V と有効温度 (概数、Pecaut & Mamajek 2013 の表の値に近い代表点)
+[main_sequence]
+m_v = [-5.7, -4.0, -2.5, -1.2, -0.2, 1.1, 1.9, 2.5, 3.4, 4.4, 5.1, 5.9, 7.3, 8.9, 10.2, 12.8, 16.2, 19.5]
+teff_k = [41400.0, 31400.0, 20600.0, 15700.0, 12500.0, 9700.0, 8100.0, 7220.0, 6510.0, 5930.0, 5660.0, 5270.0, 4440.0, 3850.0, 3560.0, 3210.0, 2850.0, 2600.0]
+source = "pecaut2013"
+status = "approx"
+
+[dust]
+# 塵 (Drimmel & Spergel 2001 の 3.2 節・表 1・表 2)。円盤 exp(-R/h_r) sech^2(z / h_d(R)) で、h_d は R > flare_start で flare_slope ずつ増え、
+# R < hole_radius では R = hole_radius の値に exp(-((R - hole_radius) / hole_width)^2) を掛ける (中心の穴)。長さは論文の R0 = 8 kpc での値
+scale_length_pc = { value = 2420.0, min = 2100.0, max = 2420.0, source = "drimmel2001", status = "confirmed" }
+scale_height_pc = { value = 125.9, min = 125.9, max = 142.9, source = "drimmel2001", status = "confirmed", note = "Marshall et al. (2006) の内側の銀河の sech^2 の 125 (+17/-7) pc とも合う" }
+flare_start_pc = { value = 4400.0, min = 4400.0, max = 4400.0, source = "drimmel2001", status = "confirmed" }
+flare_slope = { value = 0.0148, min = 0.0049, max = 0.0247, source = "drimmel2001", status = "confirmed", note = "1 kpc ごとに 14.8 ± 9.9 pc" }
+hole_radius_pc = { value = 4000.0, min = 4000.0, max = 4000.0, source = "drimmel2001", status = "confirmed", note = "0.5 R0" }
+hole_width_pc = { value = 2000.0, min = 2000.0, max = 2000.0, source = "drimmel2001", status = "confirmed", note = "0.25 R0" }
+# 塵の模型の太陽の高さ (表 2 の近赤外の当てはめ)
+z_sun_pc = { value = 14.6, min = 12.3, max = 16.9, source = "drimmel2001", status = "confirmed" }
+# 反り (式 30-31) の塵の振幅
+warp_amplitude_pc_per_kpc2 = { value = 72.8, min = 65.8, max = 79.8, source = "drimmel2001", status = "confirmed" }
+# 地図がないときの太陽の位置の V の消散 (mag / pc)。地図があれば地図の端 (1.125〜1.25 kpc) の平均に合わせて置き換える。
+# 参考: 表 1・表 2 の値 (円盤の中心 1098 MJy/sr/kpc、κ_V 0.0180) からは太陽の位置の円盤だけで約 0.6 mag/kpc
+local_av_per_pc = { value = 0.00062, min = 0.0005, max = 0.0018, source = "drimmel2001", status = "confirmed", note = "1.0857 x 0.0180 x 1098 exp(-8 / 2.26) / kpc" }
+# 同じ配布の補助の地図 (データを減らして 2 kpc まで) で、1.25〜2 kpc の塵を延ばす (取得していなければ使わない)
+extend_map_2kpc = true
+# 補助の地図は「データを減らした再構成で、遠い所の細かい構造は注意して読む」と配布の説明にあるので、1.25 kpc からの増分を
+# このガウスの σ (度) でならした低周波だけを使う (1 度は 1.6 kpc で約 30 pc、雲の典型の半径。値は Ray の選択)
+map_2kpc_smooth_deg = 1.0
+# 補助の地図の端 (約 1.96 kpc) から 2.8 kpc までを Dharmawardena et al. (2024) の地図の増分で延ばす (同じ σ の低周波だけ)。
+# いて座の窓 (b -1〜-3 度の 2 kpc より先の塵の切れ目) を観測で入れるため (取得していなければ使わない)
+extend_map_dharmawardena = true
+# 地図があるとき、全体の倍率を地図の端の平均に合わせる (偽なら上の論文の値のまま。方向ごとのつなぎの比はどちらでも掛ける)
+normalize_to_map = false
+# 内側の塵の R_V。Nataf et al. (2013) はバルジへの視線で R_V ≈ 2.5 (ばらつき 0.2)。視線のどこの塵かは分からないので、
+# 塵の円盤の穴の半径 (0.5 R0) より内側の塵だけに使う (推測)
+r_v_inner = { value = 2.5, min = 2.3, max = 2.7, source = "nataf2013", status = "confirmed" }
+inner_rv_radius_pc = { value = 4000.0, min = 3000.0, max = 6000.0, source = "ray", status = "approx" }
+# 局所の泡: 地図の始まりより内側の塵 (地図がないとき)
+local_bubble_pc = { value = 69.0, min = 69.0, max = 69.0, source = "edenhofer2024", status = "confirmed" }
+# R_V (内側の塵より外)
+r_v = { value = 3.1, min = 3.1, max = 3.1, source = "draine2003", status = "confirmed" }
+# 地図の単位 (Zhang, Green & Rix 2023 の消散) から A_V へ
+map_to_av = { value = 2.8, min = 2.8, max = 2.8, source = "edenhofer2024", status = "confirmed" }
+# 地図と模型のつなぎ: 地図の端の手前 join_window の距離の平均の密度に、join_smooth_deg の範囲でならして合わせ、その比を join_decay で 1 へ戻す
+join_window_pc = { value = 125.0, min = 125.0, max = 125.0, source = "ray", status = "approx", note = "地図の端の手前 10 %" }
+join_smooth_deg = { value = 5.0, min = 5.0, max = 5.0, source = "ray", status = "approx" }
+join_decay_pc = { value = 250.0, min = 250.0, max = 1000.0, source = "ray", status = "approx" }
+# 模型の所 (地図より遠く) に足す柱密度の揺らぎ (平均 1 の対数正規、ln の標準偏差)。奥行き far_cloud_pc の柱の値で、
+# 奥行き L の殻の場は σ (far_cloud_pc / L)^1/2。地図があれば地図の奥の殻で測った値で置き換える (地図では 359・615・940 pc の殻で
+# 0.90・0.64・0.52 と L^-1/2 にほぼ従い、100 pc に直すと約 1.6)。地図がないときの値は Kainulainen et al. (2009) の雲の対数正規の幅
+far_sigma_ln = { value = 0.5, min = 0.3, max = 1.6, source = "kainulainen2009", status = "secondary" }
+# 揺らぎの一番大きな雲の大きさ (pc)。角の大きさは距離で変わる
+far_cloud_pc = { value = 100.0, min = 50.0, max = 200.0, source = "ray", status = "approx" }
+# 塵の放射のパワースペクトルの傾き (2D)
+power_beta = { value = 2.7, min = 2.6, max = 2.8, source = "mivilledeschenes2010", status = "confirmed" }
+
+[dust_arms]
+# 塵の腕 (式 15-17)。密度は表 2 の吸収の当てはめの 61 MJy/sr/kpc を円盤の中心の密度 1098 で割った比、幅と高さと切れは表 1。
+# 腕の位置は D&S と同じ Taylor & Cordes (1993) の表 1 の点 (下の [[dust_arms.tc93]]) を 3 次スプラインでつなぐ。Sag-Car は腕 3
+sgr_car_arm = "3"
+# 表 1 の距離の前提の太陽の銀河中心距離
+tc93_r0_pc = 8500.0
+density_ratio = { value = 0.0556, min = 0.041, max = 0.070, source = "drimmel2001", status = "confirmed", note = "61 ± 16 / 1098" }
+width_coeff_pc_per_kpc = { value = 64.1, min = 55.3, max = 72.9, source = "drimmel2001", status = "confirmed" }
+base_height_pc = { value = 80.0, min = 80.0, max = 80.0, source = "drimmel2001", status = "confirmed" }
+flare_radius_pc = { value = 5480.0, min = 5350.0, max = 5610.0, source = "drimmel2001", status = "confirmed" }
+flare_coeff_pc_per_kpc2 = { value = 14.6, min = 13.2, max = 16.0, source = "drimmel2001", status = "confirmed" }
+cutoff_radius_pc = { value = 6710.0, min = 6230.0, max = 7190.0, source = "drimmel2001", status = "confirmed" }
+cutoff_length_pc = { value = 2070.0, min = 1850.0, max = 2290.0, source = "drimmel2001", status = "confirmed" }
+sgr_car_reduction = { value = 0.407, min = 0.371, max = 0.443, source = "drimmel2001", status = "confirmed" }
+
+[molecular_clouds]
+# 地図より遠くの塵のうち分子ガスにある分を、滑らかな円盤でなく雲の塊で置く (塊の間に窓ができる)。
+# 雲の数と大きさの統計は Miville-Deschênes et al. (2017) の CO の雲の目録 (Dame et al. 2001 の観測から 8107 個) による。
+# 塵の全体の量は上の塵の円盤のまま (雲に移す割合だけを決める)
+# 雲の置き場は固定の種の乱数 (論文の統計に従う)。目録の実際の雲の位置は使わない: 目録は 2021 年より前の ApJ の表で
+# 著作権は AAS にあり、商用の配布物に目録の値から作った表を入れてよいかを確かめられなかったため。
+# 置き場の重みに塵の円盤と腕の形を使うので、それらを変えると雲は全部引き直される (窓ごとの輪郭が 0.1 dex ほど動く)
+enabled = true
+# 塊を雲で置くとき、滑らかな残り (原子の塵) にも対数正規の揺らぎを足すか
+smooth_fluctuation = true
+# Σ_H2(R) = h2_surface_density exp(-R / h2_scale_length) (Msun/pc^2、4〜17 kpc で当てはめ)
+h2_surface_density = { value = 83.0, min = 83.0, max = 83.0, source = "mivilledeschenes2017", status = "confirmed" }
+h2_scale_length_pc = { value = 2000.0, min = 2000.0, max = 2000.0, source = "mivilledeschenes2017", status = "confirmed" }
+h2_fit_min_radius_pc = { value = 4000.0, min = 4000.0, max = 4000.0, source = "mivilledeschenes2017", status = "confirmed" }
+# 原子ガスの面密度 (Msun/pc^2、4〜12 kpc でほぼ一定とする。値は概数)
+hi_surface_density = { value = 5.0, min = 4.0, max = 10.0, source = "ray", status = "approx", note = "Nakanishi & Sofue の HI の面密度の概数 (原典で未確認)" }
+# 質量関数 dN/dM ∝ M^-γ。γ は目録の「質量の半分が 8.4e5 Msun より重い雲、最大 2.2e7」から求めた値 (概数)
+mass_slope = { value = 1.8, min = 1.6, max = 2.0, source = "mivilledeschenes2017", status = "approx" }
+min_mass = { value = 1.0e4, min = 1.0e3, max = 3.0e4, source = "ray", status = "approx", note = "これより軽い雲は塵の合計の 1 割未満 (目録の 1e5 以下の約 5000 個で 10 % 未満)" }
+max_mass = { value = 2.2e7, min = 2.2e7, max = 2.2e7, source = "mivilledeschenes2017", status = "confirmed" }
+# 大きさ: M ∝ R^2.2、最も多い半径 30 pc を中央の質量 3.8e4 Msun に当てる (組み合わせは概数)
+mass_radius_index = { value = 2.2, min = 2.0, max = 2.4, source = "mivilledeschenes2017", status = "confirmed" }
+typical_radius_pc = { value = 30.0, min = 30.0, max = 30.0, source = "mivilledeschenes2017", status = "confirmed" }
+typical_mass = { value = 3.8e4, min = 3.8e4, max = 3.8e4, source = "mivilledeschenes2017", status = "confirmed" }
+# 雲の高さの分布 (ガウスの σ)。分子ガスの層の半値半幅 約 60 pc の概数
+scale_height_pc = { value = 50.0, min = 40.0, max = 80.0, source = "ray", status = "approx", note = "Bronfman et al. (1988) の分子の層の厚さの概数 (原典で未確認)" }
+# 1 Msun/pc^2 (ヘリウム込み、μ 1.36) の A_V。N_H / E(B-V) = 5.8e21 cm^-2 (Bohlin, Savage & Drake 1978) と R_V 3.1
+av_per_msun_pc2 = { value = 0.049, min = 0.049, max = 0.049, source = "bohlin1978", status = "secondary" }
+min_radius_pc = 2000.0
+max_radius_pc = 16000.0
+
+# Taylor & Cordes (1993) の表 1: 腕ごとの 7 つの点 (θ は銀河中心を頂点に、銀河中心から太陽と反対の向きから反時計回り、r は kpc)
+[[dust_arms.tc93]]
+name = "1"
+theta_deg = [164.0, 200.0, 240.0, 280.0, 290.0, 315.0, 330.0]
+r_kpc = [3.53, 3.76, 4.44, 5.24, 5.36, 5.81, 5.81]
+[[dust_arms.tc93]]
+name = "2"
+theta_deg = [63.0, 120.0, 160.0, 200.0, 220.0, 250.0, 288.0]
+r_kpc = [3.76, 4.56, 4.79, 5.70, 6.49, 7.29, 8.20]
+[[dust_arms.tc93]]
+name = "3"
+theta_deg = [52.0, 120.0, 170.0, 180.0, 200.0, 220.0, 252.0]
+r_kpc = [4.90, 6.27, 6.49, 6.95, 8.20, 8.89, 9.57]
+[[dust_arms.tc93]]
+name = "4"
+theta_deg = [20.0, 70.0, 100.0, 160.0, 180.0, 200.0, 223.0]
+r_kpc = [5.92, 7.06, 7.86, 9.68, 10.37, 11.39, 12.08]
+
+[warp]
+# 反り (Drimmel & Spergel 2001 の式 30-31 と表 1・表 2): R > start で a (R - start)^2 sin(φ - phase)。星の振幅は表 2
+start_pc = { value = 6993.0, min = 6947.0, max = 7039.0, source = "drimmel2001", status = "confirmed" }
+phase_deg = { value = -0.12, min = -0.57, max = 0.33, source = "drimmel2001", status = "confirmed" }
+stellar_amplitude_pc_per_kpc2 = { value = 27.4, min = 24.9, max = 29.9, source = "drimmel2001", status = "confirmed" }
+
+[wim]
+# 拡散した電離ガス: Hα の放射率は exp(-|z| / scale_height) exp(-(R - R0) / scale_length)。
+# 規格化は高銀緯の EM sin|b| の対数正規の中央 (Hill et al. 2008 の log EM sin|b| = 0.146) を 8000 K で Hα に直した I sin|b|
+halpha_sin_b_r = { value = 0.62, min = 0.5, max = 1.0, source = "hill2008", status = "confirmed", note = "<log EM sin|b|> 0.146 (σ 0.190)、1 R = 2.25 pc cm^-6" }
+scale_height_pc = { value = 500.0, min = 400.0, max = 750.0, source = "haffner2009", status = "secondary", note = "n_e の約 1 kpc を 2 乗の放射率にした値" }
+scale_length_pc = { value = 5000.0, min = 3000.0, max = 10000.0, source = "ray", status = "approx" }
+# 揺らぎ (ln の標準偏差、Hill 2008 の log10 の 0.19 を ln に) と一番大きな模様の角度
+sigma_ln = { value = 0.44, min = 0.35, max = 0.55, source = "hill2008", status = "confirmed" }
+largest_deg = { value = 20.0, min = 10.0, max = 30.0, source = "ray", status = "approx" }
+nii_ha = { value = 0.5, min = 0.3, max = 1.0, source = "haffner2009", status = "approx" }
+sii_ha = { value = 0.35, min = 0.2, max = 0.5, source = "haffner2009", status = "approx" }
+oiii_hb = { value = 0.1, min = 0.0, max = 0.3, source = "haffner2009", status = "approx" }
+
+[hii]
+# 再結合 (case B) の Hα の光度 L(Hα) = 1.37e-12 Q erg/s。Q は吸収された電離光子数 (励起星の Q を全部吸収と仮定して使う)
+halpha_per_q = { value = 1.37e-12, min = 1.37e-12, max = 1.37e-12, source = "kennicutt1998", status = "confirmed" }
+# Hα / Hβ (エネルギー、case B 1 万 K)
+balmer_decrement = { value = 2.86, min = 2.86, max = 2.86, source = "osterbrock2006", status = "confirmed" }
+
+[detail]
+# 表より細かい塵の細部の最初の段の振幅を測る規模 (高解像の texel の数) と、細部が届く最も細かい角度 (秒角)
+measure_texels = [2, 4]
+finest_arcsec = 30.0
+
+[adjusted]
+# 合格条件に合わせて動かした値: 名前 = "元の値 -> 新しい値: 理由"
+"young_disk.scale_height_pc" = "19 -> 45: 銀河面に細く明るい若い星の線が出て ESO の帯の中央の暗い筋と合わない (OB 星の値の側へ)"
+"young_disk.young_bright_mag" = "-1.0 -> -2.0: 若い星の層を B 型の早い星までに絞る (A 型は 90 pc の薄い円盤の明るい種族へ)"
+"young_disk.young_faint_mag" = "1.5 -> 0.5: 同上"
+"thin_disk.scale_height_pc" = "300 -> 360: 反中心の帯が ESO より細く、銀緯 30 度の星の数が Allen より 0.1 dex 少ない"
+"thin_disk.scale_length_pc" = "2600 -> 3120: 銀河中心の向きの高銀緯が明るすぎ、反中心が暗すぎる (銀緯の輪郭)"
+"thick_disk.scale_length_pc" = "3600 -> 4320: 同上"
+"bar.bulge_z0_pc" = "430 -> 380: バルジの南 (b -10〜-20) が ESO より明るい"
+"bar.long_bar_mass" = "0.5e10 -> 0.7e10: いて座の大星雲 (b -2〜-4) が ESO より暗く、バルジの光が b -5〜-8 に寄る (薄い長い棒の光を増やす)"
+"dust.scale_height_pc" = "134.4 -> 125.9: いて座の大星雲の b -1〜-3 度が ESO より暗い (2.7 kpc より遠くの塵の円盤)。D&S の誤差の下端で、Marshall et al. (2006) の 125 pc と一致"
+"dust.normalize_to_map" = "true -> false: 地図の端の平均 (0.78 mag/kpc) に合わせると銀河中心の向きの |b| 2〜4 度の A_V が近赤外の観測の約 2 倍 (b -3.9 で 3.5)。論文の表の値 (0.62 mag/kpc) にする (方向ごとのつなぎの比は残す)"
+"dust.scale_length_pc" = "2260 -> 2420: 同上 (論文の誤差の範囲の上)"
+"dust.join_decay_pc" = "500 -> 250: 地図の端の雲が模型の遠くの塵に長く伸び、Baade の窓の A_V が文献の約 1.5 を大きく超える (4.1)"

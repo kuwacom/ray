@@ -36,6 +36,10 @@ uv sync
 | `gen_blue_noise.py` | `shaders/textures/blue_noise.png` |
 | `gen_cloud_noise.py` | `shaders/textures/cloud_*.dat` |
 | `gen_water_waves.py` | `shaders/textures/water_waves.dat` |
+| `gen_milky_way.py` | 天の川の空の表 `milky_way.dat` (2048x512) と `milky_way_stars.dat` (512x5x256) (並びは `tools/lib/milky_way_table.py`)。銀河の 3D の模型 (`tools/milky_way/model.toml`・`hii_regions.csv`、出典は `sources.csv`) と Edenhofer et al. (2024) の 3D の塵の地図を太陽から視線積分する。表は `shaders/textures/` に、入力の要約とシェーダーに写す値は `tools/milky_way/table.json` に書き、シェーダー (`lib/sky/milky_way.glsl`) の定数との一致を確かめる。地図の取得と縮めは初回だけ `uv run --group milky-way tools/gen_milky_way.py --fetch-map --fetch-map-2kpc --fetch-map-dharmawardena` (約 3.3 + 4.1 + 3.1 GB をキャッシュへ。後の 2 つは 1.25〜2.8 kpc を延ばす地図で、なければその距離は模型)。`--stats` で検証の数値、`--check` で入力との一致 |
+| `milky_way_preview.py` | 天の川の表をゲームなしで描く (全天と主な向き、実露光 0.25 / 2 / 15 秒と肉眼風)。ESO/S. Brunier の全天 (CC BY 4.0、キャッシュに取得、リポジトリに入れない) と同じ写像で並べ、設計の合格条件の数値を出す。`uv run --group milky-way tools/milky_way_preview.py` |
+| `gen_star_catalog.py` | `shaders/textures/star_catalog.dat` (`STAR_CATALOG` の実在の星と暗い背景星)。実在の星の元の表は `tools/star_catalog.csv` (出典は `CREDITS.md`) |
+| `gen_planet_ephemeris.py` | `shaders/textures/planet_ephemeris.dat` (`STAR_CATALOG` の惑星と木星の衛星の暦)。近似のケプラー要素は `tools/planet_elements.csv`、2026-2050 年の補正は JPL Horizons から取得して当てはめる (応答は `tools/.cache/horizons/`) |
 | `gen_lens_textures.py` | `shaders/textures/lens_starburst.dat`, `lens_dirt.png` |
 | `gen_lens_ghosts.py` | `shaders/lib/post/lens_ghosts.glsl` (レンズゴーストの定数表) |
 | `gen_look_lut.py` | `shaders/textures/look/` のルックの LUT。`all` で恒等の `user_lut.png` と、`tools/look_luts/*.json` のパラメーターから焼いた同梱の 3D LUT (`split_tone.dat`, `film.dat`) を作り直します。ほかのサブコマンドは下の「ルックの LUT」 |
@@ -284,6 +288,7 @@ uv run --project . tools/rig.py cancel <ID>               # 次の tick を待�
 
 - `tree` や撮影設定の相対パスは本体の作業ツリーが基準です。`ref` はコミットまたは枝の名前で、省略すると受け付け時点の未コミット・未追跡 (無視指定を除く) も使います。別の担当の変更がある本体では `ref` を指定してください
 - 撮影のみの `compare` (`fps` が省略か 0) は `game: "any"` が既定です。`any` は指定した場面がすべてあり、基準を保存済みのゲームから空いている方を選びます。ワールドを固定したいときはゲーム名を指定してください。ほかの撮影・計測フローは `game` を明示します。場面は `{"name":"name","steps":[...],"after":[...],"capture":[...]}` でも書けます。`extra.before` / `extra.after` は準備と片付けの手順 (配列または JSON ファイルのパス) です。版の切り替え・再読み込み・fps は手順に直接書けません
+- スパイグラスや Zoom MOD の拡大は、キーを離すと戻ります。拡大を保ったまま撮るには、場面の `capture` に `{"key": "use", "sec": 3.0, "shot": "{name}"}` のように `shot` 付きのキーの手順を書きます。押したまま `sec` 秒待って撮り、それから離します。`key` (`use` など) と `key_bind` (`zoomify.key.zoom` などのキー割り当て名) を一緒に書くと両方を押したままにでき、スパイグラスの上に Zoom MOD の倍率を重ねられます。`tools/minescript/ray_steps.py` を変えたら、ゲーム側の `minescript/` にコピーします
 - 撮影のみの `compare` の再提出に `"coalesce": true` を付けると、同じ依頼元・目的・版・条件・順番の待機ジョブがある場合に、そのジョブ ID が返ります。まだ実行していない撮影を一つにまとめたいときに使います
 - `settings` は `baseline` (既定)、`default`、または Ray.txt のパス。ジョブの `set`、版の `set` の順で重ねます。`compare` は `fps` を足すと撮影後に計測し、`loop: "variant"` を指定すると版ごとにまとめて場面を回ります。`abba` は撮影せずに frame_ms を計測し、`reload_time` は再読み込みを計測します (`cold` の既定は `true`、専用行のある版が必要)
 - 静止した同じワールドで候補を撮り直すときは、撮影のみの `compare` に `"reuse_shots": {"base": "<基準を撮影したジョブ ID>"}` を指定すると、`base` の各周の PNG を再利用できます。同じゲーム、版のスナップショット、設定、場面の手順、周回・待機条件、撮影のピクセル寸法が必要です。ゲーム環境の記録 (ログの世代、MOD・リソースパック・設定ファイル等) も照合します。連写・途中撮影や、ゲーム環境の記録がない古い結果は撮り直します。ワールド内の状態を同じ手順で揃えられる場面に使い、結果と比較表で再利用元を確認できます

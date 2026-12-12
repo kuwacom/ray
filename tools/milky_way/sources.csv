@@ -1,0 +1,35 @@
+# 天の川の模型の出典。rights: fact (論文の数値を事実として使う) / cc_by (帰属が要るデータ。CREDITS.md に書く) / ray (Ray の推測・選択)
+source_id,authors,year,title,reference,url,rights
+reid2019,"Reid, M. J. et al.",2019,"Trigonometric Parallaxes of High-mass Star-forming Regions: Our View of the Milky Way","ApJ 885, 131",https://arxiv.org/abs/1910.03357,fact
+bennett2019,"Bennett, M. & Bovy, J.",2019,"Vertical waves in the solar neighbourhood in Gaia DR2","MNRAS 482, 1417",,fact
+juric2008,"Jurić, M. et al.",2008,"The Milky Way Tomography with SDSS. I. Stellar Number Density Distribution","ApJ 673, 864",https://arxiv.org/abs/astro-ph/0510520,fact
+wegg2015,"Wegg, C., Gerhard, O. & Portail, M.",2015,"The structure of the Milky Way's bar outside the bulge","MNRAS 450, 4050",https://arxiv.org/abs/1504.01401,fact
+dwek1995,"Dwek, E. et al.",1995,"Morphology, near-infrared luminosity, and mass of the Galactic bulge from COBE DIRBE observations","ApJ 445, 716",https://ui.adsabs.harvard.edu/abs/1995ApJ...445..716D,fact
+blandhawthorn2016,"Bland-Hawthorn, J. & Gerhard, O.",2016,"The Galaxy in Context: Structural, Kinematic, and Integrated Properties","ARA&A 54, 529",https://arxiv.org/abs/1602.07702,fact
+bahcall1980,"Bahcall, J. N. & Soneira, R. M.",1980,"The universe at faint magnitudes. I. Models for the Galaxy and the predicted star counts","ApJS 44, 73",https://ui.adsabs.harvard.edu/abs/1980ApJS...44...73B,fact
+bahcall1981,"Bahcall, J. N. & Soneira, R. M.",1981,"Predicted star counts in selected fields and photometric bands","ApJ 246, 122",https://ui.adsabs.harvard.edu/abs/1981ApJ...246..122B,fact
+allen1973,"Allen, C. W.",1973,"Astrophysical Quantities, 3rd ed., §117 Star Numbers","Athlone Press (book)",,fact
+pecaut2013,"Pecaut, M. J. & Mamajek, E. E.",2013,"Intrinsic Colors, Temperatures, and Bolometric Corrections of Pre-main-sequence Stars","ApJS 208, 9",https://arxiv.org/abs/1307.0029,fact
+drimmel2001,"Drimmel, R. & Spergel, D. N.",2001,"Three-dimensional Structure of the Milky Way Disk","ApJ 556, 181",https://arxiv.org/abs/astro-ph/0101259,fact
+taylorcordes1993,"Taylor, J. H. & Cordes, J. M.",1993,"Pulsar Distances and the Galactic Distribution of Free Electrons","ApJ 411, 674",https://ui.adsabs.harvard.edu/abs/1993ApJ...411..674T,fact
+edenhofer2024,"Edenhofer, G. et al.",2024,"A parsec-scale Galactic 3D dust map out to 1.25 kpc from the Sun (data v1.0.2)","A&A 685, A82; Zenodo 10.5281/zenodo.10658339",https://doi.org/10.5281/zenodo.10658339,cc_by
+dharmawardena2024,"Dharmawardena, T. E. et al.",2024,"All-sky three-dimensional dust density and extinction Maps of the Milky Way out to 2.8 kpc (data)","MNRAS 532, 3480; Zenodo 10.5281/zenodo.11448780",https://doi.org/10.5281/zenodo.11448780,cc_by
+marshall2006,"Marshall, D. J. et al.",2006,"Modelling the Galactic interstellar extinction distribution in three dimensions","A&A 453, 635",https://arxiv.org/abs/astro-ph/0604427,fact
+draine2003,"Draine, B. T.",2003,"Interstellar Dust Grains","ARA&A 41, 241",https://arxiv.org/abs/astro-ph/0304489,fact
+cardelli1989,"Cardelli, J. A., Clayton, G. C. & Mathis, J. S.",1989,"The relationship between infrared, optical, and ultraviolet extinction","ApJ 345, 245",https://ui.adsabs.harvard.edu/abs/1989ApJ...345..245C,fact
+nataf2013,"Nataf, D. M. et al.",2013,"Reddening and Extinction toward the Galactic Bulge from OGLE-III","ApJ 769, 88",https://arxiv.org/abs/1208.1263,fact
+mivilledeschenes2017,"Miville-Deschênes, M.-A., Murray, N. & Lee, E. J.",2017,"Physical properties of molecular clouds for the entire Milky Way disk","ApJ 834, 57",https://arxiv.org/abs/1610.05918,fact
+bohlin1978,"Bohlin, R. C., Savage, B. D. & Drake, J. F.",1978,"A survey of interstellar H I from L-alpha absorption measurements. II","ApJ 224, 132",https://ui.adsabs.harvard.edu/abs/1978ApJ...224..132B,fact
+kainulainen2009,"Kainulainen, J. et al.",2009,"Probing the evolution of molecular cloud structure","A&A 508, L35",https://arxiv.org/abs/0911.5648,fact
+mivilledeschenes2010,"Miville-Deschênes, M.-A. et al.",2010,"Herschel-SPIRE observations of the Polaris flare","A&A 518, L104",https://arxiv.org/abs/1005.2746,fact
+hill2008,"Hill, A. S. et al.",2008,"The Turbulent Warm Ionized Medium: Emission Measure Distribution and MHD Simulations","ApJ 686, 363",https://arxiv.org/abs/0805.0155,fact
+haffner2009,"Haffner, L. M. et al.",2009,"The warm ionized medium in spiral galaxies","Rev. Mod. Phys. 81, 969",https://arxiv.org/abs/0901.0941,fact
+kennicutt1998,"Kennicutt, R. C.",1998,"Star Formation in Galaxies Along the Hubble Sequence","ARA&A 36, 189",https://ui.adsabs.harvard.edu/abs/1998ARA&A..36..189K,fact
+osterbrock2006,"Osterbrock, D. E. & Ferland, G. J.",2006,"Astrophysics of Gaseous Nebulae and Active Galactic Nuclei, 2nd ed.","University Science Books (book)",,fact
+martins2005,"Martins, F., Schaerer, D. & Hillier, D. J.",2005,"A new calibration of stellar parameters of Galactic O stars","A&A 436, 1049",https://ui.adsabs.harvard.edu/abs/2005A&A...436.1049M,fact
+sharpless1959,"Sharpless, S.",1959,"A Catalogue of H II Regions","ApJS 4, 257",https://ui.adsabs.harvard.edu/abs/1959ApJS....4..257S,fact
+gum2015,"(著者は未確認)",2015,"A radio-polarization and rotation measure study of the Gum Nebula","ApJ 804, 22",,fact
+cie1951,CIE,1951,"Scotopic luminous efficiency function V'(λ)","CIE data table",https://cie.co.at/datatable/cie-spectral-luminous-efficiency-scotopic-vision,fact
+wyman2013,"Wyman, C., Sloan, P.-P. & Shirley, P.",2013,"Simple Analytic Approximations to the CIE XYZ Color Matching Functions","JCGT 2(2)",https://jcgt.org/published/0002/02/01/,fact
+benn1998,"Benn, C. R. & Ellison, S. L.",1998,"La Palma Night-Sky Brightness (Roach & Gordon 1973 の積分光の当てはめを引く)","ING Technical Note 115",https://arxiv.org/abs/astro-ph/9909153,fact
+ray,Ray,,"Ray の推測・選択 (文献の値ではない)",,,ray
