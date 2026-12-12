@@ -166,7 +166,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 34a | composite22.csh | post | DoF の層分け (`program/post/dof_near.csh`): 画素ごとの前景の層の割合と層ごとのボケ半径、前景の割合を掛けた色。タイルの前ボケの半径を、届く周りのタイルへ広げる | colortex0, depthtex0/1/2, colortex5, giRawImg, SSBO0 focus | colortex4 (前景の色), colortex14 (層), giRawImg (広げたタイル) | local 16², 画面 | DOF |
 | 35 | composite22.vsh/fsh | post | DoF (MIP-Bokeh, colortex0 と層のミップ)。背景の層を集め、前景の層を送り元の円板が覆う割合だけ上に重ねる | colortex0/4/14 (ミップ), giRawImg, SSBO0 focus | colortex0 | 画面 | DOF |
 | 36 | composite23.vsh/fsh | post | ブルーム縮小タイル、局所トーンマップと DR の log2 輝度のタイル | colortex0 ミップ | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 または DR 補正 |
-| 37 | composite24.vsh/fsh | post | タイルのぼかし。BLOOM の時は画面フレアのタイルも生成 (1/4、品質が高以上で直線に近い絞りは 1/3)。rgb は光、a は光条の芯からの符号付きのずれ x 輝度 (ともに P 倍)。final で補間してから芯を細める | colortex14 | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 または DR 補正 |
+| 37 | composite24.vsh/fsh | post | タイルのぼかし。BLOOM の時は画面フレアのタイルも生成 (1/4、P 倍) | colortex14 | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 または DR 補正 |
 | 38 | composite25.csh | post | 自動露出 (ヒストグラム。屋外の夜の持ち上げは画面の暗い側の計測で決める)。ガラスを除く設定ではオートフォーカスも行う | colortex0, centerDepthSmooth | SSBO0 exposure/focus/histogram | local 16², (1,1,1) | 常時 |
 | 38a | composite25_a.csh | post | ガラスを対象にするオートフォーカス。透過画素のボクセル探索と露出のリンクを分ける | depthtex0/2, colortex5, voxel | SSBO0 focus | local 1, (1,1,1) | DOF_FOCUS_GLASS |
 | 39 | composite26.csh | post | アナログの縦スミア: colortex0 (露出前の線形、DoF・MB の後) の列ごとの平均 (1 列を 1 グループで閉じて求める) | colortex0 | SSBO6 columns | local 8x32, (1024,1,1) | ANALOG かつ ANALOG_SMEAR |
@@ -861,6 +861,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | MOTION_BLUR | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | LENS_QUALITY | 2 | **0** | **1** | **1** | **1** | **1** | **1** | **1** | **1** | 2 | 2 | 2 | 2 | **3** | **3** |
 | LENS_SCREEN_GHOSTS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| LENS_STARBURST_LENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 | BLOOM | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 <!-- END GENERATED settings -->
 

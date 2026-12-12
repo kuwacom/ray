@@ -101,17 +101,7 @@ const int LENS_SCREEN_GHOST_COUNT = GHOST_S.length() < LENS_SCREEN_GHOST_LIMIT ?
 const int LENS_SCREEN_STAR_LINES = LENS_BLADES % 2 == 0 ? LENS_BLADES / 2 : LENS_BLADES;
 // 内向き・外向きとも辺が曲がるほど、同じ向きに回折する直線部分が短い。芯の強度はその長さの二乗に比例する近似
 const float LENS_STAR_EDGE = LENS_BLADES > 0 ? 1.0 - abs(LP_BLADE_ROUNDNESS) : 1.0;
-
-float lensStarEdge(float fNumber) {
-#ifndef LENS_INWARD_BLADES
-    // 外向きの丸い羽根は絞ると開口を切る辺が直線に近づく。内向きの羽根と完全な円形絞りは除く
-    if (LP_BLADE_ROUNDNESS > 0.0 && LP_BLADE_ROUNDNESS < 1.0) {
-        const vec2 straightenRange = vec2(4.0, 16.0);
-        return mix(LENS_STAR_EDGE, 1.0, smoothstep(straightenRange.x, straightenRange.y, fNumber));
-    }
-#endif
-    return LENS_STAR_EDGE;
-}
+const float LENS_STAR_PEAK = LENS_STAR_EDGE * LENS_STAR_EDGE;
 
 /*
  * ゴースト (光源 1 個, 解析的)
@@ -226,8 +216,8 @@ vec3 lensGhosts(vec2 yTan, vec2 lightTan, float fNumber, float pxTan, LensSource
  * 戻り値は照度 1 あたりの輝度。光条は Airy 円盤のピーク輝度 (1.17 / 半径^2) に対する比で焼いてある
  * d: 光源からのずれ (tan)
  */
-const float LENS_STAR_DISPLAY_SCALE = 0.4;
-vec3 lensStarburst(vec2 d, float airyTan, float sourceRadius, float pxTan, float straight) {
+const float LENS_STAR_DISPLAY_SCALE = LENS_STARBURST_LENGTH * LENS_STAR_EDGE;
+vec3 lensStarburst(vec2 d, float airyTan, float sourceRadius, float pxTan) {
     float r = length(d) / airyTan;
     if (r >= LENS_STAR_R_MAX) return vec3(0.0);
 #if LENS_BLADES > 0
@@ -240,10 +230,8 @@ vec3 lensStarburst(vec2 d, float airyTan, float sourceRadius, float pxTan, float
      * 先端の細り: 半径に比例して太さを絞り、先端を尖らせる (WIDTH 1.0・TAPER 0.0 で以前と同じ)
      * 光条の間の中点より外は端の値 (中点の値) が続くので、細くしても光条の間に段差は出ない
      */
-    // 絞ると筋が伸びても横幅まで同じ比では増えない。直線の羽根ほど先が細い
-    float referenceAiry = LENS_STAR_AIRY * (LENS_STAR_DISPLAY_SCALE * straight) * LP_STAR_SIZE * sqrt(8.0 / LENS_F_REFERENCE);
-    float width = mix(min(referenceAiry / airyTan, 1.0), 1.0, 1.0 - straight);
-    local /= width * LENS_STARBURST_WIDTH * (1.0 - LENS_STARBURST_TAPER * (r / LENS_STAR_R_MAX));
+    // 長さの設定で回折表を引き伸ばした分だけ、筋に直交する方向の拡大を戻す
+    local *= LENS_STARBURST_LENGTH / (LENS_STARBURST_WIDTH * (1.0 - LENS_STARBURST_TAPER * (r / LENS_STAR_R_MAX)));
 #else
     float local = 0.0;
 #endif
@@ -322,11 +310,9 @@ vec3 lensFlare(vec2 uv, vec2 lightUv, vec3 lightTint, float starGain, vec4 visib
     if (LP_STARBURST > 0.0 && LENS_STAR_EDGE > 0.0) {
         // 絞るほど光条は長く強い (回折角は F 値に比例)。丸い羽根ほど光条は弱い
         float n = fNumber / LENS_F_REFERENCE;
-        // 回折表を広角で見える寸法まで縮める。半径の二乗で割る前に面積比を掛け、芯を白飛びさせない
-        float straight = lensStarEdge(fNumber);
-        float scale = LENS_STAR_DISPLAY_SCALE * straight;
-        float airy = LENS_STAR_AIRY * scale * LP_STAR_SIZE * sqrt(n);
-        float gain = LP_STARBURST * LENS_STAR_GAIN * sqr(scale) * clamp(n, 0.5, 3.0) * sqr(straight);
+        // 表を伸縮した分の面積比を掛けて、長さの設定で芯まで増減するのを防ぐ
+        float airy = LENS_STAR_AIRY * LENS_STAR_DISPLAY_SCALE * LP_STAR_SIZE * sqrt(n);
+        float gain = LP_STARBURST * LENS_STAR_GAIN * sqr(LENS_STAR_DISPLAY_SCALE) * clamp(n, 0.5, 3.0) * LENS_STAR_PEAK;
         // 開放付近は羽根が開口の外へ退いて開口がほぼ円になり、光条はほとんど出ない (オールドレンズの開放でくっきりした星にしない)
         float stopDown = saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE);
         gain *= mix(LENS_STAR_OPEN, 1.0, stopDown);
@@ -341,10 +327,10 @@ vec3 lensFlare(vec2 uv, vec2 lightUv, vec3 lightTint, float starGain, vec4 visib
             vec2 dNear = qOut.x * src.ex + qOut.y * vec2(-src.ex.y, src.ex.x);
             float sigma = airy * LENS_STAR_SOURCE_SIGMA;
             gain *= lensWidePsfRect(q, src.halfSize, sigma) / lensWidePsf(length(qOut), sigma);
-            flare += lensStarburst(dNear, airy, pxTan, pxTan, straight) * (gain * starGain);
+            flare += lensStarburst(dNear, airy, pxTan, pxTan) * (gain * starGain);
         }
     #else
-        flare += lensStarburst(d, airy, src.radius, pxTan, straight) * (gain * starGain * pointGain);
+        flare += lensStarburst(d, airy, src.radius, pxTan) * (gain * starGain * pointGain);
     #endif
     }
 #endif

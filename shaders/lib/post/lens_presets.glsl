@@ -730,8 +730,6 @@ const float LP_FIELD_ZS[9] = float[9](-0.002, -0.022, -0.079, -0.167, -0.278, -0
  */
 #define LENS_GHOST_TABLE 43
 #define LENS_BLADES 10
-// ボケの丸みは保ち、回折には絞り込んでも内側に反る羽根の形を使う
-#define LENS_INWARD_BLADES 1
 #define LENS_SOFT_HALO_TABLE
 #define LENS_RI_TABLE
 #define LENS_FIELD_TABLE

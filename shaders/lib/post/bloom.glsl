@@ -11,7 +11,6 @@
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/post/post_constants.glsl"
-//@include "/lib/post/lens_presets.glsl"
 //@include "/lib/post/sampling.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/pre_exposure.glsl"
@@ -107,18 +106,12 @@ vec3 sampleBloom(vec2 uv, out BloomBands bands) {
 }
 
 /*
- * 画面のレンズフレア (明るい画素のゴーストと横ストリーク) の 1/4 解像度タイル。細い光条の時は 1/3
+ * 画面のレンズフレア (明るい画素のゴーストと横ストリーク) の 1/4 解像度タイル
  * レベル 1 のタイルの右 (ブルームのどのタイルとも重ならない空き) に置く。composite24 が書き final が読む
  */
 ivec4 flareTileRectPx() {
     ivec2 screen = ivec2(viewSize());
-#if defined BLOOM && defined LENS_FLARE && defined LENS_SCREEN_FLARE && defined LENS_STARBURST && LENS_BLADES > 0 && LENS_QUALITY >= 2
-    // 直線に近い絞りは斜めの細い筋が 4 画素ごとの点列に割れないようにする
-    const int scale = abs(LP_BLADE_ROUNDNESS) <= 0.3 ? 3 : 4;
-    ivec2 size = max((screen + scale - 1) / scale, ivec2(1));
-#else
     ivec2 size = max((screen + 3) >> 2, ivec2(1));
-#endif
     return ivec4(((screen.x + 1) >> 1) + BLOOM_PADDING, 0, size);
 }
 
@@ -128,14 +121,7 @@ vec3 sampleFlareTile(vec2 uv) {
     vec2 tileUv = (rect.xy + uv * rect.zw) / screen;
     vec2 rectMin = (rect.xy + 0.5) / screen;
     vec2 rectMax = (rect.xy + rect.zw - 0.5) / screen;
-    vec4 flare = sampleBSplineClamped4(TEX_BLOOM, tileUv, screen, rectMin, rectMax);
-#if defined LENS_STARBURST && LENS_BLADES > 0
-    // 低解像度で細く描くと斜めの光条が点に割れる。両脇の光量差を補間してから芯の周りだけを残す
-    const float halfWidth = 0.12;
-    float skew = flare.a / max(luminance(flare.rgb), 1e-6 * PHYSICAL_DARKEST);
-    flare.rgb *= exp2(-sqr(skew / halfWidth));
-#endif
-    return hdrFromStore(flare.rgb);
+    return hdrFromStore(sampleBSplineClamped(TEX_BLOOM, tileUv, screen, rectMin, rectMax));
 }
 
 // 矩形 rect (bloomTileRectPx) のタイルを双線形で読む。レベルがループの中で定数にならない時は、矩形を外で求めて渡す

@@ -1,7 +1,7 @@
 /*
  * composite24: ブルームタイルのぼかし (colortex14 -> colortex14) と画面のレンズフレア
  * - 各タイルの中で 3x3 のテントフィルタ (双線形 9 タップ, 実効 5x5 ガウス相当) を掛け、縮小で残った角張りを丸める。タイルの外は読まない
- * - フレアタイル (lib/post/bloom.glsl flareTileRectPx, 1/4 または 1/3 解像度) に、明るい画素 (たいまつ・溶岩・反射など) の
+ * - フレアタイル (lib/post/bloom.glsl flareTileRectPx, 1/4 解像度) に、明るい画素 (たいまつ・溶岩・反射など) の
  *   ゴーストと横ストリークを書く。ゴーストの位置・大きさ・色は太陽と同じレンズ設計の表 (lens_ghosts.glsl) から取る
  * post モジュール (lib/post)
  */
@@ -111,24 +111,23 @@ float sunMask(vec2 uv, float spreadPx) {
  * 光条 1 本 (片側) のタップの間隔 (画素) と数の範囲。間隔は光条の長さに依らず一定にする
  * 間隔が広いと、白を大きく超えた光源 (夜の長時間露光・明るい溶岩) で光条がタップごとの点に割れ、光源の周りに点の輪が何重にも並んだ
  * (6 タップを光源の近くほど細かく刻んでいた時、外側の間隔は F8 で 20 画素を超えた)
- * 8 画素は 1/4 タイルの双線形 (半径 4 画素) と、フレアのタイルの拡大のぼけで線につながる間隔。
- * 細い筋の位置を左右の光量差から求めるので、明るさと位置がタップごとに揺れないよう間隔を 6 画素に詰める
+ * 8 画素は 1/4 タイルの双線形 (半径 4 画素) と、フレアのタイルの拡大のぼけで線につながる間隔
  */
-const float SCREEN_STAR_SPACING_PX = 6.0;
+const float SCREEN_STAR_SPACING_PX = 8.0;
 const int SCREEN_STAR_TAPS_MIN = 6;                // 光条 1 本 (片側) のタップ数の下限 (以前の固定のタップ数)
-const int SCREEN_STAR_TAPS_MAX = 48;
+const int SCREEN_STAR_TAPS_MAX = 32;
 // 上限のタップ数でも間隔が広い長い光条は、この倍率 x 双線形の半径 (2^level 画素) が間隔を覆う粗いレベルで読む
 const float SCREEN_STAR_SPACING_PER_RADIUS = 2.0;
-const float LENS_SCREEN_STAR_LENGTH = 0.035;    // 光条の長さの目安 (画面の高さ比, F2.14 の時)
+const float LENS_SCREEN_STAR_LENGTH = 0.07;    // 光条の長さの目安 (画面の高さ比, F2.14 の時)
 const float LENS_SCREEN_STAR_THRESHOLD = 1.5;  // 露出後の明るさの閾値 (1/4 タイル)
 // ニーの幅。回折の光条は本来明るさに比例するので、閾値の付近で明るさが揺れる点の光条が点いたり消えたりしないよう、閾値と同じ幅で 0 からなめらかに立ち上げる
 const float LENS_SCREEN_STAR_KNEE = LENS_SCREEN_STAR_THRESHOLD;
-const float LENS_SCREEN_STAR_GAIN = 0.18;
+const float LENS_SCREEN_STAR_GAIN = 0.12;
 /*
- * 光条の太さ・先端の鋭さ (LENS_STARBURST_WIDTH / TAPER)。筋に直交する向きの 3 タップ (中心と両脇) で
+ * 光条の太さ・先端の鋭さ (LENS_STARBURST_WIDTH / TAPER)。筋に直交する向きの 3 タップ (中心と両脇 1 テクセル) で
  * 元の像の横の広がりだけを絞る (中心 x (1 + 2k) - 両脇 x k)、または広げる (k < 0)。筋に沿う向きは絞らないので、
  * タップの間隔と点の輪の条件 (SCREEN_STAR_SPACING_PX) は変わらない。太さ 1.0・鋭さ 0.0 では元の 1 タップのまま
- * 筋の幅の大半は縮小 (composite23) と final のフレアタイル (1/4 または 1/3 解像度) の拡大のぼけで、ここでは絞れないので、
+ * 筋の幅の大半は縮小 (composite23) と final のフレアタイル (1/4 解像度) の拡大のぼけで、ここでは絞れないので、
  * 細くできるのは 0.8 倍くらいまで (それより細い値は 0.8 倍のまま)。ぼけを打ち消すほど強く絞ると縁が負になり、切り捨てで明るさだけ崩れる
  */
 const bool SCREEN_STAR_SHAPED = LENS_STARBURST_WIDTH != 1.0 || LENS_STARBURST_TAPER != 0.0;
@@ -151,24 +150,23 @@ float screenStarSharpen(float width) {
     return clamp(k, SCREEN_STAR_K_MIN, SCREEN_STAR_K_MAX);
 }
 
-vec4 screenStars(vec2 uv, float exposure, float fNumber) {
-    if (LP_STARBURST <= 0.0 || LENS_STAR_EDGE == 0.0) return vec4(0.0);
+vec3 screenStars(vec2 uv, float exposure, float fNumber) {
+    if (LP_STARBURST <= 0.0 || LENS_STAR_EDGE == 0.0) return vec3(0.0);
     const int spikes = LENS_BLADES % 2 == 0 ? LENS_BLADES : LENS_BLADES * 2;
     // 線の数は SSBO の値で決め、展開させない (理由は lib/post/lens_flare.glsl の lensGhosts)
     int lines = min(int(frameData.postParams[4].z), LENS_SCREEN_STAR_LINES);
     // 解析的な光条と同じく、絞るほど長く強く、丸い羽根と開放付近では弱い
     float n = fNumber / LENS_F_REFERENCE;
-    // 6 本を基準に光を筋に分配し、強度が距離の二乗に反比例する裾の見える長さも合わせる
-    const float share = sqrt(6.0 / float(spikes));
-    // F8 より絞ると回折角に比例して伸びる。線を長くした分だけ積分の刻みも補い、先端の光を保つ
-    const float referenceStop = 8.0;
-    float extension = sqrt(max(fNumber / referenceStop, 1.0));
-    float edge = lensStarEdge(fNumber);
-    float len = LENS_SCREEN_STAR_LENGTH * LP_STAR_SIZE * sqrt(n * share) * extension * edge;
-    float stopDown = saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE);
-    // 筋を短くすると同じ範囲に入るタップが増えるため、芯の強度とは別に積分区間の比も掛ける
-    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * share * max(n, 0.5) * extension * edge * sqr(edge);
-    gain *= mix(LENS_STAR_OPEN, 1.0, stopDown);
+    float len = LENS_SCREEN_STAR_LENGTH * LP_STAR_SIZE * sqrt(n) * LENS_STAR_DISPLAY_SCALE;
+    float gain = LP_STARBURST * LENS_SCREEN_STAR_GAIN * clamp(n, 0.5, 3.0) * LENS_STAR_EDGE * LENS_STAR_PEAK;
+#if defined HAS_SKY && defined STARS && defined STAR_CATALOG && STAR_DEVELOPMENT == 1
+    // 星表の実露光では拡大した恒星自体に点像がある。望遠で画面高比例の筋が星雲を覆わないようにする
+    const vec2 starZoom = vec2(15.0, 60.0); // 縦画角がおよそ 7.6 度から 1.9 度
+    float pointScale = mix(1.0, 0.25, smoothstep(starZoom.x, starZoom.y, gbufferProjection[1][1]));
+    len *= pointScale;
+    gain *= pointScale;
+#endif
+    gain *= mix(LENS_STAR_OPEN, 1.0, saturate((fNumber / LP_F_OPEN - 1.0) / LENS_STAR_STOPDOWN_RANGE));
     float lenPx = len * viewHeight;
     int taps = clamp(int(ceil(lenPx / SCREEN_STAR_SPACING_PX)), SCREEN_STAR_TAPS_MIN, SCREEN_STAR_TAPS_MAX);
     int level = clamp(int(ceil(log2(max(lenPx / float(taps) / SCREEN_STAR_SPACING_PER_RADIUS, 1.0)))), 2, BLOOM_LEVELS - 2);
@@ -176,26 +174,22 @@ vec4 screenStars(vec2 uv, float exposure, float fNumber) {
     float dilution = exp2(-2.0 * float(level - 2));
     float spreadPx = 3.0 * exp2(float(level));
     vec4 localRect = vec4(bloomTileRectPx(level));
-    // 筋を細くする時も周囲は従来の 1/16 以上の範囲で測り、数画素に広がる街灯自体を背景に含めない
     vec4 surroundRect = vec4(bloomTileRectPx(level + 2));
     float shapeRampInv = 1.0 / (SCREEN_STAR_SHAPE_RAMP * LENS_SCREEN_STAR_THRESHOLD * dilution);
     float shapeMin = SCREEN_STAR_SHAPED ? SCREEN_STAR_SHAPE_MIN * LENS_SCREEN_STAR_THRESHOLD * dilution + luminance(sampleBloomRectLinear(surroundRect, uv)) * exposure : 0.0;
-    vec4 sum = vec4(0.0);
+    vec3 sum = vec3(0.0);
     for (int j = 0; j < lines; j++) {
         float a = DOF_BLADE_ROTATION + float(j) * TAU / float(spikes);
         vec2 dir = vec2(cos(a) / aspectRatio, sin(a)) * len;
-        // 筋に直交する向きの 1 テクセル (読むレベル) を下限に、街灯の発光面の両端まで広げる
-        const float lampRadius = 0.008;
-        float straight = stopDown * edge;
-        float reach = max(exp2(float(level)) / viewHeight, lampRadius * straight);
-        vec2 across = vec2(-sin(a) / aspectRatio, cos(a)) * reach;
+        // 筋に直交する向きの 1 テクセル (読むレベル)
+        vec2 across = vec2(-sin(a) / aspectRatio, cos(a)) * (exp2(float(level)) / viewHeight);
         vec3 line = vec3(0.0);
         vec2 sides = vec2(0.0);
         for (int t = 0; t < taps; t++) {
             // 以前は光源の近くほど細かく刻んでいたが、外側の間隔が広がって明るい光源で点に割れたので、等間隔にして光条の長さでタップ数を決める
             // 重みは光条の裾 (指数減衰) x 刻み幅
             float x = (float(t) + 0.5) / float(taps);
-            float w = exp(-x / 0.4) * (1.0 - smoothstep(0.7, 1.0, x)) / float(taps);
+            float w = exp(-x / 0.3) / float(taps);
             // 先端の細り: 光源からの距離 (光条の長さ比) に比例して太さを絞る (太陽・月の光条と同じ)
             float k = SCREEN_STAR_SHAPED ? screenStarSharpen(LENS_STARBURST_WIDTH * (1.0 - LENS_STARBURST_TAPER * x)) : 0.0;
             float centerNorm = 1.0 / (1.0 + SCREEN_STAR_CENTER_PER_K * k);
@@ -221,29 +215,25 @@ vec4 screenStars(vec2 uv, float exposure, float fNumber) {
                     vec4 left = sampleBloomRectLinear4(localRect, src + across);
                     vec4 right = sampleBloomRectLinear4(localRect, src - across);
                     vec4 c = center + (center * 2.0 - left - right) * (k * g);
+                    // タップごとに芯を求めると斜めの筋が点に割れるので、筋に沿って両脇の光量差を集める
+                    sides += vec2(luminance(left.rgb - right.rgb) * g, luminance(left.rgb + right.rgb)) * w;
                     local = bloomWithoutLavaGain(max(c, 0.0)) * mix(1.0, centerNorm, g);
-                    // タップごとに芯を求めると斜めの筋が点に割れるので、筋に沿って両脇の明るさを積分する
-                    sides += vec2(luminance(left.rgb - right.rgb) * g, max(luminance(left.rgb + right.rgb), 0.25 * luminance(center.rgb))) * w;
                 }
                 vec3 surround = sampleBloomRectLinear(surroundRect, src);
                 line += flareHighlight(max(local - surround, 0.0), exposure, LENS_SCREEN_STAR_THRESHOLD * dilution, LENS_SCREEN_STAR_KNEE * dilution)
                       * (w * sunMask(src, spreadPx));
             }
         }
-        // 面の幅いっぱいの帯にせず、両脇の明るさが釣り合う芯に光を集める。丸い羽根は柔らかいまま
+        // 筋の太さを決めるフィルタは保ち、灯具の中心から外れた裾だけを少し弱める
+        const float centerWeight = 0.25;
         float skew = sides.x / max(sides.y, 1e-6 * PHYSICAL_DARKEST);
-        // 横の分布を途中で切ると、タイルの格子を斜めに横切るたびに先端が明滅する
-        const float halfWidth = 0.6;
-        line *= mix(1.0, exp2(-sqr(skew / halfWidth)), straight);
-        // 拡大後にも芯の位置が分かるように、空き成分に輝度で重み付けした符号付きのずれを残す
-        // 絞るほど白飛びする範囲も広がるので、追加で伸ばした分だけ現像前の芯を細める
-        sum += vec4(line, luminance(line) * skew * straight * sqrt(extension));
+        sum += line * (1.0 - centerWeight * LENS_STAR_EDGE * sqr(skew));
     }
     return sum * gain;
 }
 #endif
 
-vec4 screenFlare(vec2 uv) {
+vec3 screenFlare(vec2 uv) {
     // タイルは P 倍の colortex0 から作ったまま読むので、閾値に掛ける露出もそろえる (出力のフレアも P 倍で、final が戻す)
     float exposure = getExposure() / preExposure();
     vec2 yTan = uvToTan(uv);
@@ -320,11 +310,10 @@ vec4 screenFlare(vec2 uv) {
         sum += tint * luminance(streak / wSum) * (LP_STREAK * LENS_STREAK_GAIN);
     }
 
-    vec4 flare = vec4(sum, 0.0);
 #if defined LENS_STARBURST && LENS_BLADES > 0
-    flare += screenStars(uv, exposure, fNumber);
+    sum += screenStars(uv, exposure, fNumber);
 #endif
-    return flare * FLARE_GAIN;
+    return sum * FLARE_GAIN;
 }
 #endif
 
@@ -334,7 +323,7 @@ void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     if (all(greaterThanEqual(pixel, flareRect.xy)) && all(lessThan(pixel, flareRect.xy + flareRect.zw))) {
         vec2 uv = (gl_FragCoord.xy - vec2(flareRect.xy)) / vec2(flareRect.zw);
-        outBloom = screenFlare(uv);
+        outBloom = vec4(screenFlare(uv), 1.0);
         return;
     }
 #endif

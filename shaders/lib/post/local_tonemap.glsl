@@ -38,7 +38,7 @@ const float LOCAL_TONEMAP_LUM_MIN = 1e-6;
     #define LOCAL_TONEMAP_TILE
 #endif
 
-// 1/32 のタイルの場所。画面のフレアのタイル (1/4 または 1/3) の右の空き
+// 1/32 のタイルの場所。画面のフレアのタイル (1/4) の右の空き
 ivec4 localTonemapTileRectPx() {
     ivec2 screen = ivec2(viewSize());
     const int scale = 1 << LOCAL_TONEMAP_TILE_SHIFT;
