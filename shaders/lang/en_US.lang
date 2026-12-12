@@ -1464,7 +1464,7 @@ value.SHUTTER_MODE.1=One at a Time
 option.LENS_GLOW_STRENGTH=Overall Glow Strength
 option.LENS_GLOW_STRENGTH.comment=Strengthens or weakens every effect that spreads light around bright things at once. 1 = unchanged, 0 = all off, 2 = double. Covers: bloom, bloom fog, point spread (blown-out specular points), sun / moon flare (ghosts, starburst, halo, glare, dirt, streak), ghosts and starbursts from bright pixels, veiling glare, spherical aberration glow, halation and the bright rim of bokeh balls. It multiplies each effect's own strength. Point spread keeps the total light and only scales the share that is spread (at most all of the point's light)
 option.LENS_FLARE=Lens Flare
-option.LENS_FLARE.comment=Master switch for the sun / moon flare (ghosts, starburst, halo, glare, dirt, streak)
+option.LENS_FLARE.comment=Master switch for sun, moon and bright pixel flares. Bloom-based dirt and glare have separate switches. Disabled for the telescope
 option.LENS_FLARE_STRENGTH=Flare Strength
 option.LENS_FLARE_STRENGTH.comment=Works with every lens. 1 = as designed (ghosts use physically computed reflectance)
 option.LENS_POINT_SPREAD_STRENGTH=Point Spread Strength
@@ -1513,10 +1513,12 @@ value.LENS_QUALITY.0=Low
 value.LENS_QUALITY.1=Medium
 value.LENS_QUALITY.2=High
 value.LENS_QUALITY.3=Extreme
-option.LENS_GHOSTS=Ghosts
+option.LENS_GHOSTS=Sun and Moon Ghosts
 option.LENS_GHOSTS.comment=Internal reflections, computed from a ray-traced lens design: aperture shape, coating color and dispersion. Ghosts get clipped as the light moves to the edge
 option.LENS_SCREEN_FLARE=Bright Pixel Flare
-option.LENS_SCREEN_FLARE.comment=Ghosts and horizontal streaks from bright pixels such as torches and lava (needs Bloom)
+option.LENS_SCREEN_FLARE.comment=Ghosts, starbursts and horizontal streaks from bright pixels such as torches and lava (requires Lens Flare and Bloom)
+option.LENS_SCREEN_GHOSTS=Bright Pixel Ghosts
+option.LENS_SCREEN_GHOSTS.comment=Switches only the internal reflections in Bright Pixel Flare, keeping starbursts and horizontal streaks
 option.LENS_STARBURST=Starburst
 option.LENS_STARBURST.comment=Diffraction rays from the aperture blades. Even blade counts give that many rays, odd counts twice as many
 option.LENS_STARBURST_WIDTH=Starburst Width

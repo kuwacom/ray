@@ -860,6 +860,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | DOF_QUALITY | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **2** | **2** |
 | MOTION_BLUR | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | LENS_QUALITY | 2 | **0** | **1** | **1** | **1** | **1** | **1** | **1** | **1** | 2 | 2 | 2 | 2 | **3** | **3** |
+| LENS_SCREEN_GHOSTS | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | BLOOM | ON | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 <!-- END GENERATED settings -->
 

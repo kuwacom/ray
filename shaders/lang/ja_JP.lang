@@ -1464,7 +1464,7 @@ value.SHUTTER_MODE.1=1 枚ずつ
 option.LENS_GLOW_STRENGTH=にじみ全体の強さ
 option.LENS_GLOW_STRENGTH.comment=明るい物の周りに光が広がる効果をまとめて強めたり弱めたりする。1 = そのまま、0 = すべて消える、2 = 倍。対象: ブルーム・ブルーミーフォグ・点像の滲み (白を超えた鏡面の点)・太陽と月のフレア (ゴースト・光条・ハロー・グレア・汚れ・ストリーク)・明るい画素のゴーストと光条・ベーリンググレア・球面収差の滲み・ハレーション・玉ボケの縁の明るさ。各効果の個別の強さにそのまま掛かる。点像の滲みは光の総量を変えず、配る割合にだけ掛かる (配れるのは点の光の全部まで)
 option.LENS_FLARE=レンズフレア
-option.LENS_FLARE.comment=太陽・月のフレア (ゴースト・光条・ハロー・グレア・汚れ・ストリーク) の主スイッチ
+option.LENS_FLARE.comment=太陽・月と明るい画素のフレアの主スイッチ。ブルームによる汚れとグレアは個別の設定で切り替える。望遠鏡では無効
 option.LENS_FLARE_STRENGTH=フレア全体の倍率
 option.LENS_FLARE_STRENGTH.comment=どのプリセットでも効く。1 = プリセットどおり (ゴーストは反射率から計算した物理量)
 option.LENS_POINT_SPREAD_STRENGTH=点像の滲みの強さ
@@ -1513,10 +1513,12 @@ value.LENS_QUALITY.0=低
 value.LENS_QUALITY.1=中
 value.LENS_QUALITY.2=高
 value.LENS_QUALITY.3=最高
-option.LENS_GHOSTS=ゴースト
+option.LENS_GHOSTS=太陽・月のゴースト
 option.LENS_GHOSTS.comment=レンズ面の内面反射の像。レンズ設計を光線追跡した表から、絞りの形・コーティングの色・波長ごとのずれを計算する。光源が端に寄るほど欠けた形になる
 option.LENS_SCREEN_FLARE=明るい画素のフレア
-option.LENS_SCREEN_FLARE.comment=たいまつ・溶岩などの明るい画素からもゴーストと横ストリークを出す (ブルームが必要)
+option.LENS_SCREEN_FLARE.comment=たいまつ・溶岩などの明るい画素のゴースト・光条・横ストリークをまとめて切り替える (レンズフレアとブルームが必要)
+option.LENS_SCREEN_GHOSTS=灯りのゴースト
+option.LENS_SCREEN_GHOSTS.comment=明るい画素のフレアのうち、レンズ内で反射した像だけを切り替える。光条と横ストリークには影響しない
 option.LENS_STARBURST=光条 (スターバースト)
 option.LENS_STARBURST.comment=絞り羽根の回折による光条。偶数枚は枚数本、奇数枚は 2 倍の本数。絞るほど長い
 option.LENS_STARBURST_WIDTH=光条の太さ

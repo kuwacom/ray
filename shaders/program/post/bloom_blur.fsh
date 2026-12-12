@@ -68,7 +68,7 @@ const float BLOOM_BLUR_OFFSET = 1.25;
 // 横ストリークのタップ数 (片側)
 const int STREAK_TAPS = 48;
 
-#if defined LENS_SCREEN_FLARE && defined LENS_FLARE
+#if defined BLOOM && defined LENS_SCREEN_FLARE && defined LENS_FLARE
 // 露出後の閾値を超えた分 (シーン単位)。ソフトニー (幅 knee) で閾値の境目に輪郭を出さない
 vec3 flareHighlight(vec3 c, float exposure, float threshold, float knee) {
     float l = luminance(c) * exposure;
@@ -227,6 +227,7 @@ vec3 screenFlare(vec2 uv) {
 
     // ゴースト: 画素 y には、光源像が y / S にある光が届く。広がりは前玉の倍率 A x 入射瞳
     // 輝度はゴーストの写像で面積が S^2 倍に広がる分だけ下がる (反射率 R / S^2)
+#ifdef LENS_SCREEN_GHOSTS
     if (LP_SCREEN_GHOSTS > 0.0) {
         // 回数は SSBO の値で決め、展開させない (理由は lib/post/lens_flare.glsl の lensGhosts)
         int ghostCount = min(int(frameData.postParams[4].w), LENS_SCREEN_GHOST_COUNT);
@@ -272,6 +273,7 @@ vec3 screenFlare(vec2 uv) {
         }
         sum *= LP_SCREEN_GHOSTS * LENS_SCREEN_GHOST_GAIN;
     }
+#endif
 
     // 横ストリーク (アナモルフィック): 1/8 タイルを横に指数減衰の重みで集める。色はコーティングの青
     if (LP_STREAK > 0.0) {
@@ -299,7 +301,7 @@ vec3 screenFlare(vec2 uv) {
 #endif
 
 void main() {
-#if defined LENS_SCREEN_FLARE && defined LENS_FLARE
+#if defined BLOOM && defined LENS_SCREEN_FLARE && defined LENS_FLARE
     ivec4 flareRect = flareTileRectPx();
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     if (all(greaterThanEqual(pixel, flareRect.xy)) && all(lessThan(pixel, flareRect.xy + flareRect.zw))) {
@@ -310,7 +312,11 @@ void main() {
 #endif
 
     ivec4 rect;
+#ifdef BLOOM
     int level = bloomTileLevelAt(ivec2(gl_FragCoord.xy), rect);
+#else
+    int level = 0;
+#endif
 #ifdef LOCAL_TONEMAP_TILE
     // 局所トーンマップのタイル (log2 輝度の平均と 2 乗の平均) も同じテントでぼかす
     if (level == 0 && isInLocalTonemapTile(ivec2(gl_FragCoord.xy), rect)) level = -1;
