@@ -27,7 +27,6 @@ bool rainUnderRoof(vec3 pos) {
 
 #if RAIN_PARTICLES_MODE == 1 && defined RAIN_WIND_OCCLUSION
 bool rainUpwindBlocked(vec3 head, vec3 trail) {
-    const float RAIN_WIND_TRACE_HEIGHT = 12.0;
     const int RAIN_WIND_TRACE_CELLS = 32;
     if (WEATHER_WIND_SPEED == 0.0) return false;
     vec3 origin = playerToVoxel(head);

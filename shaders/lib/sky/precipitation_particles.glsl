@@ -80,8 +80,8 @@ const float PRECIP_TRAIL_TIME = 0.015;
  * (候補を層ごとに全部調べるより、同じ本数を 1 回のハッシュで出せる。雨の四角形は画面を何重にも覆うので、画素ごとの手間がそのまま効く)
  * 濃さ m で採否の確率を変える (粒の数が変わる。明るさは変えない)。太さは画素の幅で広げ、細い筋は面積の割合だけ薄くする
  */
-const float RAIN_SLOTS = ceil(36.0 * RAIN_STREAK_DENSITY);
-const float RAIN_CELL = max(0.32, 2.0 * RAIN_STREAK_LENGTH);
+const float RAIN_SLOTS = ceil(30.0 * RAIN_STREAK_DENSITY);
+const float RAIN_CELL = max(0.38, 2.0 * RAIN_STREAK_LENGTH);
 const float RAIN_CELL_JITTER = 0.2;     // 区画の中の筋の位置のずれ (区画の高さの割合)
 const float RAIN_TAIL_FADE = 0.65;      // 尾の端で弱める割合
 const float RAIN_PRESENCE = 0.4;        // 区画に筋がある確率 (濃さ m で増減し、1 で頭打ち)
@@ -120,6 +120,8 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     float head = (0.28 + (precipHashByte(h, 24u) - 0.5) * RAIN_CELL_JITTER) * sc.z;
     if (dy < 0.0) head = sc.z - head;
     float headDy = head - sc.y;
+    float along = -sign(dy) * headDy;
+    if (along < -fwW) return 0.0;
     float headY = ray.y + headDy;
     float headStretch = 1.0 - depthSlope * headY / trail.y;
     // 採否と同じビットで粒径を決めると薄い帯で大粒が消える
@@ -140,8 +142,7 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     float trailScale = min(shape.y * board.x, 0.45 / max(-depthSlope, EPS));
     float headDyProjected = abs(trail.y - headY * depthSlope);
     trailScale = min(trailScale, margin / max(headDyProjected - margin * depthSlope, EPS));
-    float along = -sign(dy) * headDy;
-    if (along < -fwW || along > trailScale * headDyProjected / (1.0 + trailScale * depthSlope) + fwW) return 0.0;
+    if (along > trailScale * headDyProjected / (1.0 + trailScale * depthSlope) + fwW) return 0.0;
 
     float lateral = slope * headDy - du * headStretch;
     headPos = playerPos + vec3(across.x * lateral, headDy, across.y * lateral);

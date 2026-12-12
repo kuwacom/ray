@@ -139,6 +139,9 @@ flat in vec4 rainTrailClip;
 in vec3 rainFlow;
 flat in vec4 rainPlane;
 flat in uint rainColumnSeed;
+#if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
+flat in vec3 rainRoofBound;
+#endif
 #endif
 
 #if defined DETAILED_RAIN && SNOW_PARTICLES_MODE == 1
@@ -243,7 +246,11 @@ void main() {
         c.a *= cover * smoothstep(sqr(PRECIP_NEAR_CLIP), sqr(PRECIP_NEAR_FADE), near2);
         if (c.a < WEATHER_MIN_OPACITY) discard;
         #if defined DETAILED_RAIN && defined RAIN_WIND_OCCLUSION
-        if (!snow && rainUpwindBlocked(headPos, rainTrail)) discard;
+        bool traceWind = !snow;
+        #ifdef RAIN_ROOF_COLUMNS
+        traceWind = traceWind && (headPos.y < rainRoofBound.z || any(greaterThanEqual(abs(headPos.xz - rainRoofBound.xy), vec2(1.5))));
+        #endif
+        if (traceWind && rainUpwindBlocked(headPos, rainTrail)) discard;
         #endif
     } else {
         c = texture(gtexture, texcoord) * glcolor;

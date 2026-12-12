@@ -23,6 +23,9 @@ vec2 precipitationWind() {
 
 #if RAIN_PARTICLES_MODE == 1
 const vec2 RAIN_STREAK_RANGE = vec2(8.0, 11.0);
+#ifdef RAIN_WIND_OCCLUSION
+#define RAIN_WIND_TRACE_HEIGHT 12.0
+#endif
 
 // x は尾の長さ、y は被覆。別の層は、この両方で減った分を補う
 vec2 rainBoardWeight(float pole, float axial) {

@@ -12,6 +12,7 @@
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     //@include "/lib/common/voxel_space.glsl"
     //@include "/lib/sky/rain_trail.glsl"
+    //@include "/lib/buffers/rain_roof.glsl"
 #endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
@@ -42,6 +43,9 @@
     #include "/lib/post/post_constants.glsl"
     #include "/lib/post/camera_exposure.glsl"
     #include "/lib/sky/rain_trail.glsl"
+    #include "/lib/common/noise.glsl"
+    #include "/lib/sky/precipitation.glsl"
+    #include "/lib/buffers/rain_roof.glsl"
 #endif
 // END GENERATED includes
 
@@ -56,6 +60,29 @@ flat out vec4 rainTrailClip;
 out vec3 rainFlow;
 flat out vec4 rainPlane;
 flat out uint rainColumnSeed;
+#if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
+flat out vec3 rainRoofBound;
+
+// 板から風上へ通る列の最高点を頂点で一度だけ取る。開けた場所の全粒でボクセルを辿らずに済む
+float upwindRoofTop(ivec2 cell) {
+    const float unknown = 1e6;
+    if (rainWetness <= RAIN_WET_MIN) return unknown;
+    vec2 span = -precipitationWind() * (RAIN_WIND_TRACE_HEIGHT / RAIN_FALL_SPEED);
+    // 投影で頭が隣の列に来る分を一列ずつ含める。板は 11 m、風の最大移動は 75 m なので範囲内
+    ivec2 lo = cell + ivec2(floor(min(span, vec2(0.0)))) - 1;
+    ivec2 hi = cell + ivec2(ceil(max(span, vec2(0.0)))) + 1;
+    uint top = 0u;
+    for (int z = lo.y; z <= hi.y; z++) {
+        int index = rainRoofIndex(ivec2(lo.x, z));
+        for (int x = lo.x; x <= hi.x; x++) {
+            uint height = rainRoof.columns[index++];
+            if (height == 0u) return unknown;
+            top = max(top, height);
+        }
+    }
+    return float(int(top) - RAIN_ROOF_Y_BIAS + 1) - getCameraFract().y;
+}
+#endif
 #endif
 #if defined RAIN_BANDS && !(RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD)
 // 濃淡の帯は個々の雨筋より広いので頂点で求める (雨の四角形は画面を何重にも覆う)
@@ -91,6 +118,9 @@ void main() {
 
         // 板の向きと種は列内で一定。投影速度の分子・分母は線形なので頂点から別々に補間できる
         rainColumnSeed = precipColumnSeed(ivec2(cell) + getCameraBlock().xz);
+        #if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
+        rainRoofBound = vec3(center, upwindRoofTop(ivec2(cell)));
+        #endif
         rainPlane = vec4(across, depthSlope, depth);
         rainFlow = vec3(dot(grid - cell - 0.5, across), dot(wind - ray.xz * depthSlope, across),
                         trailLength - ray.y * depthSlope);
