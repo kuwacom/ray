@@ -17,7 +17,9 @@
 #define WATER_VOXEL_FACE_WRITE
 #define WATER_VOXEL_FACE_VERTEX
 #define PUDDLE_REFLECT_MARK
+#define SSBO_RAIN_ROOF_WRITE
 //@include "/lib/common/common.glsl"
+//@include "/lib/buffers/rain_roof.glsl"
 //@include "/lib/buffers/glass_atlas.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/ids/id_decode.glsl"
@@ -54,6 +56,7 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
+#include "/lib/buffers/rain_roof.glsl"
 #include "/lib/buffers/glass_atlas.glsl"
 #include "/lib/common/color.glsl"
 #include "/lib/ids/block_ids.glsl"
@@ -231,6 +234,17 @@ void main() {
             && renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT && blockId != BLOCK_LEAVES
             && midOffset.y < -0.49 && all(greaterThan(abs(midOffset.xz), vec2(0.49)))) {
             markPuddleReflectCell(terrainCell);
+        }
+    #endif
+    #ifdef RAIN_ROOF_COLUMNS
+        /*
+         * 雨を遮るのは 1 ブロックの xz を覆う上向きの面 (屋根・ガラス・葉・ハーフ)。たいまつ・柵・板ガラスの細い上面では遮らない
+         * 列のいちばん上の面の上は空が開いて天空光 15 になるので、天空光の暗い面 (洞窟の床・屋根の下の床) は書かない。
+         * 全部の上向きの面を書くと、影の範囲の洞窟の床まで同じ列へ atomic が重なり、雨の間だけ 1 ms ほど重くなった
+         */
+        if (rainWetness > RAIN_WET_MIN && (gl_VertexID & 3) == 0 && normalPlayer.y > 0.9 && skyLight > RAIN_ROOF_MIN_SKY
+            && blockId != BLOCK_WATER && all(greaterThan(abs(midOffset.xz), vec2(0.45)))) {
+            recordRainRoof(terrainCell - VOXEL_HALF);
         }
     #endif
     #if RAY_WATER_SHAPE_FACES

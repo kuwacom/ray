@@ -661,8 +661,12 @@ COLOR_KINDS = [
     ("COLOR_KIND_CONCRETE", re.compile(r"^(\w+_)?concrete(_powder)?$"), "コンクリート・コンクリートパウダー"),
     ("COLOR_KIND_WOOL", re.compile(r"^\w+_wool$"), "羊毛"),
     ("COLOR_KIND_TERRACOTTA", re.compile(r"^(\w+_)?terracotta$"), "テラコッタ (彩釉テラコッタは BLOCK_GLAZED_TERRACOTTA)"),
+    # 雨の水たまり: 水が染み込んでほとんど溜まらない地面 (砂の透水 120 mm/h、草地は窪みに溜める量が大きい) と、溜まると泥で濁る土
+    ("COLOR_KIND_PERMEABLE", re.compile(r"^(red_)?sand$|^gravel$|^grass_block$|^podzol$|^mycelium$|^moss_block$"),
+     "水が染み込む地面 (砂・砂利・草)"),
+    ("COLOR_KIND_SOIL", re.compile(r"^(coarse_|rooted_)?dirt$|^mud$|^dirt_path$|^farmland(:.*)?$|^clay$"), "土 (水たまりが泥で濁る)"),
 ]
-COLOR_KIND_BITS = 2
+COLOR_KIND_BITS = 3
 
 
 def color_kind(names: list[str]) -> int:
@@ -674,7 +678,10 @@ def color_kind(names: list[str]) -> int:
 
 def render_color_kinds(colored: list[tuple[int, str, list[str]]]) -> list[str]:
     per_word = 32 // COLOR_KIND_BITS
-    kinds = [color_kind(names) for _, _, names in colored]
+    # 添字は ID から取る。サンゴを移した後の空いた枠は項目が無く、並びの番号と ID がずれる
+    kinds = [0] * (colored[-1][0] - COLOR_BAND_FIRST + 1)
+    for bid, _, names in colored:
+        kinds[bid - COLOR_BAND_FIRST] = color_kind(names)
     words = [0] * ((len(kinds) + per_word - 1) // per_word)
     for i, k in enumerate(kinds):
         words[i // per_word] |= k << ((i % per_word) * COLOR_KIND_BITS)

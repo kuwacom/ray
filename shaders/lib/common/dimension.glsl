@@ -46,5 +46,13 @@
 #if defined WATER_SHADOW_WARP || defined WATER_LAMP_COLUMNS
     #define WATER_LIGHT_COLUMNS
 #endif
+#if defined HAS_SKY && defined RAIN_PUDDLES && RAIN_WET_MODE == 1
+    #if RAIN_WET_EXPOSURE_MODE == 2
+        #define RAIN_ROOF_COLUMNS
+    #endif
+    #if RAIN_WET_GLINT_STRENGTH > 0
+        #define RAIN_WET_GLINT
+    #endif
+#endif
 
 #endif

@@ -23,6 +23,11 @@
 #ifdef GBUF_TERRAIN
     // テラコッタの反射率がブロックの平均の色を引く (colorBlockMeanMax)
     //@include "/lib/light/block_data.glsl"
+    //@include "/lib/surface/rain_wet.glsl"
+    //@include "/lib/surface/puddle_ripples.glsl"
+#endif
+#if defined GBUF_TERRAIN && defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1
+    //@include "/lib/surface/reflector_glint.glsl"
 #endif
 #ifdef GBUF_ENTITIES
     //@include "/lib/settings/capabilities.glsl"
@@ -101,6 +106,12 @@
 #include "/lib/post/post.glsl"
 #ifdef GBUF_TERRAIN
     #include "/lib/light/block_data.glsl"
+    #include "/lib/buffers/rain_roof.glsl"
+    #include "/lib/surface/rain_wet.glsl"
+    #include "/lib/surface/puddle_ripples.glsl"
+#endif
+#if defined GBUF_TERRAIN && defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1
+    #include "/lib/surface/reflector_glint.glsl"
 #endif
 #ifdef GBUF_ENTITIES
     #include "/lib/settings/capabilities.glsl"
@@ -374,6 +385,17 @@ void main() {
     #define SAMPLE_ATLAS(tex) texture(tex, uv)
 #endif
 
+#if defined GBUF_TERRAIN && defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1 && (RAIN_WET_DETAIL_MODE == 0 || RAIN_WET_EDGE_MODE == 0 || PUDDLE_EDGE_MODE == 0)
+    // POM の見かけのずれを使うと水膜の位置が視点で動くので、面のアトラス座標を使う
+    vec2 wetAtlas = texcoord * vec2(textureSize(gtexture, 0));
+    vec2 wetDx = dFdx(wetAtlas);
+    vec2 wetDy = dFdy(wetAtlas);
+    mat2x3 wetWorldDxDy = mat2x3(dFdx(playerPos), dFdy(playerPos));
+#endif
+#if defined GBUF_TERRAIN && defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1
+    vec2 wetSkyDxDy = vec2(dFdx(lmcoord.y), dFdy(lmcoord.y));
+#endif
+
 #if defined GBUF_BASIC || defined GBUF_LINE
     vec4 albedo = glcolor;
 #elif defined GBUF_TERRAIN
@@ -507,31 +529,192 @@ void main() {
     // 濡れで暗くする前の色。暗くした色で発光を推定すると、水たまりの下の光源ブロックが光らなくなる
     vec3 albedoDry = albedo.rgb;
     float dryEmission = max(estimateEmission(albedoDry, materialId), sp.emission);
+    // 水膜の濡れの線形の暗さ (srgbToLinear の後に掛ける) と、後段のきらめきへ渡す膜の量
+    float wetDarkLinear = 1.0;
+    float wetFilm = 0.0;
+    // 水たまりの濁りの色 (線形) と、その色が地面を隠す割合
+    vec3 siltAlbedo = vec3(0.0);
+    float siltCover = 0.0;
+    // 雨に打たれた雪の色 (線形に掛ける)
+    vec3 wetTint = vec3(1.0);
 #if defined RAIN_PUDDLES && defined HAS_SKY && defined GBUF_TERRAIN
     /*
      * 線路は地面より上に浮いた薄い板なので水たまりは溜めず、金属と枕木を濡らすだけにする
      * 枕木は植物扱い (isPlant) だが、十字の草ではないので濡れは掛ける
      */
     bool isRail = metalGateOfId(blockId) == METAL_GATE_RAIL;
-    if (rainWetness > 0.001 && biome_precipitation == 1 && (!isPlant || isRail)) {
+    // 降水のあるバイオームなら、プレイヤーの所が雪でも低い所は雨になりうるので、画素の高さで雨か雪かを決める
+    if (rainWetness > RAIN_WET_MIN && biome_precipitation != 0 && (!isPlant || isRail)) {
+        float footprint = waterFootprint(length(playerPos), abs(dot(geoN, -viewDirPlayer)));
+        vec3 worldPos = playerPos + cameraPosition;
+        float climate = rainClimate(worldPos.y);
+    #if RAIN_WET_MODE == 1
+        int wetAxis = rainSurfaceAxis(geoN);
+        vec2 wetPlane = rainSurfacePos(worldPos, wetAxis);
+        #if RAIN_WET_DETAIL_MODE == 0 || RAIN_WET_EDGE_MODE == 0 || PUDDLE_EDGE_MODE == 0
+        vec2 atlasTexel = floor(wetAtlas);
+        float atlasArea = determinant(mat2(wetDx, wetDy));
+        // 画面の 1 画素より細かいテクセルは、境のちらつきを防ぐため連続した値へ戻す
+        float texelDetail = 1.0 - smoothstep(0.25, 1.0, max(dot(wetDx, wetDx), dot(wetDy, wetDy)));
+        vec2 texelScreenOffset = vec2(0.0);
+        if (texelDetail > 0.0 && abs(atlasArea) > 1e-8) {
+            vec2 delta = (atlasTexel + 0.5 - wetAtlas) * texelDetail;
+            texelScreenOffset = mat2(wetDy.y, -wetDx.y, -wetDy.x, wetDx.x) * delta / atlasArea;
+        }
+        vec3 texelOffset = wetWorldDxDy * texelScreenOffset;
+        #endif
+        vec3 exposurePos = playerPos;
+        float sky = lmcoord.y;
+        #if RAIN_WET_EDGE_MODE == 0
+        exposurePos += texelOffset;
+        sky += dot(wetSkyDxDy, texelScreenOffset);
+        #endif
+        float skyWidth = abs(wetSkyDxDy.x) + abs(wetSkyDxDy.y);
+        #if RAIN_WET_EXPOSURE_MODE == 0
+        float exposure = smoothstep(0.88, 0.97, sky);
+        #elif RAIN_WET_EXPOSURE_MODE == 1
+        float exposure = rainSkyExposure(sky, skyWidth);
+        #else
+        float exposure = rainRoofExposure(exposurePos, geoN, footprint, rainSkyExposure(sky, skyWidth));
+        #endif
+        if (geoN.y < -0.5) exposure = 0.0;
+    #else
         float exposure = smoothstep(0.88, 0.97, lmcoord.y);
+    #endif
+        exposure *= climate;
         wetAmount = rainWetness * exposure;
         if (wetAmount > 0.0) {
-            vec3 worldPos = playerPos + cameraPosition;
             float wetStrength = saturate(wetAmount * RAIN_WETNESS);
             // 水たまりは真上が空の所 (スカイライト 15) の上向きの面だけ。葉・溶岩の上には溜めない
             float growth = smoothstep(PUDDLE_GROWTH.x, PUDDLE_GROWTH.y, rainWetness);
+    #if RAIN_WET_MODE == 1
+            // 水膜では雨の当たる所 (屋根の判定) に合わせる。屋根の下の乾いた床に水たまりだけが出ないように
+            float puddleArea = smoothstep(0.7, 0.95, geoN.y) * exposure * growth;
+    #else
             float puddleArea = smoothstep(0.7, 0.95, geoN.y) * smoothstep(PUDDLE_SKYLIGHT.x, PUDDLE_SKYLIGHT.y, lmcoord.y) * growth;
-            if (materialId == MAT_LEAVES || materialId == MAT_LAVA || isRail) puddleArea = 0.0;
+    #endif
+            // 雪の上の雨は雪に染み込んでべちょべちょの雪になり、鏡の水面は張らない
+            if (materialId == MAT_LEAVES || materialId == MAT_LAVA || materialId == MAT_SNOW || isRail) puddleArea = 0.0;
             float fringe = 0.0;
+            float nearPuddle = 0.0;
+            // 雨の波紋を入れる水の量 (破片に入れない設定のときは主な水たまりだけ)
+            float rippleArea = 0.0;
+    #if RAIN_WET_MODE == 1
+            // 近景だけで艶のテクセル差を残し、遠くへなだらかに平均化する
+            float filmClose = 1.0 - smoothstep(2.0 / 3.0, 2.0, footprint * float(GLINT_WET_CELLS_PER_BLOCK));
+            float filmGloss = RAIN_FILM_SMOOTHNESS;
+        #if RAIN_WET_DETAIL_MODE == 0 && defined RAIN_WET_GLINT
+            float texelGloss = 2.0 * hash3(uvec3(uvec2(atlasTexel), uint(blockBase))).x - 1.0;
+            filmGloss += texelGloss * (RAIN_FILM_TEXEL_GLOSS * optRainWetGlint * filmClose * texelDetail);
+        #endif
+            float puddleDepth = 0.0;
+            int groundKind = blockColorKind(blockBase);
+    #endif
             if (puddleArea > 0.0) {
-                // 降り始めは模様の一番低い所 (ノイズの山) から溜まり、雨が続くほど PUDDLE_AMOUNT まで広がる。乾く時はその逆。POM の窪みには先に溜まる
+                // 降り始めは模様の一番低い所 (ノイズの山) から溜まり、雨が続くほど PUDDLE_AMOUNT まで広がる。乾く時はその逆
+    #if RAIN_WET_MODE == 1
+                vec2 puddlePos = worldPos.xz;
+        #if PUDDLE_EDGE_MODE == 0
+                puddlePos += texelOffset.xz;
+        #endif
+                float n = puddleNoise(puddlePos);
+                // 砂・砂利・草は水が染み込み、普通の雨ではほとんど溜まらない
+                float hold = groundKind == COLOR_KIND_PERMEABLE ? PUDDLE_PERMEABLE_GROUND * 0.01 : 1.0;
+                float th = puddleThreshold(PUDDLE_AMOUNT * growth * hold);
+                float depth = n - th;
+                float shore = PUDDLE_EDGE * PUDDLE_EDGE_SOFTNESS;
+                puddle = smoothstep(-0.5 * shore, 0.5 * shore, depth) * puddleArea;
+                fringe = smoothstep(-PUDDLE_FRINGE - 0.5 * shore, 0.0, depth) * puddleArea;
+                nearPuddle = smoothstep(-2.0 * PUDDLE_FRINGE, -PUDDLE_FRINGE, depth) * puddleArea;
+                // POM の窪みは水面を途切れさせず、水の下の深さに残す
+                puddleDepth = (max(depth, 0.0) + pomDepth * 0.15 * puddle) * (PUDDLE_DEPTH_PER_SIGMA / PUDDLE_NOISE_SIGMA) * puddleArea;
+    #else
                 float n = puddleNoise(worldPos.xz) + pomDepth * 0.15;
                 float th = puddleThreshold(PUDDLE_AMOUNT * growth);
                 puddle = smoothstep(th - PUDDLE_EDGE * 0.5, th + PUDDLE_EDGE * 0.5, n) * puddleArea;
                 fringe = smoothstep(th - PUDDLE_FRINGE, th, n) * puddleArea;
+                nearPuddle = smoothstep(th - 2.0 * PUDDLE_FRINGE, th - PUDDLE_FRINGE, n) * puddleArea;
+    #endif
+                rippleArea = puddle;
+    #if PUDDLE_SHARD_AMOUNT > 0
+        #if RAIN_WET_MODE == 1
+                float shardFine = puddleFineNoise(puddlePos);
+        #else
+                float shardFine = puddleFineNoise(worldPos.xz);
+        #endif
+                // 細かい水たまりは浅いので、主な水たまりと同じく育ちに合わせて現れる
+                float shard = puddleShard(shardFine, n - th, th, PUDDLE_SHARD_AMOUNT * 0.01 * growth, footprint);
+                puddle = max(puddle, shard * puddleArea);
+        #ifdef PUDDLE_SHARD_RIPPLES
+                rippleArea = puddle;
+        #endif
+    #endif
             }
 
+    #if RAIN_WET_MODE == 1
+            bool dielectric = labPbrMetalId(sp.f0) == METAL_NONE;
+            float progress = rainCoverageProgress();
+            float coverage = 1.0;
+            if (progress < 1.0) {
+                // 屋根の境とは別に、面に固定した着水点を時間とともに増やす
+                ivec3 wetBlock = ivec3(floor(playerPos + getCameraFract() - geoN * 0.01)) + getCameraBlock();
+        #if RAIN_WET_EDGE_MODE == 0
+                int face = wetAxis * 2 + int(geoN[wetAxis] < 0.0);
+                coverage = mix(progress, rainPixelCoverage(atlasTexel, wetBlock, face, progress), texelDetail);
+        #else
+                coverage = rainRoundCoverage(wetPlane, wetBlock[wetAxis], progress, footprint);
+        #endif
+            }
+            float W = saturate(progress * RAIN_WETNESS);
+            float soak = saturate(coverage * RAIN_WETNESS) * exposure;
+            float variation = smoothstep(-0.45, 0.45, puddleGradientNoise(wetPlane / RAIN_FILM_VARIATION_SCALE, 10u));
+            // 水膜: 張り始めは多孔度で遅れ、全面に張った後の厚みは露天でも場所ごとに異なる
+            float onset = mix(RAIN_FILM_ONSET.x, RAIN_FILM_ONSET.y, sp.porosity) - RAIN_FILM_NEAR_PUDDLE * nearPuddle;
+            float cap = mix(RAIN_FILM_CAP.x, RAIN_FILM_CAP.y, variation);
+            float film = soak * smoothstep(onset, onset + RAIN_FILM_RISE, W) * cap * (1.0 - puddle);
+            // 雪には膜が張らず、水は雪の中に染み込む (下のべちょべちょの雪)
+            bool snow = materialId == MAT_SNOW;
+            if (snow) film = 0.0;
+            float filmSpec = saturate(film * optRainWetReflectance);
+            float absorption = RAIN_SOAK_DARKEN * sqrt(sp.porosity * RAIN_SOAK_POROSITY_REF);
+            float soakDark = 1.0 - absorption * soak * mix(RAIN_SOAK_VARIATION.x, RAIN_SOAK_VARIATION.y, variation);
+            // 水たまりの周りと底は隙間が満ちきっている。底は水面で返る光をもう一度吸ってさらに少し暗い (灰色を足して暗くはしない)
+            float bedDark = 1.0 - absorption;
+            float puddleDark = mix(mix(1.0, bedDark, fringe), bedDark * PUDDLE_BED_DARKEN, puddle);
+            // 光っている画素は水の下でも光って見えるので暗くしない (艶と水面の法線は掛ける)
+            wetDarkLinear = mix(1.0, min(soakDark, puddleDark), 1.0 - dryEmission);
+            // 土の水たまりは泥で濁り、深い所ほど地面の模様が濁りの一様な色に隠れる (往復の透過で混ぜる)。石や砂の水は澄んでいる
+            if (PUDDLE_DEPTH_SHADE > 0.0 && puddleDepth > 0.0 && groundKind == COLOR_KIND_SOIL) {
+                vec3 silt = srgbToLinear(textureLod(gtexture, uv, PUDDLE_SILT_LOD).rgb * glcolor.rgb) * (bedDark * PUDDLE_SILT_DARKEN);
+                siltAlbedo = silt;
+                siltCover = (1.0 - exp(-2.0 * PUDDLE_TURBIDITY * PUDDLE_DEPTH_SHADE * puddleDepth)) * (1.0 - dryEmission);
+            }
+            // 膜は乾いた面より滑らかにするだけ (元から鋭い面を粗くしない)。F0 は誘電体だけ水へ寄せる
+            sp.smoothness = mix(sp.smoothness, max(sp.smoothness, railMirror ? RAIL_WET_SMOOTHNESS : filmGloss), filmSpec);
+            sp.smoothness = mix(sp.smoothness, max(sp.smoothness, WET_SMOOTHNESS), fringe * PUDDLE_FRINGE_GLOSS);
+            sp.smoothness = mix(sp.smoothness, PUDDLE_SMOOTHNESS, puddle);
+            // 水面の F0 は水そのもの (0.02)。旧の 0.2 は真上から見ても空を 2 割映し、水たまりが灰色の板に見えた
+            if (dielectric) sp.f0 = mix(mix(sp.f0, RAIN_FILM_F0, filmSpec), PUDDLE_WATER_F0, puddle);
+            // 膜は細かい凹凸を埋めるので、自動法線の傾きを面へ寄せる (全部は消さず、下の模様を残す)
+            float filmFlatten = RAIN_FILM_FLATTEN * filmSpec;
+        #if RAIN_WET_DETAIL_MODE == 1
+            filmFlatten = mix(filmFlatten, 1.0, filmSpec * filmClose);
+        #endif
+            normal = normalize(mix(normal, geoNormal, filmFlatten));
+            if (dielectric) wetFilm = filmSpec;
+            if (snow) {
+                // 雨に打たれた雪: 粒が丸く粗く (ザラメ) なり、隙間の水で散乱が減って少し暗く青灰色で半透明に見える。
+                // 水の染みた所は斑に暗く、粒の表面の水が細かく光る。鏡や波紋は出さない
+                float slush = soak * mix(SLUSH_PATCH_MIN, 1.0, variation);
+                float grainResolved = 1.0 - smoothstep(0.5, 2.0, footprint / SLUSH_GRAIN_SCALE);
+                float grain = puddleGradientNoise(wetPlane / SLUSH_GRAIN_SCALE, 9u) * grainResolved;
+                wetTint = mix(vec3(1.0), SLUSH_TINT * (1.0 - SLUSH_GRAIN_CONTRAST * grain), slush);
+                sp.sss = mix(sp.sss, SLUSH_SSS, slush);
+                sp.smoothness = mix(sp.smoothness, SLUSH_SMOOTHNESS, slush);
+                sp.f0 = mix(sp.f0, RAIN_FILM_F0, slush);
+                wetFilm = slush * SLUSH_GLINT;
+            }
+    #else
             // 水たまりの底は空隙が水で満ちきっているので、多孔度によらず暗くする (暗い底の上に空が映って水たまりが見える)
             // 周りの帯は水がしみて少し暗い (水たまりの縁が地面からいきなり切り替わらないように)
             float soak = max(max(wetStrength * sp.porosity, fringe * PUDDLE_FRINGE_SOAK), puddle * PUDDLE_SOAK);
@@ -543,9 +726,19 @@ void main() {
             sp.smoothness = mix(sp.smoothness, max(sp.smoothness, railMirror ? RAIL_WET_SMOOTHNESS : WET_SMOOTHNESS), gloss);
             sp.smoothness = mix(sp.smoothness, PUDDLE_SMOOTHNESS, puddle);
             if (labPbrMetalId(sp.f0) == METAL_NONE) sp.f0 = mix(sp.f0, PUDDLE_F0, puddle);
+    #endif
             if (puddle > 0.0) {
-                float footprint = waterFootprint(length(playerPos), abs(dot(geoN, -viewDirPlayer)));
-                vec2 ripple = rainRipples(worldPos.xz, rainStrength * PUDDLE_RIPPLES) + puddleWaveGradient(worldPos.xz, footprint);
+                vec2 ripple = puddleWaveGradient(worldPos.xz, footprint);
+                // 破片は水深が 1-2 mm しかなく、底の摩擦で輪が広がる前に消えるので、既定では雨の輪を入れない
+                if (rippleArea > 0.0) {
+    #if PUDDLE_RIPPLE_MODE == 1
+        #if PUDDLE_RIPPLE_COUNT > 0
+                    ripple += puddleRainGradient(worldPos.xz, footprint);
+        #endif
+    #else
+                    ripple += rainRipples(worldPos.xz, rainStrength * PUDDLE_RIPPLES);
+    #endif
+                }
                 vec3 puddleNormal = normalize(vec3(-ripple.x, 1.0, -ripple.y));
                 // 縁の半分から内側は自動法線の凹凸を残さない (映り込みがテクセルごとに散ってマットに見えた)
                 normal = normalize(mix(normal, puddleNormal, saturate(puddle * 2.0)));
@@ -562,7 +755,7 @@ void main() {
     // 微分がテクセルの境目の 2x2 だけ大きくなり、ジッターでその画素の粗さが毎フレーム変わってちらつきが増える
 
     GBufferData g = gbufferDefault();
-    g.albedo = srgbToLinear(albedo.rgb);
+    g.albedo = mix(srgbToLinear(albedo.rgb) * wetDarkLinear * wetTint, siltAlbedo, siltCover);
 #ifdef GBUF_TERRAIN
     if (COLOR_ALBEDO_ACTIVE && isColorAlbedoBlock(blockBase)) {
         g.albedo = applyColorBlockAlbedo(blockBase, g.albedo, isPatternAlbedoBlock(blockBase) ? colorBlockMeanMax(blockBase) : 0.0);
@@ -605,7 +798,12 @@ void main() {
 #else
     g.ao = sp.ao;
 #endif
+#if RAIN_WET_MODE == 1
+    // 水膜では水たまりを除いた膜の量
+    g.wetness = wetFilm;
+#else
     g.wetness = max(wetAmount, puddle);
+#endif
     g.emission = dryEmission;
 #if defined GBUF_TERRAIN
     int lightIndex = getBlockLightIndex(blockBase);

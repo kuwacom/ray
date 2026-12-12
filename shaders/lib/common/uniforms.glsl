@@ -104,6 +104,7 @@ uniform float shadowAngle;
 uniform int moonPhase;
 uniform float rainStrength;
 uniform float rainWetness; // 雨の濡れ (shaders.properties のカスタム uniform。Iris の wetness は乾く側の半減期を変えられないので使わない)
+uniform float rainSaturation; // 雨粒の跡で面が埋まるまでの進み具合が毎秒増える量 (RAIN_WET_FULL_TIME)
 
 // 値を掛けるだけの設定 (shaders.properties のカスタム uniform)。変えても本文が変わらないので、再読み込みで再コンパイルされない
 // グローバルの const の初期化には使わない (関数の中で読む)
@@ -161,6 +162,11 @@ uniform float optFogBiomeWater;     // FOG_BIOME_WATER
 uniform float optFogBiomeJungle;    // FOG_BIOME_JUNGLE
 uniform float optFogBiomeSnow;      // FOG_BIOME_SNOW
 uniform float optFogBiomeDesert;    // FOG_BIOME_DESERT
+uniform float optRainWetEdge;       // RAIN_WET_EDGE_WIDTH (ブロック)
+uniform float optRainWetReflectance; // RAIN_WET_REFLECTANCE_STRENGTH
+uniform float optRainWetGlint;      // RAIN_WET_GLINT_STRENGTH (0-1)
+uniform float optPuddleCluster;     // PUDDLE_CLUSTER_STRENGTH
+uniform float optPuddleShardSize;   // PUDDLE_SHARD_SIZE
 uniform float thunderStrength;
 uniform vec4 lightningBoltPosition;
 uniform int worldTime;

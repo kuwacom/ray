@@ -18,7 +18,9 @@
 #define SSBO_ENTITY_TRIS_REFRACT_CLEAR
 #define SSBO_FIREWORK_LIGHT_WRITE
 #define WATER_VOXEL_FACE_WRITE
+#define SSBO_RAIN_ROOF_WRITE
 //@include "/lib/common/common.glsl"
+//@include "/lib/buffers/rain_roof.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/glass_atlas.glsl"
 //@include "/lib/buffers/global_lights.glsl"
@@ -51,6 +53,7 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
+#include "/lib/buffers/rain_roof.glsl"
 #include "/lib/buffers/frame_data.glsl"
 #include "/lib/buffers/glass_atlas.glsl"
 #include "/lib/buffers/global_lights.glsl"
@@ -282,6 +285,12 @@ void main() {
 #endif
 #endif
     clearEntityTriangles(i);
+#ifdef RAIN_ROOF_COLUMNS
+    // 影パスが今フレームの屋根を atomicMax で書き直す。晴れは影パスも gbuffers も使わない
+    if (rainWetness > RAIN_WET_MIN) {
+        for (uint k = i; k < uint(RAIN_ROOF_COUNT); k += gl_NumWorkGroups.x * gl_WorkGroupSize.x) rainRoof.columns[k] = 0u;
+    }
+#endif
 #if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && defined ENTITY_LIGHTS
     if (i < uint(ENTITY_REFLECTION_WORDS)) frameData.entityReflectionBits[i] = 0u;
     if (i == 0u) frameData.entityReflectionCount = 0u;
@@ -297,7 +306,16 @@ void main() {
         // 画面の大きさ。変わったフレームは負にして、画面の大きさの履歴をこのフレームだけ捨てさせる (screenHistoryValid)。begin はどのパスより先に毎フレーム走る
         vec2 size = viewSize();
         bool resized = any(notEqual(abs(frameData.screenState.xy), size));
+#if defined RAIN_PUDDLES && defined HAS_SKY && RAIN_WET_MODE == 1 && RAIN_WET_FULL_TIME > 0
+        // 秒をそのまま足せば、雨の強さが上がる速さや smooth() によらず指定時間で跡がつながる
+        bool raining = rainStrength > 0.0;
+        float wetting = frameCounter <= 1 ? float(raining) : frameData.screenState.z;
+        wetting = raining ? min(1.0, wetting + frameTime * rainSaturation)
+                          : wetting * exp2(-frameTime / float(RAIN_DRY_HALFLIFE));
+        frameData.screenState = vec4(resized ? -size : size, wetting, 0.0);
+#else
         frameData.screenState = vec4(resized ? -size : size, 0.0, 0.0);
+#endif
 
         frameData.lightStats.x = globalLights.count;
         frameData.lightStats.y = globalLights.overflow;

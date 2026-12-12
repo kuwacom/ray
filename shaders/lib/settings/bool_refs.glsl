@@ -164,6 +164,8 @@
 #endif
 #ifdef PUDDLE_CAUSTICS
 #endif
+#ifdef PUDDLE_SHARD_RIPPLES
+#endif
 #ifdef EMISSION_GLARE
 #endif
 #ifdef EMISSION_BEACON_SCATTER

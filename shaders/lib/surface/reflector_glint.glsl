@@ -10,14 +10,25 @@
 #define SURFACE_REFLECTOR_GLINT_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/surface/material.glsl"
 
-#ifdef REFLECTOR_GLINT
+// 濡れた地面は微小面の点を使わず、旧来のセルの大きさを水膜の近景の範囲にだけ使う
+#if defined REFLECTOR_GLINT || defined RAIN_WET_GLINT
+    #define GLINT_SURFACE
+#endif
 
-const float GLINT_CELLS_PER_BLOCK = 16.0;
+#ifdef GLINT_SURFACE
+const int GLINT_CELLS_PER_BLOCK = 16;
+#endif
+#if defined GLINT_SURFACE || (defined HAS_SKY && defined RAIN_PUDDLES && RAIN_WET_MODE == 1)
+// 以前の濡れた地面のセルは 1.6 cm。近景の変更は、このセルが従来の絵に出ていた距離でだけ見せる
+const int GLINT_WET_CELLS_PER_BLOCK = 64;
+#endif
+#ifdef GLINT_SURFACE
 // 強さ 1 での、微小面の法線の傾きの標準偏差 / 面のローブの alpha。1 に近いほどローブの中の点が少なく明るい
 const float GLINT_TILT_RATIO = 0.9;
 // 2 つの一様乱数の和 - 1 (三角分布、標準偏差 0.408) を標準偏差 1 にする倍率
@@ -37,14 +48,14 @@ struct GlintSurface {
 
 /*
  * 面の法線 geoN の面の上の点 playerPos (ジッターを除いた player 空間) のセルの微小面。
- * weight: 0-1 (材質の効きと、セルが画素より細かい遠くで弱める分)
+ * weight: 0-1 (強さの設定、材質の効き、セルが画素より細かい遠くで弱める分)、cells: 1 ブロックのセルの数
  */
-GlintSurface reflectorGlintSurface(Material m, vec3 N, vec3 geoN, vec3 playerPos, float weight) {
+GlintSurface reflectorGlintSurface(Material m, vec3 N, vec3 geoN, vec3 playerPos, float weight, int cells) {
     GlintSurface g;
     g.m = m;
     g.N = N;
     g.on = false;
-    float k = GLINT_TILT_RATIO * REFLECTOR_GLINT_STRENGTH * weight;
+    float k = GLINT_TILT_RATIO * weight;
     if (k <= 0.0) return g;
     vec3 a3 = abs(geoN);
     int a = a3.x >= a3.y && a3.x >= a3.z ? 0 : (a3.y >= a3.z ? 1 : 2);
@@ -52,9 +63,9 @@ GlintSurface reflectorGlintSurface(Material m, vec3 N, vec3 geoN, vec3 playerPos
     int v = (a + 2) % 3;
     // 整数のブロックの座標は int で持つ (float のワールド座標では 1/16 の精度が足りない遠くがある)
     vec3 p = playerPos + getCameraFract();
-    ivec3 base = getCameraBlock() * int(GLINT_CELLS_PER_BLOCK);
-    ivec3 cell = base + ivec3(floor(p * GLINT_CELLS_PER_BLOCK));
-    int plane = base[a] + int(floor(p[a] * GLINT_CELLS_PER_BLOCK + 0.5));
+    ivec3 base = getCameraBlock() * cells;
+    ivec3 cell = base + ivec3(floor(p * float(cells)));
+    int plane = base[a] + int(floor(p[a] * float(cells) + 0.5));
     uvec3 key = uvec3(uint(cell[u]), uint(cell[v]), uint(plane * 3 + a));
     vec3 h = hash3(key);
     vec3 h2 = hash3(key ^ uvec3(0x68E31DA4u, 0xB5297A4Du, 0x1B56C4E9u));
