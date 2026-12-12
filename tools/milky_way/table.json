@@ -3,7 +3,7 @@
   "inputs": {
     "model.toml": "82867dd19a8496a8",
     "hii_regions.csv": "d058c18608578a57",
-    "sources.csv": "d6c54213d7e83150",
+    "sources.csv": "d563271002dd7f81",
     "deep_sky.csv": "08288effc2f17322",
     "gen_milky_way.py": "11fca63d0e329ebd",
     "milky_way_table.py": "d889c2eb48ecfb3a",

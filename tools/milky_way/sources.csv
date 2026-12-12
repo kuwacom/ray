@@ -1,4 +1,4 @@
-# 天の川の模型の出典。rights: fact (論文の数値を事実として使う) / cc_by (帰属が要るデータ。CREDITS.md に書く) / ray (Ray の推測・選択)
+# 天の川の模型の出典。rights: fact (論文の数値を事実として使う) / cc_by (帰属が要るデータ。CREDITS.md に書く) / cc_by_sa (帰属・継承、原表は CC BY-SA 4.0) / ray (Ray の推測・選択)
 source_id,authors,year,title,reference,url,rights
 reid2019,"Reid, M. J. et al.",2019,"Trigonometric Parallaxes of High-mass Star-forming Regions: Our View of the Milky Way","ApJ 885, 131",https://arxiv.org/abs/1910.03357,fact
 bennett2019,"Bennett, M. & Bovy, J.",2019,"Vertical waves in the solar neighbourhood in Gaia DR2","MNRAS 482, 1417",,fact
@@ -29,7 +29,7 @@ osterbrock2006,"Osterbrock, D. E. & Ferland, G. J.",2006,"Astrophysics of Gaseou
 martins2005,"Martins, F., Schaerer, D. & Hillier, D. J.",2005,"A new calibration of stellar parameters of Galactic O stars","A&A 436, 1049",https://ui.adsabs.harvard.edu/abs/2005A&A...436.1049M,fact
 sharpless1959,"Sharpless, S.",1959,"A Catalogue of H II Regions","ApJS 4, 257",https://ui.adsabs.harvard.edu/abs/1959ApJS....4..257S,fact
 gum2015,"Purcell, C. R. et al.",2015,"A radio-polarisation and rotation measure study of the Gum Nebula and its environment","ApJ 804, 22",https://arxiv.org/abs/1502.06296,fact
-cie1951,CIE,1951,"Scotopic luminous efficiency function V'(λ)","CIE 018:2019 Table 2",https://doi.org/10.25039/CIE.DS.gr6w4b5g,CC BY-SA 4.0
+cie1951,CIE,1951,"Scotopic luminous efficiency function V'(λ)","CIE 018:2019 Table 2",https://doi.org/10.25039/CIE.DS.gr6w4b5g,cc_by_sa
 wyman2013,"Wyman, C., Sloan, P.-P. & Shirley, P.",2013,"Simple Analytic Approximations to the CIE XYZ Color Matching Functions","JCGT 2(2)",https://jcgt.org/published/0002/02/01/,fact
 benn1998,"Benn, C. R. & Ellison, S. L.",1998,"La Palma Night-Sky Brightness (Roach & Gordon 1973 の積分光の当てはめを引く)","ING Technical Note 115",https://arxiv.org/abs/astro-ph/9909153,fact
 ray,Ray,,"Ray の推測・選択 (文献の値ではない)",,,ray
