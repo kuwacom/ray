@@ -174,6 +174,9 @@ struct ZenithGrid {
 // 雪は入れ替わりの時刻が揃わないように、速度の異なる二組をそれぞれ前後で交差させる
 const int SNOW_LAYERS = 4;
 shared ZenithGrid zenithGrids[SNOW_DOWN_LAYERS];
+const int SNOW_TILE_CAPACITY = 16;
+shared uint snowCellCount[SNOW_DOWN_LAYERS];
+shared ivec2 snowCells[SNOW_DOWN_LAYERS * SNOW_TILE_CAPACITY];
 #else
 shared ZenithGrid zenithGrids[ZENITH_LAYERS];
 #endif
@@ -212,6 +215,7 @@ void prepareZenithGrids(float side, vec3 axis, bool snow) {
         int layer = firstLayer + int(side) * i;
         float height = (float(layer) - yPhase) * gap;
         if (snow) {
+            if (side < 0.0) snowCellCount[i] = 0u;
             int stream = i & 1;
             float fall = SNOW_LAYER_SPEED[stream];
             float spacing = snowLayerGap(stream, side);
@@ -247,6 +251,51 @@ void prepareZenithGrids(float side, vec3 axis, bool snow) {
 #endif
     }
 }
+
+#if SNOW_PARTICLES_MODE == 1
+// 奥行きをずらすと斜めの視線が横切るセルが増える。8×8 画素で同じ探索を繰り返さず、
+// タイルに届きうる粒だけを各層に残す。視線の広がりにはジッターの分も含める
+void prepareSnowFootCells(vec3 ray) {
+    vec2 focal = vec2(gbufferProjection[0][0], gbufferProjection[1][1]);
+    float cone = length((vec2(gl_WorkGroupSize.xy) + 2.0) / (viewSize() * focal));
+    float pixel = 1.2 / (focal.y * viewHeight);
+    float reach = 0.5 * SNOW_DOWN_GAP;
+    vec2 slope = ray.xz / ray.y;
+    for (int i = 0; i < SNOW_DOWN_LAYERS; i++) {
+        ZenithGrid g = zenithGrids[i];
+        vec2 grid = g.phase + (slope * g.axes) * (g.height / g.cellSize);
+        float farDist = (abs(g.height) + reach) / SNOW_HANDOFF.x;
+        vec2 bound = snowFootShape(abs(g.height) - reach);
+        float radius = max(bound.x * SNOW_FLAKE_RADIUS + bound.y, farDist * pixel);
+        vec3 trail = zenithTrail * SNOW_LAYER_SPEED[i & 1];
+        vec2 span = abs(slope * g.axes) * reach + abs((trail.xz - slope * trail.y) * g.axes);
+        vec2 extent = (span + SNOW_LAYER_SWAY + (radius + farDist * cone) / abs(ray.y)) / g.cellSize;
+        ivec2 first = ivec2(floor(grid - extent));
+        ivec2 size = ivec2(floor(grid + extent)) - first + 1;
+        int stride = int(gl_WorkGroupSize.x * gl_WorkGroupSize.y);
+        for (int k = int(gl_LocalInvocationIndex); k < size.x * size.y; k += stride) {
+            ivec2 cell = first + ivec2(k % size.x, k / size.x);
+            uvec2 key = uvec2(cell + g.base);
+            uint h = pcgHash((key.x * 73856093u) ^ (key.y * 19349663u) ^ g.salt);
+            float height = g.height + (float(h >> 24u) / 127.5 - 1.0) * reach;
+            float t = (-height - SNOW_NEAR - reach) / SNOW_DOWN_GAP;
+            if (t <= 0.0 || t >= 2.0) continue;
+            vec2 jitter = (vec2(uvec2(h, h >> 12u) & 0xfffu) + 0.5) / 4096.0;
+            vec2 offset = g.axes * ((vec2(cell) + jitter - g.phase) * g.cellSize);
+            vec3 head = vec3(offset.x, height, offset.y);
+            vec3 miss = head - ray * dot(ray, head);
+            vec3 segment = trail - ray * dot(ray, trail);
+            miss += segment * saturate(-dot(segment, miss) / max(dot(segment, segment), EPS * EPS));
+            float minDist = abs(height) / min(abs(ray.y) + cone, 1.0);
+            vec2 shape = snowFootShape(minDist);
+            float margin = max(shape.x * SNOW_FLAKE_RADIUS + shape.y, pixel * farDist) + SNOW_LAYER_SWAY;
+            if (dot(miss, miss) > sqr(margin + (length(head) + length(trail)) * cone)) continue;
+            uint index = atomicAdd(snowCellCount[i], 1u);
+            if (index < uint(SNOW_TILE_CAPACITY)) snowCells[i * SNOW_TILE_CAPACITY + int(index)] = cell;
+        }
+    }
+}
+#endif
 
 vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     float depth = texelFetch(depthtex0, texel, 0).r;
@@ -298,6 +347,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     float heightReach = foot ? 0.5 * SNOW_DOWN_GAP : ZENITH_HEIGHT_JITTER;
     int layers = snow ? (foot ? SNOW_DOWN_LAYERS : SNOW_LAYERS) : ZENITH_LAYERS;
     for (int i = 0; i < layers; i++) {
+        if (foot && snowCellCount[i] == 0u) continue;
 #else
     for (int i = 0; i < ZENITH_LAYERS; i++) {
 #endif
@@ -341,6 +391,14 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
         vec2 hi =  radiusReach - min(tail, vec2(0.0));
         ivec2 first = ivec2(floor(grid + lo));
         ivec2 last = ivec2(floor(grid + hi));
+#if SNOW_PARTICLES_MODE == 1
+        // 低解像度・広角で候補が収まりきらない層だけ従来どおり全セルを調べる
+        bool listed = foot && snowCellCount[i] <= uint(SNOW_TILE_CAPACITY);
+        if (listed) {
+            first = ivec2(0);
+            last = ivec2(int(snowCellCount[i]) - 1, 0);
+        }
+#endif
         // 真上では筋が点に近くなり画面で占める面積が減るので、粒の数で補う
         float rate = ZENITH_DROPS_PER_AREA * sqr(g.cellSize) * RAIN_STREAK_DENSITY * mix(1.0, 1.45, overhead);
         if (dir.y < 0.0) rate *= ZENITH_DOWN_DENSITY;
@@ -364,6 +422,9 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
         for (int z = first.y; z <= last.y; z++) {
             for (int x = first.x; x <= last.x; x++) {
                 ivec2 cell = ivec2(x, z);
+#if SNOW_PARTICLES_MODE == 1
+                if (listed) cell = snowCells[i * SNOW_TILE_CAPACITY + x];
+#endif
                 uvec2 key = uvec2(cell + g.base);
                 uint h = pcgHash((key.x * 73856093u) ^ (key.y * 19349663u) ^ g.salt);
                 vec2 jitter = (vec2(uvec2(h, h >> 12u) & 0xfffu) + 0.5) / 4096.0;
@@ -519,6 +580,12 @@ void main() {
     if (drawZenith) {
         if (gl_LocalInvocationIndex == 0u) prepareZenithGrids(sign(tileRay.y), axis, snow);
         barrier();
+        #if SNOW_PARTICLES_MODE == 1
+        if (snow && tileRay.y < 0.0) {
+            prepareSnowFootCells(tileRay);
+            barrier();
+        }
+        #endif
     }
     #endif
     if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
