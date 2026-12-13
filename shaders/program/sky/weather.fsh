@@ -228,7 +228,12 @@ void main() {
     if (detailed) {
         // 目のすぐ前の粒はぼけて見えず、隣の列の四角形は画面の大半を覆うので、粒を作る前に捨てる
         float near2 = dot(playerPos, playerPos);
+        #if SNOW_PARTICLES_MODE == 1
+        float nearClip = snow ? SNOW_NEAR : PRECIP_NEAR_CLIP;
+        if (near2 < sqr(nearClip)) discard;
+        #else
         if (near2 < sqr(PRECIP_NEAR_CLIP)) discard;
+        #endif
         #ifdef DETAILED_RAIN
         if (!snow) {
             if (isEyeInWater != 0 || near2 >= sqr(RAIN_STREAK_RANGE.y)) discard;
@@ -248,11 +253,15 @@ void main() {
             dropPos = center;
             cover *= precipitationChance;
             #endif
-            c = vec4(SNOW_FLAKE_SRGB * glcolor.rgb, glcolor.a);
+            c = vec4(SNOW_FLAKE_SRGB * glcolor.rgb, min(1.0, 1.8 * glcolor.a));
             #endif
         }
         // 頂点の α はバニラの雨量と列の距離のフェード
+        #if SNOW_PARTICLES_MODE == 1
+        c.a *= cover * smoothstep(sqr(nearClip), sqr(snow ? 0.60 : PRECIP_NEAR_FADE), near2);
+        #else
         c.a *= cover * smoothstep(sqr(PRECIP_NEAR_CLIP), sqr(PRECIP_NEAR_FADE), near2);
+        #endif
         if (c.a < WEATHER_MIN_OPACITY) discard;
         #if defined DETAILED_RAIN && defined RAIN_WIND_OCCLUSION
         #if SNOW_PARTICLES_MODE == 1
@@ -298,7 +307,7 @@ void main() {
     #if SNOW_PARTICLES_MODE == 1
     // 雨と雪で同じ遮りを一度だけ辿り、光の散らし方だけを変える
     irradiance = rainLampRadiance(dropPos, V, snow);
-    if (snow) irradiance += (ambient + MIN_AMBIENT) * (1.6 * RCP_PI) + celestial.irradiance * (0.5 * RCP_PI * sunVisibility);
+    if (snow) irradiance += (ambient + MIN_AMBIENT) * (snowSkyWeight(V.y) * RCP_PI) + celestial.irradiance * (0.5 * RCP_PI * sunVisibility);
     else irradiance += celestial.irradiance * (rainDropPhase(dot(V, celestial.direction)) * sunVisibility);
     #ifdef HAND_LIGHT
     irradiance += rainHandRadiance(dropPos, V, snow);
@@ -369,9 +378,16 @@ void main() {
 #endif
     // 雨雲の層より上は雲の上で降っていないので、層の上端へ向けて薄くして消す
     opacity *= cloudRainBelowDeck();
+#if defined DETAILED_RAIN && SNOW_PARTICLES_MODE == 1
+    // 空の前の暗い雪も地面の前の白い雪も、背景の時間平均で消えないよう雨と同じ層に載せる
+    outRain = vec4(hdrToStore(color * opacity), opacity);
+    outColor = vec4(0.0);
+    outParticleLum = vec4(0.0);
+#else
     // colortex4 は既定のアルファブレンドで乗算済みになるので、ここでは掛けない
     outColor = vec4(color, opacity);
 #if SNOW_PARTICLES_MODE == 1
     outParticleLum = vec4(0.0, 0.0, snow ? luminance(color) * opacity : 0.0, 0.0);
+#endif
 #endif
 }

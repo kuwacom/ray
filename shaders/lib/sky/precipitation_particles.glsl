@@ -178,12 +178,14 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
  * 雪は風に流されやすいので、見かけの傾きに上限を置く (横殴りでも四角形の中で粒が途切れて見えないように)
  * 揺れても通り道からはみ出さない幅にする (通り道の半分 > 揺れ + 半径の上限)
  */
-const float SNOW_SLOTS = 10.0;
+const float SNOW_SLOTS = 16.0;
 const vec2 SNOW_FALL_SPEED = vec2(0.5, 1.5); // m/s (粉雪から湿った雪片まで)
-const float SNOW_CELL = 0.20;
-const float SNOW_LAMP_CELL = 0.14;
-const float SNOW_PRESENCE = 0.86;
-const float SNOW_FLUTTER = 0.016;       // 左右の揺れの振れ幅 (m)
+const float SNOW_CELL = 0.084;
+const float SNOW_LAMP_CELL = 0.073;
+const float SNOW_CLUMP_SLOTS = 4.0;
+const float SNOW_CLUMP_CELL = 0.22;
+const float SNOW_PRESENCE = 0.95;
+const float SNOW_FLUTTER = 0.009;       // 左右の揺れの振れ幅 (m)
 const float SNOW_TAIL_FADE = 0.7;
 
 float snowFlakeCoverage(vec3 playerPos, PrecipColumn col, float lamp, out vec3 center) {
@@ -197,31 +199,40 @@ float snowFlakeCoverage(vec3 playerPos, PrecipColumn col, float lamp, out vec3 c
     float w = y + speed * t;
     float fw = max(max(fwidth(col.lateral), fwidth(w)), 1e-5);
     uint h;
-    vec3 sc = precipSlotCell(seed, u, w, SNOW_SLOTS, lamp > 2.5 / 15.0 ? SNOW_LAMP_CELL : SNOW_CELL, 0x9e3779b9u, h);
+    // 一列に一つだけ幅広の通り道を混ぜ、ぼたん雪が手前で大きくぼけても隣の雪と切れないようにする
+    float lane = floor((precipWrap(u) + 0.5) * SNOW_CLUMP_SLOTS);
+    bool clump = lane == floor(hash1(seed ^ 0x735b26abu) * SNOW_CLUMP_SLOTS);
+    float slots = clump ? SNOW_CLUMP_SLOTS : SNOW_SLOTS;
+    float cell = clump ? SNOW_CLUMP_CELL : (lamp > 2.5 / 15.0 ? SNOW_LAMP_CELL : SNOW_CELL);
+    vec3 sc = precipSlotCell(seed, u, w, slots, cell, clump ? 0xe2bc671du : 0x9e3779b9u, h);
     float pick = float(h & 0xffffu) / 65535.0 / SNOW_PRESENCE;
-    if (pick >= 1.0) return 0.0;
+    if (pick >= rainStrength) return 0.0;
     float size = precipHashByte(h, 16u);
     // 頭 (今の位置) は区画の下寄り、跡は w の大きい側へ伸びる
     float phase = precipHashByte(h, 24u);
-    float dy = sc.y - (0.25 + 0.30 * phase) * sc.z;
-    if (abs(dy) > max(fw, SNOW_FLAKE_RADIUS + SNOW_BLUR) + speed * PRECIP_TRAIL_TIME) return 0.0;
+    float dy = sc.y - (0.35 + 0.16 * phase) * sc.z;
+    float maxRadius = clump ? 0.060 : 0.017;
+    if (abs(dy) > max(fw, maxRadius) + speed * PRECIP_TRAIL_TIME) return 0.0;
     float rate = SNOW_FLUTTER_RATE * (0.8 + 0.9 * pick);
     float angle = rate * t + TAU * phase;
-    float sway = SNOW_FLUTTER * sin(angle);
-    float dx = sc.x / SNOW_SLOTS - sway;
-    float vx = windScale * dot(precipitationWind(), PRECIP_WIND_DIR) + SNOW_FLUTTER * rate * cos(angle);
+    float amplitude = clump ? 0.043 : SNOW_FLUTTER;
+    float sway = amplitude * sin(angle);
+    float dx = sc.x / slots - sway;
+    float vx = windScale * dot(precipitationWind(), PRECIP_WIND_DIR) + amplitude * rate * cos(angle);
     // 極端な横風でも隣の通り道に尾を残さない
-    vec2 trail = vec2(-vx, speed) * min(snowExposure(), 0.013 / max(abs(vx), EPS));
+    float shutter = min(snowExposure(), (clump ? 0.020 : 0.005) / max(abs(vx), EPS));
+    vec2 trail = vec2(-vx, speed) * min(shutter, (0.49 * sc.z - maxRadius) / speed);
     // 風で傾けた格子の中で距離だけを板の座標へ戻し、丸い粒を斜めに引き伸ばさない
     vec2 d = vec2(dx, dy);
     float back = saturate(dot(d, trail) / max(dot(trail, trail), EPS * EPS));
     d -= back * trail;
-    float r = snowRadius(size) * (0.88 + 0.12 * sin(2.0 * angle + TAU * size));
-    float re = max(r + snowBlur(length(playerPos)), fw);
+    float r = snowRadius(size) * (clump ? 1.75 : 0.89) * (0.9 + 0.1 * sin(2.0 * angle + TAU * size));
+    float re = max(min(maxRadius, r + snowBlur(length(playerPos)) * (clump ? 1.0 : 0.24)), fw);
     center = playerPos - vec3(col.across.x * dx, dy, col.across.y * dx);
     // 折り返した粒が板の反対側に突然現れないよう、粒の中心で両端をぼかす
-    float edge = 1.0 - smoothstep(0.41, 0.49, abs(col.lateral - dx));
-    return edge * sqr(r / re) * (1.0 - smoothstep(0.15, 1.0, dot(d, d) / sqr(re))) * (1.0 - SNOW_TAIL_FADE * back);
+    float edge = 1.0 - smoothstep(clump ? 0.34 : 0.41, 0.49, abs(col.lateral - dx));
+    float weight = r / re;
+    return edge * weight * (1.0 - smoothstep(0.08, 1.0, dot(d, d) / sqr(re))) * (1.0 - SNOW_TAIL_FADE * back);
 }
 #endif
 

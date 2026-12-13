@@ -6,8 +6,9 @@
 
 #if SNOW_PARTICLES_MODE == 1
 const float PRECIP_TRAIL_TIME = 0.015;
-const float SNOW_FLAKE_RADIUS = 0.015;
-const float SNOW_BLUR = 0.006;
+const float SNOW_FLAKE_RADIUS = 0.019;
+const float SNOW_BLUR = 0.026;
+const float SNOW_NEAR = 0.30;
 const float SNOW_FLUTTER_RATE = 3.5;    // 揺れの角速度 (rad/s)
 
 float snowExposure() {
@@ -26,7 +27,12 @@ float snowRadius(float size) {
 
 // 近くの雪片ほど焦点が外れる。面積の増加分は被覆で戻す
 float snowBlur(float dist) {
-    return SNOW_BLUR * (1.0 - smoothstep(0.6, 2.0, dist));
+    return SNOW_BLUR * (1.0 - smoothstep(SNOW_NEAR, 2.1, dist));
+}
+
+// 見下ろすと空を向いた面、見上げると光の届きにくい裏側を主に見る
+float snowSkyWeight(float rayY) {
+    return mix(3.8, 0.23, smoothstep(-0.18, 0.48, rayY));
 }
 #endif
 
