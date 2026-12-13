@@ -136,7 +136,7 @@ const vec2 SNOW_LAYER_DENSITY = vec2(59.0, 145.0);
 const vec2 SNOW_HANDOFF = vec2(0.55, 0.89);
 const int SNOW_DOWN_LAYERS = 6;
 const float SNOW_DOWN_GAP = 0.40;
-const float SNOW_DOWN_DENSITY = 119.0;
+const float SNOW_DOWN_DENSITY = 145.0;
 const float SNOW_DOWN_CROSSFADE = 0.24;
 // 手前の大粒は短い区間で入れ替え、もう一方は奥まで広げて細かな雪を残す
 float snowLayerGap(int stream, float side) {
@@ -359,12 +359,12 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
                 uint shape = pcgHash(h ^ 0x9e3779b9u);
                 vec4 variations = (vec4(uvec4(shape, shape >> 8u, shape >> 16u, shape >> 24u) & 0xffu) + 0.5) / 256.0;
 #if SNOW_PARTICLES_MODE == 1
-                // 足元の各組は三層のうち常に二層分を見せる。手前と奥で同じ位相分布を使い、
+                // 足元の各組は三層のうち二層分を粒の寿命に使う。残る一層の幅全体で交代をずらし、
                 // 一枚の板全体が同時に判別限界を越えないように交代時刻を粒ごとにずらす
                 float weight = fadeIn * fadeOut;
                 if (foot) {
-                    float t = downPhase - variations.w * (1.0 - SNOW_DOWN_CROSSFADE);
-                    weight = smoothstep(0.0, SNOW_DOWN_CROSSFADE, min(t, 2.0 + SNOW_DOWN_CROSSFADE - t));
+                    float t = downPhase - variations.w;
+                    weight = smoothstep(0.0, SNOW_DOWN_CROSSFADE, min(t, 2.0 - t));
                     if (weight == 0.0 || variations.x >= rate) continue;
                 }
 #endif
