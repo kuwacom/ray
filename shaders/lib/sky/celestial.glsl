@@ -912,7 +912,11 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     float eyeLimit = STAR_FAINT_EYE_LIMIT + 2.5 * log2(gain) / STAR_FAINT_LOG2_10;
     float faintest = eyeLimit;
     #if defined SSBO_SKY_ZOOM_STAR_TILES && defined STAR_FAINT && SKY_ZOOM_DETAIL > 0
-    if (pixelStep < ZOOM_STAR_ANGLE) faintest = zoomStarVisualLimit(pixelStep, eyeLimit);
+    // 広角の星の雲から、まだ区画の候補を使わない中倍率の点へも連続的に渡す
+    float resolveStars = 1.0 - smoothstep(ZOOM_STAR_ANGLE, 60.0 * ZOOM_STAR_ARCSEC, pixelStep);
+    faintest = mix(eyeLimit, max(eyeLimit, ZOOM_STAR_FIRST_MAG), resolveStars);
+    if (pixelStep < ZOOM_STAR_ANGLE) faintest = zoomStarVisualLimit(pixelStep, faintest);
+    scale *= 1.0 + 12.0 * resolveStars;
     #endif
 #endif
     int bands = int(clamp(ceil((faintest - STAR_FAINT_FIRST_MAG) / STAR_FAINT_BAND_WIDTH), 0.0, float(STAR_FAINT_BANDS)));

@@ -244,7 +244,7 @@ MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle) {
     vec3 developed = max(plate - 0.028, 0.0);
     // 全天写真に写った星団自体を二重に拡大しない。望遠では星表と塵の透過の側へ寄せる
     float photo = band * (1.0 - resolved);
-    vec3 foreground = s.stars * (0.025 + 0.24 * band);
+    vec3 foreground = s.stars * (0.01 + 0.085 * band);
     s.stars = mix(foreground, 2600.0 * developed * developed * (developed + 0.09), photo);
     s.lines *= 1.0 - 0.94 * photo;
     #endif
