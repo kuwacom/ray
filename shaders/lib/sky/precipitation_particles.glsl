@@ -14,17 +14,19 @@
 //@include "/lib/common/voxel_space.glsl"
 //@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/rain_trail.glsl"
+//@include "/lib/buffers/frame_data.glsl"
 
 #if SNOW_PARTICLES_MODE == 1
 /*
  * 列の四角形の上の点を、粒を並べる座標 (u, w) に直す
- * u: 四角形の横 (m、-0.5..0.5 を周期で折り返す) に風の傾きを足したもの。w: 高さに落下の距離を足したもの (1 つの粒の上で一定)
+ * u: 四角形の横 (m、-0.5..0.5 を周期で折り返す) から風の移動分を引いたもの。w: 高さに落下の距離を足したもの (1 つの粒の上で一定)
  * バニラは列 (x+0.5, z+0.5) に、カメラの列への向きと直角な幅 1 の四角形を立てる。中心から 0.5 以内なので列は floor で求まる
  */
 struct PrecipColumn {
     ivec2 cell;     // 列のワールドの整数座標
     float lateral;  // 四角形の上の横の位置 (m)
-    float windLat;  // 風の四角形に沿った成分 (m/s)
+    float windLat;  // 風向の四角形に沿った成分
+    vec2 across;
 };
 
 PrecipColumn precipitationColumn(vec3 playerPos) {
@@ -36,7 +38,8 @@ PrecipColumn precipitationColumn(vec3 playerPos) {
     PrecipColumn c;
     c.cell = ivec2(cellRel) + getCameraBlock().xz;
     c.lateral = dot(rel - cellRel - 0.5, perp);
-    c.windLat = dot(precipitationWind(), perp);
+    c.windLat = dot(PRECIP_WIND_DIR, perp);
+    c.across = perp;
     return c;
 }
 #endif
@@ -70,10 +73,6 @@ float precipHashByte(uint hash, uint shift) { return float((hash >> shift) & 0xf
  * 粒は露光 PRECIP_TRAIL_TIME の間に通った跡 (頭が今の位置、尾ほど薄い) として描く
  * 目に見える雨は筋で、長さは目の時間の積分 (30〜100 ms) で決まる。1 フレームの位置の点では雨に見えない
  */
-#if SNOW_PARTICLES_MODE == 1
-const float PRECIP_TRAIL_TIME = 0.015;
-#endif
-
 #if RAIN_PARTICLES_MODE == 1
 /*
  * 雨筋の被覆 [0,1]。四角形の幅を slots 本の通り道に分け、画素の通り道に縦に並ぶ区画の 1 本の候補だけを調べる
@@ -180,41 +179,49 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
  * 揺れても通り道からはみ出さない幅にする (通り道の半分 > 揺れ + 半径の上限)
  */
 const float SNOW_SLOTS = 10.0;
-const float SNOW_FALL_SPEED = 0.6;      // m/s (雪片の終端速度の代表 0.4〜1.0)
-const float SNOW_CELL = 0.30;
-const float SNOW_FLAKE_RADIUS = 0.014;  // m (大粒は径 4 cm ほどのぼたん雪の塊)
-const float SNOW_PRESENCE = 0.72;
-const float SNOW_SLOPE_MAX = 1.25;
-const float SNOW_FLUTTER = 0.02;        // 左右の揺れの振れ幅 (m)
-const float SNOW_FLUTTER_RATE = 3.5;    // 揺れの角速度 (rad/s)
+const vec2 SNOW_FALL_SPEED = vec2(0.5, 1.5); // m/s (粉雪から湿った雪片まで)
+const float SNOW_CELL = 0.20;
+const float SNOW_LAMP_CELL = 0.14;
+const float SNOW_PRESENCE = 0.86;
+const float SNOW_FLUTTER = 0.016;       // 左右の揺れの振れ幅 (m)
 const float SNOW_TAIL_FADE = 0.7;
 
-float snowFlakeCoverage(vec3 playerPos, PrecipColumn col) {
+float snowFlakeCoverage(vec3 playerPos, PrecipColumn col, float lamp, out vec3 center) {
     float y = playerPos.y + cameraPosition.y;
     float t = frameTimeCounter;
     uint seed = precipColumnSeed(col.cell);
-    float speed = SNOW_FALL_SPEED * mix(0.7, 1.3, hash1(seed));
-    float slope = clamp(0.12 * col.windLat / speed, -SNOW_SLOPE_MAX, SNOW_SLOPE_MAX);
-    float u = col.lateral + slope * playerPos.y;
+    float speed = mix(SNOW_FALL_SPEED.x, SNOW_FALL_SPEED.y, sqr(hash1(seed)));
+    // 風上の遮りと同じ傾きで運ぶ。現在の風は短い露光跡にだけ使い、過去の位置は動かさない
+    float windScale = col.windLat * speed / RAIN_FALL_SPEED;
+    float u = col.lateral - windScale * frameData.rainDrift;
     float w = y + speed * t;
     float fw = max(max(fwidth(col.lateral), fwidth(w)), 1e-5);
     uint h;
-    vec3 sc = precipSlotCell(seed, u, w, SNOW_SLOTS, SNOW_CELL, 0x9e3779b9u, h);
+    vec3 sc = precipSlotCell(seed, u, w, SNOW_SLOTS, lamp > 2.5 / 15.0 ? SNOW_LAMP_CELL : SNOW_CELL, 0x9e3779b9u, h);
     float pick = float(h & 0xffffu) / 65535.0 / SNOW_PRESENCE;
     if (pick >= 1.0) return 0.0;
     float size = precipHashByte(h, 16u);
-    float r = SNOW_FLAKE_RADIUS * (0.4 + size * size);
     // 頭 (今の位置) は区画の下寄り、跡は w の大きい側へ伸びる
-    float head = (0.2 + 0.4 * precipHashByte(h, 24u)) * sc.z;
-    float trail = speed * PRECIP_TRAIL_TIME * (0.4 + size);
-    float back = clamp(sc.y - head, 0.0, trail);
-    float rate = SNOW_FLUTTER_RATE * (1.0 + 0.5 * pick);
-    float sway = SNOW_FLUTTER * sin(rate * (t - back / speed) + TAU * size);
+    float phase = precipHashByte(h, 24u);
+    float dy = sc.y - (0.25 + 0.30 * phase) * sc.z;
+    if (abs(dy) > max(fw, SNOW_FLAKE_RADIUS + SNOW_BLUR) + speed * PRECIP_TRAIL_TIME) return 0.0;
+    float rate = SNOW_FLUTTER_RATE * (0.8 + 0.9 * pick);
+    float angle = rate * t + TAU * phase;
+    float sway = SNOW_FLUTTER * sin(angle);
+    float dx = sc.x / SNOW_SLOTS - sway;
+    float vx = windScale * dot(precipitationWind(), PRECIP_WIND_DIR) + SNOW_FLUTTER * rate * cos(angle);
+    // 極端な横風でも隣の通り道に尾を残さない
+    vec2 trail = vec2(-vx, speed) * min(snowExposure(), 0.013 / max(abs(vx), EPS));
     // 風で傾けた格子の中で距離だけを板の座標へ戻し、丸い粒を斜めに引き伸ばさない
-    float dy = sc.y - head - back;
-    vec2 d = vec2(sc.x / SNOW_SLOTS - sway - slope * dy, dy);
-    float re = max(r, fw);
-    return sqr(r / re) * (1.0 - smoothstep(0.25, 1.0, dot(d, d) / (re * re))) * (1.0 - SNOW_TAIL_FADE * back / trail);
+    vec2 d = vec2(dx, dy);
+    float back = saturate(dot(d, trail) / max(dot(trail, trail), EPS * EPS));
+    d -= back * trail;
+    float r = snowRadius(size) * (0.88 + 0.12 * sin(2.0 * angle + TAU * size));
+    float re = max(r + snowBlur(length(playerPos)), fw);
+    center = playerPos - vec3(col.across.x * dx, dy, col.across.y * dx);
+    // 折り返した粒が板の反対側に突然現れないよう、粒の中心で両端をぼかす
+    float edge = 1.0 - smoothstep(0.41, 0.49, abs(col.lateral - dx));
+    return edge * sqr(r / re) * (1.0 - smoothstep(0.15, 1.0, dot(d, d) / sqr(re))) * (1.0 - SNOW_TAIL_FADE * back);
 }
 #endif
 

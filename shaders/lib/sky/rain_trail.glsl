@@ -4,6 +4,32 @@
 //@include "/lib/settings.glsl"
 //@include "/lib/post/camera_exposure.glsl"
 
+#if SNOW_PARTICLES_MODE == 1
+const float PRECIP_TRAIL_TIME = 0.015;
+const float SNOW_FLAKE_RADIUS = 0.015;
+const float SNOW_BLUR = 0.006;
+const float SNOW_FLUTTER_RATE = 3.5;    // 揺れの角速度 (rad/s)
+
+float snowExposure() {
+#ifdef SHUTTER
+    return min(PRECIP_TRAIL_TIME, cameraShutterSpeed());
+#else
+    return PRECIP_TRAIL_TIME;
+#endif
+}
+
+// 1〜10 mm の小粒寄りの分布。細かな結晶が集まった輪郭は実径より広く、遠くでも数画素に残す
+float snowRadius(float size) {
+    float diameter = mix(0.001, 0.010, size * size);
+    return SNOW_FLAKE_RADIUS * sqrt(diameter / 0.010);
+}
+
+// 近くの雪片ほど焦点が外れる。面積の増加分は被覆で戻す
+float snowBlur(float dist) {
+    return SNOW_BLUR * (1.0 - smoothstep(0.6, 2.0, dist));
+}
+#endif
+
 #if RAIN_PARTICLES_MODE == 1
 // 設定の長さは大粒の上限。長時間露光で複数フレームを重ねる分はカメラ側で扱う
 float rainTrailLength() {

@@ -54,7 +54,11 @@ vec3 rainSkyRadiance(vec3 skyIrradiance, float rayY) {
 #ifdef HAND_LIGHT
 bool rainLampBlocked(vec3 fromVoxel, vec3 lightVoxel);
 
+#if defined PRECIP_FLAKES && SNOW_PARTICLES_MODE == 1
+vec3 rainHandRadiance(vec3 dropPos, vec3 dir, bool snow) {
+#else
 vec3 rainHandRadiance(vec3 dropPos, vec3 dir) {
+#endif
     const float RAIN_HAND_BACKSCATTER = 0.058;
     const vec2 RAIN_HAND_FADE = vec2(1.5, 4.0);
     vec3 radiance = vec3(0.0);
@@ -70,6 +74,9 @@ vec3 rainHandRadiance(vec3 dropPos, vec3 dir) {
         float phase = rainDropPhase(dot(dir, toLight) / max(dist, EPS));
         // 手の光はカメラとほぼ同じ向きにあるので、数ブロックの範囲だけ順光の戻りを補う
         phase += RAIN_HAND_BACKSCATTER * (1.0 - smoothstep(RAIN_HAND_FADE.x, RAIN_HAND_FADE.y, dist));
+#if defined PRECIP_FLAKES && SNOW_PARTICLES_MODE == 1
+        if (snow) phase = RCP_PI * (1.0 - smoothstep(RAIN_HAND_FADE.x, RAIN_HAND_FADE.y, dist));
+#endif
         radiance += handLightIrradiance(h, dist) * phase;
     }
     return radiance;
@@ -104,7 +111,11 @@ const float RAIN_LAMP_FLOOD_GAIN = 64.0;
 const float RAIN_EMITTER_FILTER_RANGE = 1.5;
 
 // 粒の中心で floodfill を読む (面の押し出しや背景のライトマップは使わない)
+#if defined PRECIP_FLAKES && SNOW_PARTICLES_MODE == 1
+vec3 rainLampRadiance(vec3 playerPos, vec3 V, bool snow) {
+#else
 vec3 rainLampRadiance(vec3 playerPos, vec3 V) {
+#endif
     vec3 fromVoxel = playerToVoxel(playerPos);
     if (!isInVoxelVolume(fromVoxel)) return vec3(0.0);
     // 細かい窓の中のビンだけを読む (lightBinIndex などは窓の外のビンの分岐も展開する)。溢れたビンの境界の重みも掛けない
@@ -128,7 +139,13 @@ vec3 rainLampRadiance(vec3 playerPos, vec3 V) {
         direct += E;
         nearestLight = min(nearestLight, dist);
 #endif
+#if defined PRECIP_FLAKES && SNOW_PARTICLES_MODE == 1
+        // 雪片は横からでも白く見える。逆光の山は水滴より弱い
+        float phase = rainDropPhase(dot(V, toLight) / max(dist, EPS));
+        scattered += E * (snow ? mix(RCP_PI, phase, 0.16) : phase);
+#else
         scattered += E * rainDropPhase(dot(V, toLight) / max(dist, EPS));
+#endif
     }
 #ifdef FLOODFILL
     float directLum = luminance(direct);

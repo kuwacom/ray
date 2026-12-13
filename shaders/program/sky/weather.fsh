@@ -1,3 +1,4 @@
+#define PRECIP_FLAKES
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/phase.glsl"
 //@include "/lib/sky/sky.glsl"
@@ -240,7 +241,13 @@ void main() {
         #endif
         {
             #if SNOW_PARTICLES_MODE == 1
-            cover = snowFlakeCoverage(playerPos, precipitationColumn(playerPos));
+            vec3 center;
+            cover = snowFlakeCoverage(playerPos, precipitationColumn(playerPos), lmcoord.x, center);
+            #ifdef DETAILED_RAIN
+            headPos = center;
+            dropPos = center;
+            cover *= precipitationChance;
+            #endif
             c = vec4(SNOW_FLAKE_SRGB * glcolor.rgb, glcolor.a);
             #endif
         }
@@ -248,7 +255,11 @@ void main() {
         c.a *= cover * smoothstep(sqr(PRECIP_NEAR_CLIP), sqr(PRECIP_NEAR_FADE), near2);
         if (c.a < WEATHER_MIN_OPACITY) discard;
         #if defined DETAILED_RAIN && defined RAIN_WIND_OCCLUSION
+        #if SNOW_PARTICLES_MODE == 1
+        {
+        #else
         if (!snow) {
+        #endif
             float height = RAIN_WIND_TRACE_HEIGHT;
         #ifdef RAIN_ROOF_COLUMNS
             // 街灯や低い塀がある列でも、最も高い遮蔽物を越えた所で探索を止める
@@ -284,6 +295,15 @@ void main() {
 #ifdef DETAILED_RAIN
     vec3 ambient = getSkyIrradiance(vec3(0.0, 1.0, 0.0)) * skyLight;
     vec3 irradiance;
+    #if SNOW_PARTICLES_MODE == 1
+    // 雨と雪で同じ遮りを一度だけ辿り、光の散らし方だけを変える
+    irradiance = rainLampRadiance(dropPos, V, snow);
+    if (snow) irradiance += (ambient + MIN_AMBIENT) * (1.6 * RCP_PI) + celestial.irradiance * (0.5 * RCP_PI * sunVisibility);
+    else irradiance += celestial.irradiance * (rainDropPhase(dot(V, celestial.direction)) * sunVisibility);
+    #ifdef HAND_LIGHT
+    irradiance += rainHandRadiance(dropPos, V, snow);
+    #endif
+    #else
     if (!snow) {
         irradiance = rainLampRadiance(dropPos, V) + celestial.irradiance * (rainDropPhase(dot(V, celestial.direction)) * sunVisibility);
         #ifdef HAND_LIGHT
@@ -293,13 +313,14 @@ void main() {
         ambient += getBlockLightForward(playerPos, -V, lmcoord.x) + MIN_AMBIENT;
         irradiance = ambient * (1.6 * RCP_PI) + celestial.irradiance * (0.5 * RCP_PI * sunVisibility);
     }
+    #endif
 #else
     vec3 ambient = getSkyIrradiance(vec3(0.0, 1.0, 0.0)) * skyLight + getBlockLightForward(playerPos, -V, lmcoord.x) + MIN_AMBIENT;
     float celestialScatter = snow ? 0.5 * RCP_PI : rainForwardScatter(dot(V, celestial.direction));
     vec3 irradiance = ambient * RCP_PI + celestial.irradiance * (celestialScatter * sunVisibility);
 #endif
     // 粒ごとの遮りは辿らず、近くの灯りで照らされる分と雨の逆光を足す
-#ifdef HAND_LIGHT
+#if defined HAND_LIGHT && !(defined DETAILED_RAIN && SNOW_PARTICLES_MODE == 1)
     #ifdef DETAILED_RAIN
     if (snow) {
     #endif
