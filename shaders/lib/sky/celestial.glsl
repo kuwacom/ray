@@ -741,7 +741,7 @@ vec3 skyTangentOffset(StarFrame f, out vec3 axis) {
 #endif
 
 // 画素 q (J2000 の赤道座標の向き) に届く深天体の放射 (大気の外)。pixelAngle は画素の角度 (rad)
-vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
+vec3 deepSkyRadiance(StarFrame frame, vec3 q, float pixelAngle) {
     vec3 sum = vec3(0.0);
     // 画素の向きのセルに範囲が掛かる天体の印 (生成側がセルの見出しに入れた)。ほとんどの画素は 0 で何も調べない
     int near = int(starCatalogTexel(starCatalogCell(q)).z);
@@ -760,7 +760,7 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
         vec4 zoom = vec4(0.0);
         if (pixelAngle < 0.3 * MW_DETAIL_ARCSEC) {
             vec3 axis;
-            vec3 offset = skyTangentOffset(starFrame(), axis);
+            vec3 offset = skyTangentOffset(frame, axis);
             vec3 local = (axis - center.xyz) + offset;
             u = vec2(dot(east, local), dot(north, local)) / (1.0 + dot(center.xyz, local));
         }
@@ -1108,7 +1108,7 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
 vec4 skyCelestialRadiance(StarFrame f, vec3 dir, vec3 q, vec3 faint) {
     vec4 planets = planetRadiance(f, dir, q);
     float keep = 1.0 - planets.a;
-    return vec4((deepSkyRadiance(q, skyPixelAngle()) + faint) * keep + planets.rgb, keep);
+    return vec4((deepSkyRadiance(f, q, skyPixelAngle()) + faint) * keep + planets.rgb, keep);
 }
 #endif
 #endif

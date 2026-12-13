@@ -43,8 +43,7 @@ vec3 deepSkyThreads(vec3 rgb, vec2 xy, float arcsec, int object) {
     float pitch = 360.0 / MW_FIELD_HEIGHT;
     float amplitude = 1.0;
     float gas = 0.0;
-    for (int i = 0; i < 6; i++) {
-        if (arcsec >= pitch * 5.0) break;
+    while (arcsec < pitch * 5.0) {
         float layer = skyCondensations(p);
         gas += amplitude * layer * (1.0 - smoothstep(pitch, pitch * 5.0, arcsec));
         // 子の構造は親の濃い部分に集中する。平行の筋が続かないよう段ごとに傾ける

@@ -50,8 +50,7 @@ float milkyWayZoomDetail(vec4 phase, float arcsec) {
     float detail = 0.0;
     float weight = 1.0;
     float pitch = 1296000.0 / (128.0 * MW_FIELD_HEIGHT);
-    for (int i = 0; i < 6; i++) {
-        if (arcsec >= pitch * 4.0) break;
+    while (arcsec < pitch * 4.0) {
         detail += weight * (1.0 - smoothstep(pitch, pitch * 4.0, arcsec)) * skyCondensations(p.xy + p.zw);
         const mat2 turn = mat2(5.0, 2.0, -4.0, 5.0);
         p = vec4(mod(turn * p.xy, vec2(4.0, 1.0)), turn * p.zw);
