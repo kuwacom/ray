@@ -767,17 +767,18 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
         // M42 と M31 のタイルの索引は tools/deep_sky.csv の 0, 3 行と揃える。すばるは 2 行
         if (pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y && (i == 0 || i == 2 || i == 3)) {
             zoom = deepSkyDetailLookup(u, pixelAngle, i);
-            if (zoom.a >= 1.0) {
-                sum += zoom.rgb;
-                continue;
-            }
         }
-#endif
+        // 細部の表がある時は、広角側の粗いむらも同じ塊の表から取る
+        float detail = 0.18 * skyCondensations(u * (info.z * 0.035) + float(i)) * saturate(1.5 - pixelAngle * info.z);
+        int components = zoom.a >= 1.0 ? 0 : int(info.y);
+#else
         float detail = 2.0 * deepSkyDetail(u * info.z, pixelAngle * info.z, float(i) * 7.3) - 1.0;
+        int components = int(info.y);
+#endif
         vec3 light = vec3(0.0);
         vec3 depth = vec3(0.0);
         int first = int(info.x);
-        for (int k = 0; k < int(info.y); k++) {
+        for (int k = 0; k < components; k++) {
             vec4 shape = starCatalogTexel(first + 3 * k);
             vec4 profile = starCatalogTexel(first + 3 * k + 1);
             vec4 value = starCatalogTexel(first + 3 * k + 2);
@@ -788,21 +789,19 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
             light += max(value.rgb, 0.0) * f;
             depth += max(-value.rgb, 0.0) * f;
         }
+        light *= exp(-depth);
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
+        light = mix(light, zoom.rgb, zoom.a);
         // M43 と M57・M27・M1 は主成分の長軸に合わせ、輪では半径に沿って発光を途切れさせる
-        if ((i == 1 || i >= 9) && pixelAngle < 5.0 * MW_DETAIL_ARCSEC) {
-            vec4 shape = starCatalogTexel(first);
-            vec2 axis = vec2(sin(shape.z), cos(shape.z));
-            vec2 p = vec2(dot(axis, u), dot(vec2(axis.y, -axis.x), u)) / DEEP_SKY_DETAIL_ARCMIN;
+        if ((zoom.a > 0.0 || i == 1 || i >= 9) && pixelAngle < (1800.0 / MW_FIELD_HEIGHT) * MW_DETAIL_ARCSEC) {
+            float angle = starCatalogTexel(first).z;
+            vec2 axis = i == 3 ? DEEP_SKY_DETAIL_M31_AXIS : vec2(sin(angle), cos(angle));
+            vec2 p = (i == 0 || i == 2 ? u : vec2(dot(axis, u), dot(vec2(-axis.y, axis.x), u))) / DEEP_SKY_DETAIL_ARCMIN;
             if (i == 9) p.y = length(p * vec2(1.0, 1.38));
-            light = deepSkyThreads(light, p, pixelAngle / MW_DETAIL_ARCSEC, i);
-        }
-        if (zoom.a > 0.0) {
-            sum += mix(light * exp(-depth), zoom.rgb, zoom.a);
-            continue;
+            light = mix(light, deepSkyThreads(light, p, pixelAngle / MW_DETAIL_ARCSEC, i), zoom.a > 0.0 ? zoom.a : 1.0);
         }
 #endif
-        sum += light * exp(-depth);
+        sum += light;
     }
 #if STAR_DEVELOPMENT == 1
     return sum * (STAR_ZERO_MAG_ILLUMINANCE * (PHYSICAL_NIGHT_SKY / STAR_NIGHT_SKY_REFERENCE));

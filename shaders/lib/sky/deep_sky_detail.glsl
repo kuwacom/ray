@@ -43,12 +43,12 @@ vec3 deepSkyThreads(vec3 rgb, vec2 xy, float arcsec, int object) {
     float pitch = 360.0 / MW_FIELD_HEIGHT;
     float amplitude = 1.0;
     float gas = 0.0;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         if (arcsec >= pitch * 5.0) break;
         float layer = skyCondensations(p);
         gas += amplitude * layer * (1.0 - smoothstep(pitch, pitch * 5.0, arcsec));
         // 子の構造は親の濃い部分に集中する。平行の筋が続かないよう段ごとに傾ける
-        amplitude *= clamp(0.68 + 0.13 * layer, 0.35, 0.93);
+        amplitude *= clamp(0.80 + 0.12 * layer, 0.54, 0.96);
         p = mat2(4.5, 1.3, -1.3, 4.5) * p + vec2(0.21, 0.64);
         pitch *= 0.21;
     }
@@ -58,7 +58,7 @@ vec3 deepSkyThreads(vec3 rgb, vec2 xy, float arcsec, int object) {
         float dust = smoothstep(1.35, 2.35, red) * smoothstep(1.0, 6.0, length(xy));
         float stars = skyStarCloud(vec4(0.0, 0.0, xy / 21600.0), arcsec) - 1.0;
         float resolved = 1.0 - smoothstep(0.06, 1.6, arcsec);
-        return rgb * exp(-0.18 * MW_DUST_K * dust * gas) * (1.0 + stars * resolved * vec3(0.27, 0.29, 0.33));
+        return rgb * exp(-0.17 * MW_DUST_K * dust * gas) * (1.0 + stars * resolved * vec3(0.19, 0.21, 0.25));
     }
     if (object == 2) {
         float head = 1.0 - smoothstep(0.07, 0.33, length(xy - DEEP_SKY_IC349));
@@ -98,9 +98,7 @@ vec4 deepSkyDetailLookup(vec2 tangent, float pixelAngle, int object) {
     if (medium < 1.0) data = deepSkyDetailTile(vec2(column, 0.0), outer);
     if (medium > 0.0 && close < 1.0) data = mix(data, deepSkyDetailTile(vec2(column, 1.0), middle), medium);
     if (close > 0.0) data = mix(data, deepSkyDetailTile(vec2(column, 2.0), inner), close);
-    vec3 rgb = deepSkyDetailDecode(data);
-    if (arcsec < 5.0 * 360.0 / MW_FIELD_HEIGHT) rgb = deepSkyThreads(rgb, xy, arcsec, object);
-    return vec4(rgb, weight);
+    return vec4(deepSkyDetailDecode(data), weight);
 }
 #endif
 #endif

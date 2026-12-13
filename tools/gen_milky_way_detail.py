@@ -95,7 +95,7 @@ def encode(stars, dust, density, size):
     fine = np.clip((fine - fine.mean()) / fine.std(), -3.8, 3.8)
     fine = (128 + 30*(fine - fine.mean())) / 255
     # 星の位置を縮小で平均せず、どの段でも同じ等級分布にする
-    points = np.random.default_rng(191).random(light.shape)**22
+    points = np.random.default_rng(191).random(light.shape)**78
     return np.rint(255 * np.clip(np.stack((light, depth, fine, points), axis=-1), 0, 1)).astype(np.uint8)
 
 

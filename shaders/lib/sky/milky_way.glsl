@@ -35,12 +35,12 @@ float skyCondensations(vec2 phase) {
 
 float skyStarCloud(vec4 phase, float arcsec) {
     // 星表より暗い点の集まり。画素が小さくなるにつれ次の暗い集団に移し、点像を引き延ばさない
-    float level = max(log2(1296000.0 / (4.0 * MW_FIELD_HEIGHT * arcsec)), 0.0);
+    float level = max(log2(1296000.0 / (1.28 * MW_FIELD_HEIGHT * arcsec)), 2.0);
     vec2 scale = exp2(floor(level)) * MW_FIELD_SCALE;
     vec2 p = fract(phase.xy * scale) + phase.zw * scale;
     float a = textureLod(milkyWayDetailTex, p, 0.0).a;
     float b = textureLod(milkyWayDetailTex, 2.0 * p, 0.0).a;
-    return mix(a, b, smoothstep(0.0, 1.0, fract(level))) * 23.0;
+    return mix(a, b, smoothstep(0.0, 1.0, fract(level))) * 79.0;
 }
 
 float milkyWayZoomDetail(vec4 phase, float arcsec) {
@@ -243,15 +243,21 @@ MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle, vec4 phase) {
     vec2 uv = milkyWayCoord(g);
     vec4 chroma = milkyWayStar(uv, 3.0);
     vec4 extra = milkyWayStar(uv, 4.0);
+#if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
+    // 三次元の値ノイズを各段で引く代わりに、既に積分した塵と解像した段の差だけを足す
+    float arcsec = pixelAngle / MW_DETAIL_ARCSEC;
+    float zoom = milkyWayZoomDetail(phase, arcsec);
+    float detail = exp(0.065 * zoom);
+    float unresolvedVar = sqr(MW_DETAIL_SIGMA_TOTAL);
+#else
     float unresolvedVar;
     float detail = milkyWayDetail(q, pixelAngle, unresolvedVar);
+#endif
     // 暗黒帯と発光域の境目が地図の双一次補間で一直線に延びないよう、解像した塵で縁だけを揺らす
     vec4 high = milkyWayHigh(uv + (detail - 1.0) * vec2(0.65, -0.43) / MW_HIGH_SIZE);
     float tau = sqr(high.b / 255.0) * MW_TAU_MAX;
     vec3 transmit = milkyWayTransmit(tau * detail * MW_DUST_K, unresolvedVar);
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
-    float arcsec = pixelAngle / MW_DETAIL_ARCSEC;
-    float zoom = milkyWayZoomDetail(phase, arcsec);
     // 平均の光学的厚さよりも、既存の表が表す背後の平均の透過を保つ
     vec3 opticalVariation = min(tau, 2.0) * MW_DUST_K * 0.085;
     transmit *= exp(-opticalVariation * zoom - 0.5 * sqr(opticalVariation));
@@ -277,13 +283,13 @@ MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle, vec4 phase) {
     // 前景は淡い青白、窓の奥は黄白。濃い雲ほど青の消光が強い
     vec3 tint = mix(vec3(0.87, 0.95, 1.24), vec3(1.17, 1.0, 0.82), smoothstep(0.04, 0.55, field.r));
     tint *= exp(-(MW_DUST_K - 1.0) * (depth + min(depth, 1.0) * zoom * 0.18));
-    float light = 1536.0 * sqr(field.r) * exp(-min(depth, 1.5) * 0.20 * zoom);
+    float light = 2120.0 * sqr(field.r) * exp(-min(depth, 1.5) * 0.20 * zoom);
     s.stars = s.stars * 0.002 + band * tint * light;
     s.lines *= 0.07;
     #endif
     #ifdef STAR_FAINT
     if (band > 0.0) {
-        float fraction = STAR_DEVELOPMENT == 0 ? 0.41 : 0.061;
+        float fraction = STAR_DEVELOPMENT == 0 ? 0.20 : 0.037;
         s.stars *= 1.0 + fraction * band * (skyStarCloud(phase, arcsec) - 1.0);
     }
     #endif
