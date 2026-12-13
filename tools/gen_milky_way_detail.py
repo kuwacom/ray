@@ -11,6 +11,17 @@ HEIGHT = 512
 LEVELS = (128, 256, HEIGHT)
 LATITUDE = 22.5
 
+# NGC 2000.0 (Sinnott 1988、NASA HEASARC ngc2000) の銀経・銀緯、直径 (分角)、見かけの等級
+# 恒星の表では分離していない星団の光。幅は地図の標本の広がりも含める
+OPEN_CLUSTERS = (
+    (356.59, -0.72, 15, 4.2),  # M6
+    (356.95, -1.56, 18, 5.7),  # NGC 6416
+    (357.92, -1.59, 8, 7.2),   # NGC 6425
+    (75.35, 1.31, 6, 7.3),     # IC 4996
+    (76.92, 0.62, 7, 6.6),     # M29
+    (78.68, 2.03, 8, 7.4),     # NGC 6910
+)
+
 # 銀経・銀緯、経度方向の幅、緯度方向の幅、傾き、中心の強さ。距離の違う星の雲を重ねる
 STAR_CLOUDS = (
     (0, -2, 22, 7.5, 0, 127), (2, -3.5, 9, 2.7, -0.03, 245),
@@ -61,6 +72,16 @@ def clouds(lon, lat, objects):
         dy = lat - y - slope * dx
         result += strength * np.exp(-0.5 * ((dx / width)**2 + (dy / height)**2))
     return result
+
+
+def cluster_light(lon, lat):
+    # 明るい星を除いた裾を全体の約 1/4 とした見え方の模型。S10 は 10 等星の光を 1 平方度に広げた値
+    sources = []
+    for x, y, diameter, mag in OPEN_CLUSTERS:
+        sigma = np.hypot(0.085, diameter / 150)
+        total = 0.25 * 10**(0.4*(10 - mag))
+        sources.append((x, y, sigma, sigma, 0, total/(2*np.pi*sigma**2)))
+    return clouds(lon, lat, sources)
 
 
 def field(rng, fx, fy, scale, direction, stretch):
@@ -136,12 +157,17 @@ def layers():
     dust = (dust + 0.28*table.sample(high['tau_mid'], lon, lat)) * (0.48 + 0.42*density)
     # 手前の星の光と暗黒帯を抜けた光を分け、銀河中心の暗部が黒一色にならないようにする
     sadr = clouds(lon + 0.09*cross, lat + 0.12*slow, SADR_CLOUDS) * np.exp(0.36*fragments)
-    foreground = 0.031*table.sample(high['y_front'], lon, lat) * np.exp(-(lat/6.5)**2)
+    foreground = 0.020*table.sample(high['y_front'], lon, lat) * np.exp(-(lat/6.5)**2)
     # 遮蔽の強い箇所で透過が発散しないよう、光学的厚さの差を連続的に圧縮する
     density_log = np.log(observed)
     windows = np.exp(1.22*np.tanh(1.65*(density_log - broad(density_log))))
     transmitted = broad(stars * np.exp(-dust) + foreground + sadr) * windows
     red = broad(dust * np.exp(-0.44*dust)) * 1.34 + sadr / (4 + transmitted)
+    # サドルの淡い散乱光は手前の星の近くに残し、背後の IC 1318 の赤い輝線とは分ける
+    scattered = clouds(lon, lat, ((78.15, 1.866, 0.135, 0.135, 0, 175.0),))
+    local = cluster_light(lon, lat) + scattered
+    red *= (1 + transmitted) / (1 + transmitted + local)
+    transmitted += local
     return transmitted, red, density + 0.55*streams(rng, density)
 
 
