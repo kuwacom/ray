@@ -61,6 +61,7 @@ out vec3 rainFlow;
 flat out vec4 rainPlane;
 flat out uint rainColumnSeed;
 flat out vec3 rainPattern;
+flat out vec4 precipFootprint;
 #if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
 flat out vec3 rainRoofBound;
 
@@ -111,6 +112,14 @@ void main() {
         }
         vec2 n = dot(cell, cell) > 0.0 ? normalize(cell) : vec2(0.0, -1.0);
         vec2 across = vec2(-n.y, n.x);
+        // 横から見る列を正方形の投影幅まで広げる。見上げと足元は水平層と合わせた元の幅を保つ
+        float side = 1.0 - smoothstep(0.20, 0.60, abs(gbufferModelView[1].z));
+        float major = mix(1.0, max(abs(n.x), abs(n.y)), side);
+        float minor = min(abs(n.x), abs(n.y)) * side;
+        float span = major + minor;
+        precipFootprint = vec4(span, 1.0 / max(minor, EPS), 1.0 / major, side);
+        playerPos.xz = center + (playerPos.xz - center) * span;
+        viewPos = playerToView(playerPos);
         vec3 ray = playerPos - gbufferModelViewInverse[3].xyz;
         float depth = dot(ray.xz, n);
         // ライトマップは細粒を増やす列の選択だけに使う。照度と遮りは粒の位置で判定する
@@ -118,7 +127,7 @@ void main() {
         const float LAMP_TRAIL_RATIO = 0.35;
         bool lit = lmcoord.x > 2.5 / 15.0 && RAIN_LIGHT_STRENGTH > 0.0;
         float trailLength = min(rainTrailLength(), RAIN_STREAK_LENGTH * (lit ? LAMP_TRAIL_RATIO : 1.0));
-        float slots = ceil((lit ? 58.0 : RAIN_SLOTS_PER_METRE) * RAIN_STREAK_DENSITY);
+        float slots = ceil((lit ? 58.0 : RAIN_SLOTS_PER_METRE) * RAIN_STREAK_DENSITY * span / major);
         float cellHeight = lit ? max(0.115, 2.0 * LAMP_TRAIL_RATIO * RAIN_STREAK_LENGTH) : max(0.38, 2.0 * RAIN_STREAK_LENGTH);
         rainPattern = vec3(slots, cellHeight, lit ? 0.68 : 0.40);
         vec2 wind = -precipitationWind() * (trailLength / RAIN_FALL_SPEED);
@@ -130,7 +139,7 @@ void main() {
         rainRoofBound = vec3(center, upwindRoofTop(ivec2(cell)));
         #endif
         rainPlane = vec4(across, depthSlope, depth);
-        rainFlow = vec3(dot(grid - cell - 0.5, across), dot(wind - ray.xz * depthSlope, across),
+        rainFlow = vec3(dot(playerPos.xz - center, across), dot(wind - ray.xz * depthSlope, across),
                         trailLength - ray.y * depthSlope);
         rainPixelOffset = removeTaaJitter(vec2(0.0)) * viewSize();
         rainTrail = vec3(wind.x, trailLength, wind.y);

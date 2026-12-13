@@ -249,7 +249,15 @@ void main() {
             const vec2 SNOW_RANGE = vec2(6.0, 8.5);
             if (near2 >= sqr(SNOW_RANGE.y)) discard;
             vec3 center;
+            #ifdef DETAILED_RAIN
+            // 幅を広げた端は隣の列に入るので、元の板の中心から列を引く
+            vec2 offset = rainPlane.xy * rainFlow.x;
+            PrecipColumn col = precipitationColumn(playerPos - vec3(offset.x, 0.0, offset.y));
+            col.lateral = rainFlow.x;
+            cover = snowFlakeCoverage(playerPos, col, lmcoord.x, center);
+            #else
             cover = snowFlakeCoverage(playerPos, precipitationColumn(playerPos), lmcoord.x, center);
+            #endif
             cover *= 1.0 - smoothstep(sqr(SNOW_RANGE.x), sqr(SNOW_RANGE.y), near2);
             #ifdef DETAILED_RAIN
             headPos = center;

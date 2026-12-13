@@ -16,6 +16,16 @@
 //@include "/lib/sky/rain_trail.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+// 投影幅、短辺の逆数、長辺の逆数、水平層と分担しない横向きの割合
+flat in vec4 precipFootprint;
+
+// 単位正方形を通る距離は中央が長辺の逆数、両端で線形にゼロ。台形の面積は向きによらず 1
+float precipEdge(float lateral) {
+    return saturate((0.5 * precipFootprint.x - abs(lateral)) * precipFootprint.y);
+}
+#endif
+
 #if SNOW_PARTICLES_MODE == 1
 /*
  * 列の四角形の上の点を、粒を並べる座標 (u, w) に直す
@@ -73,7 +83,7 @@ float precipHashByte(uint hash, uint shift) { return float((hash >> shift) & 0xf
  * 粒は露光 PRECIP_TRAIL_TIME の間に通った跡 (頭が今の位置、尾ほど薄い) として描く
  * 目に見える雨は筋で、長さは目の時間の積分 (30〜100 ms) で決まる。1 フレームの位置の点では雨に見えない
  */
-#if RAIN_PARTICLES_MODE == 1
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
 /*
  * 雨筋の被覆 [0,1]。四角形の幅を slots 本の通り道に分け、画素の通り道に縦に並ぶ区画の 1 本の候補だけを調べる
  * (候補を層ごとに全部調べるより、同じ本数を 1 回のハッシュで出せる。雨の四角形は画面を何重にも覆うので、画素ごとの手間がそのまま効く)
@@ -104,9 +114,11 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     if (depth < 0.05 || abs(dy) < minDy) return 0.0;
 
     uint h;
-    float slots = pattern.x;
-    vec3 sc = precipSlotCell(columnSeed, u, w, slots, pattern.y, 0u, h);
+    float slots = pattern.x / precipFootprint.x;
+    vec3 sc = precipSlotCell(columnSeed, u / precipFootprint.x, w, pattern.x, pattern.y, 0u, h);
     float presence = pattern.z; // 区画に筋がある確率 (濃さ m で増減し、1 で頭打ち)
+    // 中央の増分は通り道の本数に含め、端では粒を間引く。灯りの粒の明るさは変えない
+    presence *= precipEdge(flow.x);
     float pick = float(h & 0xffffu) / 65535.0;
     #ifdef RAIN_BANDS
     if (pick >= presence * RAIN_BAND_MAX_DENSITY) return 0.0;
@@ -211,6 +223,10 @@ float snowFlakeCoverage(vec3 playerPos, PrecipColumn col, float lamp, out vec3 c
     // 街灯の中では暗い小粒までよく見える。板を横から見る空は水平層に渡す
     float dist = length(playerPos);
     float presence = SNOW_PRESENCE * mix(1.0, 0.49, smoothstep(0.1, 0.6, lamp));
+    #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    // 旧フェードの有効幅 (粉雪 0.90、ぼたん雪 0.83) を保つ
+    presence *= mix(1.0, (clump ? 0.83 : 0.90) * precipFootprint.z, precipFootprint.w);
+    #endif
 #if RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
     presence *= 1.0 - 0.93 * smoothstep(0.52, 0.92, playerPos.y / dist);
 #endif
@@ -244,6 +260,9 @@ float snowFlakeCoverage(vec3 playerPos, PrecipColumn col, float lamp, out vec3 c
     center = playerPos - vec3(col.across.x * headDelta.x, headDelta.y, col.across.y * headDelta.x);
     // 折り返した粒が板の反対側に突然現れないよう、粒の中心で両端をぼかす
     float edge = 1.0 - smoothstep(clump ? 0.34 : 0.41, 0.49, abs(col.lateral - headDelta.x));
+    #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    edge = mix(edge, precipEdge(col.lateral - headDelta.x), precipFootprint.w);
+    #endif
     float weight = r / re;
     return edge * weight * (1.0 - smoothstep(0.08, 1.0, dot(d, d) / sqr(re))) * (1.0 - SNOW_TAIL_FADE * back);
 }
