@@ -748,9 +748,9 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
         vec2 u = vec2(dot(east, q), dot(north, q)) / dot(center.xyz, q);
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
         vec4 zoom = vec4(0.0);
-        // M42 と M31 のタイルの索引は tools/deep_sky.csv の 0, 3 行と揃える
-        if (pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y && (i == 0 || i == 3)) {
-            zoom = deepSkyDetailLookup(u, pixelAngle, i == 3);
+        // M42・M45・M31 のタイルの索引は tools/deep_sky.csv の 0, 2, 3 行と揃える
+        if (pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y && (i == 0 || i == 2 || i == 3)) {
+            zoom = deepSkyDetailLookup(u, pixelAngle, i);
             if (zoom.a >= 1.0) {
                 sum += zoom.rgb;
                 continue;
@@ -773,20 +773,6 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
             depth += max(-value.rgb, 0.0) * f;
         }
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
-        // M45 はメローペの南へなびく反射の筋とマイア側で走向が異なる
-        if (i == 2 && pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y) {
-            vec2 xy = u / DEEP_SKY_DETAIL_ARCMIN;
-            vec2 south = vec2(xy.y * 0.25, xy.x - 0.36 * xy.y + 0.62 * detail);
-            float northLight = skyFilaments(vec2(xy.x * 0.25, xy.y - 0.43 * xy.x - detail) / 74.0).x;
-            float southLight = skyFilaments(south / 74.0).x;
-            float w = 1.0 - smoothstep(DEEP_SKY_DETAIL_BLEND_ANGLE.x, DEEP_SKY_DETAIL_BLEND_ANGLE.y, pixelAngle);
-            float strands = mix(southLight, northLight, smoothstep(-6.0, 6.0, xy.y));
-            if (pixelAngle < 2.0 * MW_DETAIL_ARCSEC) {
-                float fine = 1.0 - smoothstep(0.4 * MW_DETAIL_ARCSEC, 2.0 * MW_DETAIL_ARCSEC, pixelAngle);
-                strands += 0.61 * fine * skyFilaments(south * 0.23 + 0.01 * strands).x;
-            }
-            light *= max(0.0, 1.0 + 0.38 * w * strands);
-        }
         if (zoom.a > 0.0) {
             sum += mix(light * exp(-depth), zoom.rgb, zoom.a);
             continue;
