@@ -168,11 +168,11 @@ def pleiades(x, y, pitch):
     u, v = x - IC349[0], y - IC349[1]
     # 星ごとに筋を置くとハローの向きまで揃う。星団全体を斜めに横切る前景と、南へ開く扇を別に照らす
     cloud = noise(x, y, 6.2, 144) + 0.42*noise(x, y, 2.8, 212)
-    sheet = noise(x*0.27, y-0.48*x + cloud, 1.5, 56)
+    sheet = noise(x*0.54, y-0.48*x + cloud, 2.1, 56)
     fan = np.exp(-((u - 0.26*v) / (3.4 + 0.28*np.abs(v)))**2 - ((v+6)/10)**2)
     offset = u - 0.52*v + 0.02*v*v + 0.53*cloud
     folds = noise(offset, v*0.23, 1.1, 289) + 0.31*noise(offset, v*0.32, 0.39, 111)
-    reflected = 0.78 + 0.32*cloud + 0.57*sheet + fan * (0.36 + 0.65*folds)
+    reflected = 0.78 + 0.34*cloud + 0.36*sheet + fan * (0.36 + 0.52*folds)
     # IC 349 の頭部と、メローペの方を向く照射側の弧。長さの単位は分角
     knots = (
         (0.011, 1.6, ((-0.01, -0.23), (-0.02, -0.14), (-0.03, -0.04), (0.02, 0.01), (0.065, 0.043), (0.15, -0.02))),
@@ -304,17 +304,21 @@ def tile(name, catalog, size, extent, center):
         light = (surface * np.exp(-(disk/68)**2))[..., None]
     if name == "M45":
         # 反射光を星団全体に広げ、扇の桁だけが突出しないようにする
-        light = 0.08*light + 0.92*np.sqrt(light * 9.0)
+        light = 0.04*light + 0.74*np.sqrt(light * 9.0)
         for east, north, width in ((-9.23, -10.09, 5.9), (-16.02, 15.08, 5.3), (6.65, -0.70, 4.6), (-29.08, -0.14, 3.8)):
             halo = np.exp(-((x-east)**2 + (y-north)**2)/width**2)
-            light += halo[..., None] * (6.5, 8.2, 11.8)
+            light += halo[..., None] * (35.0, 46.0, 59.0)
+        # メローペの下の扇には星団の外から入る散乱光もあり、中央の細い二筋より裾が広い
+        u, v = x - IC349[0], y - IC349[1]
+        veil = np.exp(-((u - 0.33*v)/(4.0 + 0.25*np.abs(v)))**2 - ((v+9.0)/7.2)**2)
+        light += veil[..., None] * (28.0, 40.0, 56.0)
     if name == "M42":
         # 南の殻の外側に漏れた光と北の反射星雲。M43 は別の天体として加わる
         halo = np.exp(-((x+3.0)/14)**2 - ((y+6.0)/15)**2)
         north = np.exp(-((x+0.8)/6.5)**2 - ((y-25.0+0.25*x)/3.6)**2)
         north *= np.exp(noise(x, y, 2.3, 42) + 0.7*noise(x, y, 0.8, 43))
         light += (20*halo + 12*north)[..., None] * (0.5, 0.9, 1.22)
-    absorption = (0.53, 1.0, 1.53) if name == 'M31' else (0.80, 1.0, 1.30)
+    absorption = (0.42, 1.0, 1.97) if name == 'M31' else (0.80, 1.0, 1.30)
     rgb = light * emission * np.exp(-depth - extra_depth[..., None] * absorption)
     # 台地と中心タイルで同じ現像になるよう、大きい地図で求めた正規化を共有する
     return rgb, reference
