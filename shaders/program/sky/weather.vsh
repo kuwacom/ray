@@ -61,7 +61,7 @@ out vec3 rainFlow;
 flat out vec4 rainPlane;
 flat out uint rainColumnSeed;
 flat out vec3 rainPattern;
-flat out vec4 precipFootprint;
+flat out vec3 precipFootprint;
 #if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
 flat out vec3 rainRoofBound;
 
@@ -112,12 +112,11 @@ void main() {
         }
         vec2 n = dot(cell, cell) > 0.0 ? normalize(cell) : vec2(0.0, -1.0);
         vec2 across = vec2(-n.y, n.x);
-        // 横から見る列を正方形の投影幅まで広げる。見上げと足元は水平層と合わせた元の幅を保つ
-        float side = 1.0 - smoothstep(0.20, 0.60, abs(gbufferModelView[1].z));
-        float major = mix(1.0, max(abs(n.x), abs(n.y)), side);
-        float minor = min(abs(n.x), abs(n.y)) * side;
+        // 仰角で幅を変えると通り道の本数が変わり、板全体の粒が入れ替わる
+        float major = max(abs(n.x), abs(n.y));
+        float minor = min(abs(n.x), abs(n.y));
         float span = major + minor;
-        precipFootprint = vec4(span, 1.0 / max(minor, EPS), 1.0 / major, side);
+        precipFootprint = vec3(span, 1.0 / max(minor, EPS), 1.0 / major);
         playerPos.xz = center + (playerPos.xz - center) * span;
         viewPos = playerToView(playerPos);
         vec3 ray = playerPos - gbufferModelViewInverse[3].xyz;
@@ -127,9 +126,9 @@ void main() {
         const float LAMP_TRAIL_RATIO = 0.35;
         bool lit = lmcoord.x > 2.5 / 15.0 && RAIN_LIGHT_STRENGTH > 0.0;
         float trailLength = min(rainTrailLength(), RAIN_STREAK_LENGTH * (lit ? LAMP_TRAIL_RATIO : 1.0));
-        float slots = ceil((lit ? 58.0 : RAIN_SLOTS_PER_METRE) * RAIN_STREAK_DENSITY * span / major);
-        float cellHeight = lit ? max(0.115, 2.0 * LAMP_TRAIL_RATIO * RAIN_STREAK_LENGTH) : max(0.38, 2.0 * RAIN_STREAK_LENGTH);
-        rainPattern = vec3(slots, cellHeight, lit ? 0.68 : 0.40);
+        float cellHeight = lit ? max(0.115, 2.0 * LAMP_TRAIL_RATIO * RAIN_STREAK_LENGTH) : RAIN_CELL_HEIGHT;
+        float slots = lit ? 58.0 * RAIN_STREAK_DENSITY : RAIN_VOLUME * cellHeight / RAIN_CELL_CHANCE;
+        rainPattern = vec3(ceil(slots * span / major), cellHeight, lit ? 0.68 : RAIN_CELL_CHANCE);
         vec2 wind = -precipitationWind() * (trailLength / RAIN_FALL_SPEED);
         float depthSlope = dot(wind, n) / max(depth, 0.05);
 
