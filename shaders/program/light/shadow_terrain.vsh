@@ -307,6 +307,11 @@ void main() {
                 isLight = isLight || isGenericEmitter(farId, farLevel);
             #endif
                 if (isLight && isInVoxelFarRange(vec3(farCell))) insertFarLight(farCell - VOXEL_HALF, packVoxelBlock(farId, farLevel));
+            #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS && RAIN_FAR_LAMP_DISTANCE == 128 && VOXEL_FAR_RANGE == 128
+                // 正方向の128列目は細かい窓の外で、外側の窓も端の2列を使わない。手前の雨を照らす灯りは残す
+                else if (isLight && rainStrength > 0.0 && length(voxelToPlayer(vec3(farCell) + 0.5)) <= float(RAIN_FAR_LAMP_DISTANCE) + 0.5)
+                    insertFarLight(farCell - VOXEL_HALF, packVoxelBlock(farId, farLevel));
+            #endif
             }
         }
     #endif

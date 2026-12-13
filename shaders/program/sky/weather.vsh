@@ -118,7 +118,7 @@ void main() {
         const float LAMP_TRAIL_RATIO = 0.35;
         bool lit = lmcoord.x > 2.5 / 15.0 && RAIN_LIGHT_STRENGTH > 0.0;
         float trailLength = min(rainTrailLength(), RAIN_STREAK_LENGTH * (lit ? LAMP_TRAIL_RATIO : 1.0));
-        float slots = ceil((lit ? 58.0 : 30.0) * RAIN_STREAK_DENSITY);
+        float slots = ceil((lit ? 58.0 : RAIN_SLOTS_PER_METRE) * RAIN_STREAK_DENSITY);
         float cellHeight = lit ? max(0.115, 2.0 * LAMP_TRAIL_RATIO * RAIN_STREAK_LENGTH) : max(0.38, 2.0 * RAIN_STREAK_LENGTH);
         rainPattern = vec3(slots, cellHeight, lit ? 0.68 : 0.40);
         vec2 wind = -precipitationWind() * (trailLength / RAIN_FALL_SPEED);
