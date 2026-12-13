@@ -1,13 +1,48 @@
-"""天の川の観測表より細かい塵と輝線の残差を、周期境界のタイルにする"""
+"""銀河面の星の雲と暗黒帯、細部を解像するための周期境界の表"""
 
 from pathlib import Path
 
 import numpy as np
 
+from lib import milky_way_table as table
 
 TEXTURES = Path(__file__).resolve().parents[1] / "shaders" / "textures"
-SIZE = 1024
-LEVELS = (256, 512, SIZE)
+HEIGHT = 512
+LEVELS = (128, 256, HEIGHT)
+LATITUDE = 22.5
+
+# 銀経・銀緯、経度方向の幅、緯度方向の幅、傾き、中心の強さ。距離の違う星の雲を重ねる
+STAR_CLOUDS = (
+    (0, -2, 22, 7.5, 0, 70), (2, -3.5, 9, 2.7, -0.03, 190),
+    (2.4, -2.8, 2.5, 1.35, -0.25, 380), (5.4, -4.2, 2.4, 1.5, -0.15, 105),
+    (13.4, -0.5, 1.8, 0.67, -0.1, 160), (27, -2.4, 1.7, 2.2, 0.2, 135),
+    (-8, 5.7, 6, 2.8, 0, 80), (6, 5.4, 6, 2.3, -0.18, 68),
+    (-29, -2.4, 5.5, 2, 0.1, 70), (-72, -0.6, 8, 2.5, 0, 65),
+    (48, -3.5, 15, 1.9, -0.04, 18), (73, 3.2, 8, 2.9, 0.1, 31),
+    (79, 2.1, 4.8, 0.89, 0.05, 20), (90, -1.2, 5, 2.5, 0.15, 15),
+)
+
+# 大裂け目、パイプ、石炭袋。手前の雲はバルジと円盤の両方を遮る
+DARK_CLOUDS = (
+    (0, 0.8, 16, 1.4, 0.04, 2.5), (-1.1, -0.4, 1.2, 1.9, 0.2, 1.9),
+    (1.5, 4.9, 1.9, 1.1, -0.25, 2.1), (4.4, 8, 2.7, 0.8, -0.27, 1.8),
+    (9, 3.3, 1.2, 3, 0, 1.4), (12, -2.5, 1.2, 0.6, 0.65, 1.4),
+    (21.4, -2.7, 1.2, 2.1, 0.28, 2.1), (25, 4.8, 10, 4.5, 0.1, 3.1),
+    (42, 0.3, 15, 1.6, -0.02, 2.6), (63, 0.3, 8, 2.4, 0.14, 1.7),
+    (78, -1.3, 7, 1.6, 0.16, 2.4), (84, 1, 1.5, 2.4, 0.35, 2.6),
+    (91, 3.2, 4, 1.4, 0.45, 1.7), (-11, 0.6, 2.4, 1.5, 0.7, 1.8),
+    (-19, 7, 7, 1.8, -0.25, 2.5), (-27, 1, 9, 1.2, -0.1, 1.5),
+    (-56, -0.3, 2.7, 2.8, 0, 3.8), (-67, 0.9, 6, 1.3, -0.1, 1.8),
+)
+
+
+def clouds(lon, lat, objects):
+    result = np.zeros_like(lon)
+    for x, y, width, height, slope, strength in objects:
+        dx = (lon - x + 180) % 360 - 180
+        dy = lat - y - slope * dx
+        result += strength * np.exp(-0.5 * ((dx / width)**2 + (dy / height)**2))
+    return result
 
 
 def field(rng, fx, fy, scale, direction, stretch):
@@ -17,51 +52,61 @@ def field(rng, fx, fy, scale, direction, stretch):
     radius = np.hypot(along, across) * scale
     # 大きな雲の形を観測表に任せ、ここでは細かい帯だけを残す
     response = np.exp(-0.5 * radius**2) * -np.expm1(-0.5 * (3.0 * radius)**2)
-    src = rng.standard_normal((SIZE, SIZE))
+    src = rng.standard_normal((HEIGHT, 4 * HEIGHT))
     result = np.fft.irfft2(np.fft.rfft2(src) * response, s=src.shape)
     return result / result.std()
 
 
-def pointed(value, width):
-    ridge = np.exp(-0.5 * (value / width)**2)
-    return ridge
-
-
 def layers():
     rng = np.random.default_rng(8842)
-    fx = np.fft.rfftfreq(SIZE)[None, :] * SIZE
-    fy = np.fft.fftfreq(SIZE)[:, None] * SIZE
-    slow = field(rng, fx, fy, 0.036, 0.14, 1.8)
-    cross = field(rng, fx, fy, 0.021, -0.61, 1.6)
-    fragments = field(rng, fx, fy, 0.010, 0.92, 1.2)
-    mask = np.clip(0.52 + 0.23 * cross + 0.11 * fragments, 0.0, 1.0)
-    lanes = pointed(slow + 0.24 * cross, 0.17) * mask
+    fx = np.fft.rfftfreq(4 * HEIGHT)[None, :] * HEIGHT
+    fy = np.fft.fftfreq(HEIGHT)[:, None] * HEIGHT
+    slow = field(rng, fx, fy, 0.16, 0.14, 1.8)
+    cross = field(rng, fx, fy, 0.072, -0.61, 1.6)
+    fragments = field(rng, fx, fy, 0.038, 0.92, 1.2)
     # 支流だけを局所的に分け、どの方向にも平行な筋が続かないようにする
-    branches = pointed(slow - 0.25 * cross + 0.13 * fragments, 0.11) * mask**2
-    dust = lanes + 0.59 * branches + 0.11 * fragments
-    ions = np.maximum(field(rng, fx, fy, 0.014, 0.37, 1.4) - 0.72, 0.0)
-    lines = np.clip(0.7 * ions + 0.30 * branches - 0.28 * lanes, -0.75, 2.0)
-    return dust, lines
+    branches = 0.59*slow + 0.41*cross + (0.28 + 0.12*np.tanh(slow))*fragments
+    for i, angle in enumerate((0.3, -0.9, 0.07)):
+        detail = field(rng, fx, fy, 0.022 / 2**i, angle, 1.0 + i)
+        branches += (0.23 / 1.3**i) * detail * np.clip(1 + 0.6*branches, 0.2, 2.4)
+    density = np.exp(0.62*branches)
+    lon, lat = np.meshgrid(table.table_l(4*HEIGHT), ((np.arange(HEIGHT)+0.5)/HEIGHT*2-1)*LATITUDE)
+    stars = 18*np.exp(-0.5*(lat/5.1)**2) + clouds(lon, lat, STAR_CLOUDS)
+    dust = clouds(lon + 0.52*cross, lat + 0.46*slow, DARK_CLOUDS)
+    high, _ = table.unpack((TEXTURES/'milky_way.dat').read_bytes(), (TEXTURES/'milky_way_stars.dat').read_bytes())
+    # 既存の三次元模型での星数と遮蔽を残し、薄い前景まで星の雲に含めない
+    surface = high['y_front'] + high['y_back0'] * np.exp(-high['tau_mid'])
+    stars *= np.clip(table.sample(surface, lon, lat) / 260, 0.12, 2.2)**0.85
+    dust = (dust + 0.32*table.sample(high['tau_mid'], lon, lat)) * (0.36 + 0.64*density)
+    return stars, dust, density
 
 
-def encode(channel, size):
-    ratio = SIZE // size
-    result = channel.reshape(size, ratio, size, ratio).mean(axis=(1, 3))
-    result -= result.mean()
-    result = np.clip(result / result.std(), -3.8, 3.8)
-    result -= result.mean()
+def encode(stars, dust, density, size):
+    ratio = HEIGHT // size
+
+    def mean(channel):
+        return channel.reshape(size, ratio, 4*size, ratio).mean(axis=(1, 3))
+
+    # 透過した光を平均し、縮小で窓を閉じない
+    light = np.sqrt(mean(stars * np.exp(-dust)) / 1536)
+    depth = mean(dust) / 5
+    fine = mean(density)
     # 等級によって振幅を変えず、量子化後も 128 が平均になるようにする
-    return np.clip(np.rint(128.0 + 30.0 * result), 0.0, 255.0).astype(np.uint8)
+    fine = np.clip((fine - fine.mean()) / fine.std(), -3.8, 3.8)
+    fine = (128 + 30*(fine - fine.mean())) / 255
+    # 星の位置を縮小で平均せず、どの段でも同じ等級分布にする
+    points = np.random.default_rng(191).random(light.shape)**22
+    return np.rint(255 * np.clip(np.stack((light, depth, fine, points), axis=-1), 0, 1)).astype(np.uint8)
 
 
 def main():
-    dust, lines = layers()
+    components = layers()
     for tier, size in enumerate(LEVELS, start=1):
-        # 2 成分で十分なので、観測値を持つ大きい表は複製しない
-        image = np.stack((encode(dust, size), encode(lines, size)), axis=-1)
+        # 広域の 2 成分で十分なので、観測値を持つ大きい表は複製しない
+        image = encode(*components, size)
         path = TEXTURES / f"milky_way_detail_{tier}.dat"
         image.tofile(path)
-        print(f"{path.name}: {size} x {size}, {image.nbytes / 2**20:.2f} MiB", flush=True)
+        print(f"{path.name}: {4*size} x {size}, {image.nbytes / 2**20:.2f} MiB", flush=True)
 
 
 if __name__ == "__main__":
