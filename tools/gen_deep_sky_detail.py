@@ -128,14 +128,23 @@ def orion(x, y, pitch):
         fine += weight * amplitude * noise(0.4*along, across + 0.12*pieces, wavelength, int(10000*wavelength))
     # 密度の等高線に沿う薄い層。輪郭を連続した線にせず、照らされた側だけを青白く残す
     sheet = cloud + 0.48*pieces + fine
-    bar = y - 0.65*x + 2.55 + 0.14*sheet
+    bar = y - 0.65*x + 2.82 + 0.20*sheet
     rim = np.exp(-np.abs(bar) / (0.10 + pitch)) * np.exp(-((x-0.8)/2.9)**4)
     cavity = np.exp(-((x+1.4)**2 + (y+2.2)**2) / 65.0)
     front = 1 / (1 + np.exp(np.clip(-bar / 0.15, -40, 40)))
     gas = np.exp(0.31*warp + 0.46*sheet + 0.27*pieces + fine)
-    color = (1 - front[..., None]) * (1.25, 0.50, 1.20) + front[..., None] * (1.25, 1.40, 1.32)
-    emission = gas[..., None] * (color * cavity[..., None] + (1-cavity[..., None]) * (0.84, 1.3, 1.8))
-    emission += (fronts * (1.7 + 1.5*pieces) + rim)[..., None] * (2.25, 0.75, 1.64)
+    color = (1 - front[..., None]) * (0.82, 0.62, 1.45) + front[..., None] * (1.14, 1.67, 1.68)
+    # 強い Hα の縁から離れるほど散乱と酸素の青緑が支配的になる
+    emission = gas[..., None] * (color * cavity[..., None] + (1-cavity[..., None]) * (0.37, 2.2, 2.75))
+    emission += (fronts * (1.12 + 1.3*pieces) + rim)[..., None] * (1.42, 0.85, 1.22)
+    # バーに向いた小さな噴流と、トラペジウムの西側の暗い柱
+    jets = (
+        (0.006, 0.8, ((1.41, -2.75), (1.48, -2.40), (1.55, -2.06))),
+        (0.019, 1.3, ((-0.54, -2.29), (-0.45, -2.38), (-0.37, -2.39), (-0.30, -2.36))),
+        (0.018, 0.9, ((-0.92, -1.38), (-0.82, -1.64), (-0.58, -1.76))),
+    )
+    emission += filaments(x, y, jets, pitch, gaps)[..., None] * (0.91, 1.08, 1.55)
+    bays += 1.1*np.exp(-((x+1.44+0.46*(y+4.2))/0.40)**2 - ((y+4.2)/1.45)**2)
     return emission, bays * np.maximum(1.80 + 1.5*sheet, 0.25) + np.maximum(sheet - 0.21, 0) * 0.92
 
 
@@ -147,20 +156,23 @@ def pleiades(x, y, pitch):
     fan = np.exp(-((u - 0.26*v) / (3.4 + 0.28*np.abs(v)))**2 - ((v+6)/10)**2)
     offset = u - 0.52*v + 0.02*v*v + 0.53*cloud
     folds = noise(offset, v*0.23, 1.1, 289) + 0.31*noise(offset, v*0.32, 0.39, 111)
-    reflected = 0.68 + 0.24*cloud + 0.39*sheet + fan * (0.82 + 0.83*folds)
+    reflected = 0.78 + 0.32*cloud + 0.57*sheet + fan * (0.36 + 0.65*folds)
     # IC 349 の頭部と、メローペの方を向く照射側の弧。長さの単位は分角
     knots = (
         (0.011, 1.6, ((-0.01, -0.23), (-0.02, -0.14), (-0.03, -0.04), (0.02, 0.01), (0.065, 0.043), (0.15, -0.02))),
-        (0.009, 1.3, ((-0.035, -0.13), (0.015, -0.10), (0.08, -0.056), (0.14, -0.10))),
-        (0.006, 1.0, ((-0.02, -0.21), (0.05, -0.14), (0.12, -0.18))),
+        (0.009, 1.3, ((-0.035, -0.13), (0.015, -0.10), (0.08, -0.056), (0.14, -0.13))),
+        (0.006, 1.0, ((-0.02, -0.21), (0.05, -0.14), (0.068, -0.10), (0.12, -0.052))),
+        (0.003, 1.3, ((-0.020, -0.114), (-0.026, -0.07), (-0.017, -0.044), (-0.018, 0.003), (-0.01, 0.031))),
         (0.014, 0.82, ((-0.03, -0.07), (0.04, 0.01), (0.055, 0.06), (0.024, 0.12))),
     )
     fragments = noise(u, v, 0.034, 213) + 0.41*noise(u, v, 0.012, 35)
     arcs = filaments(u, v, knots, pitch, np.exp(1.2*fragments))
     cone = np.exp(-((u-0.04+0.31*v)/0.11)**2 - ((v+0.025)/0.19)**2)
     rays = noise(u/(0.65-np.minimum(v, 0.52)), v*0.09, 0.018, 61)
-    reflected += cone * np.exp(0.80*rays + 0.70*fragments)
-    return reflected[..., None] * (0.77, 1.0, 1.35) + arcs[..., None] * (1.8, 1.2, 0.88), np.zeros_like(x)
+    # 星の直下には空洞があり、吹き払われずに残った小雲の照らされた側だけが明るい
+    reflected *= 1 - 0.87*np.exp(-((u/0.37)**4 + (v/0.40)**4))
+    reflected += cone * np.exp(1.36*rays + 0.92*fragments)
+    return reflected[..., None] * (0.87, 1.0, 1.25) + arcs[..., None] * (2.6, 1.6, 0.98), np.zeros_like(x)
 
 
 def disk_arc(radius, start, stop, expansion, seed):
@@ -218,13 +230,14 @@ def andromeda(x, y, pitch):
     cross = radius + 0.26*haze + 0.15*shreds
     fine = noise(0.21*x, cross, 0.17, 31) + 0.50 * noise(0.48*x, cross, 0.064, 421)
     # 核の光には円盤のむらを掛けず、青い星と HII は腕の外縁に偏らせる
-    disk = 1 - np.exp(-(x*x + (y/M31_AXIS_RATIO)**2) / 500)
+    disk = 1 - np.exp(-(x*x + (y/M31_AXIS_RATIO)**2) / 1250)
+    dust *= disk
     arm = disk * (1 - np.exp(-2.4*dust))
-    emission = 1 + disk[..., None] * (-0.22, 0.03, 0.61) + arm[..., None] * (0.08, 0.35, 0.72)
-    emission += knots[..., None] * (1.38, 0.63, 1.22)
+    emission = (1.21, 0.98, 0.77) + disk[..., None] * (-0.56, 0.02, 0.95) + arm[..., None] * (0.08, 0.35, 0.72)
+    emission += (knots * disk**2)[..., None] * (1.38, 0.63, 1.22)
     # 北西の手前の腕はバルジを斜めに横切る。接線方向に星が見える隙間を残す
-    lane = y - 6.0 - 0.03*(x+10) + 0.008*(x+10)**2 + 0.34*haze
-    dust += np.exp(-((x+10)/12)**2) * (0.84*np.exp(-(lane/0.83)**2) + 0.29*np.exp(-((lane-1.7)/0.19)**2))
+    lane = y - 6.0 + 0.10*(x+10) + 0.008*(x+10)**2 + 0.34*haze
+    dust += np.exp(-((x+10)/12)**2) * (1.15*np.exp(-(lane/0.91)**2) + 0.33*np.exp(-((lane-1.7)/0.19)**2))
     # 平らな帯を描かず、塵の腕の周囲で切れた雲の端が分かれるようにする
     diffuse = (1.0 - np.exp(-2.8*dust)) * np.maximum(shreds + 0.12*fine + 0.22, 0.0)
     return emission, (0.73*dust * np.exp(0.91*shreds + 0.85*fine) + 0.40*diffuse) * (1-np.exp(-radius**2 / 5))
@@ -272,7 +285,15 @@ def tile(name, catalog, size, extent, center):
     if name == "M31":
         # 基底の滑らかな二重の輪も塵の切れ目を通して見る
         strand = noise(x, y, 1.7, 813) + 0.65*noise(x, y, 0.48, 748)
-        depth *= 0.47 * np.exp(1.6*strand - 0.24)[..., None]
+        depth *= 0.31 * np.exp(1.6*strand - 0.24)[..., None]
+    if name == "M45":
+        # 反射光を星団全体に広げ、扇の桁だけが突出しないようにする
+        light = 0.29*light + 0.71*np.sqrt(light * 9.0)
+    if name == "M42":
+        # 南の殻の外側に漏れた光と北の反射星雲。M43 は別の天体として加わる
+        halo = np.exp(-((x+3.0)/14)**2 - ((y+6.0)/15)**2)
+        north = np.exp(-((x+0.8)/5.1)**2 - ((y-26.0)/2.6)**2)
+        light += (32*halo + 390*north)[..., None] * (0.5, 0.9, 1.22)
     rgb = light * emission * np.exp(-depth - extra_depth[..., None] * (0.80, 1.0, 1.30))
     # 台地と中心タイルで同じ現像になるよう、大きい地図で求めた正規化を共有する
     return rgb, reference
