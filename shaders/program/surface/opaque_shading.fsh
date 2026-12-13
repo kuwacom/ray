@@ -581,16 +581,16 @@ void main() {
     SurfaceLights S = gatherSurfaceLights(sp, SL_SUN_NONE, SL_BLOCK_NONE, SL_BLOCK_SPECULAR);
 #endif
     int blockSpecCount = plant ? 0 : S.blockSpecCount;
-    vec3 lampNormal = g.normal;
-    float lampVar = puddleVar;
-#if defined HAS_SKY && defined RAIN_PUDDLES && RAIN_WET_MODE == 1
-    // 点光源は下地のテクセルの傾きが白い升目に見えやすい。膜の艶の差は残し、傾きだけを鏡面の幅へ移す
-    const float FILM_LAMP_VARIANCE = 0.0015;
-    float flatten = smoothstep(0.0, 0.6, g.wetness) * (1.0 - puddleWeight);
-    lampNormal = normalize(mix(g.normal, g.geoNormal, 0.92 * flatten));
-    lampVar += FILM_LAMP_VARIANCE * flatten;
+    vec3 lampSpec = vec3(0.0);
+    for (int j = 0; j < blockSpecCount; j++) directSpecular(m, g.normal, V, S.blockSpec[j], puddleVar, SPECULAR_BLOCK_STRENGTH, lampSpec);
+#if defined HAS_SKY && defined RAIN_PUDDLES && RAIN_WET_MODE == 1 && defined GENERATED_NORMALS && PBR_FORMAT == 0
+    // 点光源は下地のテクセルの傾きが白い升目に見えやすい。地形で水膜に寄せた法線をさらに均すと目地まで消えるので、
+    // 自動法線の水膜では、設置光源の照り返しのうち白を超えた分だけ抑える
+    const float FILM_LAMP_EXCESS_REDUCTION = 0.7;
+    float film = g.wetness * (1.0 - puddleWeight);
+    lampSpec -= sparkleExcess(lampSpec, getExposure()) * (FILM_LAMP_EXCESS_REDUCTION * film);
 #endif
-    for (int j = 0; j < blockSpecCount; j++) directSpecular(m, lampNormal, V, S.blockSpec[j], lampVar, SPECULAR_BLOCK_STRENGTH, specSum);
+    specSum += lampSpec;
 #ifdef REFLECTOR_LIGHT
     /*
      * 反射体の反射光の芯 (deferred10_a、lib/surface/reflector_store.glsl)。拡散は受ける面の照度、鏡面だけ代表方向で受ける。
