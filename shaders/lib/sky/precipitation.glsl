@@ -23,6 +23,7 @@ vec2 precipitationWind() {
 
 #if RAIN_PARTICLES_MODE == 1
 const vec2 RAIN_STREAK_RANGE = vec2(8.0, 11.0);
+#define RAIN_SLOTS_PER_METRE 30.0
 #ifdef RAIN_WIND_OCCLUSION
 #define RAIN_WIND_TRACE_HEIGHT 12.0
 #endif

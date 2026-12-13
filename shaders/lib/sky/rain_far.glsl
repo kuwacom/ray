@@ -10,6 +10,7 @@
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/common/transforms.glsl"
 //@include "/lib/common/voxel_space.glsl"
+//@include "/lib/light/voxel_far.glsl"
 //@include "/lib/sky/clouds.glsl"
 //@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/precipitation_light.glsl"
@@ -71,13 +72,24 @@ void prepareRainFarTile(uvec2 tileSize) {
 
 vec3 rainFarLit(vec3 drop, vec3 dir, RainFarLight lamp, float distToLight) {
     vec3 voxel = playerToVoxel(drop);
-    if (!isInVoxelVolume(voxel)) return vec3(0.0);
     LightInstance light = globalLights.lights[lamp.lightIndex];
-    if (rainLampBlocked(voxel, light.posRadius.xyz)) return vec3(0.0);
+    bool nearDrop = isInVoxelVolume(voxel);
+    #if VOXEL_FAR_RANGE > 0
+    if (!nearDrop) {
+        ivec3 cell = ivec3(floor(voxel));
+        if (!isInVoxelFarGrid(voxelFarCell(cell)) || fetchVoxelFarOccluder(cell)) return vec3(0.0);
+        if (traceVisibilityVoxelFar(voxel, light.posRadius.xyz) == 0.0) return vec3(0.0);
+    } else
+    #endif
+    if (!nearDrop || rainLampBlocked(voxel, light.posRadius.xyz)) return vec3(0.0);
     vec3 direct = light.colorSize.rgb * lightFalloff(distToLight, light.posRadius.w);
     #ifdef FLOODFILL
-    float requiredFlood = max(luminance(direct), 1e-8 * PHYSICAL_DARKEST) / RAIN_LAMP_FLOOD_GAIN;
-    direct *= saturate(luminance(sampleFloodFiltered(voxel)) / requiredFlood);
+    // 窓の外の光源は floodfill の種がない。縁では遮りを辿った結果だけに移る
+    float floodWeight = min(floodCoverage(drop), floodCoverage(lamp.sphere.xyz));
+    if (floodWeight > 0.0) {
+        float requiredFlood = max(luminance(direct), 1e-8 * PHYSICAL_DARKEST) / RAIN_LAMP_FLOOD_GAIN;
+        direct *= mix(1.0, saturate(luminance(sampleFloodFiltered(voxel)) / requiredFlood), floodWeight);
+    }
     #endif
     float phase = rainDropPhase(dot(dir, lamp.sphere.xyz - drop) / max(distToLight, EPS));
     return direct * phase * rainParticleTransmission(drop, length(drop));
@@ -88,6 +100,8 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight
     const float RAIN_FAR_CELL_HEIGHT = 0.42;
     const float RAIN_FAR_PRESENCE = 0.44;
     vec3 center = lamp.sphere.xyz - origin;
+    // 設定は光源までの距離。端の灯りも全層を残し、そこから光球の半径だけ先で消す
+    float lampFade = 1.0 - smoothstep(RAIN_FAR_DISTANCE, RAIN_FAR_DISTANCE + lamp.sphere.w, length(center));
     float centerT = dot(center, dir);
     float radius = lamp.sphere.w;
     vec3 offRay = center - dir * centerT;
@@ -115,7 +129,7 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight
         // 一層だけでも逆光の強い手前を残す
         float plane = float(layer - 1) * sign(center[n]) * RAIN_FAR_PLANE_GAP;
         float dist = (center[n] + plane) / dir[n];
-        if (dist <= RAIN_STREAK_RANGE.x || dist >= min(limit, RAIN_FAR_DISTANCE)) continue;
+        if (dist <= RAIN_STREAK_RANGE.x || dist >= limit) continue;
         vec3 point = dir * dist - center;
         float y = point.y + RAIN_FALL_SPEED * frameTimeCounter;
         float u = point[a] - slope * point.y;
@@ -154,9 +168,11 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight
         float falloff = (1.0 - smoothstep(radius * 0.5, radius, lightDistance)) * rainAt(drop.y);
         if (falloff <= 0.0) continue;
         if (rainPathBlocked(head)) continue;
-        float rangeFade = smoothstep(RAIN_STREAK_RANGE.x, RAIN_STREAK_RANGE.y, dist)
-                        * (1.0 - smoothstep(RAIN_FAR_DISTANCE - 5.0, RAIN_FAR_DISTANCE, dist));
-        float width = min(1.0, RAIN_STREAK_WIDTH * shape.x * 0.5 / aa);
+        float rangeFade = smoothstep(RAIN_STREAK_RANGE.x, RAIN_STREAK_RANGE.y, dist) * lampFade;
+        // 画素が複数の列を覆っても一候補しか引かないので、画素内で重なる細粒の面積をまとめる
+        float footprint = dist * pixelAngle;
+        float drops = max(1.0, footprint * RAIN_FAR_COLUMNS) * max(1.0, footprint * RAIN_SLOTS_PER_METRE);
+        float width = min(1.0, RAIN_STREAK_WIDTH * shape.x * 0.5 * drops / aa);
         vec3 transmission = dot(drop - origin, dir) > glass.a ? glass.rgb : vec3(1.0);
         result += rainFarLit(drop, dir, lamp, lightDistance) * transmission * (coverage * width * falloff * rangeFade * (1.0 - 0.6 * s));
     }

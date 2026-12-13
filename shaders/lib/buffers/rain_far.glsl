@@ -5,7 +5,10 @@
 //@include "/lib/common/dimension.glsl"
 
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
-const int RAIN_FAR_LIGHT_COUNT = 12;
+// 手前の街灯だけで枠を使い切らないよう、距離帯ごとに候補を残す
+const int RAIN_FAR_BANDS = 3;
+const int RAIN_FAR_PER_BAND = 10;
+const int RAIN_FAR_LIGHT_COUNT = RAIN_FAR_BANDS * RAIN_FAR_PER_BAND;
 
 struct RainFarLight {
     vec4 sphere;
@@ -19,7 +22,7 @@ struct RainFarLight {
     #define RAIN_FAR_BUFFER_ACCESS readonly
 #endif
 
-// SSBO 6 の面テーブルの先頭を、半透明の合成が終わってから使う (16 + 12 × 32 B)
+// SSBO 6 の面テーブルの先頭を、半透明の合成が終わってから使う (16 + 30 × 32 B)
 layout(std430, binding = 6) RAIN_FAR_BUFFER_ACCESS buffer RainFarBuffer {
     uint count;
     RainFarLight lights[RAIN_FAR_LIGHT_COUNT];

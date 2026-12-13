@@ -70,7 +70,8 @@ const ivec3 workGroups = ivec3(1, 1, 1);
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
 // 各レーンで上位を残してから併合する。光源リストへの登録順で同じレーンの次点を失わない
 shared uvec3 rainFarCandidate[64 * RAIN_FAR_LIGHT_COUNT];
-shared uint rainFarEnd[64];
+const uint RAIN_FAR_STRIDE = 64u * uint(RAIN_FAR_BANDS);
+shared uint rainFarEnd[RAIN_FAR_STRIDE];
 
 bool rainFarBetter(uvec3 a, uvec3 b) {
     return a.x > b.x || (a.x == b.x && a.y > b.y);
@@ -94,7 +95,7 @@ void main() {
         return;
     }
 
-    uint end = lane;
+    for (uint start = lane; start < RAIN_FAR_STRIDE; start += gl_WorkGroupSize.x) rainFarEnd[start] = start;
     uint count = globalLightCount();
     for (uint i = lane; i < count; i += gl_WorkGroupSize.x) {
         // 揺らぎの前の設置光で選ぶ。火花や落とした品で候補が入れ替わらないようにする
@@ -109,39 +110,46 @@ void main() {
         vec4 bounds = rainFarBounds(view, radius);
         if (any(greaterThan(bounds.xy, vec2(1.0))) || any(lessThan(bounds.zw, vec2(0.0)))) continue;
         ivec3 cell = ivec3(floor(light.posRadius.xyz));
-        if (!isInVoxelVolume(cell) || getBlockLightIndex(fetchVoxelBlockId(cell)) == LIGHT_NONE) continue;
+        // 細かい窓の外から一覧に入るのは影パスが登録した設置光だけ
+        if (isInVoxelVolume(cell) && getBlockLightIndex(fetchVoxelBlockId(cell)) == LIGHT_NONE) continue;
         // 同点を座標順に固定。窓の原点が動いてもセル同士の順は変わらない
-        uint key = uint(cell.x + VOXEL_SIZE.x * (cell.y + VOXEL_SIZE.y * cell.z));
+        ivec3 rel = cell - VOXEL_HALF + 512;
+        uint key = uint(rel.x + 1024 * (rel.y + 1024 * rel.z));
         uvec3 entry = uvec3(floatBitsToUint(power / (dist * dist)), key, i);
-        uint slot = lane;
-        while (slot < end && !rainFarBetter(entry, rainFarCandidate[slot])) slot += gl_WorkGroupSize.x;
+        uint band = uint(dist >= 32.0) + uint(dist >= 64.0);
+        uint start = lane + band * gl_WorkGroupSize.x;
+        uint end = rainFarEnd[start];
+        uint slot = start;
+        while (slot < end && !rainFarBetter(entry, rainFarCandidate[slot])) slot += RAIN_FAR_STRIDE;
         if (slot >= rainFarCandidate.length()) continue;
-        if (end < rainFarCandidate.length()) end += gl_WorkGroupSize.x;
-        for (uint j = end - gl_WorkGroupSize.x; j > slot; j -= gl_WorkGroupSize.x)
-            rainFarCandidate[j] = rainFarCandidate[j - gl_WorkGroupSize.x];
+        if (end < rainFarCandidate.length()) end += RAIN_FAR_STRIDE;
+        for (uint j = end - RAIN_FAR_STRIDE; j > slot; j -= RAIN_FAR_STRIDE)
+            rainFarCandidate[j] = rainFarCandidate[j - RAIN_FAR_STRIDE];
         rainFarCandidate[slot] = entry;
+        rainFarEnd[start] = end;
     }
-    rainFarEnd[lane] = end;
     barrier();
 
     if (lane != 0u) return;
     uint written = 0u;
-    for (; written < uint(RAIN_FAR_LIGHT_COUNT); written++) {
-        uint best = 0u;
-        uvec3 winner = uvec3(0u);
-        for (uint i = 0u; i < gl_WorkGroupSize.x; i++) {
-            if (i < rainFarEnd[i] && rainFarBetter(rainFarCandidate[i], winner)) {
-                best = i;
-                winner = rainFarCandidate[i];
+    for (uint first = 0u; first < RAIN_FAR_STRIDE; first += gl_WorkGroupSize.x) {
+        for (int k = 0; k < RAIN_FAR_PER_BAND; k++) {
+            uint best = first;
+            uvec3 winner = uvec3(0u);
+            for (uint i = first; i < first + gl_WorkGroupSize.x; i++) {
+                if (i < rainFarEnd[i] && rainFarBetter(rainFarCandidate[i], winner)) {
+                    best = i;
+                    winner = rainFarCandidate[i];
+                }
             }
+            if (winner.x == 0u) break;
+            vec4 light = globalLights.lights[winner.z].posRadius;
+            vec4 sphere = vec4(voxelToPlayer(light.xyz), min(RAIN_FAR_LIGHT_RADIUS, light.w));
+            rainFar.lights[written++] = RainFarLight(sphere, winner.z, abs(globalLights.lightPower[winner.z]));
+            rainFarEnd[best] -= RAIN_FAR_STRIDE;
+            for (uint j = best; j < rainFarEnd[best]; j += RAIN_FAR_STRIDE)
+                rainFarCandidate[j] = rainFarCandidate[j + RAIN_FAR_STRIDE];
         }
-        if (winner.x == 0u) break;
-        vec4 light = globalLights.lights[winner.z].posRadius;
-        vec4 sphere = vec4(voxelToPlayer(light.xyz), min(RAIN_FAR_LIGHT_RADIUS, light.w));
-        rainFar.lights[written] = RainFarLight(sphere, winner.z, abs(globalLights.lightPower[winner.z]));
-        rainFarEnd[best] -= gl_WorkGroupSize.x;
-        for (uint j = best; j < rainFarEnd[best]; j += gl_WorkGroupSize.x)
-            rainFarCandidate[j] = rainFarCandidate[j + gl_WorkGroupSize.x];
     }
     rainFar.count = written;
 #endif

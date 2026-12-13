@@ -172,7 +172,7 @@
 #define RAIN_ZENITH_DROPS // 写実の雨で真上・真下を向いたときに近くの滴を補う
 #define RAIN_FAR_LAMPS // 写実の雨で遠くの灯りに浮かぶ雨筋を補う
 #define RAIN_FAR_PLANES 3 // [1 2 3] 遠くの灯りの周りに置く雨の層数
-#define RAIN_FAR_LAMP_DISTANCE 64 // [24 32 38 48 64 80 96] 遠くの灯りの雨筋を描く距離 (ブロック)
+#define RAIN_FAR_LAMP_DISTANCE 64 // [24 32 38 48 64 80 96 128] 遠くの灯りの雨筋を描く距離 (ブロック)
 #define RAIN_WIND_OCCLUSION // 写実の雨で風上の壁にさえぎられた雨筋を消す
 #define SNOW_PARTICLES_MODE 1 // [0 1] 雪片 0=標準 (バニラの絵) 1=写実 (揺れながら落ちる小さな雪片)
 #define WEATHER_WIND_SPEED 3.0 // [0.0 1.0 2.0 3.0 4.0 6.0 8.0 10.0] 写実の雨粒・雪片を横に流す地表の風 (m/s、向きは低層の雲。雷雨で強まる)
