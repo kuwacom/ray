@@ -106,36 +106,10 @@ bool rainEaveInRange(ivec2 cell) {
     return all(lessThan(uvec2(cell + RAIN_ROOF_SIDE / 2 - RAIN_EAVE_RADIUS), uvec2(RAIN_ROOF_SIDE - 2 * RAIN_EAVE_RADIUS)));
 }
 
-#ifndef PUDDLE_REFLECT_PASS
-// 列の露出 (記録の無い列は天空光)
-bool rainRoofOpen(int index, uint ground, float skyExposure) {
-    uint top = rainRoof.columns[index];
-    return top == 0u ? skyExposure > 0.5 : top <= ground;
-}
-
-// 隣の露天の列までの最短距離。半ブロックを超える設定では遠い側の列も見る
-// 5×5 列を順に調べる代わりに、直線の縁は各方向の 2 列、角は斜めの 4 列で近似する
-float rainEaveDistance(int index, vec2 local, uint ground, float skyExposure) {
-    const int S = RAIN_ROOF_SIDE;
-    vec4 d = vec4(local, 1.0 - local);
-    bvec4 inner = bvec4(rainRoofOpen(index - 1, ground, skyExposure), rainRoofOpen(index - S, ground, skyExposure),
-                        rainRoofOpen(index + 1, ground, skyExposure), rainRoofOpen(index + S, ground, skyExposure));
-    bvec4 outer = bvec4(rainRoofOpen(index - 2, ground, skyExposure), rainRoofOpen(index - 2 * S, ground, skyExposure),
-                        rainRoofOpen(index + 2, ground, skyExposure), rainRoofOpen(index + 2 * S, ground, skyExposure));
-    float straight = minOf(d + mix(mix(vec4(2.0), vec4(1.0), outer), vec4(0.0), inner));
-    bvec4 corner = bvec4(rainRoofOpen(index - S - 1, ground, skyExposure), rainRoofOpen(index + S - 1, ground, skyExposure),
-                         rainRoofOpen(index + S + 1, ground, skyExposure), rainRoofOpen(index - S + 1, ground, skyExposure));
-    vec4 d2 = d * d;
-    return min(straight, sqrt(minOf(mix(vec4(4.0), d2.xxzz + d2.ywwy, corner))));
-}
-
-#endif
-
 #ifdef RAIN_ROOF_WIND
 // 屋根のある所だけ風上へたどる。ブロックの中心を絶対高度で投影すると、風が少し変わるだけで境が 1 列飛ぶ
-bool rainWindReaches(vec3 p, uint top, out vec2 eaveOffset) {
-    eaveOffset = vec2(0.0);
-    vec3 dir = rainUpwindDirection();
+bool rainWindReaches(vec3 p, uint top, vec3 dir, out bool wall) {
+    wall = false;
     ivec3 cell = ivec3(floor(p)) + VOXEL_HALF;
     int endY = int(top) - RAIN_ROOF_Y_BIAS + VOXEL_HALF.y;
     ivec3 advance = ivec3(sign(dir));
@@ -147,16 +121,7 @@ bool rainWindReaches(vec3 p, uint top, out vec2 eaveOffset) {
     for (int i = 0; i < WIND_MAX_CELLS; ++i) {
         if (!isInVoxelVolume(cell)) return false;
         if (!rainPassesBlock(fetchVoxelBlockId(cell))) {
-        #ifndef PUDDLE_REFLECT_PASS
-            // 真上の軒なら下面、風上の低い屋根の横から入ったときはその上端から測る。壁の途中では広げない
-            int y = cell.y - VOXEL_HALF.y;
-            if (cell.y < endY) {
-                int hit = rainRoofIndex(cell.xz - VOXEL_HALF.xz);
-                if (hit < 0 || rainRoof.columns[hit] != uint(y + RAIN_ROOF_Y_BIAS)) return false;
-                y++;
-            }
-            eaveOffset = dir.xz * (float(y) - p.y);
-        #endif
+            wall = cell.y < endY;
             return false;
         }
         int a = next.x < next.y ? (next.x < next.z ? 0 : 2) : (next.y < next.z ? 1 : 2);
@@ -168,12 +133,92 @@ bool rainWindReaches(vec3 p, uint top, out vec2 eaveOffset) {
 }
 #endif
 
+#ifndef PUDDLE_REFLECT_PASS
+const float RAIN_GUST_WIDTH = 2.0; // 風で届く縁は真上の縁の倍の幅で乾く
+const float RAIN_GUST_RADIUS = 4.0;
+
+// 同じ位置の頂点は隣の面でも同じ距離を使う。列ごとに近傍を切り替えると、L 字の角では斜めの列が突然消えて四角い境が残る
+vec2 rainEaveDistances(vec3 playerPos, vec3 geoN, float sky) {
+    vec2 distances = vec2(float(RAIN_EAVE_RADIUS), RAIN_GUST_RADIUS);
+    vec3 p = playerPos + getCameraFract();
+    // ブロック境界の浮動小数点の誤差で、同じ頂点が違う列を選ばないようにする
+    const float GRID = 256.0;
+    p = round(p * GRID) / GRID;
+    vec2 q = round((p.xz + geoN.xz * 0.5) * GRID) / GRID;
+    ivec2 cell = ivec2(floor(q));
+    if (!rainEaveInRange(cell)) return distances;
+    int groundY = int(floor(p.y - 0.01 * geoN.y)) - int(geoN.y < 0.5);
+    uint ground = uint(groundY + RAIN_ROOF_Y_BIAS);
+    int index = rainRoofIndex(cell);
+    uint top = rainRoof.columns[index];
+    vec2 local = fract(q);
+    if (top == 0u) return sky > RAIN_SKY_EDGE ? vec2(0.0, RAIN_GUST_RADIUS) : distances;
+    if (top <= ground) distances.x = 0.0;
+    else {
+        float nearest = sqr(float(RAIN_EAVE_RADIUS));
+        ivec2 first = ivec2(step(0.5, local)) - RAIN_EAVE_RADIUS;
+        for (int i = 0; i < 16; ++i) {
+            ivec2 offset = ivec2(i % 4, i / 4) + first;
+            uint neighbor = rainRoof.columns[index + offset.x + offset.y * RAIN_ROOF_SIDE];
+            vec2 d = max(abs(local - vec2(offset) - 0.5) - 0.5, 0.0);
+            if (neighbor == 0u ? sky > RAIN_SKY_EDGE : neighbor <= ground) nearest = min(nearest, dot(d, d));
+        }
+        distances.x = sqrt(nearest);
+    }
+#ifdef RAIN_ROOF_WIND
+    if (WEATHER_WIND_SPEED > 0.0 && top > ground && geoN.y > 0.5) {
+        // 屋根の下面で風上の縁までの距離を測る。風速が変わっても投影先の端数を残す
+        vec3 start = p + vec3(0.0, 0.01, 0.0);
+        float height = max(float(int(top) - RAIN_ROOF_Y_BIAS) - start.y, 1.0);
+        vec3 dir = rainUpwindDirection();
+        vec2 along = dir.xz / maxOf(abs(dir.xz));
+        vec2 across = vec2(-along.y, along.x);
+        vec2 projected = start.xz + dir.xz * height;
+        float edge = abs(along.x) > abs(along.y) ? fract(-projected.x * sign(along.x)) : fract(-projected.y * sign(along.y));
+        float depth = 0.0;
+        for (int i = 0; i < int(RAIN_GUST_RADIUS); ++i) {
+            int column = rainRoofIndex(ivec2(floor(projected + along * depth)));
+            if (column < 0) return distances;
+            if (rainRoof.columns[column] != top) break;
+            depth = edge + float(i) + 0.01;
+        }
+        if (depth >= RAIN_GUST_RADIUS) return distances;
+        dir.xz += along * (depth / height);
+        // 壁の端で一気に乾かさないよう、遮られた所は左右の床に雨が届く距離も調べる。壁をまたいだ水は拾わない
+        int blocked = 0;
+        for (int i = 0; i <= 2 * int(RAIN_GUST_RADIUS); ++i) {
+            vec3 origin = start;
+            float side = 0.0;
+            if (i != 0) {
+                int bit = 1 << (i & 1);
+                if ((blocked & bit) != 0) continue;
+                side = float((i - 1) / 2);
+                origin.xz += across * ((i & 1) == 0 ? side + 0.5 : -side - 0.5);
+                ivec3 probe = ivec3(floor(origin)) + VOXEL_HALF;
+                if (!isInVoxelVolume(probe) || !rainPassesBlock(fetchVoxelBlockId(probe))) {
+                    blocked |= bit;
+                    continue;
+                }
+            }
+            bool wall;
+            if (rainWindReaches(origin, top, dir, wall)) {
+                distances.y = length(vec2(depth, side));
+                break;
+            }
+            if (i == 0 && !wall) break;
+        }
+    }
+#endif
+    return distances;
+}
+#endif
+
 /*
  * 上のブロックの列で決める雨の当たり方 (0-1)。面のブロックのセルより高い所に雨を遮る面があれば乾く
  * 側面は面の前の列、上向きの面は自分の列を見る。記録の無い列 (影パスの範囲の外) は天空光 (skyExposure) を使う
  * x は直接届く雨、y は屋根の下の跳ねも含めた水膜。風を使う時も真上が開いた所は濡らす
  */
-vec2 rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExposure, vec2 surface) {
+vec2 rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExposure, vec2 surface, vec2 distances) {
     if (geoN.y < -0.5) return vec2(0.0);
     vec3 p = playerPos + getCameraFract();
     int cellY = int(floor(p.y - geoN.y * 0.01));
@@ -186,30 +231,28 @@ vec2 rainRoofExposure(vec3 playerPos, vec3 geoN, float footprint, float skyExpos
     uint top = rainRoof.columns[index];
     if (top == 0u) return vec2(skyExposure);
     if (top <= ground) return vec2(1.0);
-    vec2 eaveOffset = vec2(0.0);
+    float direct = 0.0;
 #ifdef RAIN_ROOF_WIND
-    if (WEATHER_WIND_SPEED > 0.0 && rainWindReaches(p + geoN * 0.01, top, eaveOffset)) return vec2(1.0);
+    bool wall;
+    if (WEATHER_WIND_SPEED > 0.0 && rainWindReaches(p + geoN * 0.01, top, rainUpwindDirection(), wall)) direct = 1.0;
 #endif
 #ifdef PUDDLE_REFLECT_PASS
     // 光子の発射面を決める所では、跳ねだけで濡れた場所には水面がない
-    return vec2(0.0);
+    return vec2(direct);
 #else
     float width = clamp(max(optRainWetEdge, 2.0 * footprint), 1e-4, float(RAIN_EAVE_RADIUS) - RAIN_SPLASH_REACH);
-    float nearest = float(RAIN_EAVE_RADIUS);
-    // 雨が吹き込む縁と真上の縁の近い方を使う。列を読む処理を 2 回展開しない
-    int count = any(notEqual(eaveOffset, vec2(0.0))) ? 2 : 1;
-    for (int i = 0; i < count; ++i) {
-        vec2 edgePos = i == 0 ? q : q + eaveOffset;
-        ivec2 c = ivec2(floor(edgePos));
-        if (!rainEaveInRange(c)) continue;
-        int edgeIndex = index + c.x - cell.x + (c.y - cell.y) * RAIN_ROOF_SIDE;
-        nearest = min(nearest, rainEaveDistance(edgeIndex, fract(edgePos), ground, skyExposure));
-    }
     // 面に固定した異なる向き・大きさの塊を重ね、ブロックやテクセルの格子を斑に出さない
     vec2 uv = RAIN_SPLASH_ROT * surface / (RAIN_SPLASH_SCALE * float(noiseTextureResolution));
     float patches = mix(textureLod(noisetex, uv, 0.0).r, textureLod(noisetex, RAIN_SPLASH_ROT * uv * 2.3, 0.0).g, 0.35);
     float reach = min(optRainWetEdge, RAIN_SPLASH_REACH) * smoothstep(0.40, 0.72, patches);
-    return vec2(0.0, 1.0 - smoothstep(0.0, width, nearest - reach));
+    float distance = distances.x - reach;
+#ifdef RAIN_ROOF_WIND
+    if (WEATHER_WIND_SPEED > 0.0) {
+        if (geoN.y < 0.5 || optRainWetEdge == 0.0) return vec2(direct, max(direct, 1.0 - smoothstep(0.0, width, distance)));
+        distance = min(distance, (distances.y - reach) / RAIN_GUST_WIDTH);
+    }
+#endif
+    return vec2(direct, 1.0 - smoothstep(0.0, width, distance));
 #endif
 }
 #endif
