@@ -133,6 +133,9 @@ in vec4 tangentPlayer;
 in vec2 tileMid;
 in vec2 tileHalf;
 flat in int blockId;
+#if defined GBUF_TERRAIN && defined RAIN_ROOF_COLUMNS
+    in vec2 wetEdgeDistances;
+#endif
 #if defined GBUF_TERRAIN && defined GENERIC_LIGHT
     flat in int genericGlow;
 #endif
@@ -575,7 +578,7 @@ void main() {
         #elif RAIN_WET_EXPOSURE_MODE == 1
         float exposure = rainSkyExposure(sky, skyWidth);
         #else
-        vec2 roofExposure = rainRoofExposure(exposurePos, geoN, footprint, rainSkyExposure(sky, skyWidth), wetPlane);
+        vec2 roofExposure = rainRoofExposure(exposurePos, geoN, footprint, rainSkyExposure(sky, skyWidth), wetPlane, wetEdgeDistances);
         float exposure = roofExposure.y;
         #endif
         if (geoN.y < -0.5) exposure = 0.0;

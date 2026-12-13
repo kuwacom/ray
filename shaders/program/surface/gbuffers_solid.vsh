@@ -19,6 +19,10 @@
 //@include "/lib/common/jitter.glsl"
 //@include "/lib/ids/id_decode.glsl"
 //@include "/lib/surface/surface.glsl"
+#ifdef GBUF_TERRAIN
+    //@include "/lib/surface/rain_wet.glsl"
+    //@include "/lib/buffers/rain_roof.glsl"
+#endif
 #ifdef GBUF_ENTITIES
     //@include "/lib/light/light.glsl"
 #endif
@@ -82,6 +86,14 @@
 #include "/lib/surface/sun_shadow.glsl"
 #include "/lib/surface/waving.glsl"
 #include "/lib/surface/surface.glsl"
+#ifdef GBUF_TERRAIN
+    #include "/lib/sky/precipitation.glsl"
+    #include "/lib/buffers/rain_roof.glsl"
+    #include "/lib/surface/puddle.glsl"
+    #include "/lib/light/voxel_read.glsl"
+    #include "/lib/sky/precipitation_roof.glsl"
+    #include "/lib/surface/rain_wet.glsl"
+#endif
 #ifdef GBUF_ENTITIES
     #include "/lib/buffers/global_lights.glsl"
     #include "/lib/light/light_bins.glsl"
@@ -147,6 +159,9 @@ out vec4 tangentPlayer;
 out vec2 tileMid;
 out vec2 tileHalf;
 flat out int blockId;
+#if defined GBUF_TERRAIN && defined RAIN_ROOF_COLUMNS
+    out vec2 wetEdgeDistances;
+#endif
 #if defined GBUF_TERRAIN && defined GENERIC_LIGHT
     // ID の無い発光ブロック (光源は floodfill 側で判定) か。見た目の発光を明るい画素に掛ける
     flat out int genericGlow;
@@ -210,6 +225,12 @@ void main() {
 
 #ifdef GBUF_TERRAIN
     vec3 playerPos = viewToPlayer(viewPos);
+    #ifdef RAIN_ROOF_COLUMNS
+    wetEdgeDistances = vec2(0.0);
+    if (rainWetness > RAIN_WET_MIN && biome_precipitation != 0 && normalPlayer.y > -0.5) {
+        wetEdgeDistances = rainEaveDistances(playerPos, normalPlayer, lmcoord.y);
+    }
+    #endif
     playerPos = applyWaving(playerPos, blockId, at_midBlock.y < 0.0, lmcoord.y);
     viewPos = playerToView(playerPos);
 #endif
