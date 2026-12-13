@@ -237,7 +237,8 @@ def andromeda(x, y, pitch):
                 radius_squared = (x[rect] - center[0])**2 + (y[rect] - center[1])**2
                 knots[rect] += rng.uniform(0.45, 2.4) * (width / sigma)**2 * np.exp(-0.5 * radius_squared / sigma**2)
     radius = np.hypot(x, y/M31_AXIS_RATIO)
-    shreds = noise(x + 0.16*haze, y, 0.83, 871) + 0.41*noise(x, y, 0.34, 14)
+    shreds = noise(x + 0.16*haze, y, 0.83, 871) + 0.51*noise(x, y, 0.34, 14)
+    shreds += 0.37*noise(x, y, 0.15, 378) + 0.24*noise(x, y, 0.061, 618)
     # 核の光には円盤のむらを掛けず、青い星と HII は腕の外縁に偏らせる
     disk = 1 - np.exp(-radius**2 / 1800)
     arm = disk * (1 - np.exp(-2.4*dust))
@@ -248,7 +249,7 @@ def andromeda(x, y, pitch):
     dust += np.exp(-((x+10)/5.3)**2) * (0.83*np.exp(-(lane/0.61)**2) + 0.37*np.exp(-((lane-1.7)/0.18)**2))
     # 平らな帯を描かず、塵の腕の周囲で切れた雲の端が分かれるようにする
     diffuse = (1.0 - np.exp(-2.8*dust)) * np.maximum(shreds + 0.22, 0.0)
-    return emission, 1.07*dust * np.exp(0.74*shreds) + 0.48*diffuse
+    return emission, 0.78*dust * np.exp(0.78*shreds) + 0.33*diffuse
 
 
 def model(name, x, y, catalog):
@@ -297,8 +298,8 @@ def tile(name, catalog, size, extent, center):
         # 既存の中心星の光を広いバルジに分配し、核と腕が同時に見える面輝度にする
         bulge = np.hypot(x, y/0.61)
         disk = np.hypot(x, y/M31_AXIS_RATIO)
-        surface = 1.35*np.exp(-bulge/7.6) + 0.50*np.exp(-disk/26) + 0.75*np.exp(-bulge/0.58)
-        light = (surface * np.exp(-(disk/79)**4))[..., None]
+        surface = 1.35*np.exp(-bulge/8.4) + 0.39*np.exp(-disk/24) + 2.9*np.exp(-bulge/1.05)
+        light = (surface * np.exp(-(disk/89)**2))[..., None]
     if name == "M45":
         # 反射光を星団全体に広げ、扇の桁だけが突出しないようにする
         light = 0.08*light + 0.92*np.sqrt(light * 9.0)
@@ -310,7 +311,7 @@ def tile(name, catalog, size, extent, center):
         halo = np.exp(-((x+3.0)/14)**2 - ((y+6.0)/15)**2)
         north = np.exp(-((x+0.8)/6.5)**2 - ((y-25.0+0.25*x)/3.6)**2)
         north *= np.exp(noise(x, y, 2.3, 42) + 0.7*noise(x, y, 0.8, 43))
-        light += (24*halo + 18*north)[..., None] * (0.5, 0.9, 1.22)
+        light += (20*halo + 12*north)[..., None] * (0.5, 0.9, 1.22)
     absorption = (0.53, 1.0, 1.53) if name == 'M31' else (0.80, 1.0, 1.30)
     rgb = light * emission * np.exp(-depth - extra_depth[..., None] * absorption)
     # 台地と中心タイルで同じ現像になるよう、大きい地図で求めた正規化を共有する

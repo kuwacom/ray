@@ -37,11 +37,12 @@ vec3 deepSkyThreads(vec3 rgb, vec2 xy, float arcsec, int object) {
     #endif
     // 銀河の塵は表のぼけた吸収だけに任せ、細かい尺度では未分離の星の光を色の違う点に移す
     if (object == 3) {
-        float resolved = 1.0 - smoothstep(0.04, 0.85, arcsec);
-        vec2 phase = xy / 21600.0;
-        float giants = skyStarCloud(vec4(0.0, 0.0, phase), arcsec);
-        float hot = skyStarCloud(vec4(0.41, 0.79, phase.yx), arcsec * 1.31);
-        vec3 stars = (giants - 1.0) * vec3(0.52, 0.32, 0.17) + (hot - 1.0) * vec3(0.10, 0.22, 0.51);
+        float resolved = 1.0 - smoothstep(0.04, 1.3, arcsec);
+        vec3 phase = skyStarPhase(vec4(0.0, 0.0, xy / 21600.0), arcsec * 1.35);
+        float giants = skyStarCloud(phase, vec2(0.0));
+        float hot = skyStarCloud(phase, vec2(0.41, 0.79));
+        // 明るい星では青白い芯が吸収を透かして残る。点像の二乗平均は約 3.5
+        vec3 stars = (giants - 1.0) * vec3(0.60, 0.38, 0.21) + (sqr(hot) / 3.5 - 1.0) * vec3(0.14, 0.24, 0.46);
         return rgb * (1.0 + resolved * stars);
     }
     // M45 はメローペの南へなびく反射の筋とマイア側で走向が異なる
@@ -94,7 +95,7 @@ vec4 deepSkyDetailLookup(vec2 tangent, float pixelAngle, int object) {
         column = 2.0;
     }
     float weight = (1.0 - smoothstep(DEEP_SKY_DETAIL_BLEND_ANGLE.x, DEEP_SKY_DETAIL_BLEND_ANGLE.y, pixelAngle))
-                 * (1.0 - smoothstep(0.82, 1.0, maxOf(abs(outer))));
+                 * (1.0 - smoothstep(0.68, 1.0, length(outer)));
     if (weight <= 0.0) return vec4(0.0);
 
     float arcsec = pixelAngle / MW_DETAIL_ARCSEC;

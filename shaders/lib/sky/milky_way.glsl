@@ -33,14 +33,18 @@ float skyCondensations(vec2 phase) {
     return (textureLod(milkyWayDetailTex, phase * MW_FIELD_SCALE, 0.0).b * 255.0 - 128.0) / 30.0;
 }
 
-float skyStarCloud(vec4 phase, float arcsec) {
+vec3 skyStarPhase(vec4 phase, float arcsec) {
     // 星表より暗い点の集まり。画素が小さくなるにつれ次の暗い集団に移し、点像を引き延ばさない
     float level = max(log2(1296000.0 / (1.28 * MW_FIELD_HEIGHT * arcsec)), 2.0);
     vec2 scale = exp2(floor(level)) * MW_FIELD_SCALE;
     vec2 p = fract(phase.xy * scale) + phase.zw * scale;
-    float a = textureLod(milkyWayDetailTex, p, 0.0).a;
-    float b = textureLod(milkyWayDetailTex, 2.0 * p, 0.0).a;
-    return mix(a, b, smoothstep(0.0, 1.0, fract(level))) * 15.0;
+    return vec3(p, smoothstep(0.0, 1.0, fract(level)));
+}
+
+float skyStarCloud(vec3 phase, vec2 offset) {
+    float a = textureLod(milkyWayDetailTex, phase.xy + offset, 0.0).a;
+    float b = textureLod(milkyWayDetailTex, 2.0 * phase.xy + offset, 0.0).a;
+    return mix(a, b, phase.z) * 15.0;
 }
 
 float milkyWayZoomDetail(vec4 phase, float arcsec) {
@@ -281,16 +285,15 @@ MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle, vec4 phase) {
     // 前景は淡い青白、窓の奥は黄白。濃い雲ほど青の消光が強い
     vec3 tint = mix(vec3(1.09, 0.92, 1.37), vec3(1.28, 1.04, 0.88), smoothstep(0.13, 0.43, field.r));
     // 最も濃い雲では手前の星が主になり、奥の星だけに掛かる赤化は弱まる
-    float red = depth * (1.72 - 1.54 * smoothstep(1.6, 3.6, depth));
-    tint *= exp(-(MW_DUST_K - 1.0) * red);
-    float light = 2890.0 * sqr(field.r) * exp(-min(depth, 1.5) * 0.12 * zoom);
+    tint *= exp(-(MW_DUST_K - 1.0) * depth);
+    float light = 2520.0 * sqr(field.r) * exp(-depth * 0.15 * zoom);
     s.stars = s.stars * 0.002 + band * tint * light;
     s.lines *= 0.20;
     #endif
     #ifdef STAR_FAINT
     if (band > 0.0) {
         float fraction = STAR_DEVELOPMENT == 0 ? 0.24 : 0.037;
-        s.stars *= 1.0 + fraction * band * (skyStarCloud(phase, arcsec) - 1.0);
+        s.stars *= 1.0 + fraction * band * (skyStarCloud(skyStarPhase(phase, arcsec), vec2(0.0)) - 1.0);
     }
     #endif
 #endif
