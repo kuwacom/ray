@@ -140,12 +140,16 @@ const float SNOW_DOWN_GAP = 0.50;
 const float SNOW_DOWN_DENSITY = 254.0;
 const int SNOW_DOWN_GRID = 7;
 const float SNOW_DOWN_CROSSFADE = 0.24;
+const float SNOW_DOWN_DIAMETER = 0.018;
+const float SNOW_DOWN_BLUR = 0.002;
 
 // 足元ではどちらの流れも同じ密度・粒径分布。手前のぼけだけ距離で連続的に変える
 vec2 snowFootShape(float dist) {
-    float nearFlake = 1.0 - smoothstep(SNOW_NEAR, 1.25, dist);
     // 格子を細かくした分、投影面積を抑えて手前の塊同士が重なりすぎないようにする
-    return vec2(mix(0.65, 1.26, nearFlake), snowBlur(dist) * mix(0.14, 0.74, nearFlake));
+    // 遠近による拡大は投影に任せ、最も近い 55 cm でもぼけを含む径を 22 mm に収める
+    float nearest = SNOW_NEAR + 0.5 * SNOW_DOWN_GAP;
+    float nearFlake = 1.0 - smoothstep(nearest, nearest + 2.0 * SNOW_DOWN_GAP, dist);
+    return vec2(0.5 * SNOW_DOWN_DIAMETER / SNOW_FLAKE_RADIUS, SNOW_DOWN_BLUR * nearFlake);
 }
 // 手前の大粒は短い区間で入れ替え、もう一方は奥まで広げて細かな雪を残す
 float snowLayerGap(int stream, float side) {
