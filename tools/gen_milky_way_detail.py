@@ -104,6 +104,14 @@ def streams(rng, density):
     return result / result.std()
 
 
+def broad(channel):
+    # 0.5 度より小さな窓の位置は前景の観測で制約される。手で置いた帯には大きな構造だけを任せる
+    fy = np.fft.fftfreq(HEIGHT)[:, None] * HEIGHT / (2*LATITUDE)
+    fx = np.fft.rfftfreq(4*HEIGHT) * (4*HEIGHT) / 360
+    window = np.exp(-2 * (np.pi*0.5)**2 * (fx*fx + fy*fy))
+    return np.fft.irfft2(np.fft.rfft2(channel)*window, s=channel.shape)
+
+
 def layers():
     rng = np.random.default_rng(8842)
     fx = np.fft.rfftfreq(4 * HEIGHT)[None, :] * HEIGHT
@@ -123,13 +131,17 @@ def layers():
     high, _ = table.unpack((TEXTURES/'milky_way.dat').read_bytes(), (TEXTURES/'milky_way_stars.dat').read_bytes())
     # 既存の三次元模型での星数と遮蔽を残し、薄い前景まで星の雲に含めない
     surface = high['y_front'] + high['y_back0'] * np.exp(-high['tau_mid'])
-    stars *= np.clip(table.sample(surface, lon, lat) / 260, 0.12, 2.2)**0.85
+    observed = table.sample(surface, lon, lat)
+    stars *= np.clip(observed / 260, 0.12, 2.2)**0.85
     dust = (dust + 0.28*table.sample(high['tau_mid'], lon, lat)) * (0.48 + 0.42*density)
     # 手前の星の光と暗黒帯を抜けた光を分け、銀河中心の暗部が黒一色にならないようにする
     sadr = clouds(lon + 0.09*cross, lat + 0.12*slow, SADR_CLOUDS) * np.exp(0.36*fragments)
-    foreground = 0.055*table.sample(high['y_front'], lon, lat) * np.exp(-(lat/6.5)**2)
-    transmitted = stars * np.exp(-dust) + foreground + sadr
-    red = (dust * np.exp(-0.44*dust) + sadr / (4 + transmitted)) * 1.6
+    foreground = 0.031*table.sample(high['y_front'], lon, lat) * np.exp(-(lat/6.5)**2)
+    # 遮蔽の強い箇所で透過が発散しないよう、光学的厚さの差を連続的に圧縮する
+    density_log = np.log(observed)
+    windows = np.exp(1.22*np.tanh(1.65*(density_log - broad(density_log))))
+    transmitted = broad(stars * np.exp(-dust) + foreground + sadr) * windows
+    red = broad(dust * np.exp(-0.44*dust)) * 1.34 + sadr / (4 + transmitted)
     return transmitted, red, density + 0.55*streams(rng, density)
 
 
