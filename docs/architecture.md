@@ -131,7 +131,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 19 | deferred20.vsh/fsh | sky | 体積雲レイマーチ (低解像度 + チェッカーボード。CLOUD_RES 1 の CLOUD_CHECKERBOARD はチェッカーの片方を横に詰めて描き、deferred21 が 3x3 の描いた画素で埋める) | weather, skyView | colortex14 (左上 1/CLOUD_RES) | 画面 (範囲外は早期終了) | CLOUDS>=2, world0 |
 | 20 | deferred21.vsh/fsh | sky | 雲の時間アップスケール (CLOUD_MOTION 1 は、カメラの平行移動で履歴がずれる画素ほど今フレームの重みを上げ、履歴は Catmull-Rom で読む。詳しくは雲の行) | colortex14, 履歴 | colortex11 | 画面 | 同上 |
 | 20a | deferred27.csh | sky | 強く拡大した時だけ、15.5 等より暗い星の候補を 16×16 画素の区画ごとに天球の格子から選ぶ | milky_way_stars.dat, SSBO0 (露出) | SSBO5 の後半 (候補の投影座標・等級・色) | local 8²、画面の 1/16。広角では最初に抜ける | STAR_CATALOG・STARS・STAR_FAINT・SKY_ZOOM_DETAIL > 0、world0 |
-| 20b | deferred28.vsh/fsh | sky | 表の星を除く夜空の天体 (深天体・惑星・統計で置く暗い星 (STAR_FAINT) と天の川) を空の画素に描く (`program/sky/faint_stars.fsh`)。星の候補の探索・天の川の模様・惑星の円盤は、最適化の打ち切りの限度に近く、コードがあるだけで重くなる deferred30 から外した。強く拡大すると M42・M31 のタイルに切り替え、天の川の塵と輝線の残差と、区画で共有した暗い星の候補を読む | depthtex0, star_catalog.dat, milky_way.dat, milky_way_stars.dat, SSBO0 (露出・惑星の暦)。拡大解像度が有効なら深天体・天の川の細部の表と SSBO5 | colortex14 (TEX_FAINT_STARS、空の画素だけ、P 倍。a は惑星が表の星を透かす割合) | 画面 (空でない画素は捨てる) | STAR_CATALOG・STARS、world0 (STAR_FAINT が OFF でも点を外した面の光を描く) |
+| 20b | deferred28.vsh/fsh | sky | 表の星を除く夜空の天体 (深天体・惑星・統計で置く暗い星 (STAR_FAINT) と天の川) を空の画素に描く (`program/sky/faint_stars.fsh`)。星の候補の探索・天の川の模様・惑星の円盤は、最適化の打ち切りの限度に近く、コードがあるだけで重くなる deferred30 から外した。肉眼風の銀河面は全天写真から現像し、拡大すると M42・M31・M45 の接平面の写真と区画で共有した暗い星の候補を読む | depthtex0, star_catalog.dat, milky_way.dat, milky_way_stars.dat, SSBO0 (露出・惑星の暦)。拡大解像度が有効なら deep_sky_detail と milky_way_detail の表 (中 / 高 / 極限で計 3.25 / 13 / 52 MiB) と SSBO5 | colortex14 (TEX_FAINT_STARS、空の画素だけ、P 倍。a は惑星が表の星を透かす割合) | 画面 (空でない画素は捨てる) | STAR_CATALOG・STARS、world0 (STAR_FAINT が OFF でも点を外した面の光を描く) |
 | 20c | deferred29.vsh/fsh | surface | 半透明の地形のうち輪郭を除いた色を持つ面を初期化。不透明のシェーダーの出力を増やさないよう分ける | - | colortex8 (履歴の反対側) | 画面 | ガラスの輪郭 (2/3) と屈折、ボクセルが有効 |
 | 21 | deferred30.vsh/fsh | surface | 不透明シェーディング (平面の反射光・光子のコースティクス・水底の詳細なコースティクスを含む) + 空の描画 | G バッファ, colortex6/9/11, SSBO0, SSBO3 (コースティクス), blockLightRawImg | colortex0, colortex14 (TEX_WATER_BEHIND の初期化) | 画面 | 常時 |
 | 21a | deferred31.vsh/fsh | sky | 雨粒を重ねる前に TAA 履歴の反対側を透明に戻す (雨のない次元は裏表を替えるだけ) | 雨量 | TEX_RAIN_LIT | 雨の間だけ画面大 | 写実の雨または RAIN_SPLASH |
@@ -816,8 +816,8 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | 設定 | 既定 | MINIMAL | LITE | LITE_PLUS | MINIMAL_RT | LITE_RT | LITE_PLUS_RT | MEDIUM | MEDIUM_PLUS | HIGH | HIGH_PLUS | HIGH_PLUS2 | EXTREME | EXTREME_PLUS | EXTREME_PLUS2 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | ATMOSPHERE_MODE | 1 | **0** | **0** | **0** | **0** | **0** | **0** | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| MILKY_WAY_EYE_BRIGHTNESS | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
-| MILKY_WAY_EYE_SATURATION | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 |
+| MILKY_WAY_EYE_BRIGHTNESS | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 |
+| MILKY_WAY_EYE_SATURATION | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 | SKY_ZOOM_DETAIL | 2 | **0** | **0** | **0** | **0** | **0** | **0** | **1** | **1** | 2 | 2 | 2 | **3** | **3** | **3** |
 | CLOUDS | 3 | **0** | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
 | CLOUD_QUALITY | 1 | **0** | **0** | **0** | **0** | **0** | **0** | 1 | 1 | 1 | 1 | **2** | **2** | **3** | **3** |

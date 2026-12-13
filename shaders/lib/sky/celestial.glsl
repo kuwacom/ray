@@ -748,9 +748,9 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
         vec2 u = vec2(dot(east, q), dot(north, q)) / dot(center.xyz, q);
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
         vec4 zoom = vec4(0.0);
-        // M42 と M31 のタイルの索引は tools/deep_sky.csv の 0, 3 行と揃える
-        if (pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y && (i == 0 || i == 3)) {
-            zoom = deepSkyDetailLookup(u, pixelAngle, i == 3);
+        // M42・M45・M31 のタイルの索引は tools/deep_sky.csv の 0, 2, 3 行と揃える
+        if (pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y && (i == 0 || i == 2 || i == 3)) {
+            zoom = deepSkyDetailLookup(u, pixelAngle, i);
             if (zoom.a >= 1.0) {
                 sum += zoom.rgb;
                 continue;
@@ -773,20 +773,6 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
             depth += max(-value.rgb, 0.0) * f;
         }
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
-        // M45 はメローペの南へなびく反射の筋とマイア側で走向が異なる
-        if (i == 2 && pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y) {
-            vec2 xy = u / DEEP_SKY_DETAIL_ARCMIN;
-            vec2 south = vec2(xy.y * 0.25, xy.x - 0.36 * xy.y + 0.62 * detail);
-            float northLight = skyFilaments(vec2(xy.x * 0.25, xy.y - 0.43 * xy.x - detail) / 74.0).x;
-            float southLight = skyFilaments(south / 74.0).x;
-            float w = 1.0 - smoothstep(DEEP_SKY_DETAIL_BLEND_ANGLE.x, DEEP_SKY_DETAIL_BLEND_ANGLE.y, pixelAngle);
-            float strands = mix(southLight, northLight, smoothstep(-6.0, 6.0, xy.y));
-            if (pixelAngle < 2.0 * MW_DETAIL_ARCSEC) {
-                float fine = 1.0 - smoothstep(0.4 * MW_DETAIL_ARCSEC, 2.0 * MW_DETAIL_ARCSEC, pixelAngle);
-                strands += 0.61 * fine * skyFilaments(south * 0.23 + 0.01 * strands).x;
-            }
-            light *= max(0.0, 1.0 + 0.38 * w * strands);
-        }
         if (zoom.a > 0.0) {
             sum += mix(light * exp(-depth), zoom.rgb, zoom.a);
             continue;
@@ -803,7 +789,9 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
     #endif
     // 天体の外では sum が 0 なので、下限は 0 の累乗を避けるだけ
     float pixelFlux = max(luminance(sum) * DEEP_SKY_DEVELOPED_SOLID_ANGLE, 1e-20);
-    return sum * (DEEP_SKY_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, STAR_DEVELOPED_FLUX_EXPONENT - 1.0) * STAR_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
+    // 暗い銀河の腕と反射星雲は星景写真の中間調まで持ち上げ、明るい核では圧縮する
+    float develop = 10.0 / (1.0 + 24.0 * sqrt(pixelFlux));
+    return sum * (develop * DEEP_SKY_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, STAR_DEVELOPED_FLUX_EXPONENT - 1.0) * STAR_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
 #endif
 }
 
@@ -924,7 +912,11 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     float eyeLimit = STAR_FAINT_EYE_LIMIT + 2.5 * log2(gain) / STAR_FAINT_LOG2_10;
     float faintest = eyeLimit;
     #if defined SSBO_SKY_ZOOM_STAR_TILES && defined STAR_FAINT && SKY_ZOOM_DETAIL > 0
-    if (pixelStep < ZOOM_STAR_ANGLE) faintest = zoomStarVisualLimit(pixelStep, eyeLimit);
+    // 広角の星の雲から、まだ区画の候補を使わない中倍率の点へも連続的に渡す
+    float resolveStars = 1.0 - smoothstep(ZOOM_STAR_ANGLE, 60.0 * ZOOM_STAR_ARCSEC, pixelStep);
+    faintest = mix(eyeLimit, max(eyeLimit, ZOOM_STAR_FIRST_MAG), resolveStars);
+    if (pixelStep < ZOOM_STAR_ANGLE) faintest = zoomStarVisualLimit(pixelStep, faintest);
+    scale *= 1.0 + 12.0 * resolveStars;
     #endif
 #endif
     int bands = int(clamp(ceil((faintest - STAR_FAINT_FIRST_MAG) / STAR_FAINT_BAND_WIDTH), 0.0, float(STAR_FAINT_BANDS)));
