@@ -75,11 +75,11 @@ def clouds(lon, lat, objects):
 
 
 def cluster_light(lon, lat):
-    # 明るい星を除いた裾を全体の約 1/4 とした見え方の模型。S10 は 10 等星の光を 1 平方度に広げた値
+    # 明るい星を除いた裾を全体の約 1/20 とした見え方の模型。S10 は 10 等星の光を 1 平方度に広げた値
     sources = []
     for x, y, diameter, mag in OPEN_CLUSTERS:
         sigma = np.hypot(0.085, diameter / 150)
-        total = 0.25 * 10**(0.4*(10 - mag))
+        total = 0.05 * 10**(0.4*(10 - mag))
         sources.append((x, y, sigma, sigma, 0, total/(2*np.pi*sigma**2)))
     return clouds(lon, lat, sources)
 
@@ -164,7 +164,10 @@ def layers():
     transmitted = broad(stars * np.exp(-dust) + foreground + sadr) * windows
     red = broad(dust * np.exp(-0.44*dust)) * 1.34 + sadr / (4 + transmitted)
     # サドルの淡い散乱光は手前の星の近くに残し、背後の IC 1318 の赤い輝線とは分ける
-    scattered = clouds(lon, lat, ((78.15, 1.866, 0.135, 0.135, 0, 175.0),))
+    scattered = clouds(lon, lat, (
+        (78.15, 1.866, 0.116, 0.116, 0, 290.0),
+        (78.68, 2.03, 0.13, 0.09, 0.23, 74.0),  # NGC 6910 付近の淡い散乱
+    ))
     local = cluster_light(lon, lat) + scattered
     red *= (1 + transmitted) / (1 + transmitted + local)
     transmitted += local
