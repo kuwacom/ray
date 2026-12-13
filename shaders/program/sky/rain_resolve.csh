@@ -361,11 +361,11 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
 #if SNOW_PARTICLES_MODE == 1
                 // 足元の各組は三層のうち二層分を粒の寿命に使う。残る一層の幅全体で交代をずらし、
                 // 一枚の板全体が同時に判別限界を越えないように交代時刻を粒ごとにずらす
-                float weight = fadeIn * fadeOut;
                 if (foot) {
                     float t = downPhase - variations.w;
-                    weight = smoothstep(0.0, SNOW_DOWN_CROSSFADE, min(t, 2.0 - t));
-                    if (weight == 0.0 || variations.x >= rate) continue;
+                    fadeIn = smoothstep(0.0, SNOW_DOWN_CROSSFADE, min(t, 2.0 - t));
+                    fadeOut = 1.0;
+                    if (fadeIn == 0.0 || variations.x >= rate) continue;
                 }
 #endif
                 if (variations.x >= rate * 2.0) continue;
@@ -412,10 +412,8 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
 #if SNOW_PARTICLES_MODE == 1
                 // ぼけた塊には粒が重なる分を残し、画素より小さい粉雪だけ面積で薄める
                 if (snow && blur > 0.0) line = 1.0;
-                w *= ratio * mix(ratio, 1.0, line) * weight;
-#else
-                w *= ratio * mix(ratio, 1.0, line) * fadeIn * fadeOut;
 #endif
+                w *= ratio * mix(ratio, 1.0, line) * fadeIn * fadeOut;
                 cover += w;
                 if (dot(drop - origin, dir) > glass.a) behindGlass += w;
                 litCover += w * mix(0.62, 1.48, variations.w);
@@ -445,7 +443,8 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     float coverage = saturate(cover) * rainStrength * cloudRainBelowDeck() * angleFade;
     #if SNOW_PARTICLES_MODE == 1
     // 移行中は補完だけをいったん薄くし、別の速度の層が丸ごと入れ替わるのを隠す
-    coverage *= precipitationChance * smoothstep(0.0, 0.35, abs(2.0 * rainFraction(0.0) - 1.0));
+    float transition = abs(2.0 * rainFraction(0.0) - 1.0);
+    coverage *= precipitationChance * (snow ? smoothstep(0.0, 0.35, transition) : transition);
     #endif
     vec3 through = mix(vec3(1.0), glass.rgb, behindGlass / cover);
     if (snow) {
