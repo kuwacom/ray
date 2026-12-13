@@ -6,6 +6,7 @@
 #define SKY_PRECIPITATION_PARTICLES_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
