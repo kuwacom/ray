@@ -246,8 +246,11 @@ void main() {
         #endif
         {
             #if SNOW_PARTICLES_MODE == 1
+            const vec2 SNOW_RANGE = vec2(6.0, 8.5);
+            if (near2 >= sqr(SNOW_RANGE.y)) discard;
             vec3 center;
             cover = snowFlakeCoverage(playerPos, precipitationColumn(playerPos), lmcoord.x, center);
+            cover *= 1.0 - smoothstep(sqr(SNOW_RANGE.x), sqr(SNOW_RANGE.y), near2);
             #ifdef DETAILED_RAIN
             headPos = center;
             dropPos = center;

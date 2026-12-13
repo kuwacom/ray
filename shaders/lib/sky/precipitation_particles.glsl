@@ -179,9 +179,9 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
  * 揺れても通り道からはみ出さない幅にする (通り道の半分 > 揺れ + 半径の上限)
  */
 const vec2 SNOW_FALL_SPEED = vec2(0.5, 1.5); // m/s (粉雪から湿った雪片まで)
-const float SNOW_TILE = 0.225;
+const float SNOW_TILE = 0.276;
 const float SNOW_CLUMP_RATE = 0.16;
-const float SNOW_PRESENCE = 0.88;
+const float SNOW_PRESENCE = 0.76;
 const float SNOW_FLUTTER = 0.009;       // 左右の揺れの振れ幅 (m)
 const float SNOW_TAIL_FADE = 0.7;
 

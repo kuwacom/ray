@@ -132,8 +132,9 @@ const float ZENITH_WIND_SKY_GAIN = 4.0;
 #if SNOW_PARTICLES_MODE == 1
 const vec2 SNOW_LAYER_SPEED = vec2(0.63, 1.07);
 const float SNOW_LAYER_SWAY = 0.009;
-const vec2 SNOW_LAYER_DENSITY = vec2(59.0, 145.0);
-const vec2 SNOW_HANDOFF = vec2(0.55, 0.89);
+const vec2 SNOW_LAYER_DENSITY = vec2(39.0, 66.0);
+// 水平に近いときは画面の端にわずかに入る補完のためだけに六層を調べない
+const vec2 SNOW_HANDOFF = vec2(0.655, 0.89);
 const int SNOW_DOWN_LAYERS = 6;
 const float SNOW_DOWN_GAP = 0.50;
 const float SNOW_DOWN_DENSITY = 152.0;
@@ -234,7 +235,7 @@ void prepareZenithGrids(float side, vec3 axis, bool snow) {
         // 下向きは一セル一粒の確率が飽和しないよう、三層とも 8 cm に細分する
         int divisor = side < 0.0 && !snow ? 2 : 3;
 #if SNOW_PARTICLES_MODE == 1
-        if (snow && (side < 0.0 || (i & 1) == 1)) divisor = 2;
+        if (snow && side < 0.0) divisor = 2;
 #endif
         ivec2 x = ZENITH_AXES[layer & 3];
         ivec2 z = ivec2(-x.y, x.x);

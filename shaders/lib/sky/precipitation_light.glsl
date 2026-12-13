@@ -132,9 +132,17 @@ vec3 rainLampRadiance(vec3 playerPos, vec3 V) {
         LightInstance L = globalLights.lights[int(lightBins.binLights[uint(bin * LIGHT_BIN_STRIDE) + k] & LIGHT_KEY_INDEX_MASK)];
         vec3 toLight = L.posRadius.xyz - fromVoxel;
         float dist = length(toLight);
+#if defined PRECIP_FLAKES && SNOW_PARTICLES_MODE == 1
+        // 雪片は逆光でも水滴ほど遠くの灯りを拾わないので、影を辿るのは灯りの周囲だけ
+        const vec2 SNOW_LIGHT_RANGE = vec2(3.0, 4.5);
+        if (snow && dist >= SNOW_LIGHT_RANGE.y) continue;
+#endif
         if (dist >= L.posRadius.w || rainLampBlocked(fromVoxel, L.posRadius.xyz)) continue;
         // ランタンの窓・たいまつの棒の陰は掛けない (雨粒の照り方への効きが小さく、展開が増える)
         vec3 E = L.colorSize.rgb * lightFalloff(dist, L.posRadius.w);
+#if defined PRECIP_FLAKES && SNOW_PARTICLES_MODE == 1
+        if (snow) E *= 1.0 - smoothstep(SNOW_LIGHT_RANGE.x, SNOW_LIGHT_RANGE.y, dist);
+#endif
 #ifdef FLOODFILL
         direct += E;
         nearestLight = min(nearestLight, dist);
