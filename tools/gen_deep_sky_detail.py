@@ -24,6 +24,21 @@ CENTERS = {
 M31_AXIS = np.array((0.57357644, 0.81915204), np.float32)
 M31_AXIS_RATIO = 0.31
 
+# 北西が正。手前の腕はバルジを横切るが、奥の半周は手前の星の光に埋もれる
+# 行ごとに分角で幅を変え、暗い帯の割れ目と隣の腕への合流を別々に置く
+M31_LANES = (
+    (1.20, 1.40, ((-39, -2), (-29, 2.8), (-18, 5.3), (-12, 6.2), (-6, 5.5), (1, 4.7), (10, 4.6), (15, 4.0), (25, 0.8))),
+    (0.43, 0.84, ((-27, 2.6), (-18, 4.3), (-12, 5.5), (-8, 5.0), (-2, 3.6), (6, 3.9))),
+    (0.69, 0.88, ((-17, 6.5), (-10, 7.6), (-5, 7.3), (3, 6.0), (11, 4.6), (19, 4.5))),
+    (1.02, 1.28, ((-47, 1.2), (-34, 6.2), (-22, 8.4), (-10, 10.0), (-2, 10.2), (12, 9.1), (24, 8.6), (37, 4.6), (49, 2.3))),
+    (0.41, 1.10, ((-26, 8.0), (-17, 9.8), (-10, 11.6), (1, 11.2), (10, 9.0))),
+    (0.66, 0.74, ((-4, 10.2), (3, 8.7), (16, 7.8), (25, 5.2), (35, 4.9))),
+    (0.89, 0.58, ((-69, -2.3), (-52, 3.2), (-37, 8.6), (-23, 12.9), (-9, 14.6), (-2, 14.2))),
+    (0.53, 0.62, ((6, 14.2), (21, 12.3), (38, 8.4), (54, 3.0), (61, -1.5))),
+    (0.84, 0.28, ((-64, -1.4), (-48, -6.3), (-33, -9.1), (-24, -9.6))),
+    (0.76, 0.25, ((-37, -5.1), (-28, -7.4), (-18, -8.5), (-7, -10.7), (4, -11.3))),
+)
+
 # オリオンバー、魚の口、南西の翼。位置は θ1 Ori C から東・北へ分角で表す
 ORION_FRONTS = (
     (0.060, 0.94, ((-1.4, -4.7), (-0.3, -3.9), (0.6, -2.9), (1.2, -2.5), (1.8, -1.7), (2.9, -1.1))),
@@ -183,23 +198,21 @@ def disk_arc(radius, start, stop, expansion, seed):
 
 
 def andromeda(x, y, pitch):
-    dust = np.zeros_like(x)
     knots = np.zeros_like(x)
-    haze = noise(x, y, 2.0, 42) + 0.52 * noise(x, y, 0.55, 851)
-    gaps = np.clip(0.58 + 1.28 * haze, 0.0, 1.0)
+    haze = noise(x, y, 3.2, 42) + 0.52 * noise(x, y, 1.05, 851)
+    gaps = np.clip(0.78 + 0.96*haze + 0.56*noise(x, y, 6.0, 257), 0.06, 1.25)
+    dust = filaments(x, y, M31_LANES, pitch, gaps)
     rng = np.random.default_rng(3151)
     # 輪の一周を同じ密度にせず、近い側の暗い帯と不連続な星形成域を区別する
     for radius, start, stop, expansion, strength in (
-        (8.8, -2.76, -0.33, 0.23, 0.22), (17.0, -2.99, -0.18, 0.17, 0.47),
-        (26.3, -2.92, -0.34, 0.18, 0.52), (35.7, -2.77, -0.08, 0.11, 0.55),
-        (44.0, -3.11, -0.11, 0.08, 0.83), (48.1, -2.45, -0.44, 0.13, 0.58),
-        (55.5, -1.82, 0.01, 0.13, 0.64), (40.5, 0.05, 2.81, 0.10, 0.40),
-        (47.5, 0.15, 2.72, 0.08, 0.41), (63.0, 0.32, 1.86, 0.12, 0.30),
+        (35.7, -2.77, -1.44, 0.11, 0.34), (44.0, -1.56, -0.11, 0.08, 0.44),
+        (55.5, -2.88, -1.62, 0.13, 0.27), (40.5, 0.05, 1.02, 0.10, 0.18),
+        (47.5, 1.54, 2.72, 0.08, 0.11), (63.0, 0.32, 1.36, 0.12, 0.15),
     ):
         main = disk_arc(radius, start, stop, expansion, radius)
-        width = 0.13 + radius * 0.0035
+        width = 0.68 - radius * 0.004
         brush(x, y, dust, main, np.hypot(width, 0.45*pitch), strength, gaps)
-        for offset in (-1.3, 0.6, 1.4, -0.58, 2.1):
+        for offset in (-1.3, 0.6, 2.1):
             count = int(rng.integers(12, 37))
             index = int(rng.integers(1, len(main) - count))
             branch = main[index:index+count].copy()
@@ -209,8 +222,6 @@ def andromeda(x, y, pitch):
             branch[:, 0] += np.sign(branch[0, 0]) * split * offset * 1.6
             branch[:, 1] += split * (offset + 0.09*rng.standard_normal(count))
             brush(x, y, dust, branch, np.hypot(width * 0.36, 0.41*pitch), strength * 1.28, gaps)
-        if radius < 24:
-            continue
         for index in rng.integers(1, len(main) - 1, size=31):
             location = main[index] + rng.normal(0.0, (1.3, 0.36))
             # 大きな HII 域の周りにより細かい青い星団を寄せる
@@ -225,22 +236,19 @@ def andromeda(x, y, pitch):
                 rect = np.s_[k:l, i:j]
                 radius_squared = (x[rect] - center[0])**2 + (y[rect] - center[1])**2
                 knots[rect] += rng.uniform(0.45, 2.4) * (width / sigma)**2 * np.exp(-0.5 * radius_squared / sigma**2)
-    radius = np.hypot(x * M31_AXIS_RATIO, y)
-    shreds = noise(0.44*x + 0.40*haze, radius, 0.63, 871) + 0.48 * noise(x, y - 0.20*haze, 0.32, 14)
-    cross = radius + 0.26*haze + 0.15*shreds
-    fine = noise(0.21*x, cross, 0.17, 31) + 0.50 * noise(0.48*x, cross, 0.064, 421)
+    radius = np.hypot(x, y/M31_AXIS_RATIO)
+    shreds = noise(x + 0.16*haze, y, 0.83, 871) + 0.41*noise(x, y, 0.34, 14)
     # 核の光には円盤のむらを掛けず、青い星と HII は腕の外縁に偏らせる
-    disk = 1 - np.exp(-(x*x + (y/M31_AXIS_RATIO)**2) / 1250)
-    dust *= disk
+    disk = 1 - np.exp(-radius**2 / 1800)
     arm = disk * (1 - np.exp(-2.4*dust))
-    emission = (1.21, 0.98, 0.77) + disk[..., None] * (-0.56, 0.02, 0.95) + arm[..., None] * (0.08, 0.35, 0.72)
+    emission = (1.32, 1.0, 0.76) + disk[..., None] * (-0.70, -0.08, 1.22) + arm[..., None] * (0.08, 0.35, 0.72)
     emission += (knots * disk**2)[..., None] * (1.38, 0.63, 1.22)
     # 北西の手前の腕はバルジを斜めに横切る。接線方向に星が見える隙間を残す
-    lane = y - 6.0 + 0.10*(x+10) + 0.008*(x+10)**2 + 0.34*haze
-    dust += np.exp(-((x+10)/12)**2) * (1.15*np.exp(-(lane/0.91)**2) + 0.33*np.exp(-((lane-1.7)/0.19)**2))
+    lane = y - 6.0 + 0.10*(x+10) + 0.008*(x+10)**2 + 0.18*haze
+    dust += np.exp(-((x+10)/5.3)**2) * (0.83*np.exp(-(lane/0.61)**2) + 0.37*np.exp(-((lane-1.7)/0.18)**2))
     # 平らな帯を描かず、塵の腕の周囲で切れた雲の端が分かれるようにする
-    diffuse = (1.0 - np.exp(-2.8*dust)) * np.maximum(shreds + 0.12*fine + 0.22, 0.0)
-    return emission, (0.73*dust * np.exp(0.91*shreds + 0.85*fine) + 0.40*diffuse) * (1-np.exp(-radius**2 / 5))
+    diffuse = (1.0 - np.exp(-2.8*dust)) * np.maximum(shreds + 0.22, 0.0)
+    return emission, 1.07*dust * np.exp(0.74*shreds) + 0.48*diffuse
 
 
 def model(name, x, y, catalog):
@@ -285,17 +293,26 @@ def tile(name, catalog, size, extent, center):
     if name == "M31":
         # 基底の滑らかな二重の輪も塵の切れ目を通して見る
         strand = noise(x, y, 1.7, 813) + 0.65*noise(x, y, 0.48, 748)
-        depth *= 0.31 * np.exp(1.6*strand - 0.24)[..., None]
+        depth *= 0.065 * np.exp(1.6*strand - 0.24)[..., None]
+        # 既存の中心星の光を広いバルジに分配し、核と腕が同時に見える面輝度にする
+        bulge = np.hypot(x, y/0.61)
+        disk = np.hypot(x, y/M31_AXIS_RATIO)
+        surface = 1.35*np.exp(-bulge/7.6) + 0.50*np.exp(-disk/26) + 0.75*np.exp(-bulge/0.58)
+        light = (surface * np.exp(-(disk/79)**4))[..., None]
     if name == "M45":
         # 反射光を星団全体に広げ、扇の桁だけが突出しないようにする
-        light = 0.29*light + 0.71*np.sqrt(light * 9.0)
+        light = 0.08*light + 0.92*np.sqrt(light * 9.0)
+        for east, north, width in ((-9.23, -10.09, 5.9), (-16.02, 15.08, 5.3), (6.65, -0.70, 4.6), (-29.08, -0.14, 3.8)):
+            halo = np.exp(-((x-east)**2 + (y-north)**2)/width**2)
+            light += halo[..., None] * (6.5, 8.2, 11.8)
     if name == "M42":
         # 南の殻の外側に漏れた光と北の反射星雲。M43 は別の天体として加わる
         halo = np.exp(-((x+3.0)/14)**2 - ((y+6.0)/15)**2)
         north = np.exp(-((x+0.8)/6.5)**2 - ((y-25.0+0.25*x)/3.6)**2)
         north *= np.exp(noise(x, y, 2.3, 42) + 0.7*noise(x, y, 0.8, 43))
-        light += (25*halo + 74*north)[..., None] * (0.5, 0.9, 1.22)
-    rgb = light * emission * np.exp(-depth - extra_depth[..., None] * (0.80, 1.0, 1.30))
+        light += (24*halo + 18*north)[..., None] * (0.5, 0.9, 1.22)
+    absorption = (0.53, 1.0, 1.53) if name == 'M31' else (0.80, 1.0, 1.30)
+    rgb = light * emission * np.exp(-depth - extra_depth[..., None] * absorption)
     # 台地と中心タイルで同じ現像になるよう、大きい地図で求めた正規化を共有する
     return rgb, reference
 

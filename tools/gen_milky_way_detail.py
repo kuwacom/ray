@@ -13,26 +13,32 @@ LATITUDE = 22.5
 
 # 銀経・銀緯、経度方向の幅、緯度方向の幅、傾き、中心の強さ。距離の違う星の雲を重ねる
 STAR_CLOUDS = (
-    (0, -2, 22, 7.5, 0, 88), (2, -3.5, 9, 2.7, -0.03, 220),
+    (0, -2, 22, 7.5, 0, 127), (2, -3.5, 9, 2.7, -0.03, 245),
     (2.4, -2.8, 2.5, 1.35, -0.25, 380), (5.4, -4.2, 2.4, 1.5, -0.15, 105),
     (13.4, -0.5, 1.8, 0.67, -0.1, 160), (27, -2.4, 1.7, 2.2, 0.2, 135),
     (-8, 5.7, 6, 2.8, 0, 152), (6, 5.4, 6, 2.3, -0.18, 143),
     (4.4, 3.1, 1.7, 0.6, 0.12, 105), (-3.4, 3.8, 1.8, 1.3, 0.2, 76),
-    (1.7, -1.1, 1.35, 1.2, 0.32, 165), (0.3, -2.0, 0.4, 0.7, 0.3, 105),
+    (1.3, -1.3, 1.35, 0.7, 0.18, 178), (0.3, -2.0, 0.4, 0.7, 0.3, 105),
+    (0.9, -1.0, 0.58, 0.32, 0.25, 167), (-0.2, -1.7, 0.52, 0.37, 0.22, 128),
+    (1.2, 2.6, 1.4, 0.55, -0.2, 92), (-2.0, 2.3, 1.2, 0.62, 0.3, 86),
     (-29, -2.4, 5.5, 2, 0.1, 70), (-72, -0.6, 8, 2.5, 0, 65),
     (48, -3.5, 15, 1.9, -0.04, 24), (73, 3.2, 8, 2.9, 0.1, 68),
-    (79, 2.1, 4.8, 0.89, 0.05, 49), (90, -1.2, 5, 2.5, 0.15, 35),
+    (79, 2.1, 4.8, 0.89, 0.05, 38), (90, -1.2, 5, 2.5, 0.15, 35),
+    (76.6, 2.2, 1.2, 0.46, -0.14, 49), (78.2, 3.4, 1.2, 0.4, 0.4, 25),
 )
 
 # 大裂け目、パイプ、石炭袋。手前の雲はバルジと円盤の両方を遮る
 DARK_CLOUDS = (
     (0, 0.8, 16, 1.4, 0.04, 2.1), (-1.1, -0.4, 1.2, 1.9, 0.2, 1.6),
-    (0.5, 0.3, 0.53, 1.95, 0.45, 1.35), (2.0, -1.8, 0.3, 0.54, -0.3, 1.6),
+    (-0.6, 0.2, 0.68, 0.9, 0.1, 1.25), (2.2, -1.5, 0.31, 0.66, -0.3, 0.68),
+    (-2.2, -1.25, 0.55, 1.2, 0.8, 1.68), (1.5, -0.4, 0.36, 0.66, -0.4, 0.81),
     (1.5, 4.9, 1.9, 1.1, -0.25, 2.1), (4.4, 8, 2.7, 0.8, -0.27, 1.8),
     (9, 3.3, 1.2, 3, 0, 1.4), (12, -2.5, 1.2, 0.6, 0.65, 1.4),
     (21.4, -2.7, 1.2, 2.1, 0.28, 2.1), (25, 4.8, 10, 4.5, 0.1, 3.1),
     (42, 0.3, 15, 1.6, -0.02, 2.6), (63, 0.3, 8, 2.4, 0.14, 1.7),
     (78, -1.3, 7, 1.6, 0.16, 2.4), (84, 1, 1.5, 2.4, 0.35, 2.6),
+    (79.7, 2.1, 1.8, 1.3, 0.23, 1.15), (78.4, 1.4, 0.5, 0.37, -0.6, 0.72),
+    (77.0, 3.2, 0.9, 0.52, 0.26, 0.85),
     (91, 3.2, 4, 1.4, 0.45, 1.7), (-11, 0.6, 2.4, 1.5, 0.7, 1.8),
     (-19, 7, 7, 1.8, -0.25, 2.5), (-27, 1, 9, 1.2, -0.1, 1.5),
     (-56, -0.3, 2.7, 2.8, 0, 3.8), (-67, 0.9, 6, 1.3, -0.1, 1.8),
@@ -104,12 +110,12 @@ def layers():
     density = np.exp(0.62*branches)
     lon, lat = np.meshgrid(table.table_l(4*HEIGHT), ((np.arange(HEIGHT)+0.5)/HEIGHT*2-1)*LATITUDE)
     stars = 22*np.exp(-0.5*(lat/5.1)**2) + clouds(lon, lat, STAR_CLOUDS)
-    dust = clouds(lon + 0.52*cross, lat + 0.46*slow, DARK_CLOUDS)
+    dust = clouds(lon + 0.29*cross, lat + 0.28*slow, DARK_CLOUDS)
     high, _ = table.unpack((TEXTURES/'milky_way.dat').read_bytes(), (TEXTURES/'milky_way_stars.dat').read_bytes())
     # 既存の三次元模型での星数と遮蔽を残し、薄い前景まで星の雲に含めない
     surface = high['y_front'] + high['y_back0'] * np.exp(-high['tau_mid'])
     stars *= np.clip(table.sample(surface, lon, lat) / 260, 0.12, 2.2)**0.85
-    dust = (dust + 0.28*table.sample(high['tau_mid'], lon, lat)) * (0.35 + 0.54*density)
+    dust = (dust + 0.28*table.sample(high['tau_mid'], lon, lat)) * (0.48 + 0.42*density)
     return stars, dust, density + 0.55*streams(rng, density)
 
 
@@ -128,10 +134,17 @@ def encode(stars, dust, density, size):
     fine = (128 + 30*(fine - fine.mean())) / 255
     # 星の位置を縮小で平均せず、どの段でも同じ等級分布にする
     # 同じ密度で一面を埋めるのを避け、近い星団ほど淡い星も多く分離する
-    population = mean(density)**1.55
-    population = np.clip(population / population.mean(), 0.08, 5.0)
-    population /= population.mean()
-    points = np.random.default_rng(191).random(light.shape)**(79/population - 1)
+    # 塵と同じ向きの場を流用すると、分離した星が平行な列になってしまう
+    rng = np.random.default_rng(191)
+    fy = np.fft.fftfreq(size)[:, None]
+    fx = np.fft.rfftfreq(4*size)
+    population = np.fft.irfft2(np.fft.rfft2(rng.standard_normal(light.shape))*np.exp(-2400*(fx*fx+fy*fy)), s=light.shape)
+    population = np.exp(0.34*population/population.std())
+    points = rng.random(light.shape)**(19/np.clip(population, 0.3, 3.0) - 1)
+    # 点像のごく淡い裾を隣接画素に分け、双一次補間の四角い芯だけを強調しない
+    for axis in (0, 1):
+        points += 0.085*(np.roll(points, 1, axis) + np.roll(points, -1, axis))
+    points /= 15*points.mean()
     return np.rint(255 * np.clip(np.stack((light, depth, fine, points), axis=-1), 0, 1)).astype(np.uint8)
 
 

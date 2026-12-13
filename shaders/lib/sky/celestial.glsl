@@ -956,7 +956,8 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     float resolveStars = 1.0 - smoothstep(ZOOM_STAR_ANGLE, 60.0 * ZOOM_STAR_ARCSEC, pixelStep);
     faintest = mix(eyeLimit, max(eyeLimit, ZOOM_STAR_FIRST_MAG), resolveStars);
     if (pixelStep < ZOOM_STAR_ANGLE) faintest = zoomStarVisualLimit(pixelStep, faintest);
-    scale *= 1.0 + 8.0 * resolveStars;
+    // 深い拡大では等級の限界を広げるだけで十分。補助の集光を重ねると星表の星まで暗い点に埋もれる
+    scale *= 1.0 + 5.0 * resolveStars * smoothstep(ZOOM_STAR_ANGLE, 28.0 * ZOOM_STAR_ARCSEC, pixelStep);
     #endif
 #endif
     int bands = int(clamp(ceil((faintest - STAR_FAINT_FIRST_MAG) / STAR_FAINT_BAND_WIDTH), 0.0, float(STAR_FAINT_BANDS)));

@@ -35,9 +35,17 @@ vec3 deepSkyThreads(vec3 rgb, vec2 xy, float arcsec, int object) {
     #ifdef LENS_TELESCOPE
     arcsec = max(arcsec, 0.61 * TELESCOPE_WAVELENGTH.g / (TELESCOPE_DIAMETER * MW_DETAIL_ARCSEC));
     #endif
+    // 銀河の塵は表のぼけた吸収だけに任せ、細かい尺度では未分離の星の光を色の違う点に移す
+    if (object == 3) {
+        float resolved = 1.0 - smoothstep(0.04, 0.85, arcsec);
+        vec2 phase = xy / 21600.0;
+        float giants = skyStarCloud(vec4(0.0, 0.0, phase), arcsec);
+        float hot = skyStarCloud(vec4(0.41, 0.79, phase.yx), arcsec * 1.31);
+        vec3 stars = (giants - 1.0) * vec3(0.52, 0.32, 0.17) + (hot - 1.0) * vec3(0.10, 0.22, 0.51);
+        return rgb * (1.0 + resolved * stars);
+    }
     // M45 はメローペの南へなびく反射の筋とマイア側で走向が異なる
     vec2 flow = mat2(0.84, -0.54, 0.54, 0.84) * xy;
-    if (object == 3) flow = vec2(xy.x, xy.y + 0.004 * xy.x * xy.x);
     if (object == 2) {
         vec2 d = xy - DEEP_SKY_IC349;
         // 小雲の付近だけメローペの照射方向へ広がる。外側では星団を横断する幕と向きを合わせる
@@ -58,12 +66,6 @@ vec3 deepSkyThreads(vec3 rgb, vec2 xy, float arcsec, int object) {
     }
     // 銀河では赤化した帯を優先し、星雲では電離面とその手前の吸収を別の色にする
     float red = rgb.r / max(rgb.b, 1e-12);
-    if (object == 3) {
-        float dust = smoothstep(1.35, 2.35, red) * smoothstep(1.0, 6.0, length(xy));
-        float stars = skyStarCloud(vec4(0.0, 0.0, xy / 21600.0), arcsec) - 1.0;
-        float resolved = 1.0 - smoothstep(0.06, 1.6, arcsec);
-        return rgb * exp(-0.17 * MW_DUST_K * dust * gas) * (1.0 + stars * resolved * vec3(0.19, 0.21, 0.25));
-    }
     if (object == 2) {
         float head = 1.0 - smoothstep(0.07, 0.33, length(xy - DEEP_SKY_IC349));
         return rgb * max(0.0, 1.0 + (0.044 + 0.12 * head) * gas);
