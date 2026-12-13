@@ -789,7 +789,9 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
     #endif
     // 天体の外では sum が 0 なので、下限は 0 の累乗を避けるだけ
     float pixelFlux = max(luminance(sum) * DEEP_SKY_DEVELOPED_SOLID_ANGLE, 1e-20);
-    return sum * (DEEP_SKY_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, STAR_DEVELOPED_FLUX_EXPONENT - 1.0) * STAR_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
+    // 暗い銀河の腕と反射星雲は星景写真の中間調まで持ち上げ、明るい核では圧縮する
+    float develop = 10.0 / (1.0 + 24.0 * sqrt(pixelFlux));
+    return sum * (develop * DEEP_SKY_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, STAR_DEVELOPED_FLUX_EXPONENT - 1.0) * STAR_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
 #endif
 }
 

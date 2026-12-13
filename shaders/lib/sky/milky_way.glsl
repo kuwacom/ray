@@ -27,7 +27,7 @@ uniform sampler2D milkyWayDetailTex;
 const float MW_DETAIL_ARCSEC = PI / (180.0 * 3600.0);
 // 分離しかけた星の光。天球に固定し、画素が細かくなるごとに次の暗い星群へ移す
 float milkyWayStarLight(vec2 coord, float pixelAngle) {
-    float level = clamp(log2(240.0 * MW_DETAIL_ARCSEC / pixelAngle), 0.0, 12.0);
+    float level = clamp(log2(240.0 * MW_DETAIL_ARCSEC / pixelAngle) + float(3 - SKY_ZOOM_DETAIL), 0.0, 9.0);
     vec2 phase = coord * exp2(floor(level));
     float coarse = textureLod(milkyWayDetailTex, phase, 0.0).a;
     float fine = textureLod(milkyWayDetailTex, phase * 2.0, 0.0).a;
@@ -236,18 +236,22 @@ MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle) {
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
     float latitude = asin(clamp(g.z, -1.0, 1.0));
     vec2 coord = vec2(uv.x, latitude * (2.0 / PI) + 0.5);
-    float band = 1.0 - smoothstep(0.31, 0.72, abs(latitude));
+    float band = 1.0 - smoothstep(0.18, 0.37, abs(latitude));
+    float resolved = 1.0 - smoothstep(3.0, 90.0, pixelAngle / MW_DETAIL_ARCSEC);
     #if STAR_DEVELOPMENT == 0
     // 肉眼風は暗い場所で見た星の雲を写真の色と濃淡で現像。銀極に近い淡い前景は模型に戻す
     vec3 plate = textureLod(milkyWayDetailTex, coord, 0.0).rgb;
-    vec3 developed = max(plate - 0.035, 0.0);
-    s.stars = mix(s.stars, 2800.0 * developed * developed * developed, band);
-    s.lines *= 1.0 - 0.94 * band;
+    vec3 developed = max(plate - 0.028, 0.0);
+    // 全天写真に写った星団自体を二重に拡大しない。望遠では星表と塵の透過の側へ寄せる
+    float photo = band * (1.0 - resolved);
+    vec3 foreground = s.stars * (0.025 + 0.24 * band);
+    s.stars = mix(foreground, 2600.0 * developed * developed * (developed + 0.09), photo);
+    s.lines *= 1.0 - 0.94 * photo;
     #endif
     #ifdef STAR_FAINT
     // 明るい星の点は別に描く。星の雲の明暗に追従させて、暗黒帯に均一な粒を置かない
-    if (band > 0.0) {
-        float fraction = STAR_DEVELOPMENT == 0 ? 0.38 : 0.085;
+    if (band > 0.0 && resolved < 1.0) {
+        float fraction = (STAR_DEVELOPMENT == 0 ? 0.25 : 0.055) * (1.0 - resolved);
         s.stars *= 1.0 + fraction * band * (milkyWayStarLight(coord, pixelAngle) - 1.0);
     }
     #endif
