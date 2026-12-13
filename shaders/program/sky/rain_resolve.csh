@@ -5,6 +5,7 @@
  */
 #define IMG_COLORIMG13
 #define IMG_BLOCKLIGHT_RAW
+#define PRECIP_FLAKES
 //@include "/lib/buffers/images.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/slots.glsl"
@@ -128,7 +129,31 @@ const vec2 ZENITH_RAY_FADE = vec2(0.60, 0.84);
 const vec2 ZENITH_HANDOFF_RAYS = vec2(0.66, 0.86);
 const vec2 ZENITH_WIND_AXIS = vec2(0.84, 0.94);
 const float ZENITH_WIND_SKY_GAIN = 4.0;
+#if SNOW_PARTICLES_MODE == 1
+const vec2 SNOW_LAYER_SPEED = vec2(0.63, 1.07);
+const float SNOW_LAYER_SWAY = 0.009;
+const vec2 SNOW_LAYER_DENSITY = vec2(39.0, 66.0);
+// 水平に近いときは画面の端にわずかに入る補完のためだけに六層を調べない
+const vec2 SNOW_HANDOFF = vec2(0.655, 0.89);
+const int SNOW_DOWN_LAYERS = 6;
+const float SNOW_DOWN_GAP = 0.50;
+const float SNOW_DOWN_DENSITY = 254.0;
+const int SNOW_DOWN_GRID = 7;
+const float SNOW_DOWN_CROSSFADE = 0.24;
+
+// 足元ではどちらの流れも同じ密度・粒径分布。手前のぼけだけ距離で連続的に変える
+vec2 snowFootShape(float dist) {
+    float nearFlake = 1.0 - smoothstep(SNOW_NEAR, 1.25, dist);
+    // 格子を細かくした分、投影面積を抑えて手前の塊同士が重なりすぎないようにする
+    return vec2(mix(0.65, 1.26, nearFlake), snowBlur(dist) * mix(0.14, 0.74, nearFlake));
+}
+// 手前の大粒は短い区間で入れ替え、もう一方は奥まで広げて細かな雪を残す
+float snowLayerGap(int stream, float side) {
+    return side < 0.0 ? SNOW_DOWN_GAP : (stream == 0 ? 0.96 : 3.30);
+}
+#else
 const float ZENITH_SNOW_RADIUS = 0.014;
+#endif
 const float ZENITH_DROPS_PER_AREA = 40.0;
 // 足元では小粒の投影が短い。被覆を太さで戻さず、狭い床までの体積に多くの滴を置く
 const float ZENITH_DOWN_DENSITY = 1.8;
@@ -148,7 +173,16 @@ struct ZenithGrid {
     uint salt;
 };
 
+#if SNOW_PARTICLES_MODE == 1
+// 雪は入れ替わりの時刻が揃わないように、速度の異なる二組をそれぞれ前後で交差させる
+const int SNOW_LAYERS = 4;
+shared ZenithGrid zenithGrids[SNOW_DOWN_LAYERS];
+const int SNOW_TILE_CAPACITY = 16;
+shared uint snowCellCount[SNOW_DOWN_LAYERS];
+shared ivec2 snowCells[SNOW_DOWN_LAYERS * SNOW_TILE_CAPACITY];
+#else
 shared ZenithGrid zenithGrids[ZENITH_LAYERS];
+#endif
 shared vec3 zenithAxis;
 shared vec3 zenithTrail;
 shared vec2 zenithJitterUv;
@@ -159,32 +193,131 @@ void prepareZenithGrids(float side, vec3 axis, bool snow) {
     // 見下ろすと床までが短いので、入れ替わる 2 層以外も足元の床より手前に残す
     float gap = side < 0.0 ? ZENITH_DOWN_GAP : ZENITH_GAP;
     zenithGap = gap;
+#if SNOW_PARTICLES_MODE == 1
+    float speed = RAIN_FALL_SPEED;
+#else
     float speed = snow ? 0.6 : RAIN_FALL_SPEED;
+#endif
     float yPhase = (cameraPosition.y + origin.y + speed * frameTimeCounter) / gap;
     int firstLayer = int(side * ceil(side * yPhase + ZENITH_NEAR / gap));
     ivec2 cameraBlock = getCameraBlock().xz;
+#if SNOW_PARTICLES_MODE == 1
+    vec2 position = getCameraFract().xz + origin.xz - PRECIP_WIND_DIR * frameData.rainDrift;
+    zenithAxis = axis;
+    zenithTrail = axis * (snow ? snowExposure() / axis.y : min(rainTrailLength() * (side > 0.0 ? 0.55 : 0.42), ZENITH_MAX_TRAIL));
+#else
     vec2 position = getCameraFract().xz + origin.xz - PRECIP_WIND_DIR * (frameData.rainDrift * (snow ? 0.12 : 1.0));
     zenithAxis = axis;
     zenithTrail = axis * (snow ? 0.006 : min(rainTrailLength() * (side > 0.0 ? 0.55 : 0.42), ZENITH_MAX_TRAIL));
+#endif
     zenithJitterUv = removeTaaJitter(vec2(0.0));
 
+#if SNOW_PARTICLES_MODE == 1
+    int layers = snow ? (side < 0.0 ? SNOW_DOWN_LAYERS : SNOW_LAYERS) : ZENITH_LAYERS;
+    for (int i = 0; i < layers; i++) {
+        int layer = firstLayer + int(side) * i;
+        float height = (float(layer) - yPhase) * gap;
+        if (snow) {
+            if (side < 0.0) snowCellCount[i] = 0u;
+            int stream = i & 1;
+            float fall = SNOW_LAYER_SPEED[stream];
+            float spacing = snowLayerGap(stream, side);
+            float phaseY = (cameraPosition.y + origin.y + fall * frameTimeCounter) / spacing + 0.5 * float(stream);
+            int index = int(side * ceil(side * phaseY + SNOW_NEAR / spacing)) + int(side) * (i / 2);
+            height = (float(index) - phaseY) * spacing;
+            layer = 2 * index + stream;
+            position = getCameraFract().xz + origin.xz - PRECIP_WIND_DIR * (frameData.rainDrift * fall / RAIN_FALL_SPEED);
+        }
+#else
     for (int i = 0; i < ZENITH_LAYERS; i++) {
         int layer = firstLayer + int(side) * i;
+#endif
         uint h = pcgHash(uint(layer) ^ 0x620bc3d1u);
         // 面積が違うと一セル一粒の上限で層ごとに密度が変わる。向きと位相だけをずらす
         // 下向きは一セル一粒の確率が飽和しないよう、三層とも 8 cm に細分する
         int divisor = side < 0.0 && !snow ? 2 : 3;
+#if SNOW_PARTICLES_MODE == 1
+        if (snow && side < 0.0) divisor = 2;
+#endif
         ivec2 x = ZENITH_AXES[layer & 3];
         ivec2 z = ivec2(-x.y, x.x);
+#if SNOW_PARTICLES_MODE == 1
+        int scale = snow && side < 0.0 ? SNOW_DOWN_GRID : 5;
+        ivec2 grid = scale * ivec2(x.x * cameraBlock.x + x.y * cameraBlock.y, z.x * cameraBlock.x + z.y * cameraBlock.y);
+#else
         ivec2 grid = 5 * ivec2(x.x * cameraBlock.x + x.y * cameraBlock.y, z.x * cameraBlock.x + z.y * cameraBlock.y);
+#endif
         ivec2 base = grid / divisor;
         mat2 axes = mat2(vec2(x), vec2(z)) * 0.2;
         float cellSize = float(divisor) * 0.04;
+#if SNOW_PARTICLES_MODE == 1
+        if (snow && side < 0.0) cellSize = float(divisor) * (0.2 / float(SNOW_DOWN_GRID));
+#endif
         vec2 shift = vec2(uvec2(h, h >> 16u) & 0x7fffu) * (4.0 / 32768.0);
         vec2 phase = vec2(grid - base * divisor) / float(divisor) + (position * axes) / cellSize + shift;
+#if SNOW_PARTICLES_MODE == 1
+        zenithGrids[i] = ZenithGrid(axes, base, phase, cellSize, height, h);
+#else
         zenithGrids[i] = ZenithGrid(axes, base, phase, cellSize, (float(layer) - yPhase) * gap, h);
+#endif
     }
 }
+
+#if SNOW_PARTICLES_MODE == 1
+vec2 snowLayerSway(vec4 variations) {
+    float angle = SNOW_FLUTTER_RATE * (0.8 + 0.9 * variations.y) * frameTimeCounter + TAU * variations.w;
+    return SNOW_LAYER_SWAY * vec2(sin(angle), cos(angle));
+}
+
+// 奥行きをずらすと斜めの視線が横切るセルが増える。8×8 画素で同じ探索を繰り返さず、
+// タイルに届きうる粒だけを各層に残す。視線の広がりにはジッターの分も含める
+void prepareSnowFootCells(vec3 ray) {
+    vec2 focal = vec2(gbufferProjection[0][0], gbufferProjection[1][1]);
+    float cone = length((vec2(gl_WorkGroupSize.xy) + 2.0) / (viewSize() * focal));
+    float pixel = 1.2 / (focal.y * viewHeight);
+    float reach = 0.5 * SNOW_DOWN_GAP;
+    vec2 slope = ray.xz / ray.y;
+    for (int i = 0; i < SNOW_DOWN_LAYERS; i++) {
+        ZenithGrid g = zenithGrids[i];
+        // 手前と奥の層は寿命の途中にいる粒の範囲だけ探索する
+        float nearY = max(-g.height - reach, SNOW_NEAR + reach);
+        float farY = min(-g.height + reach, SNOW_NEAR + reach + 2.0 * SNOW_DOWN_GAP);
+        vec2 grid = g.phase - (slope * g.axes) * (0.5 * (nearY + farY) / g.cellSize);
+        float farDist = farY / SNOW_HANDOFF.x;
+        vec2 bound = snowFootShape(nearY);
+        float radius = max(bound.x * SNOW_FLAKE_RADIUS + bound.y, farDist * pixel);
+        vec3 trail = zenithTrail * SNOW_LAYER_SPEED[i & 1];
+        vec2 span = abs(slope * g.axes) * (0.5 * (farY - nearY)) + abs((trail.xz - slope * trail.y) * g.axes);
+        vec2 extent = (span + SNOW_LAYER_SWAY + (radius + farDist * cone) / abs(ray.y)) / g.cellSize;
+        ivec2 first = ivec2(floor(grid - extent));
+        ivec2 size = ivec2(floor(grid + extent)) - first + 1;
+        int stride = int(gl_WorkGroupSize.x * gl_WorkGroupSize.y);
+        for (int k = int(gl_LocalInvocationIndex); k < size.x * size.y; k += stride) {
+            ivec2 cell = first + ivec2(k % size.x, k / size.x);
+            uvec2 key = uvec2(cell + g.base);
+            uint h = pcgHash((key.x * 73856093u) ^ (key.y * 19349663u) ^ g.salt);
+            float height = g.height + (float(h >> 24u) / 127.5 - 1.0) * reach;
+            float t = (-height - SNOW_NEAR - reach) / SNOW_DOWN_GAP;
+            if (t <= 0.0 || t >= 2.0) continue;
+            uint seed = pcgHash(h ^ 0x9e3779b9u);
+            vec4 variations = (vec4(uvec4(seed, seed >> 8u, seed >> 16u, seed >> 24u) & 0xffu) + 0.5) / 256.0;
+            if (variations.x >= SNOW_DOWN_DENSITY * sqr(g.cellSize) * rainStrength) continue;
+            vec2 jitter = (vec2(uvec2(h, h >> 12u) & 0xfffu) + 0.5) / 4096.0;
+            vec2 offset = g.axes * ((vec2(cell) + jitter - g.phase) * g.cellSize) + snowLayerSway(variations);
+            vec3 head = vec3(offset.x, height, offset.y);
+            vec3 miss = head - ray * dot(ray, head);
+            vec3 segment = trail - ray * dot(ray, trail);
+            miss += segment * saturate(-dot(segment, miss) / max(dot(segment, segment), EPS * EPS));
+            float minDist = abs(height) / min(abs(ray.y) + cone, 1.0);
+            vec2 shape = snowFootShape(minDist);
+            float margin = max(shape.x * snowRadius(variations.z) + shape.y, pixel * farDist);
+            if (dot(miss, miss) > sqr(margin + (length(head) + length(trail)) * cone)) continue;
+            uint index = atomicAdd(snowCellCount[i], 1u);
+            if (index < uint(SNOW_TILE_CAPACITY)) snowCells[i * SNOW_TILE_CAPACITY + int(index)] = cell;
+        }
+    }
+}
+#endif
 
 vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     float depth = texelFetch(depthtex0, texel, 0).r;
@@ -201,7 +334,17 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     float axial = abs(dot(dir, zenithAxis));
     float atPole = smoothstep(ZENITH_VIEW.x, ZENITH_VIEW.y, pole) * smoothstep(rayFade.x, rayFade.y, absY);
     float atWind = smoothstep(ZENITH_WIND_AXIS.x, ZENITH_WIND_AXIS.y, axial) * smoothstep(0.15, 0.40, absY);
+#if SNOW_PARTICLES_MODE == 1
+    // 板を真横から見る視線は画面の上端から入る。カメラ全体の仰角だけで切らない
+    if (snow) {
+        atPole = smoothstep(SNOW_HANDOFF.x, SNOW_HANDOFF.y, absY);
+        if (atPole == 0.0) return vec4(0.0);
+    }
+    float nearHeight = snow ? SNOW_NEAR : ZENITH_NEAR;
+    if (max(atPole, atWind) <= 0.0 || limit * absY < nearHeight - ZENITH_HEIGHT_JITTER) return vec4(0.0);
+#else
     if (max(atPole, atWind) <= 0.0 || limit * absY < ZENITH_NEAR - ZENITH_HEIGHT_JITTER) return vec4(0.0);
+#endif
     vec2 board = rainBoardWeight(pole, axial);
     // 風下の斜め上では板を横から見る分も薄くなる。尾を短くした分だけでは層の境を埋められない
     float angleFade = max(atPole * atPole, (1.0 - board.x * board.y) * max(atPole, atWind));
@@ -221,50 +364,138 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     float gap = zenithGap;
     float dropWidth = RAIN_STREAK_WIDTH * mix(1.0, 2.05, smoothstep(0.0, 0.65, dir.y));
     float farHeight = ZENITH_NEAR + float(ZENITH_LAYERS) * gap;
+#if SNOW_PARTICLES_MODE == 1
+    bool foot = snow && dir.y < 0.0;
+    float heightReach = foot ? 0.5 * SNOW_DOWN_GAP : ZENITH_HEIGHT_JITTER;
+    int layers = snow ? (foot ? SNOW_DOWN_LAYERS : SNOW_LAYERS) : ZENITH_LAYERS;
+    for (int i = 0; i < layers; i++) {
+        if (foot && snowCellCount[i] == 0u) continue;
+#else
     for (int i = 0; i < ZENITH_LAYERS; i++) {
+#endif
         ZenithGrid g = zenithGrids[i];
         float dist = g.height / dir.y;
+#if SNOW_PARTICLES_MODE == 1
+        // 二組の手前同士・奥同士の順は時刻で変わる
+        if (dist - heightReach / absY - ZENITH_MAX_TRAIL >= limit) {
+            if (snow) continue;
+            break;
+        }
+#else
         if (dist - ZENITH_HEIGHT_JITTER / absY - ZENITH_MAX_TRAIL >= limit) break;
+#endif
         float pixelRadius = 0.6 * dist * pixelAngle;
         vec2 grid = g.phase + (dir.xz * g.axes) * (dist / g.cellSize);
+#if SNOW_PARTICLES_MODE == 1
+        int stream = i & 1;
+        float blur = snow ? snowBlur(dist) * (stream == 0 ? 1.0 : 0.22) : 0.0;
+        float flakeScale = stream == 0 ? 1.65 : 0.84;
+        if (foot) {
+            // 探索幅だけは層の最も手前に来る粒のぼけまで含める
+            vec2 bound = snowFootShape(dist - heightReach / absY);
+            flakeScale = bound.x;
+            blur = bound.y;
+        }
+        float maxRadius = snow ? flakeScale * SNOW_FLAKE_RADIUS + blur : 0.72 * dropWidth;
+#else
         float maxRadius = snow ? 1.4 * ZENITH_SNOW_RADIUS : 0.72 * dropWidth;
+#endif
         float aaReach = max(maxRadius, pixelRadius) / absY;
+#if SNOW_PARTICLES_MODE == 1
+        if (snow) aaReach += SNOW_LAYER_SWAY;
+        vec2 radiusReach = (abs(slope * g.axes) * heightReach + aaReach) / g.cellSize;
+#else
         vec2 radiusReach = (abs(slope * g.axes) * ZENITH_HEIGHT_JITTER + aaReach) / g.cellSize;
+#endif
         vec2 tail = (trailOnPlane * g.axes) * (1.4 / g.cellSize);
         // 尾は一方向にだけ伸びるので、その向きから視線まで届くセルだけを拾う
         vec2 lo = -radiusReach - max(tail, vec2(0.0));
         vec2 hi =  radiusReach - min(tail, vec2(0.0));
         ivec2 first = ivec2(floor(grid + lo));
         ivec2 last = ivec2(floor(grid + hi));
+#if SNOW_PARTICLES_MODE == 1
+        // 低解像度・広角で候補が収まりきらない層だけ従来どおり全セルを調べる
+        bool listed = foot && snowCellCount[i] <= uint(SNOW_TILE_CAPACITY);
+        if (listed) {
+            first = ivec2(0);
+            last = ivec2(int(snowCellCount[i]) - 1, 0);
+        }
+#endif
         // 真上では筋が点に近くなり画面で占める面積が減るので、粒の数で補う
         float rate = ZENITH_DROPS_PER_AREA * sqr(g.cellSize) * RAIN_STREAK_DENSITY * mix(1.0, 1.45, overhead);
         if (dir.y < 0.0) rate *= ZENITH_DOWN_DENSITY;
+#if SNOW_PARTICLES_MODE == 1
+        if (snow) {
+            rate = (foot ? SNOW_DOWN_DENSITY : SNOW_LAYER_DENSITY[stream]) * sqr(g.cellSize) * rainStrength;
+            gap = snowLayerGap(stream, dir.y);
+            farHeight = SNOW_NEAR + 2.0 * gap;
+        }
+#else
         if (snow) rate = 26.0 * sqr(g.cellSize);
+#endif
         // カメラの近くに入る層と一番遠い層を淡くして、層の入れ替わりを隠す
+#if SNOW_PARTICLES_MODE == 1
+        float fadeIn = smoothstep(nearHeight, nearHeight + gap, abs(g.height));
+        float downPhase = (abs(g.height) - SNOW_NEAR) / SNOW_DOWN_GAP;
+#else
         float fadeIn = smoothstep(ZENITH_NEAR, ZENITH_NEAR + gap, abs(g.height));
+#endif
         float fadeOut = 1.0 - smoothstep(farHeight - gap, farHeight, abs(g.height));
         for (int z = first.y; z <= last.y; z++) {
             for (int x = first.x; x <= last.x; x++) {
                 ivec2 cell = ivec2(x, z);
+#if SNOW_PARTICLES_MODE == 1
+                if (listed) cell = snowCells[i * SNOW_TILE_CAPACITY + x];
+#endif
                 uvec2 key = uvec2(cell + g.base);
                 uint h = pcgHash((key.x * 73856093u) ^ (key.y * 19349663u) ^ g.salt);
                 vec2 jitter = (vec2(uvec2(h, h >> 12u) & 0xfffu) + 0.5) / 4096.0;
                 vec2 offsetGrid = vec2(cell) + jitter - grid;
                 if (any(lessThan(offsetGrid, lo)) || any(greaterThan(offsetGrid, hi))) continue;
+#if SNOW_PARTICLES_MODE == 1
+                // 高さのずれはセル固有で、同じ層の頭が同時に同じ高さへ来ない
+                float heightOffset = (float(h >> 24u) / 127.5 - 1.0) * heightReach;
+                // 足元の各組は三層のうち二層分を粒の寿命に使う。残る一層の幅全体で交代をずらし、
+                // 一枚の板全体が同時に判別限界を越えないように交代時刻を粒ごとにずらす
+                if (foot) {
+                    // 透け方だけをずらすと層全体が一斉に縮む。高さと寿命に同じ位相を使う
+                    float t = downPhase - (heightOffset / SNOW_DOWN_GAP + 0.5);
+                    if (t <= 0.0 || t >= 2.0) continue;
+                    vec2 missGrid = offsetGrid - (slope * g.axes) * (heightOffset / g.cellSize);
+                    if (any(greaterThan(abs(missGrid), vec2(aaReach / g.cellSize) + abs(tail)))) continue;
+                    fadeIn = smoothstep(0.0, SNOW_DOWN_CROSSFADE, min(t, 2.0 - t));
+                    fadeOut = 1.0;
+                    vec2 atDepth = snowFootShape((g.height + heightOffset) / dir.y);
+                    flakeScale = atDepth.x;
+                    blur = atDepth.y;
+                }
+#endif
                 uint shape = pcgHash(h ^ 0x9e3779b9u);
                 vec4 variations = (vec4(uvec4(shape, shape >> 8u, shape >> 16u, shape >> 24u) & 0xffu) + 0.5) / 256.0;
                 if (variations.x >= rate * 2.0) continue;
 
                 vec2 offset = g.axes * (offsetGrid * g.cellSize);
+#if SNOW_PARTICLES_MODE == 1
+                if (snow) offset += snowLayerSway(variations);
+#else
                 // 高さのずれはセル固有で、同じ層の頭が同時に同じ高さへ来ない
                 float heightOffset = (float(h >> 24u) / 127.5 - 1.0) * ZENITH_HEIGHT_JITTER;
+#endif
                 vec3 delta = vec3(offset.x, heightOffset, offset.y);
                 vec3 fromRay = delta - dir * dot(delta, dir);
                 float lengthScale = mix(0.5, 1.4, variations.y);
+#if SNOW_PARTICLES_MODE == 1
+                if (snow) lengthScale = SNOW_LAYER_SPEED[i & 1];
+#endif
                 float s = clamp(-dot(fromRay, trailInView) * invTrail2, 0.0, lengthScale);
                 float radius = dropWidth * mix(0.40, 0.72, variations.z);
+#if SNOW_PARTICLES_MODE == 1
+                if (snow) radius = flakeScale * snowRadius(variations.z);
+                float radiusPx = max(radius + blur, pixelRadius);
+#else
                 if (snow) radius = ZENITH_SNOW_RADIUS * (0.4 + sqr(variations.z));
                 float radiusPx = max(radius, pixelRadius);
+#endif
                 vec3 miss = fromRay + trailInView * s;
                 float w = saturate(1.0 - dot(miss, miss) / sqr(radiusPx));
                 if (w <= 0.0) continue;
@@ -280,6 +511,10 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
                 // 一画素より長い筋は幅だけが画素未満。面積の二乗で弱めるのは点になった粒だけ
                 float ratio = radius / radiusPx;
                 float line = saturate(dot(trailInView, trailInView) / sqr(2.0 * radiusPx));
+#if SNOW_PARTICLES_MODE == 1
+                // ぼけた塊には粒が重なる分を残し、画素より小さい粉雪だけ面積で薄める
+                if (snow && blur > 0.0) line = 1.0;
+#endif
                 w *= ratio * mix(ratio, 1.0, line) * fadeIn * fadeOut;
                 cover += w;
                 if (dot(drop - origin, dir) > glass.a) behindGlass += w;
@@ -294,20 +529,34 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     LightSample light = getCelestialLight();
     vec3 sky = getSkyIrradiance(vec3(0.0, 1.0, 0.0));
     vec3 ambient = rainSkyRadiance(sky, dir.y);
+#if SNOW_PARTICLES_MODE == 1
+    vec3 direct = rainLampRadiance(dropPos, dir, snow)
+        + light.irradiance * ((snow ? 0.5 * RCP_PI : rainDropPhase(dot(dir, light.direction))) * getCloudShadow(dropPos));
+    #ifdef HAND_LIGHT
+    direct += rainHandRadiance(dropPos, dir, snow);
+    #endif
+#else
     vec3 direct = rainLampRadiance(dropPos, dir)
         + light.irradiance * (rainDropPhase(dot(dir, light.direction)) * getCloudShadow(dropPos));
     #ifdef HAND_LIGHT
     direct += rainHandRadiance(dropPos, dir);
     #endif
+#endif
     float coverage = saturate(cover) * rainStrength * cloudRainBelowDeck() * angleFade;
     #if SNOW_PARTICLES_MODE == 1
     // 移行中は補完だけをいったん薄くし、別の速度の層が丸ごと入れ替わるのを隠す
-    coverage *= precipitationChance * abs(2.0 * rainFraction(0.0) - 1.0);
+    float transition = abs(2.0 * rainFraction(0.0) - 1.0);
+    coverage *= precipitationChance * (snow ? smoothstep(0.0, 0.35, transition) : transition);
     #endif
     vec3 through = mix(vec3(1.0), glass.rgb, behindGlass / cover);
     if (snow) {
         float opacity = coverage * 0.85;
+#if SNOW_PARTICLES_MODE == 1
+        vec3 irradiance = sky * (snowSkyWeight(dir.y) * RCP_PI) + direct;
+        return vec4(hdrToStore(irradiance * opacity * through), opacity * luminance(through));
+#else
         return vec4(hdrToStore(sky * (1.6 * RCP_PI * opacity) * through), opacity * luminance(through));
+#endif
     }
     float alpha = coverage * (1.0 - RAIN_TRANSPARENCY) * luminance(through);
     // 風上では露光中に同じ画素を長く占める。手持ち光まで増幅せず、空を映す分を補う
@@ -344,9 +593,18 @@ void main() {
     bool available = biome_precipitation == 1;
     #endif
     bool drawZenith = (pole > ZENITH_VIEW.x || (!snow && atWind)) && rainStrength >= 0.01 && available;
+    #if SNOW_PARTICLES_MODE == 1
+    if (snow) drawZenith = abs(tileRay.y) > SNOW_HANDOFF.x - 0.05 && rainStrength >= 0.01 && available;
+    #endif
     if (drawZenith) {
         if (gl_LocalInvocationIndex == 0u) prepareZenithGrids(sign(tileRay.y), axis, snow);
         barrier();
+        #if SNOW_PARTICLES_MODE == 1
+        if (snow && tileRay.y < 0.0) {
+            prepareSnowFootCells(tileRay);
+            barrier();
+        }
+        #endif
     }
     #endif
     if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;

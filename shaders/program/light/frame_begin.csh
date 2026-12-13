@@ -319,7 +319,7 @@ void main() {
         #endif
 #endif
         bool resized = any(notEqual(abs(frameData.screenState.xy), size));
-#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
+#if defined WORLD_OVERWORLD && ((RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS) || SNOW_PARTICLES_MODE == 1)
         // 雷雨の入りと抜けで過去の移動まで今の風速で動かさない。風向は設定で一定
         if (rainStrength > 0.0 && frameData.screenState.x != 0.0)
             frameData.rainDrift += dot(precipitationWind(), PRECIP_WIND_DIR) * frameTime;
