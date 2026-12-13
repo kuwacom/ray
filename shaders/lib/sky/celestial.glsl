@@ -797,7 +797,11 @@ vec3 deepSkyRadiance(StarFrame frame, vec3 q, float pixelAngle) {
             float angle = starCatalogTexel(first).z;
             vec2 axis = i == 3 ? DEEP_SKY_DETAIL_M31_AXIS : vec2(sin(angle), cos(angle));
             vec2 p = (i == 0 || i == 2 ? u : vec2(dot(axis, u), dot(vec2(-axis.y, axis.x), u))) / DEEP_SKY_DETAIL_ARCMIN;
-            if (i == 9) p.y = length(p * vec2(1.0, 1.38));
+            // 半径だけを使うと内側まで同心円になるため、殻の付近でだけ塊を弧に沿わせる
+            if (i == 9) {
+                float radius = length(p * vec2(1.0, 1.38));
+                p.y += 0.45 * radius * smoothstep(0.20, 0.45, radius);
+            }
             light = mix(light, deepSkyThreads(light, p, pixelAngle / MW_DETAIL_ARCSEC, i), zoom.a > 0.0 ? zoom.a : 1.0);
         }
 #endif

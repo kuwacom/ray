@@ -170,7 +170,7 @@ def pleiades(x, y, pitch):
     cone = np.exp(-((u-0.04+0.31*v)/0.11)**2 - ((v+0.025)/0.19)**2)
     rays = noise(u/(0.65-np.minimum(v, 0.52)), v*0.09, 0.018, 61)
     # 星の直下には空洞があり、吹き払われずに残った小雲の照らされた側だけが明るい
-    reflected *= 1 - 0.87*np.exp(-((u/0.37)**4 + (v/0.40)**4))
+    reflected *= 1 - 0.38*np.exp(-((u-0.42*v)/0.54)**2 - ((v+0.1)/0.92)**2)
     reflected += cone * np.exp(1.36*rays + 0.92*fragments)
     return reflected[..., None] * (0.87, 1.0, 1.25) + arcs[..., None] * (2.6, 1.6, 0.98), np.zeros_like(x)
 
@@ -292,8 +292,9 @@ def tile(name, catalog, size, extent, center):
     if name == "M42":
         # 南の殻の外側に漏れた光と北の反射星雲。M43 は別の天体として加わる
         halo = np.exp(-((x+3.0)/14)**2 - ((y+6.0)/15)**2)
-        north = np.exp(-((x+0.8)/5.1)**2 - ((y-26.0)/2.6)**2)
-        light += (32*halo + 390*north)[..., None] * (0.5, 0.9, 1.22)
+        north = np.exp(-((x+0.8)/6.5)**2 - ((y-25.0+0.25*x)/3.6)**2)
+        north *= np.exp(noise(x, y, 2.3, 42) + 0.7*noise(x, y, 0.8, 43))
+        light += (25*halo + 74*north)[..., None] * (0.5, 0.9, 1.22)
     rgb = light * emission * np.exp(-depth - extra_depth[..., None] * (0.80, 1.0, 1.30))
     # 台地と中心タイルで同じ現像になるよう、大きい地図で求めた正規化を共有する
     return rgb, reference

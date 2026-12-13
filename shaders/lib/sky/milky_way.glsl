@@ -280,11 +280,11 @@ MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle, vec4 phase) {
     vec2 field = textureLod(milkyWayDetailTex, vec2(uv.x, 0.5 + latitude * (4.0 / PI)), 0.0).rg;
     float depth = 5.0 * field.g;
     // 前景は淡い青白、窓の奥は黄白。濃い雲ほど青の消光が強い
-    vec3 tint = mix(vec3(0.87, 0.95, 1.24), vec3(1.17, 1.0, 0.82), smoothstep(0.04, 0.55, field.r));
-    tint *= exp(-(MW_DUST_K - 1.0) * (depth + min(depth, 1.0) * zoom * 0.18));
-    float light = 2120.0 * sqr(field.r) * exp(-min(depth, 1.5) * 0.20 * zoom);
+    vec3 tint = mix(vec3(1.02, 0.92, 1.34), vec3(1.20, 1.0, 0.90), smoothstep(0.04, 0.55, field.r));
+    tint *= exp(-(MW_DUST_K - 1.0) * (1.34 * depth + min(depth, 1.0) * zoom * 0.18));
+    float light = 2680.0 * sqr(field.r) * exp(-min(depth, 1.5) * 0.20 * zoom);
     s.stars = s.stars * 0.002 + band * tint * light;
-    s.lines *= 0.07;
+    s.lines *= 0.20;
     #endif
     #ifdef STAR_FAINT
     if (band > 0.0) {

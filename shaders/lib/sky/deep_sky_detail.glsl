@@ -38,7 +38,12 @@ vec3 deepSkyThreads(vec3 rgb, vec2 xy, float arcsec, int object) {
     // M45 はメローペの南へなびく反射の筋とマイア側で走向が異なる
     vec2 flow = mat2(0.84, -0.54, 0.54, 0.84) * xy;
     if (object == 3) flow = vec2(xy.x, xy.y + 0.004 * xy.x * xy.x);
-    if (object == 2) flow = vec2(xy.y, xy.x - 0.42 * xy.y + 0.013 * xy.y * xy.y);
+    if (object == 2) {
+        vec2 d = xy - DEEP_SKY_IC349;
+        // 小雲の付近だけメローペの照射方向へ広がる。外側では星団を横断する幕と向きを合わせる
+        float cone = exp(-dot(d, d) * 2.0);
+        flow = vec2(d.y, d.x - 0.42 * d.y + 0.013 * d.y * d.y + cone * d.y * (0.68 + d.x));
+    }
     vec2 p = flow * vec2(0.07, 0.18);
     float pitch = 360.0 / MW_FIELD_HEIGHT;
     float amplitude = 1.0;
