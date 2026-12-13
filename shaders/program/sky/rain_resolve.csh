@@ -134,9 +134,13 @@ const vec2 SNOW_LAYER_SPEED = vec2(0.63, 1.07);
 const float SNOW_LAYER_SWAY = 0.009;
 const vec2 SNOW_LAYER_DENSITY = vec2(59.0, 145.0);
 const vec2 SNOW_HANDOFF = vec2(0.55, 0.89);
+const int SNOW_DOWN_LAYERS = 6;
+const float SNOW_DOWN_GAP = 0.40;
+const float SNOW_DOWN_DENSITY = 119.0;
+const float SNOW_DOWN_CROSSFADE = 0.24;
 // 手前の大粒は短い区間で入れ替え、もう一方は奥まで広げて細かな雪を残す
 float snowLayerGap(int stream, float side) {
-    return side < 0.0 ? 0.62 : (stream == 0 ? 0.96 : 3.30);
+    return side < 0.0 ? SNOW_DOWN_GAP : (stream == 0 ? 0.96 : 3.30);
 }
 #else
 const float ZENITH_SNOW_RADIUS = 0.014;
@@ -163,7 +167,7 @@ struct ZenithGrid {
 #if SNOW_PARTICLES_MODE == 1
 // 雪は入れ替わりの時刻が揃わないように、速度の異なる二組をそれぞれ前後で交差させる
 const int SNOW_LAYERS = 4;
-shared ZenithGrid zenithGrids[SNOW_LAYERS];
+shared ZenithGrid zenithGrids[SNOW_DOWN_LAYERS];
 #else
 shared ZenithGrid zenithGrids[ZENITH_LAYERS];
 #endif
@@ -197,7 +201,8 @@ void prepareZenithGrids(float side, vec3 axis, bool snow) {
     zenithJitterUv = removeTaaJitter(vec2(0.0));
 
 #if SNOW_PARTICLES_MODE == 1
-    for (int i = 0; i < (snow ? SNOW_LAYERS : ZENITH_LAYERS); i++) {
+    int layers = snow ? (side < 0.0 ? SNOW_DOWN_LAYERS : SNOW_LAYERS) : ZENITH_LAYERS;
+    for (int i = 0; i < layers; i++) {
         int layer = firstLayer + int(side) * i;
         float height = (float(layer) - yPhase) * gap;
         if (snow) {
@@ -219,7 +224,7 @@ void prepareZenithGrids(float side, vec3 axis, bool snow) {
         // 下向きは一セル一粒の確率が飽和しないよう、三層とも 8 cm に細分する
         int divisor = side < 0.0 && !snow ? 2 : 3;
 #if SNOW_PARTICLES_MODE == 1
-        if (snow && (i & 1) == 1) divisor = 2;
+        if (snow && (side < 0.0 || (i & 1) == 1)) divisor = 2;
 #endif
         ivec2 x = ZENITH_AXES[layer & 3];
         ivec2 z = ivec2(-x.y, x.x);
@@ -283,7 +288,9 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
     float dropWidth = RAIN_STREAK_WIDTH * mix(1.0, 2.05, smoothstep(0.0, 0.65, dir.y));
     float farHeight = ZENITH_NEAR + float(ZENITH_LAYERS) * gap;
 #if SNOW_PARTICLES_MODE == 1
-    for (int i = 0; i < (snow ? SNOW_LAYERS : ZENITH_LAYERS); i++) {
+    bool foot = snow && dir.y < 0.0;
+    int layers = snow ? (foot ? SNOW_DOWN_LAYERS : SNOW_LAYERS) : ZENITH_LAYERS;
+    for (int i = 0; i < layers; i++) {
 #else
     for (int i = 0; i < ZENITH_LAYERS; i++) {
 #endif
@@ -300,6 +307,12 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
         int stream = i & 1;
         float blur = snow ? snowBlur(dist) * (stream == 0 ? 1.0 : 0.22) : 0.0;
         float flakeScale = stream == 0 ? 1.65 : 0.84;
+        if (foot) {
+            // 足元ではどちらの流れも同じ密度・粒径分布。手前のぼけだけ距離で連続的に変える
+            float nearFlake = 1.0 - smoothstep(SNOW_NEAR, 1.25, dist);
+            flakeScale = mix(0.82, 1.55, nearFlake);
+            blur = snowBlur(dist) * mix(0.18, 0.95, nearFlake);
+        }
         float maxRadius = snow ? flakeScale * SNOW_FLAKE_RADIUS + blur : 0.72 * dropWidth;
 #else
         float maxRadius = snow ? 1.4 * ZENITH_SNOW_RADIUS : 0.72 * dropWidth;
@@ -320,7 +333,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
         if (dir.y < 0.0) rate *= ZENITH_DOWN_DENSITY;
 #if SNOW_PARTICLES_MODE == 1
         if (snow) {
-            rate = SNOW_LAYER_DENSITY[stream] * sqr(g.cellSize) * rainStrength;
+            rate = (foot ? SNOW_DOWN_DENSITY : SNOW_LAYER_DENSITY[stream]) * sqr(g.cellSize) * rainStrength;
             gap = snowLayerGap(stream, dir.y);
             farHeight = SNOW_NEAR + 2.0 * gap;
         }
@@ -330,6 +343,7 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
         // カメラの近くに入る層と一番遠い層を淡くして、層の入れ替わりを隠す
 #if SNOW_PARTICLES_MODE == 1
         float fadeIn = smoothstep(nearHeight, nearHeight + gap, abs(g.height));
+        float downPhase = (abs(g.height) - SNOW_NEAR) / SNOW_DOWN_GAP;
 #else
         float fadeIn = smoothstep(ZENITH_NEAR, ZENITH_NEAR + gap, abs(g.height));
 #endif
@@ -344,6 +358,16 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
                 if (any(lessThan(offsetGrid, lo)) || any(greaterThan(offsetGrid, hi))) continue;
                 uint shape = pcgHash(h ^ 0x9e3779b9u);
                 vec4 variations = (vec4(uvec4(shape, shape >> 8u, shape >> 16u, shape >> 24u) & 0xffu) + 0.5) / 256.0;
+#if SNOW_PARTICLES_MODE == 1
+                // 足元の各組は三層のうち常に二層分を見せる。手前と奥で同じ位相分布を使い、
+                // 一枚の板全体が同時に判別限界を越えないように交代時刻を粒ごとにずらす
+                float weight = fadeIn * fadeOut;
+                if (foot) {
+                    float t = downPhase - variations.w * (1.0 - SNOW_DOWN_CROSSFADE);
+                    weight = smoothstep(0.0, SNOW_DOWN_CROSSFADE, min(t, 2.0 + SNOW_DOWN_CROSSFADE - t));
+                    if (weight == 0.0 || variations.x >= rate) continue;
+                }
+#endif
                 if (variations.x >= rate * 2.0) continue;
 
                 vec2 offset = g.axes * (offsetGrid * g.cellSize);
@@ -388,8 +412,10 @@ vec4 zenithRain(ivec2 texel, float pole, bool snow) {
 #if SNOW_PARTICLES_MODE == 1
                 // ぼけた塊には粒が重なる分を残し、画素より小さい粉雪だけ面積で薄める
                 if (snow && blur > 0.0) line = 1.0;
-#endif
+                w *= ratio * mix(ratio, 1.0, line) * weight;
+#else
                 w *= ratio * mix(ratio, 1.0, line) * fadeIn * fadeOut;
+#endif
                 cover += w;
                 if (dot(drop - origin, dir) > glass.a) behindGlass += w;
                 litCover += w * mix(0.62, 1.48, variations.w);
