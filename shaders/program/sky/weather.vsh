@@ -124,7 +124,7 @@ void main() {
         // ライトマップは細粒を増やす列の選択だけに使う。照度と遮りは粒の位置で判定する
         // 灯りの近くでは長い一本の代わりに、短い露光の間に光を返す多数の滴を置く
         const float LAMP_TRAIL_RATIO = 0.35;
-        const float LAMP_COVERAGE = 0.5;
+        const float LAMP_COVERAGE = 0.9;
         bool lit = lmcoord.x > 2.5 / 15.0 && RAIN_LIGHT_STRENGTH > 0.0;
         float trailLength = min(rainTrailLength(), RAIN_STREAK_LENGTH * (lit ? LAMP_TRAIL_RATIO : 1.0));
         float cellHeight = lit ? max(0.115, 2.0 * LAMP_TRAIL_RATIO * RAIN_STREAK_LENGTH) : RAIN_CELL_HEIGHT;
