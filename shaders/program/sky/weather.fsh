@@ -141,7 +141,7 @@ flat in vec4 rainTrailClip;
 in vec3 rainFlow;
 flat in vec4 rainPlane;
 flat in uint rainColumnSeed;
-flat in vec3 rainPattern;
+flat in vec4 rainPattern;
 #if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
 flat in vec3 rainRoofBound;
 #endif
@@ -238,7 +238,7 @@ void main() {
         if (!snow) {
             if (isEyeInWater != 0 || near2 >= sqr(RAIN_STREAK_RANGE.y)) discard;
             cover = rainStreakCoverage(playerPos, gl_FragCoord.xy + rainPixelOffset, rainTrail, rainTrailClip,
-                                        rainFlow, rainPlane, rainColumnSeed, rainPattern, dropPos, headPos, glint);
+                                        rainFlow, rainPlane, rainColumnSeed, rainPattern.xyz, dropPos, headPos, glint);
             // 遠い筋は幅が画素より細く、雨の濃淡は霧の内散乱に残る
             float rangeFade = 1.0 - smoothstep(sqr(RAIN_STREAK_RANGE.x), sqr(RAIN_STREAK_RANGE.y), near2);
             c = vec4(RAIN_STREAK_SRGB * glcolor.rgb, glcolor.a * rangeFade);
@@ -367,7 +367,8 @@ void main() {
 #ifdef DETAILED_RAIN
     outRain = vec4(0.0);
     if (!snow) {
-        float coverage = c.a * cloudRainBelowDeck();
+        // 板の重なりを均した分、灯りの細粒は本数や太さを変えず、薄い部分ほど被覆を補う
+        float coverage = mix(c.a, 1.0, c.a * rainPattern.w) * cloudRainBelowDeck();
         if (lightningBoltPosition.w > 0.5) coverage *= 1.0 - RAIN_LIGHTNING_CLEAR;
         vec3 transmission = rainParticleTransmission(dropPos, length(dropPos));
         float skyGain = mix(1.0, 2.4, smoothstep(0.10, 0.60, V.y));

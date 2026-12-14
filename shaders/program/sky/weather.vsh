@@ -60,7 +60,7 @@ flat out vec4 rainTrailClip;
 out vec3 rainFlow;
 flat out vec4 rainPlane;
 flat out uint rainColumnSeed;
-flat out vec3 rainPattern;
+flat out vec4 rainPattern;
 flat out vec3 precipFootprint;
 #if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
 flat out vec3 rainRoofBound;
@@ -124,11 +124,12 @@ void main() {
         // ライトマップは細粒を増やす列の選択だけに使う。照度と遮りは粒の位置で判定する
         // 灯りの近くでは長い一本の代わりに、短い露光の間に光を返す多数の滴を置く
         const float LAMP_TRAIL_RATIO = 0.35;
+        const float LAMP_COVERAGE = 0.5;
         bool lit = lmcoord.x > 2.5 / 15.0 && RAIN_LIGHT_STRENGTH > 0.0;
         float trailLength = min(rainTrailLength(), RAIN_STREAK_LENGTH * (lit ? LAMP_TRAIL_RATIO : 1.0));
         float cellHeight = lit ? max(0.115, 2.0 * LAMP_TRAIL_RATIO * RAIN_STREAK_LENGTH) : RAIN_CELL_HEIGHT;
         float slots = lit ? 58.0 * RAIN_STREAK_DENSITY : RAIN_VOLUME * cellHeight / RAIN_CELL_CHANCE;
-        rainPattern = vec3(ceil(slots * span / major), cellHeight, lit ? 0.68 : RAIN_CELL_CHANCE);
+        rainPattern = vec4(ceil(slots * span / major), cellHeight, lit ? 0.68 : RAIN_CELL_CHANCE, lit ? LAMP_COVERAGE : 0.0);
         vec2 wind = -precipitationWind() * (trailLength / RAIN_FALL_SPEED);
         float depthSlope = dot(wind, n) / max(depth, 0.05);
 
