@@ -6,6 +6,7 @@
 #define SKY_PRECIPITATION_PARTICLES_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/constants.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
@@ -15,6 +16,16 @@
 //@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/rain_trail.glsl"
 //@include "/lib/buffers/frame_data.glsl"
+
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+// 投影幅、短辺の逆数、長辺の逆数
+flat in vec3 precipFootprint;
+
+// 単位正方形を通る距離は中央が長辺の逆数、両端で線形にゼロ。台形の面積は向きによらず 1
+float precipEdge(float lateral) {
+    return saturate((0.5 * precipFootprint.x - abs(lateral)) * precipFootprint.y);
+}
+#endif
 
 #if SNOW_PARTICLES_MODE == 1
 /*
@@ -73,7 +84,7 @@ float precipHashByte(uint hash, uint shift) { return float((hash >> shift) & 0xf
  * 粒は露光 PRECIP_TRAIL_TIME の間に通った跡 (頭が今の位置、尾ほど薄い) として描く
  * 目に見える雨は筋で、長さは目の時間の積分 (30〜100 ms) で決まる。1 フレームの位置の点では雨に見えない
  */
-#if RAIN_PARTICLES_MODE == 1
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
 /*
  * 雨筋の被覆 [0,1]。四角形の幅を slots 本の通り道に分け、画素の通り道に縦に並ぶ区画の 1 本の候補だけを調べる
  * (候補を層ごとに全部調べるより、同じ本数を 1 回のハッシュで出せる。雨の四角形は画面を何重にも覆うので、画素ごとの手間がそのまま効く)
@@ -104,9 +115,11 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     if (depth < 0.05 || abs(dy) < minDy) return 0.0;
 
     uint h;
-    float slots = pattern.x;
-    vec3 sc = precipSlotCell(columnSeed, u, w, slots, pattern.y, 0u, h);
+    float slots = pattern.x / precipFootprint.x;
+    vec3 sc = precipSlotCell(columnSeed, u / precipFootprint.x, w, pattern.x, pattern.y, 0u, h);
     float presence = pattern.z; // 区画に筋がある確率 (濃さ m で増減し、1 で頭打ち)
+    // 中央の増分は通り道の本数に含め、端では粒を間引く。灯りの粒の明るさは変えない
+    presence *= precipEdge(flow.x);
     float pick = float(h & 0xffffu) / 65535.0;
     #ifdef RAIN_BANDS
     if (pick >= presence * RAIN_BAND_MAX_DENSITY) return 0.0;
@@ -124,8 +137,10 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     // 採否と同じビットで粒径を決めると薄い帯で大粒が消える
     vec2 shape = rainDropShape(hash1(h));
     // 空を見上げると短い筋が一画素にも満たなくなる。屈折した空の広がりは灯りの像と分ける
-    float sky = smoothstep(0.10, 0.60, -gbufferModelView[1].z);
-    float diameter = RAIN_STREAK_WIDTH * (shape.x + sky);
+    vec3 dir = normalize(ray);
+    float sky = smoothstep(0.10, 0.60, dir.y);
+    float share = rainLayerShare(abs(dir.y), abs(dot(dir, normalize(trail))));
+    float diameter = rainApparentWidth(shape.x, sky, share);
     float footprint = max(diameter * sqrt(1.0 + slope * slope) / max(abs(headStretch), 0.08), fwU);
     // 隣の通り道へはみ出さないよう、太さと縁のぼかしの分だけ内側に置く
     float room = max(0.5 - footprint * slots, 0.0);
@@ -133,12 +148,11 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     if (abs(du) > footprint) return 0.0;
 
     // 画素の通り道に雨筋がある時だけ、視線と落下軸の角度と画面上の頭・尾を求める
-    float axial = abs(dot(ray, trail)) * inversesqrt(dot(ray, ray) * dot(trail, trail));
-    // カメラが鉛直を向く時は周縁の尾も短くして、中央だけが抜ける輪を作らない
-    vec2 board = rainBoardWeight(abs(gbufferModelView[1].z), axial);
+    // 水平層と同じ露光時間の上限に寄せ、尾を切り替えのためだけに短くしない
+    float exposure = mix(1.0, min(1.0, RAIN_LAYER_TRAIL / trail.y), share);
     // 頭を動かさず、尾だけを短くする。板に投影した尾が次の縦区画まで伸びると候補から外れるので、区画内に収める
     float margin = max((dy < 0.0 ? head : sc.z - head) - fwW, 0.0);
-    float trailScale = min(shape.y * board.x, 0.45 / max(-depthSlope, EPS));
+    float trailScale = min(shape.y * exposure, 0.45 / max(-depthSlope, EPS));
     float headDyProjected = abs(trail.y - headY * depthSlope);
     trailScale = min(trailScale, margin / max(headDyProjected - margin * depthSlope, EPS));
     if (along > trailScale * headDyProjected / (1.0 + trailScale * depthSlope) + fwW) return 0.0;
@@ -168,7 +182,7 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     glint = rainDropGlint(shape, precipHashByte(h, 0u), trail.y) * shape.x / (shape.x + sky);
     // 粒の大きさのばらつきを濃さに (採否に使った乱数を [0,1) に引き伸ばして使い回す)
     return (1.0 - smoothstep(radius - 0.5, radius + 0.5, d)) * min(width, 1.0)
-        * (1.0 - RAIN_TAIL_FADE * s) * (0.55 + 0.45 * pick / presence) * board.y;
+        * (1.0 - RAIN_TAIL_FADE * s) * (0.55 + 0.45 * pick / presence) * (1.0 - share);
 }
 #endif
 
@@ -178,10 +192,12 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
  * 雪は風に流されやすいので、見かけの傾きに上限を置く (横殴りでも四角形の中で粒が途切れて見えないように)
  * 揺れても通り道からはみ出さない幅にする (通り道の半分 > 揺れ + 半径の上限)
  */
+#if RAIN_PARTICLES_MODE != 1
 const vec2 SNOW_FALL_SPEED = vec2(0.5, 1.5); // m/s (粉雪から湿った雪片まで)
 const float SNOW_TILE = 0.276;
 const float SNOW_CLUMP_RATE = 0.16;
 const float SNOW_PRESENCE = 0.76;
+#endif
 const float SNOW_FLUTTER = 0.009;       // 左右の揺れの振れ幅 (m)
 const float SNOW_TAIL_FADE = 0.7;
 
@@ -189,7 +205,11 @@ float snowFlakeCoverage(vec3 playerPos, PrecipColumn col, float lamp, out vec3 c
     float y = playerPos.y + cameraPosition.y;
     float t = frameTimeCounter;
     uint seed = precipColumnSeed(col.cell);
+    #if RAIN_PARTICLES_MODE == 1
+    float speed = SNOW_LAYER_SPEED[int(hash1(seed) >= 0.5)];
+    #else
     float speed = mix(SNOW_FALL_SPEED.x, SNOW_FALL_SPEED.y, sqr(hash1(seed)));
+    #endif
     // 風上の遮りと同じ傾きで運ぶ。現在の風は短い露光跡にだけ使い、過去の位置は動かさない
     float windScale = col.windLat * speed / RAIN_FALL_SPEED;
     float u = col.lateral - windScale * frameData.rainDrift;
@@ -211,8 +231,12 @@ float snowFlakeCoverage(vec3 playerPos, PrecipColumn col, float lamp, out vec3 c
     // 街灯の中では暗い小粒までよく見える。板を横から見る空は水平層に渡す
     float dist = length(playerPos);
     float presence = SNOW_PRESENCE * mix(1.0, 0.49, smoothstep(0.1, 0.6, lamp));
+    #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    // 旧フェードの有効幅 (粉雪 0.90、ぼたん雪 0.83) を保つ
+    presence *= (clump ? 0.83 : 0.90) * precipFootprint.z;
+    #endif
 #if RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
-    presence *= 1.0 - 0.93 * smoothstep(0.52, 0.92, playerPos.y / dist);
+    presence *= 1.0 - smoothstep(PRECIP_HANDOFF.x, PRECIP_HANDOFF.y, abs(playerPos.y) / dist);
 #endif
     if (pick >= rainStrength * presence) return 0.0;
     float size = precipHashByte(h, 16u);
@@ -235,6 +259,13 @@ float snowFlakeCoverage(vec3 playerPos, PrecipColumn col, float lamp, out vec3 c
     float vx = windScale * dot(precipitationWind(), PRECIP_WIND_DIR) + amplitude * rate * cos(angle);
     // 極端な横風でも隣の通り道に尾を残さない
     vec2 velocity = vec2(-vx, speed);
+    #if RAIN_PARTICLES_MODE == 1
+    // 奥行き方向の風も板へ投影し、水平層の三次元の尾と消失点を合わせる
+    vec2 normal = vec2(col.across.y, -col.across.x);
+    vec3 ray = playerPos - gbufferModelViewInverse[3].xyz;
+    float slope = dot(precipitationWind(), normal) * speed / (RAIN_FALL_SPEED * max(dot(ray.xz, normal), 0.05));
+    velocity += vec2(dot(ray.xz, col.across), ray.y) * slope;
+    #endif
     vec2 trail = velocity * min(snowExposure(), 2.0 * reach / length(velocity));
     // 頭 (今の位置) は区画の下寄り、跡は w の大きい側へ伸びる
     vec2 headDelta = delta + 0.5 * trail;
@@ -244,6 +275,9 @@ float snowFlakeCoverage(vec3 playerPos, PrecipColumn col, float lamp, out vec3 c
     center = playerPos - vec3(col.across.x * headDelta.x, headDelta.y, col.across.y * headDelta.x);
     // 折り返した粒が板の反対側に突然現れないよう、粒の中心で両端をぼかす
     float edge = 1.0 - smoothstep(clump ? 0.34 : 0.41, 0.49, abs(col.lateral - headDelta.x));
+    #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    edge = precipEdge(col.lateral - headDelta.x);
+    #endif
     float weight = r / re;
     return edge * weight * (1.0 - smoothstep(0.08, 1.0, dot(d, d) / sqr(re))) * (1.0 - SNOW_TAIL_FADE * back);
 }

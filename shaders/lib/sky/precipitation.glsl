@@ -28,12 +28,36 @@ const vec2 RAIN_STREAK_RANGE = vec2(8.0, 11.0);
 #define RAIN_WIND_TRACE_HEIGHT 12.0
 #endif
 
-// x は尾の長さ、y は被覆。別の層は、この両方で減った分を補う
-vec2 rainBoardWeight(float pole, float axial) {
-    float endOn = smoothstep(0.8, 0.97, axial);
-    float zenith = smoothstep(0.75, 0.99, pole);
-    return vec2(mix(1.0, 0.15, max(endOn, zenith)), mix(1.0, 0.25, endOn) * mix(1.0, 0.30, zenith));
+const float RAIN_CELL_HEIGHT = max(0.38, 2.0 * RAIN_STREAK_LENGTH);
+const float RAIN_CELL_CHANCE = 0.40;
+// 1 m³ 当たりの候補数。長い露光でも上空で確保していた 1.62 m 当たり40粒は残す
+const float RAIN_VOLUME = max(RAIN_SLOTS_PER_METRE * RAIN_CELL_CHANCE / RAIN_CELL_HEIGHT, 40.0 / 1.62) * RAIN_STREAK_DENSITY;
+const float RAIN_LAYER_TRAIL = 0.085;
+const vec2 PRECIP_HANDOFF = vec2(0.61, 0.95);
+const vec2 PRECIP_WIND_HANDOFF = vec2(0.82, 0.97);
+const float PRECIP_TILE_MARGIN = 0.04;
+
+// カメラを傾けても同じ視線上の粒の形と分担を変えない。落下軸に近い所は板の投影が先に潰れる
+float rainLayerShare(float absY, float axial) {
+    #ifdef RAIN_ZENITH_DROPS
+    float endOn = smoothstep(PRECIP_WIND_HANDOFF.x, PRECIP_WIND_HANDOFF.y, axial);
+    return max(smoothstep(PRECIP_HANDOFF.x, PRECIP_HANDOFF.y, absY), endOn * smoothstep(0.20, 0.60, absY));
+    #else
+    return 0.0;
+    #endif
 }
+
+float rainApparentWidth(float diameter, float sky, float share) {
+    // 露光跡が点に近づくと空を映す部分が広がる。両方の面で同じ粒径分布を使う
+    return RAIN_STREAK_WIDTH * mix(diameter + sky, (diameter + 0.55) * (1.0 + 1.05 * sky), share);
+}
+#if SNOW_PARTICLES_MODE == 1
+const vec2 SNOW_LAYER_SPEED = vec2(0.63, 1.07);
+const float SNOW_TILE = 0.276;
+const float SNOW_CLUMP_RATE = 0.16;
+const float SNOW_PRESENCE = 0.76;
+const float SNOW_VOLUME = SNOW_PRESENCE * mix(9.0, 1.0, SNOW_CLUMP_RATE) / (SNOW_TILE * SNOW_TILE);
+#endif
 #endif
 
 #if RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
