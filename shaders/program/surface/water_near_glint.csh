@@ -148,8 +148,9 @@ void main() {
 
     vec2 uv = (vec2(texel) + 0.5) / viewSize();
     vec3 surfPlayer = screenToPlayer(vec3(uv, d0));
-    float dist = length(surfPlayer);
-    vec3 V = -surfPlayer / max(dist, 1e-4);
+    vec3 eyeRay = surfPlayer - gbufferModelViewInverse[3].xyz;
+    float dist = length(eyeRay);
+    vec3 V = -eyeRay / max(dist, 1e-4);
     if (V.y <= 0.0) return;
     float footprint = waterFootprint(dist, V.y, pixelAngle);
     float nearWeight = 1.0 - smoothstep(GLINT_WORLD_BLEND.x, GLINT_WORLD_BLEND.y, footprint);

@@ -190,8 +190,9 @@ void main() {
 
     vec2 uv = (vec2(texel) + 0.5) / viewSize();
     vec3 front = screenToPlayer(vec3(uv, d0));
-    float distanceToFront = length(front);
-    vec3 viewRay = front / max(distanceToFront, 1e-4);
+    vec3 eyeRay = front - gbufferModelViewInverse[3].xyz;
+    float distanceToFront = length(eyeRay);
+    vec3 viewRay = eyeRay / max(distanceToFront, 1e-4);
     vec3 face = waterSideFaceNormal(normal);
     if (dot(face, viewRay) > 0.0) normal = -normal;
 #if WATER_REFRACTION == 0
