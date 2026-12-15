@@ -1,6 +1,6 @@
 /*
  * SSBO binding 0: フレーム共有データ (永続)
- * 確保: 4096 バイト、STAR_CATALOG の時は 4608 バイト (shaders.properties の bufferObject.0)
+ * 確保: 10240 バイト、STAR_CATALOG の時は 10752 バイト (shaders.properties の bufferObject.0)
  * レイアウトは使う全プログラムで同一でなければならない (Iris の仕様)。書き込むモジュールをフィールドごとに明記。それ以外は読むだけ
  * 既定は readonly。書くプログラム (setup・begin・prepare・prepare2・deferred・deferred_a・composite21_a・composite25・composite25_a) は include の前に SSBO_FRAME_DATA_WRITE を定義する
  */
@@ -72,7 +72,7 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
 
 #ifdef STAR_CATALOG
     // sky (prepare1 で書く。lib/sky/planet_ephemeris.glsl): 惑星 (lib/sky/planets.glsl の並び) と木星の 4 衛星。向きは J2000 の赤道座標
-    // 設定で全プログラムに同じく足すので並びは揃う。確保は 4608 バイトに増やす (shaders.properties)
+    // 設定で全プログラムに同じく足すので並びは揃う。確保は 10752 バイトに増やす (shaders.properties)
     vec4 planetDir[7];       // xyz = 地心から見た向き, w = 赤道半径の視半径 (rad)
     vec4 planetSun[7];       // xyz = 惑星から太陽への向き, w = V 等級 0 に対する照度の比 (位相の減光込み。土星は本体だけ)
     vec4 planetColor[7];     // rgb = 色 (輝度 1), a = 陰影の Lommel-Seeliger の割合
@@ -82,6 +82,10 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
 
     // post
     uint histogram[256];         // 露出ヒストグラム (composite25 内で毎フレームクリア)
+    vec4 ghostRect;              // 全体の下限 xy と上限 zw (tan 座標)
+    vec4 ghostBounds[24];        // 中心 xy、半径、表の番号。composite25 が通る光路だけ詰める
+    vec4 ghostOptics[24 * 7];    // 最大 24 光路 x 7 波長の S, A, KA, KB
+    vec4 ghostWeight[24 * 7];    // RGB の重みと波長 (nm)
     vec4 postParams[];           // post の自由領域。要素数: FRAME_POST_PARAMS
 } frameData;
 

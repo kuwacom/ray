@@ -20,6 +20,36 @@
 uniform sampler2D lensStarburstTex;
 uniform sampler2D lensDirtTex;
 
+#ifdef LENS_DISTORTION
+const bool LENS_DISTORT = LP_K1 != 0.0 || LP_K2 != 0.0 || LP_K3 != 0.0 || LENS_PROJECTION == 1;
+#else
+const bool LENS_DISTORT = false;
+#endif
+#ifdef LENS_FLARE_OUTPUT_SPACE
+const bool LENS_FLARE_OUTPUT = true;
+#else
+const bool LENS_FLARE_OUTPUT = LENS_WARP_TAA;
+#endif
+
+/*
+ * バニラの四角のうち見えている部分: 四角の半幅に対する中心 xy と半幅 zw。composite25 が持つ格子位置の重み付きモーメント
+ * (見え具合と同じ重みと平滑) から、同じ分散を持つ長方形に直す。格子 n 点幅の一様な長方形の分散は (n^2 - 1) / 12
+ */
+vec4 flareVisibleBox(float vis) {
+    const vec4 whole = vec4(0.0, 0.0, 1.0, 1.0);
+#if SUN_MOON_STYLE == 0
+    float grid = float(LENS_VIS_SQUARE_GRID);
+    vec4 m = frameData.postParams[3];
+    if (vis < 1e-4 || any(isnan(m)) || any(isinf(m))) return whole;
+    vec2 mean = m.xy / vis;
+    vec2 variance = max(m.zw / vis - mean * mean, 0.0);
+    vec2 cells = min(sqrt(12.0 * variance + 1.0), grid);
+    return vec4(((mean + 0.5) / grid) * 2.0 - 1.0, cells / grid);
+#else
+    return whole;
+#endif
+}
+
 // ゴースト表の補間
 const float GHOST_TABLE_SPACING = 100.0; // nm: 表の波長の間隔
 // 3 点 (450 / 550 / 650 nm) の 2 次補間
@@ -112,6 +142,9 @@ const int LENS_SCREEN_STAR_LINES = LENS_BLADES % 2 == 0 ? LENS_BLADES / 2 : LENS
  * 戻り値は照度 1 あたりの輝度 (光源の照度を掛けて使う)
  */
 vec3 lensGhosts(vec2 yTan, vec2 lightTan, float fNumber, float pxTan, LensSource src) {
+    vec4 rect = frameData.ghostRect;
+    if (any(lessThan(yTan, rect.xy)) || any(greaterThan(yTan, rect.zw))) return vec3(0.0);
+
     float rStop = 0.5 / fNumber * GHOST_KA_MAIN;
     float rFront = max(GHOST_FRONT_RADIUS, 0.55 / LP_F_OPEN);
 #ifdef LENS_GHOST_TUNED
@@ -120,46 +153,23 @@ vec3 lensGhosts(vec2 yTan, vec2 lightTan, float fNumber, float pxTan, LensSource
 
     vec3 wSum = vec3(0.0);
     for (int k = 0; k < LENS_SPECTRAL_SAMPLES; k++) wSum += wavelengthToRgb(lensWavelength(k, LENS_SPECTRAL_SAMPLES));
-    // 縁のぼけが外へはみ出す幅 (光源の幅の最大の半分。ゴーストの外接円をこの分だけ広げる)
-#if SUN_MOON_STYLE == 0
-    float sourceExtent = 0.5 * max(length(src.u + src.v), length(src.u - src.v));
-#else
-    float sourceExtent = 0.5 * src.radius;
-#endif
-
     // ループの回数は composite25 が書いた値 (SSBO) で決め、コンパイラに全展開させない。AMD のコンパイラは定数の回数だと
     // 全展開して final の機械語が設定によって 2〜4 倍になる。設定で決まる分岐を #if / const にする規則は、使わない側のリンクとレジスタの話で、
-    // ここは同じ処理の回数を実行時にするだけで分岐ではない (値は定数と同じで出力は変わらない)
+    // ここは同じ処理の回数を実行時にするだけで分岐ではない (通る光路だけを元の順で、波長数は設定どおりに回す)
     int ghostCount = min(int(frameData.postParams[4].x), LENS_GHOST_COUNT);
     int spectralCount = min(int(frameData.postParams[4].y), LENS_SPECTRAL_SAMPLES);
 
     vec3 sum = vec3(0.0);
-    for (int g = 0; g < ghostCount; g++) {
-#ifdef LENS_GHOST_TUNED
-        if (((LP_GHOST_MASK >> g) & 1) == 0) continue;
-#endif
-        // 550nm で外接円を求め、画素が入らないゴーストは飛ばす (大半の画素は 0-2 個しか当たらない)
+    for (int i = 0; i < ghostCount; i++) {
+        vec4 bound = frameData.ghostBounds[i];
+        vec2 rel = yTan - bound.xy;
+        rel.x *= LP_SQUEEZE;
+        if (length(rel) > bound.z) continue;
+        int g = int(bound.w);
         float s = GHOST_S[g].y;
         float a = ghostScaleClamp(GHOST_A[g].y);
         float ka = GHOST_KA[g].y;
         float kb = GHOST_KB[g].y;
-        if (abs(ka) < 1e-4) continue;
-        vec2 hStop = -kb * lightTan / ka;
-        float rStopH = rStop / abs(ka);
-        if (length(hStop) > rFront + rStopH) continue;
-        vec2 center = s * lightTan;
-        float radius = abs(a) * rFront;
-        if (rStopH < rFront) {
-            center += a * hStop;
-            radius = abs(a) * rStopH;
-        }
-        vec2 rel = yTan - center;
-        rel.x *= LP_SQUEEZE;
-        // 波長ごとの位置のずれ (分散) の分だけ広げる
-        float spread = (abs(GHOST_S[g].z - GHOST_S[g].x) + abs(GHOST_A[g].z - GHOST_A[g].x) * rFront) * length(lightTan);
-        // 縁のぼけのはみ出し: 前玉の縁で決まるゴーストは |s|、絞りで決まるゴーストは |a kb / ka| 倍の光源の幅
-        float sourceSpread = (rStopH < rFront ? abs(a * kb / ka) : abs(s)) * sourceExtent;
-        if (length(rel) > radius * 1.15 + spread + sourceSpread + 0.02) continue;
         // 縁の向きの光源の幅は 550nm の位置で求める (波長ごとの差は小さく、波長ごとに求めると重い)
         vec2 h0 = (yTan - s * lightTan) * vec2(LP_SQUEEZE, 1.0) / a;
         vec2 st0 = ka * h0 + kb * lightTan;
@@ -167,11 +177,9 @@ vec3 lensGhosts(vec2 yTan, vec2 lightTan, float fNumber, float pxTan, LensSource
         float stopSource = lensSourceSupport(src, st0 / max(length(st0), 1e-6));
 
         for (int k = 0; k < spectralCount; k++) {
-            float l = lensWavelength(k, LENS_SPECTRAL_SAMPLES);
-            float sl = ghostLagrange(GHOST_S[g], l);
-            float al = ghostScaleClamp(ghostLagrange(GHOST_A[g], l));
-            float kal = ghostLagrange(GHOST_KA[g], l);
-            float kbl = ghostLagrange(GHOST_KB[g], l);
+            int index = g * LENS_SPECTRAL_SAMPLES + k;
+            vec4 optics = frameData.ghostOptics[index];
+            float sl = optics.x, al = optics.y, kal = optics.z, kbl = optics.w;
             vec2 c = sl * lightTan;
             vec2 yl = c + (yTan - c) * vec2(LP_SQUEEZE, 1.0);
             vec2 h = (yl - c) / al;
@@ -187,9 +195,9 @@ vec3 lensGhosts(vec2 yTan, vec2 lightTan, float fNumber, float pxTan, LensSource
             // 縞は縁のくっきりしたゴーストの、縁から数画素の範囲にだけ出す (ぼけたゴーストの内側に同心円が並ばないように)
             float ePx = max(1.0 - stopN, 0.0) / pxStop;
             float sharp = saturate(2.0 * pxStop / edgeStop);
-            float ring = 1.0 + LP_RINGING * sharp * exp(-ePx * 0.15) * cos(ePx * 0.8 * (LENS_REF_WAVELENGTH / l));
-            float energy = ghostReflectance(g, l) / (al * al);
-            sum += wavelengthToRgb(l) * (inside * ring * energy);
+            vec4 weight = frameData.ghostWeight[index];
+            float ring = 1.0 + LP_RINGING * sharp * exp(-ePx * 0.15) * cos(ePx * 0.8 * (LENS_REF_WAVELENGTH / weight.w));
+            sum += weight.rgb * (inside * ring);
         }
     }
     vec3 c = sum / max(wSum, 1e-6) * (4.0 * fNumber * fNumber / PI);
