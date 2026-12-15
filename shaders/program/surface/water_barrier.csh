@@ -169,8 +169,9 @@ void main() {
 
     vec2 uv = (vec2(texel) + 0.5) / viewSize();
     vec3 p = screenToPlayer(vec3(uv, depth));
-    float dist = length(p);
-    vec3 V = -p / max(dist, 1e-4);
+    vec3 eyeRay = p - gbufferModelViewInverse[3].xyz;
+    float dist = length(eyeRay);
+    vec3 V = -eyeRay / max(dist, 1e-4);
     vec3 face = abs(N.y) >= 0.5 ? vec3(0.0, sign(N.y), 0.0) : waterSideFaceNormal(N);
     if (dot(face, V) < 0.0) N = -N;
     if (N.y <= 0.5) return;

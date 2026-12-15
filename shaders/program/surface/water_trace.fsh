@@ -244,8 +244,8 @@ void main() {
     float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
     vec3 surfView = screenToView(vec3(texcoord, d0));
     vec3 surfPlayer = viewToPlayer(surfView);
-    float dist = length(surfPlayer);
-    vec3 V = -surfPlayer / max(dist, 1e-4);
+    float dist = length(surfView);
+    vec3 V = -viewToPlayerDir(surfView) / max(dist, 1e-4);
     // 表裏は合成 (composite2) と同じく面の向きで決める
     vec3 faceRef = !water ? nT : abs(nT.y) >= 0.5 ? vec3(0.0, sign(nT.y), 0.0) : waterSideFaceNormal(nT);
 #if TRANSLUCENT_BLOCK_MATERIAL > 0

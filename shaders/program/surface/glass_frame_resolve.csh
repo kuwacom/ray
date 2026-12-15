@@ -209,7 +209,7 @@ void main() {
 #ifdef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     GlassTrace hit = glassTracePath(player, normal, block);
 #else
-    float behindDistance = opaqueDepth < 1.0 ? length(screenToPlayer(vec3(uv, opaqueDepth))) - length(player) : WATER_SKY_PATH;
+    float behindDistance = opaqueDepth < 1.0 ? distance(screenToPlayer(vec3(uv, opaqueDepth)), player) : WATER_SKY_PATH;
     GlassTrace hit = glassTracePath(player, normal, block, behindDistance);
 #endif
     vec4 terrain = texelFetch(TEX_WATER_BEHIND, texel, 0);

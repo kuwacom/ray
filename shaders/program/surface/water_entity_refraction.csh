@@ -198,7 +198,8 @@ void main() {
     vec2 uv = (vec2(source) + 0.5) / viewSize();
     float depth = texelFetch(depthtex0, source, 0).r;
     vec3 surfPlayer = screenToPlayer(vec3(uv, depth));
-    vec3 V = -surfPlayer / max(length(surfPlayer), 1e-4);
+    vec3 eyeRay = surfPlayer - gbufferModelViewInverse[3].xyz;
+    vec3 V = -eyeRay / max(length(eyeRay), 1e-4);
     vec3 N;
     vec2 lm;
     int mat;

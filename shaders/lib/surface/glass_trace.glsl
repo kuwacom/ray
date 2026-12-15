@@ -9,6 +9,7 @@
 //@include "/lib/common/glass_depth.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/common/transforms.glsl"
+//@include "/lib/common/uniforms.glsl"
 //@include "/lib/common/water.glsl"
 //@include "/lib/ids/material_ids.glsl"
 //@include "/lib/surface/glass_refraction.glsl"
@@ -325,7 +326,8 @@ GlassTrace glassTracePath(vec3 player, vec3 normal, int medium, float behindDist
 #else
 GlassTrace glassTracePath(vec3 player, vec3 normal, int medium) {
 #endif
-    vec3 incident = normalize(player);
+    // 歩行の揺れで描画視点が player 原点からずれる。面の位置はボクセルとの交差にそのまま使う
+    vec3 incident = normalize(player - gbufferModelViewInverse[3].xyz);
     vec3 face = glassFaceAxis(normal);
     if (dot(face, incident) > 0.0) {
         face = -face;

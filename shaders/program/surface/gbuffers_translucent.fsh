@@ -528,8 +528,8 @@ void main() {
             if (!frame) {
                 float opaqueDepth = texelFetch(depthtex1, ivec2(gl_FragCoord.xy), 0).r;
                 vec2 uv = gl_FragCoord.xy / vec2(viewWidth, viewHeight);
-                float maxDistance = length(screenToView(vec3(uv, opaqueDepth))) - length(playerPos);
-                frame = hasFarGlassFrame(surface, normalize(playerPos), maxDistance);
+                float maxDistance = length(screenToView(vec3(uv, opaqueDepth))) - length(viewPos);
+                frame = hasFarGlassFrame(surface, normalize(viewToPlayerDir(viewPos)), maxDistance);
             }
     #endif
     #if GLASS_SMOOTH_FRAME >= 2
@@ -613,7 +613,7 @@ void main() {
         vec3 face = glassFaceAxis(normalPlayer);
         vec3 voxel = playerToVoxel(playerPos);
         if (blockId == BLOCK_ICE || isGlassVolumeShell(voxel, face)) {
-            vec3 eye = -normalize(playerPos);
+            vec3 eye = -normalize(viewToPlayerDir(viewPos));
             vec3 normal = face;
     #ifdef GLASS_SURFACE_DETAIL
             normal = glassNormal;
@@ -664,9 +664,11 @@ void main() {
 
 #ifndef GBUF_WATER
     vec3 playerPos = viewToPlayer(viewPos);
+    vec3 V = -normalize(playerPos);
+#else
+    vec3 V = -normalize(viewToPlayerDir(viewPos));
 #endif
     vec3 geoNormal = normalize(normalPlayer);
-    vec3 V = -normalize(playerPos);
     float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
 #if defined GBUF_ENTITIES_TRANSLUCENT || defined GBUF_HAND_WATER
     /*
@@ -732,7 +734,7 @@ void main() {
 #endif
         vec3 worldPos = playerPos + cameraPosition;
         WaterSea sea = waterSeaState(lmcoord.y);
-        WaterLod lod = waterLod(sea, length(playerPos), abs(dot(geoNormal, V)));
+        WaterLod lod = waterLod(sea, length(viewPos), abs(dot(geoNormal, V)));
         // 流れる水の上面は傾いているが、頂点の法線は真上のままなので三角形の向きは画面微分から取る
         // 微分が取れなかった画素 (長さ 0) は幾何の法線にする (normalize(0) の NaN を流れに入れない)
         vec3 faceNormal = dot(faceCross, faceCross) > 0.0 ? normalize(faceCross) : geoNormal;

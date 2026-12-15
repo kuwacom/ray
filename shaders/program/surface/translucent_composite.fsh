@@ -407,8 +407,9 @@ void main() {
     if (hasSurface || armor) {
         surfView = screenToView(vec3(texcoord, d0));
         surfPlayer = viewToPlayer(surfView);
-        dist = length(surfPlayer);
-        V = -surfPlayer / max(dist, 1e-4);
+        // 歩行時のビューの平行移動は面の位置だけに含め、入射方向には含めない
+        dist = length(surfView);
+        V = -viewToPlayerDir(surfView) / max(dist, 1e-4);
         surfaceFlags = decodeId8(unpack2x8(data.a).y);
         roughness = armor ? 1.0 - unpack2x8(data.a).y : translucentRoughness(matT, surfaceFlags);
     }
@@ -546,7 +547,7 @@ void main() {
     if (traceGlass) {
 #endif
         vec3 face = backFace ? -faceRef : faceRef;
-        float behindDist = d1 < 1.0 ? length(screenToPlayer(vec3(texcoord, d1))) - dist : WATER_SKY_PATH;
+        float behindDist = d1 < 1.0 ? length(screenToView(vec3(texcoord, d1))) - dist : WATER_SKY_PATH;
 #ifdef RAY_GLASS_COAT_ACTIVE
         GlassRefraction glassRay = glassRefraction(surfPlayer, -V, N, face, surfaceId, behindDist, coat);
 #else

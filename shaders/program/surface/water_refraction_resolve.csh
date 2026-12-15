@@ -273,8 +273,8 @@ void main() {
 #else
     vec3 floorPlayer = screenToPlayer(vec3(uv, d1));
 #endif
-    float dist = length(surfPlayer);
-    vec3 V = -surfPlayer / max(dist, 1e-4);
+    float dist = length(surfView);
+    vec3 V = -viewToPlayerDir(surfView) / max(dist, 1e-4);
     if (V.y * sign(N.y) < 0.0) N = -N;
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     vec3 refrDir = shadeGlass ? normalize(glassSeed.rgb) : refract(-V, N, 1.0 / WATER_IOR);
