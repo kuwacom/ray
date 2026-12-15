@@ -664,11 +664,9 @@ void main() {
 
 #ifndef GBUF_WATER
     vec3 playerPos = viewToPlayer(viewPos);
-    vec3 V = -normalize(playerPos);
-#else
-    vec3 V = -normalize(viewToPlayerDir(viewPos));
 #endif
     vec3 geoNormal = normalize(normalPlayer);
+    vec3 V = -normalize(playerPos);
     float dither = interleavedGradientNoise(gl_FragCoord.xy, frameCounter);
 #if defined GBUF_ENTITIES_TRANSLUCENT || defined GBUF_HAND_WATER
     /*
@@ -733,6 +731,7 @@ void main() {
         }
 #endif
         vec3 worldPos = playerPos + cameraPosition;
+        V = -normalize(viewToPlayerDir(viewPos));
         WaterSea sea = waterSeaState(lmcoord.y);
         WaterLod lod = waterLod(sea, length(viewPos), abs(dot(geoNormal, V)));
         // 流れる水の上面は傾いているが、頂点の法線は真上のままなので三角形の向きは画面微分から取る
