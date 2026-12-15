@@ -768,6 +768,10 @@ void main() {
 #else
     vec3 color = forwardDiffuse(m, playerPos, shadeNormal, geoNormal, V, dither, shiny, directScale);
 #endif
+#ifdef GBUF_ENTITIES_TRANSLUCENT
+    // 1.21.11 の平たいアイテムは光源ビンができる前に描かれる。金属も反射だけでは黒くなるので、額縁のライトマップと元の色を下限にする
+    if (entityId == ENTITY_ITEM_FRAME) color = max(color, g.albedo * blockLightmapFallback(lmcoord.x) * RCP_PI);
+#endif
     if (materialId == MAT_NETHER_PORTAL) color += m.albedo * getVisibleEmissionLuminance() * EMISSION_STRENGTH;
 #ifdef GBUF_FORWARD_OPAQUE
     // G バッファ経路 (solid.fsh の estimateEmission) と同じく、発光エンティティは明るい画素だけ光らせる

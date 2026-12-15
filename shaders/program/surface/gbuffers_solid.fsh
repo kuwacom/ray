@@ -485,6 +485,10 @@ void main() {
 #endif
     // 一部だけ金属のものは、PBR テクスチャの値があればそちらを使い、無い (推定の) 時だけ金属の画素を置き換える
     if (estimated) sp = applyMetalGate(sp, metalGate, texRgb);
+#ifdef GBUF_ENTITIES
+    // 額縁の金属は壁に埋めた灯りが映らないと黒くなるので、推定した艶を残しつつ元の色で拡散光を受ける
+    if (entityId == ENTITY_ITEM_FRAME && estimated && labPbrMetalId(sp.f0) == METAL_ALBEDO) sp.f0 = surfaceParamsDefault().f0;
+#endif
     bool autoMetal = estimated && labPbrMetalId(sp.f0) == METAL_ALBEDO;
     bool railMirror = autoMetal && metalGate == METAL_GATE_RAIL;
 
