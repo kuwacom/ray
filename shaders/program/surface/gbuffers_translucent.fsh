@@ -34,7 +34,7 @@
     #define SSBO_SURFACE_LAYERS_WRITE
 #endif
 //@include "/lib/buffers/clear_glass.glsl"
-#if defined GBUF_WATER && TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
+#if defined GBUF_WATER && !defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     //@include "/lib/buffers/water_behind_glass.glsl"
 #endif
 //@include "/lib/common/common.glsl"
@@ -97,7 +97,7 @@
 #include "/lib/light/emissive_reflection_shape.glsl"
 #include "/lib/light/glass_coat.glsl"
 #include "/lib/buffers/clear_glass.glsl"
-#if defined GBUF_WATER && TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
+#if defined GBUF_WATER && !defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     #include "/lib/common/encoding.glsl"
     #include "/lib/buffers/water_behind_glass.glsl"
 #endif
@@ -711,7 +711,7 @@ void main() {
 // MAT_WATER になるのは水のブロックだけ。materialId は実行時の値なので、他のプログラムに残すとドライバが消せず水の分岐の分だけ重くなる
 #ifdef GBUF_WATER
     if (materialId == MAT_WATER) {
-#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
+#ifndef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
         ivec2 texel = ivec2(gl_FragCoord.xy);
         bool recordLayer = isEyeInWater == 0;
         if (recordLayer) {
@@ -732,7 +732,7 @@ void main() {
         if (geoNormal.y > 0.5 && dot(flow, flow) < 1e-4) worldPos = waterParallax(sea, lod, worldPos, -V);
         vec3 normal = getWaterNormal(lod, worldPos, geoNormal, flow);
         outData = encodeTranslucentDataTint(normal, lmcoord, MAT_WATER, 0);
-#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
+#ifndef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
         if (recordLayer) recordWaterBehindGlass(texel, -viewPos.z, outData.rg, lmcoord.y);
 #endif
     #ifdef WATER_TEXTURE
