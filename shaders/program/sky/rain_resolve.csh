@@ -11,6 +11,9 @@
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/color.glsl"
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    //@include "/lib/common/exposure.glsl"
+#endif
 //@include "/lib/common/jitter.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/pre_exposure.glsl"
@@ -44,6 +47,9 @@
 #include "/lib/common/constants.glsl"
 #include "/lib/common/math.glsl"
 #include "/lib/common/color.glsl"
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    #include "/lib/common/exposure.glsl"
+#endif
 #include "/lib/common/uniforms.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/common/noise.glsl"
@@ -632,7 +638,7 @@ void main() {
     #endif
     if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
     vec4 layer = imageLoad(STORE_RAIN_LIT, texel);
-    #if RAIN_PARTICLES_MODE == 1 && defined DOF && (defined RAIN_FAR_LAMPS || defined RAIN_ZENITH_DROPS)
+    #if RAIN_PARTICLES_MODE == 1 && defined DOF
     vec4 focused = imageLoad(STORE_RAIN_FOCUS, texel);
     #endif
     #if RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
@@ -655,8 +661,28 @@ void main() {
     #endif
     layer = layer * (1.0 - drops.a) + drops;
     #endif
-    #if RAIN_PARTICLES_MODE == 1 && defined DOF && (defined RAIN_FAR_LAMPS || defined RAIN_ZENITH_DROPS)
+    #if RAIN_PARTICLES_MODE == 1
+    // 夜の暗い壁から明るい路面に背景が変わると、同じ筋でもトーンマップ後の明暗差が半分以下になる
+    // 浅い俯角だけ中間調での圧縮を補い、発光面や真下の近い粒まで強めない
+    float night = smoothstep(0.50, 0.59, sunAngle) * (1.0 - smoothstep(0.91, 1.0, sunAngle));
+    if (night > 0.0 && rainAt(0.0) > 0.0) {
+        vec2 uv = (vec2(texel) + 0.5) / viewSize();
+        float down = -viewToPlayerDir(normalize(screenToView(vec3(uv, 0.5)))).y;
+        float slope = smoothstep(-0.04, 0.03, down) * (1.0 - smoothstep(0.45, 0.70, down));
+        if (slope > 0.0) {
+            float background = luminance(hdrFromStore(texelFetch(colortex0, texel, 0).rgb)) * getExposure();
+            float midtone = smoothstep(0.04, 0.12, background) * (1.0 - smoothstep(0.18, 0.65, background));
+            const float RAIN_MIDTONE_GAIN = 2.5;
+            float gain = mix(1.0, RAIN_MIDTONE_GAIN, night * slope * midtone);
+            layer.rgb *= gain;
+            #ifdef DOF
+            focused.rgb *= gain;
+            #endif
+        }
+    }
+    #ifdef DOF
     imageStore(STORE_RAIN_FOCUS, texel, focused);
+    #endif
     #endif
     imageStore(STORE_RAIN_RESOLVE, texel, layer);
 #endif
