@@ -921,7 +921,7 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         int light = getBlockLightIndex(hitBlock);
         LightDef def = getLightDef(light);
         float weight = emissiveReflectionOwnership(distance(vec3(hitCell) + def.shape.xyz, originVoxel)) * emissiveReceiverOwnership(length(originPlayer));
-#if REFLECTIONS == 4
+#if REFLECTIONS == 4 && !defined EMISSIVE_REFLECTION_IMAGE_ONLY
         if (waterTop && weight < 1.0) {
             // ローブの判定と同じ発光中心を投影する。画面の色は使わず、像の色はボクセルから作る
             vec3 center = def.shape.xyz;

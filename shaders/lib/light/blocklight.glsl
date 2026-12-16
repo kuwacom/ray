@@ -160,7 +160,7 @@ vec3 forwardEntityBlockLight(vec3 playerPos, vec3 geoNormal, float lm, vec3 dire
 // 鏡面ハイライトを足す光源の数の上限 (着色点のビンの中で照度の大きい順)
 const int BLOCKLIGHT_SPECULAR_LIGHTS = LIGHT_SPECULAR_COUNT;
 
-#if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
+#if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && !defined EMISSIVE_REFLECTION_IMAGE_ONLY
 // 画面の縁で SSR の像とそろえて渡す幅と、光源の前にある物とみなす奥行きの差 (ブロック)
 const float REFLECT_LIGHT_SCREEN_EDGE = 0.05;
 const float REFLECT_LIGHT_SCREEN_OCCLUSION = 0.5;
@@ -191,11 +191,15 @@ float blockSpecularImageScale(int bin, uint slot, vec3 source, vec3 receiver, ve
         shaped = shaped || (dynamicEmissive && (frameData.entityReflectionBits[index >> 5u] & (1u << (index & 31u))) != 0u);
     #endif
         if (shaped) {
+    #ifdef EMISSIVE_REFLECTION_IMAGE_ONLY
+            return 0.0;
+    #else
             float image = emissiveMirrorOwnership(source, receiver, normal, playerToVoxel(vec3(0.0)));
             // 方式 4 で遠くまで形を辿るのは、水面に映る設置光源だけ
             bool screenImage = water ? (REFLECTIONS != 4 || placed) : RAY_BLOCK_REFLECTIONS != 4;
             if (screenImage) image = max(image, emissiveScreenOwnership(voxelToPlayer(source)));
             return 1.0 - image;
+    #endif
         }
     }
 #endif

@@ -198,6 +198,8 @@
 #endif
 #ifdef WATER_SHAFTS
 #endif
+#ifdef EMISSIVE_REFLECTION_IMAGE_ONLY
+#endif
 #ifdef SPECULAR_SPARKLE
 #endif
 #ifdef STARS

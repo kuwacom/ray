@@ -809,6 +809,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 | BLOCK_REFLECTIONS | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 | -1 |
 | REFLECTION_VOXEL_TEXTURE | 32 | **0** | **0** | **0** | **0** | **0** | **0** | **0** | **0** | 32 | 32 | 32 | 32 | 32 | 32 |
 | SSR_STEPS | 24 | **8** | **12** | **12** | **12** | **12** | **12** | **16** | **16** | 24 | **32** | **32** | **32** | **48** | **48** |
+| EMISSIVE_REFLECTION_IMAGE_ONLY | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** |
 | EMISSIVE_REFLECTION_STRENGTH | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 
 #### sky (`lib/settings/sky.glsl`)

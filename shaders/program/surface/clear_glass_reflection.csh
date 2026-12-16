@@ -238,7 +238,11 @@ void main() {
     bool found = hit.w > 0.5;
     if (!found) screenLen = fogRenderDistance();
 #endif
+#ifdef EMISSIVE_REFLECTION_IMAGE_ONLY
+    const bool lit = true;
+#else
     bool lit = (data & 1u) != 0u;
+#endif
     bool dynamicLit = dist < REFLECT_LIGHT_RECEIVER_RANGE && dynamicReflectionAvailable();
     float F = fresnelDielectric(dot(N, V), GLASS_IOR);
 #ifdef RAY_GLASS_COAT_ACTIVE
