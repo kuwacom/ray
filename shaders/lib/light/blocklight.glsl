@@ -160,19 +160,14 @@ vec3 forwardEntityBlockLight(vec3 playerPos, vec3 geoNormal, float lm, vec3 dire
 // 鏡面ハイライトを足す光源の数の上限 (着色点のビンの中で照度の大きい順)
 const int BLOCKLIGHT_SPECULAR_LIGHTS = LIGHT_SPECULAR_COUNT;
 
-// ボクセルだけの反射 (方式 4) は SSR を使わず、画面の像を拾わない。その時は映す点の距離だけで渡す
-#if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && REFLECTIONS != 4 && RAY_BLOCK_REFLECTIONS != 4
-    #define RAY_REFLECT_LIGHT_SCREEN_IMAGE
-#endif
-
-#ifdef RAY_REFLECT_LIGHT_SCREEN_IMAGE
+#if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
 // 画面の縁で SSR の像とそろえて渡す幅と、光源の前にある物とみなす奥行きの差 (ブロック)
 const float REFLECT_LIGHT_SCREEN_EDGE = 0.05;
 const float REFLECT_LIGHT_SCREEN_OCCLUSION = 0.5;
 
 /*
  * 画面に見えている光源は、SSR が受け面や光源までの距離によらず像を拾う (倍率は lib/surface/lighting.glsl の emissiveScreenImageGain)
- * ボクセルの形のトレースは距離で打ち切るので、画面の外の光源だけを映す点の距離 (emissiveMirrorOwnership) でローブへ戻す
+ * ボクセルのみの水面も設置光源の形を同じ割合で残す。画面の外の光源は映す点の距離 (emissiveMirrorOwnership) でローブへ戻す
  */
 float emissiveScreenOwnership(vec3 sourcePlayer) {
     vec3 view = playerToView(sourcePlayer);
@@ -186,19 +181,20 @@ float emissiveScreenOwnership(vec3 sourcePlayer) {
 #endif
 
 // レイが当たった画素だけでローブを消すと、その周囲の円盤を残してしまう。同じ設置光源の像へ範囲ごと渡す
-float blockSpecularImageScale(int bin, uint slot, vec3 source, vec3 receiver, vec3 normal, bool emissive, bool dynamicEmissive) {
+float blockSpecularImageScale(int bin, uint slot, vec3 source, vec3 receiver, vec3 normal, bool emissive, bool dynamicEmissive, bool water) {
 #if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
     if (emissive || dynamicEmissive) {
         uint index = lightBinEntry(bin, slot);
-        bool shaped = emissive && globalLights.lightPower[index] < 0.0;
+        bool placed = emissive && globalLights.lightPower[index] < 0.0;
+        bool shaped = placed;
     #ifdef ENTITY_LIGHTS
         shaped = shaped || (dynamicEmissive && (frameData.entityReflectionBits[index >> 5u] & (1u << (index & 31u))) != 0u);
     #endif
         if (shaped) {
             float image = emissiveMirrorOwnership(source, receiver, normal, playerToVoxel(vec3(0.0)));
-    #ifdef RAY_REFLECT_LIGHT_SCREEN_IMAGE
-            image = max(image, emissiveScreenOwnership(voxelToPlayer(source)));
-    #endif
+            // 方式 4 で遠くまで形を辿るのは、水面に映る設置光源だけ
+            bool screenImage = water ? (REFLECTIONS != 4 || placed) : RAY_BLOCK_REFLECTIONS != 4;
+            if (screenImage) image = max(image, emissiveScreenOwnership(voxelToPlayer(source)));
             return 1.0 - image;
         }
     }
@@ -278,7 +274,7 @@ int getBlockLightSpecular(ivec2 texel, vec3 playerPos, vec3 geoNormal, bool emis
         if (topIdx[j] < 0) break;
         uint slot = uint(topIdx[j]);
         LightInstance source = lightBinLight(bin, slot);
-        s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, geoNormal, emissive, dynamicEmissive));
+        s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, geoNormal, emissive, dynamicEmissive, false));
         count++;
     }
     return count;

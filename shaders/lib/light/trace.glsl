@@ -647,7 +647,7 @@ bool traceWaterPlantFace(ivec3 cell, int id, vec3 ro, vec3 dir, vec3 rdInv, floa
 bool traceVoxelRayWithVisibility(vec3 originVoxel, vec3 dir, float maxDist, uint flags, out vec3 transmittance, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     transmittance = vec3(1.0);
 #elif defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
-bool traceReflectionVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool emissive, out uint hitPart, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
+bool traceReflectionVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, float shapeRange, out uint hitPart, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     hitPart = REFLECT_LIGHT_NONE;
 #elif RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE
 bool traceWaterVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, bool cutout, out vec3 hitVoxel, out vec3 hitNormal,
@@ -792,14 +792,14 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
             solid = !initial && (isVoxelOpaque(id) || id == BLOCK_LEAVES);
         }
 #if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
-        if (emissive && (initial || tEnter < REFLECT_LIGHT_RANGE)) {
+        if (tEnter < shapeRange) {
             int light = getBlockLightIndex(id);
             if (!initial && solid) {
                 if (light != LIGHT_NONE) hitPart = REFLECT_LIGHT_BOX;
             } else {
                 vec3 sn;
                 float modelHit;
-                float end = initial ? maxDist : min(maxDist, REFLECT_LIGHT_RANGE);
+                float end = initial ? maxDist : min(maxDist, shapeRange);
                 hitPart = emissiveShapeHit(id, light, emissiveCandleCount(light, cell), originVoxel - vec3(cell), dir, tEnter,
                                            min(minOf(tMax), end), modelHit, sn);
                 if (hitPart != REFLECT_LIGHT_NONE) {
@@ -882,7 +882,7 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #elif defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
 bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel, out vec3 hitNormal, out int hitBlockId) {
     uint hitPart;
-    return traceReflectionVoxelRay(originVoxel, dir, maxDist, false, hitPart, hitVoxel, hitNormal, hitBlockId);
+    return traceReflectionVoxelRay(originVoxel, dir, maxDist, 0.0, hitPart, hitVoxel, hitNormal, hitBlockId);
 }
 #endif
 

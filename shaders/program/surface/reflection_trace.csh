@@ -385,7 +385,7 @@ void main() {
             float voxelLen;
             bool hitEmissive;
 #if RAY_HAS_VOXEL_ONLY_REFLECTIONS
-            vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, voxelOnly, emissive, dynamicEmissive, shadeWorld, imageGain, voxelLen, hitEmissive);
+            vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, voxelOnly, waterTop, emissive, dynamicEmissive, shadeWorld, imageGain, voxelLen, hitEmissive);
 #else
             vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, emissive, dynamicEmissive, shadeWorld, imageGain, voxelLen, hitEmissive);
 #endif

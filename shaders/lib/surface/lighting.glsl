@@ -43,6 +43,7 @@
 //@include "/lib/surface/gi.glsl"
 //@include "/lib/surface/sun_shadow.glsl"
 //@include "/lib/surface/surface_lights.glsl"
+//@include "/lib/light/blocklight.glsl"
 //@include "/lib/surface/visible_emission.glsl"
 //@include "/lib/surface/water_voxel_face.glsl"
 //@include "/lib/sky/clouds.glsl"
@@ -835,7 +836,7 @@ float reflectionFaceSpread = 0.0;
 
 vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm, bool useSceneColor
 #if defined TRACE_EMISSIVE_REFLECTION && RAY_HAS_VOXEL_ONLY_REFLECTIONS
-        , bool voxelOnly
+        , bool voxelOnly, bool waterTop
 #endif
 #if defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
         , bool emissive, bool dynamicEmissive, bool shadeWorld, float emissiveGain, out float hitDist, out bool hitEmissive
@@ -853,7 +854,12 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
     if (!emissive && !shadeWorld && dynamicHit.a == 0.0) return vec4(0.0);
     // 発光エンティティと手より前に遮るブロックがあるか、既存の 1 本で確かめる
     float voxelLimit = dynamicHit.a > 0.0 ? dynamicDist : maxDist;
-    if (!traceReflectionVoxelRay(originVoxel, dir, voxelLimit, emissive, hitPart, hitVoxel, hitNormal, hitBlock)) {
+    // 方式 4 は SSR の代わりに、地形まで辿る同じレイで遠くの設置光源の形も拾う
+    float shapeRange = emissive ? REFLECT_LIGHT_RANGE : 0.0;
+#if REFLECTIONS == 4
+    if (waterTop) shapeRange = voxelLimit;
+#endif
+    if (!traceReflectionVoxelRay(originVoxel, dir, voxelLimit, shapeRange, hitPart, hitVoxel, hitNormal, hitBlock)) {
         if (dynamicHit.a > 0.0) {
             hitDist = dynamicDist;
             hitEmissive = true;
@@ -915,6 +921,17 @@ vec4 traceVoxelRadiance(vec3 originPlayer, vec3 dir, float maxDist, float skyLm,
         int light = getBlockLightIndex(hitBlock);
         LightDef def = getLightDef(light);
         float weight = emissiveReflectionOwnership(distance(vec3(hitCell) + def.shape.xyz, originVoxel)) * emissiveReceiverOwnership(length(originPlayer));
+#if REFLECTIONS == 4
+        if (waterTop && weight < 1.0) {
+            // ローブの判定と同じ発光中心を投影する。画面の色は使わず、像の色はボクセルから作る
+            vec3 center = def.shape.xyz;
+            if (isHangingLantern(hitBlock)) center.y += LANTERN_HANGING_OFFSET;
+        #ifdef LIGHT_TORCH_FLAME
+            if ((def.info.x & LIGHT_FLAG_KIND_TORCH) != 0u) center = torchFlamePosition(hitBlock);
+        #endif
+            weight = max(weight, emissiveScreenOwnership(voxelToPlayer(vec3(hitCell) + center)));
+        }
+#endif
         // 細い物では同じ平面だけでは隣のブロックの画素を借り得る。セルも一致した画面色だけを使う
         if (onScreen
                 && all(equal(playerToVoxelCell(scenePlayer - hitNormal * VOXEL_HIT_INSET), hitCell))) {

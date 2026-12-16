@@ -251,7 +251,7 @@ void main() {
 #if RAY_BLOCK_REFLECTIONS == 4
     float rayLen;
     bool hitEmissive;
-    vec4 voxel = traceVoxelRadiance(voxelRayOrigin(p, N), R, mirrorTraceDistance(), sky, true, true, lit, dynamicLit, true, imageGain, rayLen, hitEmissive);
+    vec4 voxel = traceVoxelRadiance(voxelRayOrigin(p, N), R, mirrorTraceDistance(), sky, true, true, false, lit, dynamicLit, true, imageGain, rayLen, hitEmissive);
     vec3 refl = voxel.rgb * voxel.a;
 #ifdef RAY_GLASS_ANY_MIRROR
     float coverage = voxel.a;
@@ -269,7 +269,7 @@ void main() {
         bool hitEmissive;
         vec4 v = traceVoxelRadiance(origin, R, min(REFLECT_LIGHT_RANGE, screenLen + REFLECT_LIGHT_SSR_TOLERANCE), sky,
 #if RAY_HAS_VOXEL_ONLY_REFLECTIONS
-            true, false, lit, dynamicLit, false, imageGain, voxelLen, hitEmissive);
+            true, false, false, lit, dynamicLit, false, imageGain, voxelLen, hitEmissive);
 #else
             true, lit, dynamicLit, false, imageGain, voxelLen, hitEmissive);
 #endif
