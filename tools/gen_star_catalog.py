@@ -251,9 +251,9 @@ DEEP_SKY_MODEL = {
         {"tau": 1.2, "offset": (1.2, -1.5), "h": 1.0, "ratio": 0.4, "pa": 60, "n": 0.5},
     ]},
     # 星団の星は星の表。反射星雲はメローペの南に扇形に広がり、マイア・エレクトラ・アルキオネの周りと全体の淡い筋。
-    # 反射星雲の積分の明るさは測定値が無く、メローペの南の最も明るい所が暗い空 (約 21 等 / 平方秒角) 程度になる見た目の値
-    # 点像は星表に任せ、広い裾を含めた面光だけを 0.35 等明るくする
-    "M45": {"noise_scale": 4.0, "nebula_vmag": 5.65, "members": ("Celaeno", "Asterope", "Pleione"), "components": [
+    # 反射星雲の積分の明るさは測定値が無く、元はメローペの南の最も明るい所が暗い空 (約 21 等 / 平方秒角) 程度になる見た目の値
+    # 点像は星表に任せ、肉眼風の現像で星の間をつなぐ青い裾が見えるよう、面光だけを持ち上げる
+    "M45": {"noise_scale": 4.0, "nebula_vmag": 4.20, "members": ("Celaeno", "Asterope", "Pleione"), "components": [
         {"share": 0.18, "at": "Q13436", "offset": (-1.5, -3.0), "h": 3.3, "ratio": 0.54, "pa": 200, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
         {"share": 0.04, "at": "Q13436", "offset": (0.0, -0.5), "h": 0.8, "ratio": 0.7, "pa": 200, "n": 1.0, "color": REFLECTION_BLUE},
         {"share": 0.10, "at": "Q13434", "h": 3.3, "ratio": 0.7, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
@@ -263,7 +263,7 @@ DEEP_SKY_MODEL = {
         {"share": 0.07, "at": "Q13436", "offset": (-2.6, -7.8), "h": 5.8, "ratio": 0.29, "pa": 197, "n": 0.6, "color": REFLECTION_BLUE, "noise": 0.9},
         {"share": 0.04, "at": "Q13436", "offset": (-5.2, -6.0), "h": 5.5, "ratio": 0.19, "pa": 219, "n": 0.6, "color": REFLECTION_BLUE, "noise": 0.8},
         {"share": 0.05, "at": "Q13434", "offset": (3.1, 0.5), "h": 6.0, "ratio": 0.21, "pa": 65, "n": 0.7, "color": REFLECTION_BLUE, "noise": 0.7},
-        {"share": 0.27, "h": 14.0, "ratio": 0.75, "pa": 140, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.9},
+        {"share": 0.27, "h": 14.0, "ratio": 0.82, "pa": 140, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
     ]},
     # 星のような核、Sérsic n 2 のバルジ、指数の円盤 (RC3 の有効径 41.7 分角に合う尺度)、半径約 45 分角の青い星形成の輪。
     # 塵の輪は中心を南東 (奥) へずらし、手前の北西では弧がバルジの近くを横切る暗い帯に、南東では淡い外側に外れるようにする
