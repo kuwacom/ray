@@ -41,11 +41,6 @@ float rainNight() {
     return smoothstep(0.50, 0.59, sunAngle) * (1.0 - smoothstep(0.91, 1.0, sunAngle));
 }
 
-// 粒を間引くほど重なって隠れていた筋も見える。夜に見える面積を半分にするには候補を約 1/4 に絞る
-float rainLampScale() {
-    return 1.0 - 0.75 * rainNight();
-}
-
 // カメラを傾けても同じ視線上の粒の形と分担を変えない。落下軸に近い所は板の投影が先に潰れる
 float rainLayerShare(float absY, float axial) {
     #ifdef RAIN_ZENITH_DROPS
