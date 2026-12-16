@@ -730,8 +730,18 @@ float deepSkyDetail(vec2 p, float footprint, float seed) {
     return sum;
 }
 
+#if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
+// 0.001 度では 1 画素の角度が向きベクトルの丸めより小さい。軸からの微小な差は接平面に落としてから足す
+vec3 skyTangentOffset(StarFrame f, out vec3 axis) {
+    axis = starToEquatorial(f, viewToPlayerDir(vec3(0.0, 0.0, -1.0)));
+    vec2 ndc = gl_FragCoord.xy * 2.0 / vec2(viewWidth, viewHeight) - 1.0;
+    vec2 offset = ndc / vec2(gbufferProjection[0][0], gbufferProjection[1][1]);
+    return starToEquatorial(f, viewToPlayerDir(vec3(offset, 0.0)));
+}
+#endif
+
 // 画素 q (J2000 の赤道座標の向き) に届く深天体の放射 (大気の外)。pixelAngle は画素の角度 (rad)
-vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
+vec3 deepSkyRadiance(StarFrame frame, vec3 q, float pixelAngle) {
     vec3 sum = vec3(0.0);
     // 画素の向きのセルに範囲が掛かる天体の印 (生成側がセルの見出しに入れた)。ほとんどの画素は 0 で何も調べない
     int near = int(starCatalogTexel(starCatalogCell(q)).z);
@@ -748,20 +758,27 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
         vec2 u = vec2(dot(east, q), dot(north, q)) / dot(center.xyz, q);
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
         vec4 zoom = vec4(0.0);
-        // M42 と M31 のタイルの索引は tools/deep_sky.csv の 0, 3 行と揃える
-        if (pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y && (i == 0 || i == 3)) {
-            zoom = deepSkyDetailLookup(u, pixelAngle, i == 3);
-            if (zoom.a >= 1.0) {
-                sum += zoom.rgb;
-                continue;
-            }
+        if (pixelAngle < 0.3 * MW_DETAIL_ARCSEC) {
+            vec3 axis;
+            vec3 offset = skyTangentOffset(frame, axis);
+            vec3 local = (axis - center.xyz) + offset;
+            u = vec2(dot(east, local), dot(north, local)) / (1.0 + dot(center.xyz, local));
         }
-#endif
+        // M42 と M31 のタイルの索引は tools/deep_sky.csv の 0, 3 行と揃える。すばるは 2 行
+        if (pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y && (i == 0 || i == 2 || i == 3)) {
+            zoom = deepSkyDetailLookup(u, pixelAngle, i);
+        }
+        // 細部の表がある時は、広角側の粗いむらも同じ塊の表から取る
+        float detail = 0.18 * skyCondensations(u * (info.z * 0.035) + float(i)) * saturate(1.5 - pixelAngle * info.z);
+        int components = zoom.a >= 1.0 ? 0 : int(info.y);
+#else
         float detail = 2.0 * deepSkyDetail(u * info.z, pixelAngle * info.z, float(i) * 7.3) - 1.0;
+        int components = int(info.y);
+#endif
         vec3 light = vec3(0.0);
         vec3 depth = vec3(0.0);
         int first = int(info.x);
-        for (int k = 0; k < int(info.y); k++) {
+        for (int k = 0; k < components; k++) {
             vec4 shape = starCatalogTexel(first + 3 * k);
             vec4 profile = starCatalogTexel(first + 3 * k + 1);
             vec4 value = starCatalogTexel(first + 3 * k + 2);
@@ -772,27 +789,23 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
             light += max(value.rgb, 0.0) * f;
             depth += max(-value.rgb, 0.0) * f;
         }
+        light *= exp(-depth);
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
-        // M45 はメローペの南へなびく反射の筋とマイア側で走向が異なる
-        if (i == 2 && pixelAngle < DEEP_SKY_DETAIL_BLEND_ANGLE.y) {
-            vec2 xy = u / DEEP_SKY_DETAIL_ARCMIN;
-            vec2 south = vec2(xy.y * 0.25, xy.x - 0.36 * xy.y + 0.62 * detail);
-            float northLight = skyFilaments(vec2(xy.x * 0.25, xy.y - 0.43 * xy.x - detail) / 74.0).x;
-            float southLight = skyFilaments(south / 74.0).x;
-            float w = 1.0 - smoothstep(DEEP_SKY_DETAIL_BLEND_ANGLE.x, DEEP_SKY_DETAIL_BLEND_ANGLE.y, pixelAngle);
-            float strands = mix(southLight, northLight, smoothstep(-6.0, 6.0, xy.y));
-            if (pixelAngle < 2.0 * MW_DETAIL_ARCSEC) {
-                float fine = 1.0 - smoothstep(0.4 * MW_DETAIL_ARCSEC, 2.0 * MW_DETAIL_ARCSEC, pixelAngle);
-                strands += 0.61 * fine * skyFilaments(south * 0.23 + 0.01 * strands).x;
+        light = mix(light, zoom.rgb, zoom.a);
+        // M43 と M57・M27・M1 は主成分の長軸に合わせ、輪では半径に沿って発光を途切れさせる
+        if ((zoom.a > 0.0 || i == 1 || i >= 9) && pixelAngle < (1800.0 / MW_FIELD_HEIGHT) * MW_DETAIL_ARCSEC) {
+            float angle = starCatalogTexel(first).z;
+            vec2 axis = i == 3 ? DEEP_SKY_DETAIL_M31_AXIS : vec2(sin(angle), cos(angle));
+            vec2 p = (i == 0 || i == 2 ? u : vec2(dot(axis, u), dot(vec2(-axis.y, axis.x), u))) / DEEP_SKY_DETAIL_ARCMIN;
+            // 半径だけを使うと内側まで同心円になるため、殻の付近でだけ塊を弧に沿わせる
+            if (i == 9) {
+                float radius = length(p * vec2(1.0, 1.38));
+                p.y += 0.45 * radius * smoothstep(0.20, 0.45, radius);
             }
-            light *= max(0.0, 1.0 + 0.38 * w * strands);
-        }
-        if (zoom.a > 0.0) {
-            sum += mix(light * exp(-depth), zoom.rgb, zoom.a);
-            continue;
+            light = mix(light, deepSkyThreads(light, p, pixelAngle / MW_DETAIL_ARCSEC, i), zoom.a > 0.0 ? zoom.a : 1.0);
         }
 #endif
-        sum += light * exp(-depth);
+        sum += light;
     }
 #if STAR_DEVELOPMENT == 1
     return sum * (STAR_ZERO_MAG_ILLUMINANCE * (PHYSICAL_NIGHT_SKY / STAR_NIGHT_SKY_REFERENCE));
@@ -803,7 +816,9 @@ vec3 deepSkyRadiance(vec3 q, float pixelAngle) {
     #endif
     // 天体の外では sum が 0 なので、下限は 0 の累乗を避けるだけ
     float pixelFlux = max(luminance(sum) * DEEP_SKY_DEVELOPED_SOLID_ANGLE, 1e-20);
-    return sum * (DEEP_SKY_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, STAR_DEVELOPED_FLUX_EXPONENT - 1.0) * STAR_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
+    // 星景写真と同じく淡い外縁を持ち上げ、明るい核と星雲の中心は圧縮する
+    float develop = 12.0 / (1.0 + 20.0 * sqrt(pixelFlux));
+    return sum * (develop * DEEP_SKY_DEVELOPED_SOLID_ANGLE * pow(pixelFlux, STAR_DEVELOPED_FLUX_EXPONENT - 1.0) * STAR_DEVELOPED_ZERO_MAG / max(frameData.exposure, 1.0));
 #endif
 }
 
@@ -881,7 +896,21 @@ const float STAR_FAINT_EYE_LIMIT = 6.5;
  * 実露光では点にした光の期待値をそこから引き、暗い所の光の和を倍率で変えない
  */
 vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
-    MilkyWaySurface surface = milkyWaySurface(milkyWayGalactic(q, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE), q, skyPixelAngle());
+    vec3 g = milkyWayGalactic(q, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE);
+    vec4 phase = vec4(0.0);
+    #if SKY_ZOOM_DETAIL > 0
+    vec3 center = g;
+    if (skyPixelAngle() < 0.3 * MW_DETAIL_ARCSEC && abs(g.z) < 0.5) {
+        vec3 axis;
+        vec3 offset = skyTangentOffset(f, axis);
+        center = milkyWayGalactic(axis, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE);
+        vec3 d = milkyWayGalactic(offset, MILKY_WAY_EQUATORIAL_POLE, MILKY_WAY_EQUATORIAL_CORE);
+        float c = inversesqrt(dot(center.xy, center.xy));
+        phase.zw = vec2(dot(vec2(-center.y, center.x), d.xy) * c, d.z) * (c / TAU);
+    }
+    phase.xy = vec2(atan(center.y, center.x == 0.0 ? 1e-20 : center.x), asin(clamp(center.z, -1.0, 1.0))) / TAU;
+    #endif
+    MilkyWaySurface surface = milkyWaySurface(g, q, skyPixelAngle(), phase);
     // 黄道光は現実の明るさの面の光 (肉眼風でも現像しない。大気光と同じく夜の自動露出のまま)
     vec3 zodiacal = ZODIACAL_COLOR * (zodiacalLight(q, starToEquatorial(f, getSunDir())) * MW_ZERO_MAG_SR * MW_S10_PER_ZERO_MAG_SR * PHYSICAL_NIGHT_SKY);
 #ifndef STAR_FAINT
@@ -924,7 +953,11 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
     float eyeLimit = STAR_FAINT_EYE_LIMIT + 2.5 * log2(gain) / STAR_FAINT_LOG2_10;
     float faintest = eyeLimit;
     #if defined SSBO_SKY_ZOOM_STAR_TILES && defined STAR_FAINT && SKY_ZOOM_DETAIL > 0
-    if (pixelStep < ZOOM_STAR_ANGLE) faintest = zoomStarVisualLimit(pixelStep, eyeLimit);
+    float resolveStars = 1.0 - smoothstep(ZOOM_STAR_ANGLE, 60.0 * ZOOM_STAR_ARCSEC, pixelStep);
+    faintest = mix(eyeLimit, max(eyeLimit, ZOOM_STAR_FIRST_MAG), resolveStars);
+    if (pixelStep < ZOOM_STAR_ANGLE) faintest = zoomStarVisualLimit(pixelStep, faintest);
+    // 深い拡大では等級の限界を広げるだけで十分。補助の集光を重ねると星表の星まで暗い点に埋もれる
+    scale *= 1.0 + 5.0 * resolveStars * smoothstep(ZOOM_STAR_ANGLE, 28.0 * ZOOM_STAR_ARCSEC, pixelStep);
     #endif
 #endif
     int bands = int(clamp(ceil((faintest - STAR_FAINT_FIRST_MAG) / STAR_FAINT_BAND_WIDTH), 0.0, float(STAR_FAINT_BANDS)));
@@ -1080,7 +1113,7 @@ vec3 starFaintRadiance(StarFrame f, vec3 dir, vec3 q, float transmit) {
 vec4 skyCelestialRadiance(StarFrame f, vec3 dir, vec3 q, vec3 faint) {
     vec4 planets = planetRadiance(f, dir, q);
     float keep = 1.0 - planets.a;
-    return vec4((deepSkyRadiance(q, skyPixelAngle()) + faint) * keep + planets.rgb, keep);
+    return vec4((deepSkyRadiance(f, q, skyPixelAngle()) + faint) * keep + planets.rgb, keep);
 }
 #endif
 #endif

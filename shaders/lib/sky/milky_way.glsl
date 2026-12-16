@@ -25,29 +25,42 @@ uniform sampler2D milkyWayStarTex;
 uniform sampler2D milkyWayDetailTex;
 
 const float MW_DETAIL_ARCSEC = PI / (180.0 * 3600.0);
-const vec2 MW_ZOOM_DETAIL_ANGLE = vec2(6.0, 24.0) * MW_DETAIL_ARCSEC;
-const float MW_ZOOM_DUST_SIGMA = 0.17;
-const float MW_ZOOM_LINE_SIGMA = 0.54;
+const float MW_FIELD_HEIGHT = 128.0 * float(1 << (SKY_ZOOM_DETAIL - 1));
+const vec2 MW_FIELD_SCALE = vec2(0.25, 1.0);
 
-// 塵と電離面の独立の残差。各成分の平均は 0、標準偏差は約 1
-vec2 skyFilaments(vec2 phase) {
-    return (textureLod(milkyWayDetailTex, phase, 0.0).rg * 255.0 - 128.0) / 30.0;
+// 塵と電離面の独立の残差。密度の平均は 0、標準偏差は約 1。星の光は平均 1
+float skyCondensations(vec2 phase) {
+    return (textureLod(milkyWayDetailTex, phase * MW_FIELD_SCALE, 0.0).b * 255.0 - 128.0) / 30.0;
 }
 
-vec2 milkyWayZoomDetail(vec2 uv, float pixelAngle, float weight) {
+vec3 skyStarPhase(vec4 phase, float arcsec) {
+    // 星表より暗い点の集まり。画素が小さくなるにつれ次の暗い集団に移し、点像を引き延ばさない
+    float level = max(log2(1296000.0 / (1.28 * MW_FIELD_HEIGHT * arcsec)), 2.0);
+    vec2 scale = exp2(floor(level)) * MW_FIELD_SCALE;
+    vec2 p = fract(phase.xy * scale) + phase.zw * scale;
+    return vec3(p, smoothstep(0.0, 1.0, fract(level)));
+}
+
+float skyStarCloud(vec3 phase, vec2 offset) {
+    float a = textureLod(milkyWayDetailTex, phase.xy + offset, 0.0).a;
+    float b = textureLod(milkyWayDetailTex, 2.0 * phase.xy + offset, 0.0).a;
+    return mix(a, b, phase.z) * 15.0;
+}
+
+float milkyWayZoomDetail(vec4 phase, float arcsec) {
     // 天の川の経度の境で位相を接続し、緯度によってフィラメントの向きを緩やかに変える
     // 圧縮した銀緯の写像をそのまま拡大すると、銀河面で塵が平行な細い筋に潰れる
-    vec2 phase = vec2(uv.x * 64.0 + 0.2 * sin(TAU * uv.y * 13.0), uv.y * 15.0 + 0.28 * sin(TAU * uv.x * 19.0));
-    vec2 detail = skyFilaments(phase) * weight;
-    #if SKY_ZOOM_DETAIL == 3
-    float fine = 1.0 - smoothstep(0.8 * MW_DETAIL_ARCSEC, 2.6 * MW_DETAIL_ARCSEC, pixelAngle);
-    if (fine > 0.0) {
-        vec2 grain = skyFilaments(phase * 8.0 + vec2(0.43, 0.17));
-        detail += grain * (fine * 0.45);
-        float micro = 1.0 - smoothstep(0.08 * MW_DETAIL_ARCSEC, 0.32 * MW_DETAIL_ARCSEC, pixelAngle);
-        if (micro > 0.0) detail += skyFilaments(phase * 64.0 + 0.017 * grain) * (micro * 0.32);
+    vec4 p = phase * 128.0;
+    float detail = 0.0;
+    float weight = 1.0;
+    float pitch = 1296000.0 / (128.0 * MW_FIELD_HEIGHT);
+    while (arcsec < pitch * 4.0) {
+        detail += weight * (1.0 - smoothstep(pitch, pitch * 4.0, arcsec)) * skyCondensations(p.xy + p.zw);
+        const mat2 turn = mat2(5.0, 2.0, -4.0, 5.0);
+        p = vec4(mod(turn * p.xy, vec2(4.0, 1.0)), turn * p.zw);
+        pitch *= 0.18;
+        weight *= 0.73;
     }
-    #endif
     return detail;
 }
 #endif
@@ -229,25 +242,27 @@ struct MilkyWaySurface {
     vec2 coord;
 };
 
-MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle) {
+MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle, vec4 phase) {
     vec2 uv = milkyWayCoord(g);
     vec4 chroma = milkyWayStar(uv, 3.0);
     vec4 extra = milkyWayStar(uv, 4.0);
+#if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
+    // 三次元の値ノイズを各段で引く代わりに、既に積分した塵と解像した段の差だけを足す
+    float arcsec = pixelAngle / MW_DETAIL_ARCSEC;
+    float zoom = milkyWayZoomDetail(phase, arcsec);
+    float detail = exp(0.065 * zoom);
+#else
     float unresolvedVar;
     float detail = milkyWayDetail(q, pixelAngle, unresolvedVar);
+#endif
     // 暗黒帯と発光域の境目が地図の双一次補間で一直線に延びないよう、解像した塵で縁だけを揺らす
-    vec4 high = milkyWayHigh(uv + (detail - 1.0) * vec2(2.7, -3.2) / MW_HIGH_SIZE);
+    vec4 high = milkyWayHigh(uv + (detail - 1.0) * vec2(0.65, -0.43) / MW_HIGH_SIZE);
     float tau = sqr(high.b / 255.0) * MW_TAU_MAX;
-    vec3 transmit = milkyWayTransmit(tau * detail * MW_DUST_K, unresolvedVar);
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
-    vec2 zoom = vec2(0.0);
-    if (pixelAngle < MW_ZOOM_DETAIL_ANGLE.y && (tau > 0.1 || high.a > 1.0)) {
-        float weight = 1.0 - smoothstep(MW_ZOOM_DETAIL_ANGLE.x, MW_ZOOM_DETAIL_ANGLE.y, pixelAngle);
-        zoom = milkyWayZoomDetail(uv, pixelAngle, weight);
-        vec3 opticalVariation = tau * detail * MW_DUST_K * MW_ZOOM_DUST_SIGMA;
-        // 平均の光学的厚さよりも、既存の表が表す背後の平均の透過を保つ
-        transmit *= exp(-opticalVariation * zoom.x - 0.5 * sqr(opticalVariation * weight));
-    }
+    // 平均の光学的厚さよりも、既存の表が表す背後の平均の透過を保つ
+    vec3 transmit = exp(-MW_DUST_K * (tau * detail + min(tau, 2.0) * 0.06 * zoom));
+#else
+    vec3 transmit = milkyWayTransmit(tau * detail * MW_DUST_K, unresolvedVar);
 #endif
     MilkyWaySurface s;
     s.coord = uv;
@@ -261,7 +276,26 @@ MilkyWaySurface milkyWaySurface(vec3 g, vec3 q, float pixelAngle) {
     float shell = smoothstep(145.0, 200.0, high.a);
     s.lines *= 1.0 + shell * clamp(6.0 * (1.0 - detail), -0.8, 1.5);
 #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
-    s.lines *= max(1.0 + MW_ZOOM_LINE_SIGMA * zoom.y, 0.0);
+    float latitude = asin(clamp(g.z, -1.0, 1.0));
+    float band = 1.0 - smoothstep(0.18, 0.37, abs(latitude));
+    s.lines *= max(1.0 + shell * 0.35 * zoom, 0.0);
+    #if STAR_DEVELOPMENT == 0
+    vec2 field = textureLod(milkyWayDetailTex, vec2(uv.x, 0.5 + latitude * (4.0 / PI)), 0.0).rg;
+    float depth = 5.0 * field.g;
+    // 前景は淡い青白、窓の奥は黄白。濃い雲ほど青の消光が強い
+    vec3 tint = mix(vec3(1.09, 0.92, 1.37), vec3(1.28, 1.04, 0.88), smoothstep(0.13, 0.43, field.r));
+    // 最も濃い雲では手前の星が主になり、奥の星だけに掛かる赤化は弱まる
+    tint *= exp(-(MW_DUST_K - 1.0) * depth);
+    float light = 2520.0 * sqr(field.r) * exp(-depth * 0.15 * zoom);
+    s.stars = s.stars * 0.002 + band * tint * light;
+    s.lines *= 0.20;
+    #endif
+    #ifdef STAR_FAINT
+    if (band > 0.0) {
+        float fraction = STAR_DEVELOPMENT == 0 ? 0.24 : 0.037;
+        s.stars *= 1.0 + fraction * band * (skyStarCloud(skyStarPhase(phase, arcsec), vec2(0.0)) - 1.0);
+    }
+    #endif
 #endif
     s.reddening = sqr(extra.z / 255.0) * MW_A_PTS_MAX;
     s.starsTotal = milkyWayDecodeLog2(extra.w, MW_STARS_LOG2);
@@ -296,9 +330,15 @@ vec3 milkyWayRadiance(MilkyWaySurface s, float pointShare) {
      * 肉眼風は深天体の面 (celestial.glsl の deepSkyRadiance) と同じ現像: 基準の 1 画素の立体角の光を星と同じ式で縮め、露出で割る。
      * 現実の明るさのままの面は、夜の自動露出では大気光より暗く沈んで見えなかった
      */
+    #if defined SKY_FAINT_STARS_PASS && SKY_ZOOM_DETAIL > 0
+    vec3 sum = s.stars + s.lines;
+    vec3 eye = mix(vec3(luminance(sum)), sum, MILKY_WAY_EYE_SATURATION);
+    float adaptation = MW_EYE_ADAPTATION;
+    #else
     vec3 eye = milkyWayEye(s.stars, s.lines);
     float band = smoothstep(MW_EYE_BAND_S10.x, MW_EYE_BAND_S10.y, luminance(eye));
     float adaptation = mix(1.0, MW_EYE_ADAPTATION, band);
+    #endif
     vec3 v = eye * MW_S10_PER_ZERO_MAG_SR;
     #ifdef LENS_TELESCOPE
     v *= telescopeVisualGain().y;
