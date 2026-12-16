@@ -242,10 +242,13 @@ layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsBuffer {
     layout(offset = LIGHT_BINS_COLUMNS_OFFSET) uint waterColumnTop[2];
     uint waterColumnSurface[2 * WATER_COLUMN_COUNT];
     uint waterColumnBottom[2 * WATER_COLUMN_COUNT];
+#elif !defined WATER_REFLECT_BUFFER && !defined WATER_TRANSMIT_LAMPS
+    // 水の表がないときだけタイルなどの領域を飛ばす。Mesa では大きさなしの配列に offset を付けられない
+    layout(offset = LIGHT_BINS_LIGHTS_OFFSET - 4) uint binLightsPad[1];
 #endif
     // ビンの中身 (キー, lib/light/light_select.glsl)。下位 13 bit が globalLights.lights のインデックス
     // 細かい窓の外の光源 (VOXEL_FAR_RANGE) の表とビンも後ろに置く (lib/light/light_bins.glsl)
-    layout(offset = LIGHT_BINS_LIGHTS_OFFSET) uint binLights[]; // 要素数: LIGHT_BIN_ARRAY_ALLOC
+    uint binLights[]; // 要素数: LIGHT_BIN_ARRAY_ALLOC
 } lightBins;
 
 #ifdef GLASS_CAUSTIC_SPRITE
@@ -264,7 +267,8 @@ const int LIGHT_BINS_TILES_OFFSET = 4 * (LIGHT_BINS_ALLOC + ENTITY_ACC_UINTS + R
 #endif
 // causticList の直後から LIGHT_BINS_SPRITE_OFFSET の手前まで (REFLECTOR_CAUSTIC_UINTS、CAUSTIC_TRANSMISSION では + GLASS_CAUSTIC_UINTS)
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer LightBinsTilesBuffer {
-    layout(offset = LIGHT_BINS_TILES_OFFSET) uint causticTiles[];
+    layout(offset = LIGHT_BINS_TILES_OFFSET - 4) uint causticTilesPad[1];
+    uint causticTiles[];
 } lightBinsTiles;
 
 #if defined GLASS_CAUSTIC && TRANSLUCENT_BLOCK_CAUSTIC_RESOLUTION > 16
