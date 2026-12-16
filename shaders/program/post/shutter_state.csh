@@ -9,6 +9,8 @@
  */
 // このプログラムで書く SSBO (lib/buffers。ほかのプログラムでは readonly)
 #define SSBO_FRAME_DATA_WRITE
+// STAR_CATALOG で postParams の位置が変わるため、描画側と同じく FrameData の宣言より先に設定を読む
+//@include "/lib/settings.glsl"
 //@include "/lib/common/uniforms.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/post/post_constants.glsl"
@@ -16,8 +18,6 @@
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/post/exposure.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
-#include "/lib/common/uniforms.glsl"
-#include "/lib/buffers/frame_data.glsl"
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
 #include "/lib/settings/surface.glsl"
@@ -26,6 +26,8 @@
 #include "/lib/settings/internal.glsl"
 #include "/lib/settings/bool_refs.glsl"
 #include "/lib/settings.glsl"
+#include "/lib/common/uniforms.glsl"
+#include "/lib/buffers/frame_data.glsl"
 #include "/lib/common/constants.glsl"
 #include "/lib/common/look_presets.glsl"
 #include "/lib/post/post_constants.glsl"
