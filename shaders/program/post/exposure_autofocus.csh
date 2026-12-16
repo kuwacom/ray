@@ -679,8 +679,87 @@ float applyEnvironmentExposure(float appliedEv, float ev, float darkEv, float li
 #endif
 }
 
+#if defined LENS_FLARE && defined HAS_SKY && defined LENS_GHOSTS
+// 256 スレッドに光路と波長の組を 1 つずつ割り当て、画素ごとの定数表の補間を省く
+void prepareGhostSpectrum(int index) {
+    int g = index / LENS_SPECTRAL_SAMPLES;
+    if (g >= LENS_GHOST_COUNT) return;
+#ifdef LENS_GHOST_TUNED
+    if (((LP_GHOST_MASK >> g) & 1) == 0) return;
+#endif
+    float l = lensWavelength(index % LENS_SPECTRAL_SAMPLES, LENS_SPECTRAL_SAMPLES);
+    // 自動露出の絞りはこの後に決まるので、最小倍率の適用は final に残す
+    float raw = ghostLagrange(GHOST_A[g], l);
+    frameData.ghostOptics[index] = vec4(ghostLagrange(GHOST_S[g], l), raw, ghostLagrange(GHOST_KA[g], l), raw * ghostLagrange(GHOST_KB[g], l));
+    frameData.ghostWeight[index] = vec4(wavelengthToRgb(l) * ghostReflectance(g, l), l);
+}
+
+// 光路の選別と外接円は画素によらない。final では全体の矩形の外なら表も読まずに済む
+int prepareGhostBounds(float vis) {
+    if (shadowLightPosition.z >= 0.0 || vis <= 0.0) return 0;
+    vec2 lightUv = viewToScreen(shadowLightPosition).xy;
+    if (LENS_DISTORT && LENS_FLARE_OUTPUT) lightUv = lensForwardUv(lightUv);
+    LensSource src = lensSource(flareVisibleBox(vis));
+    vec2 lightTan = uvToTan(lightUv) + src.offset;
+    float fNumber = lensFNumber();
+    float pxTan = 2.0 * lensTanHalf().y / viewHeight;
+    float rStop = 0.5 / fNumber * GHOST_KA_MAIN;
+    float rFront = max(GHOST_FRONT_RADIUS, 0.55 / LP_F_OPEN);
+#ifdef LENS_GHOST_TUNED
+    rFront *= LP_GHOST_FRONT_SCALE;
+#endif
+
+    // 縁のぼけが外へはみ出す幅 (光源の幅の最大の半分。ゴーストの外接円をこの分だけ広げる)
+#if SUN_MOON_STYLE == 0
+    float sourceExtent = 0.5 * max(length(src.u + src.v), length(src.u - src.v));
+#else
+    float sourceExtent = 0.5 * src.radius;
+#endif
+
+    int count = 0;
+    vec2 lo = vec2(0.0), hi = vec2(0.0);
+    for (int g = 0; g < LENS_GHOST_COUNT; g++) {
+#ifdef LENS_GHOST_TUNED
+        if (((LP_GHOST_MASK >> g) & 1) == 0) continue;
+#endif
+        // 550nm で外接円を求め、画素が入らないゴーストは飛ばす (大半の画素は 0-2 個しか当たらない)
+        float s = GHOST_S[g].y;
+        float a = GHOST_A[g].y;
+        float ka = GHOST_KA[g].y;
+        float kb = GHOST_KB[g].y;
+        if (abs(ka) < 1e-4) continue;
+        vec2 hStop = -kb * lightTan / ka;
+        float rStopH = rStop / abs(ka);
+        if (length(hStop) > rFront + rStopH) continue;
+        float pupil = min(rFront, rStopH);
+        float minScale = ghostMinScale(pxTan, pupil);
+        vec2 squeeze = vec2(LP_SQUEEZE, 1.0);
+        vec2 center = s * lightTan;
+        float radius = max(abs(a), minScale) * pupil;
+        if (rStopH < rFront) {
+            center += a * hStop / squeeze;
+        }
+        // 波長ごとの位置のずれ (分散) の分だけ広げる
+        float spread = (abs(GHOST_S[g].z - GHOST_S[g].x) + abs(GHOST_A[g].z - GHOST_A[g].x) * rFront) * length(lightTan);
+        // 縁のぼけのはみ出し: 前玉は s、絞りはそこから a kb / ka だけずれた中心の光源位置に対する微分
+        vec2 sourceScale = s * squeeze - (rStopH < rFront ? a * kb / ka : 0.0);
+        float sourceSpread = maxOf(abs(sourceScale)) * sourceExtent;
+        float extent = radius * 1.15 + spread + sourceSpread + 0.02;
+        vec2 halfSize = vec2(extent / LP_SQUEEZE, extent);
+        lo = count == 0 ? center - halfSize : min(lo, center - halfSize);
+        hi = count == 0 ? center + halfSize : max(hi, center + halfSize);
+        frameData.ghostBounds[count++] = vec4(center, extent, float(g));
+    }
+    frameData.ghostRect = vec4(lo, hi);
+    return count;
+}
+#endif
+
 void main() {
     uint index = gl_LocalInvocationIndex;
+#if defined LENS_FLARE && defined HAS_SKY && defined LENS_GHOSTS
+    prepareGhostSpectrum(int(index));
+#endif
     sharedHistogram[index] = 0u;
 #if defined EXPOSURE_AUTO && defined HAS_SKYLIGHT
     if (index == 0u) sharedLightLit = 0u;
@@ -965,6 +1044,10 @@ void main() {
 #endif
 #ifdef LENS_FLARE
     // フレアのループの回数 (final の lensGhosts と bloom_blur の screenFlare が読む。lib/post/lens_flare.glsl)
-    frameData.postParams[4] = vec4(LENS_GHOST_COUNT, LENS_SPECTRAL_SAMPLES, LENS_SCREEN_STAR_LINES, LENS_SCREEN_GHOST_COUNT);
+    int ghostCount = 0;
+    #if defined HAS_SKY && defined LENS_GHOSTS
+    ghostCount = prepareGhostBounds(frameData.postParams[2].x);
+    #endif
+    frameData.postParams[4] = vec4(ghostCount, LENS_SPECTRAL_SAMPLES, LENS_SCREEN_STAR_LINES, LENS_SCREEN_GHOST_COUNT);
 #endif
 }

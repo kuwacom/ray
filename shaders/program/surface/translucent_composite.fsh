@@ -23,7 +23,7 @@
 // 灯りの鏡面のレイには鏡の遮りだけを残し、各呼び出しへ反射コートの透過率を展開しない
 #define TRACE_GLASS_COAT_MIRRORS_ONLY
 //@include "/lib/common/common.glsl"
-#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
+#ifndef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     //@include "/lib/buffers/water_behind_glass.glsl"
 #endif
 //@include "/lib/common/joint_bilateral.glsl"
@@ -78,7 +78,7 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/shading_types.glsl"
 #include "/lib/common/common.glsl"
-#if TRANSLUCENT_BLOCK_REFRACTION_MODE == 0
+#ifndef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     #include "/lib/buffers/surface_layers.glsl"
     #include "/lib/common/encoding.glsl"
     #include "/lib/common/transforms.glsl"
@@ -487,13 +487,13 @@ void main() {
     vec3 glassTransmission, glassReflection, glassScreenReflection;
     float glassWaterPath = 0.0;
     float glassWaterMu = 0.0;
+    float farWaterFresnel = 0.0;
+    vec3 farWaterReflection;
 #if defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
     bool tracedGlass = false;
     bool tracedColor = false;
     vec3 glassColor;
     float glassScreenWeight = 1.0;
-    float farWaterFresnel = 0.0;
-    vec3 farWaterReflection;
     #ifdef GLASS_PATH_DEBUG
     int debugTracePath = 0;
         #if DEBUG_VIEW == 16
@@ -641,6 +641,25 @@ void main() {
             }
             glassWaterMu = saturate(-glassRay.direction.y);
         }
+#ifndef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
+        // 厚みだけを解く経路では出口に接しない水を辿らない。屈折先の水面から背景までを水中として扱う
+        else if (!tir && isGlassMaterial(matT)) {
+            float waterDepth = d0;
+            vec3 waterNormal;
+            vec2 waterLm = lmT;
+            int material = matT;
+            if (readWaterBehindGlass(backgroundTexel, backgroundDepth, waterDepth, waterNormal, waterLm, material)) {
+                vec3 surface = screenToPlayer(vec3(refrUv, waterDepth));
+                glassWaterPath = backgroundDepth < 1.0 ? length(screenToPlayer(vec3(refrUv, backgroundDepth)) - surface) : WATER_SKY_PATH;
+                vec3 dir = normalize(surface - gbufferModelViewInverse[3].xyz);
+                glassWaterMu = saturate(-refract(dir, waterNormal, 1.0 / WATER_IOR).y);
+                farWaterFresnel = fresnelDielectric(abs(dot(dir, waterNormal)), WATER_IOR);
+                vec3 reflected = reflect(dir, waterReflectNormal(waterNormal, -dir));
+                if (waterNormal.y > 0.5) reflected.y = abs(reflected.y);
+                farWaterReflection = skyReflectionFallback(reflected, waterLm.y, 0.0);
+            }
+        }
+#endif
 #ifdef GLASS_PATH_DEBUG
         if (glassWaterPath > 0.0) debugFlags |= 2;
 #endif
@@ -958,7 +977,7 @@ void main() {
         behind = behind * T + inscatter;
         behindExcess *= luminance(T);
     }
-#ifdef RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
+#if TRANSLUCENT_BLOCK_REFRACTION_MODE > 0
     if (farWaterFresnel > 0.0) {
         behind = mix(behind, farWaterReflection, farWaterFresnel);
         behindExcess *= 1.0 - farWaterFresnel;

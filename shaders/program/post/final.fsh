@@ -361,24 +361,6 @@ float flareVisibility() {
     return isnan(v) ? 0.0 : saturate(v);
 }
 
-/*
- * バニラの四角のうち見えている部分: 四角の半幅に対する中心 xy と半幅 zw。composite25 が持つ格子位置の重み付きモーメント
- * (見え具合と同じ重みと平滑) から、同じ分散を持つ長方形に直す。格子 n 点幅の一様な長方形の分散は (n^2 - 1) / 12
- */
-vec4 flareVisibleBox(float vis) {
-    const vec4 whole = vec4(0.0, 0.0, 1.0, 1.0);
-#if SUN_MOON_STYLE == 0
-    float grid = float(LENS_VIS_SQUARE_GRID);
-    vec4 m = frameData.postParams[3];
-    if (vis < 1e-4 || any(isnan(m)) || any(isinf(m))) return whole;
-    vec2 mean = m.xy / vis;
-    vec2 variance = max(m.zw / vis - mean * mean, 0.0);
-    vec2 cells = min(sqrt(12.0 * variance + 1.0), grid);
-    return vec4(((mean + 0.5) / grid) * 2.0 - 1.0, cells / grid);
-#else
-    return whole;
-#endif
-}
 #endif
 
 /*
@@ -448,14 +430,9 @@ void main() {
      * レンズ: 歪曲・魚眼の再投影 (以降のシーンの読み出しは全て再投影後の位置 uvL で行う)
      * 直線写像で歪曲の無いプリセットでは定数畳み込みで丸ごと消える
      */
-#ifdef LENS_DISTORTION
-    const bool distort = LP_K1 != 0.0 || LP_K2 != 0.0 || LP_K3 != 0.0 || LENS_PROJECTION == 1;
-#else
-    const bool distort = false;
-#endif
     // 周辺光量・像面の表を引く正規化半径 (lensProjectUv の説明を参照)
     float rhoLens = sqrt(lensRadius2(uv));
-    vec2 uvL = distort ? lensProjectUv(uv, rhoLens) : uv;
+    vec2 uvL = LENS_DISTORT ? lensProjectUv(uv, rhoLens) : uv;
     // 描画の範囲の外 (魚眼の「横幅に合わせる」の隅) は黒。縁は出力の 1 画素ぶんで滑らかに落とす
     float inside = 1.0;
 #if defined LENS_DISTORTION && LENS_PROJECTION == 1
@@ -466,7 +443,7 @@ void main() {
     #endif
     uvL = clamp(uvL, 0.5 / viewSize(), 1.0 - 0.5 / viewSize());
 #endif
-    ivec2 texelL = distort ? ivec2(uvL * viewSize()) : texel;
+    ivec2 texelL = LENS_DISTORT ? ivec2(uvL * viewSize()) : texel;
     // 深度と G バッファ (溶岩・フォグ) を読む位置。いつも元画像の座標
     ivec2 texelG = texelL;
     /*
@@ -478,14 +455,9 @@ void main() {
         texelL = texel;
     }
     // 太陽・月のフレアと汚れはレンズ (像面) に固定なので、出力の座標で描く (既存のプリセットは元画像の座標のまま)
-#ifdef LENS_FLARE_OUTPUT_SPACE
-    const bool flareOutput = true;
-#else
-    const bool flareOutput = LENS_WARP_TAA;
-#endif
-    vec2 uvFlare = flareOutput ? uv : uvL;
+    vec2 uvFlare = LENS_FLARE_OUTPUT ? uv : uvL;
 
-    vec3 center = distort && !LENS_WARP_TAA ? sanitizeColor(hdrFromStore(sampleCatmullRom(colortex0, uvL, viewSize()))) : fetchScene(texel);
+    vec3 center = LENS_DISTORT && !LENS_WARP_TAA ? sanitizeColor(hdrFromStore(sampleCatmullRom(colortex0, uvL, viewSize()))) : fetchScene(texel);
     vec3 hdr = center;
 
     // レンズ: 倍率色収差 (波長ごとに倍率が違い、画面の隅ほど縁が虹色にずれる)
@@ -616,7 +588,7 @@ void main() {
         float vis = flareVisibility();
         if (vis > 0.0) {
             vec2 lightUv = viewToScreen(shadowLightPosition).xy;
-            if (distort && flareOutput) lightUv = lensForwardUv(lightUv);
+            if (LENS_DISTORT && LENS_FLARE_OUTPUT) lightUv = lensForwardUv(lightUv);
             vec3 lightColor = sanitizeColor(frameData.shadowLightIrradiance.rgb);
             float lightLum = luminance(lightColor);
             vec3 lightTint = lightColor / max(lightLum, 1e-6 * PHYSICAL_MOON);
@@ -737,7 +709,7 @@ void main() {
     color = saturate(applyCdl(color, vec3(CDL_SLOPE), vec3(CDL_OFFSET), vec3(CDL_POWER), CDL_SATURATION));
     // 夜空の重ね表示は現像の後の表示値に重ね、露出・ブルーム・トーンマップに混ぜない (星の位置は元画像の座標で求める)
 #if defined SKY_STAR_OVERLAY_GLSL
-    color = applyStarOverlay(color, distort ? lensProjectUv(uv, rhoLens) : uv, depth);
+    color = applyStarOverlay(color, LENS_DISTORT ? lensProjectUv(uv, rhoLens) : uv, depth);
 #endif
 #ifdef FINAL_DEVELOP_PASS
     // 現像 (composite27) はここまで。グレイン・デバッグ表示・ディザは final の記録の段の後で掛ける

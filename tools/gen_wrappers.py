@@ -323,7 +323,7 @@ GLASS_CAUSTIC_ALL_MIRROR = (
 )
 CELESTIAL_WORLDS = ("world0", "world1")
 DISABLED: list[Disable] = [
-    Disable(("prepare3",), f"#if ({GLASS_REFLECTION_OFF}) && TRANSLUCENT_BLOCK_REFRACTION_MODE > 0"),
+    Disable(("prepare3",), f"#if ({GLASS_REFLECTION_OFF}) && defined TRANSLUCENT_BLOCK_REFRACTION_TRACE && TRANSLUCENT_BLOCK_REFRACTION_MODE > 0 && TRANSLUCENT_BLOCK_MATERIAL == 2 && WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2 && VOXEL_VOLUME > 0"),
     Disable(("prepare4",), "#if TRANSLUCENT_BLOCK_MATERIAL != 2"),
     # Iris は欠けた接尾辞で読み込みを止めるので、方式 D が有効なら _b は空のパスを残す
     Disable(("composite2_b",), f"#if ({GLASS_REFLECTION_OFF}) && ({WATER_REFRACTION_D_OFF})", ("world-1", "world1")),
