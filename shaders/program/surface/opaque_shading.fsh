@@ -18,6 +18,7 @@
 #define SSBO_LIGHT_BINS_TILES
 // 水底のコースティクスの網目を詳しく描く (lib/surface/sun_shadow.glsl)。画面の不透明面だけ
 #define WATER_CAUSTICS_DETAILED
+#define BLOCK_SPECULAR_CROSSFADE
 #define SKY_DRAW_BACKGROUND
 //@include "/lib/common/common.glsl"
 //@include "/lib/common/exposure.glsl"
@@ -582,7 +583,16 @@ void main() {
 #endif
     int blockSpecCount = plant ? 0 : S.blockSpecCount;
     vec3 lampSpec = vec3(0.0);
+#if defined LIGHT_SPECULAR && defined LIGHT_SHADOWS
+    // 実行時の添字で読むと次点を含む光源の配列がローカルメモリに落ちる。光源の選択だけを展開し、BRDF は共有する
+    for (int j = 0; j < blockSpecCount; j++) {
+        LightSample lamp = S.blockSpec[0];
+        for (int i = 1; i < BLOCKLIGHT_SPECULAR_LIGHTS; i++) if (i == j) lamp = S.blockSpec[i];
+        directSpecular(m, g.normal, V, lamp, puddleVar, SPECULAR_BLOCK_STRENGTH, lampSpec);
+    }
+#else
     for (int j = 0; j < blockSpecCount; j++) directSpecular(m, g.normal, V, S.blockSpec[j], puddleVar, SPECULAR_BLOCK_STRENGTH, lampSpec);
+#endif
 #if defined HAS_SKY && defined RAIN_PUDDLES && RAIN_WET_MODE == 1 && defined GENERATED_NORMALS && PBR_FORMAT == 0
     // 点光源は下地のテクセルの傾きが白い升目に見えやすい。地形で水膜に寄せた法線をさらに均すと目地まで消えるので、
     // 自動法線の水膜では、設置光源の照り返しのうち白を超えた分だけ抑える

@@ -399,6 +399,7 @@ void gatherBlockTracedLights(SurfacePoint p, bool specular, bool bins, bool extr
  * colortex7 の比は光源全体の 1 つの値なので、それだけを掛けると、見える光源がある所では壁の陰の光源の照り返しも比のぶん残る
  * (壁の陰のエメラルドが金属の上面に緑の四角で映った)。見える光源には今までどおり比を掛ける (デノイズした半影の柔らかさと明るさを変えない)
  * トレースは光源の中心へ 1 本で揺らさないので、見える / 隠れるの境は光源ごとの硬い影になる。本数は最大 LIGHT_SPECULAR_COUNT、
+ * 最後の枠を次点と分け合う所だけ、片方の遮りをもう片方に掛けないように次点へも 1 本辿る
  * 1 本の歩数は光源までの距離で決まり (到達半径 15 で 45 セル前後)、LIGHT_TRACE_STEPS で止まる
  * 確かめ方: 金属のブロックの上から、角の先の発光ブロック (エメラルド・グロウストーン) が直接見えない配置で四角が映らないか
  * p.extraTrace の点は、呼ぶ側の終点 (花火の光など) への遮りも同じループで辿って extraVis に返す (始点・フラグが同じなので、
@@ -416,7 +417,11 @@ int getBlockLightSpecularOccluded(SurfacePoint p, out LightSample s[BLOCKLIGHT_S
     if (isInLightVolume(fromVoxel)) {
         bin = lightBinIndex(ivec3(fromVoxel));
         uint n = lightBinCount(bin);
+#ifdef BLOCK_SPECULAR_CROSSFADE
+        float nextShare = selectBlockSpecularLights(bin, n, fromVoxel, p.geoNormal, topIdx);
+#else
         selectBlockSpecularLights(bin, n, fromVoxel, p.geoNormal, topIdx);
+#endif
         float sharedVis = blockSpecularSharedVisibility(p.texel);
         vec3 voxelPos = playerToVoxel(p.playerPos);
         float scale = sharedVis * blockDirectCoverage(p.playerPos);
@@ -424,7 +429,11 @@ int getBlockLightSpecularOccluded(SurfacePoint p, out LightSample s[BLOCKLIGHT_S
             if (topIdx[j] < 0) break;
             uint slot = uint(topIdx[j]);
             LightInstance source = lightBinLight(bin, slot);
+#ifdef BLOCK_SPECULAR_CROSSFADE
+            s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularShare(j, nextShare) * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, p.geoNormal, p.emissiveReflection, p.dynamicReflection));
+#else
             s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, p.geoNormal, p.emissiveReflection, p.dynamicReflection));
+#endif
             count++;
         }
         // ビンの光源が 1 つなら比がその光源の可視率なのでトレースしない (LIGHT_SPECULAR_COUNT = 1 でもビンに別の光源があればトレースする)

@@ -158,7 +158,12 @@ vec3 forwardEntityBlockLight(vec3 playerPos, vec3 geoNormal, float lm, vec3 dire
 }
 
 // 鏡面ハイライトを足す光源の数の上限 (着色点のビンの中で照度の大きい順)
+#if defined BLOCK_SPECULAR_CROSSFADE && defined LIGHT_SPECULAR && defined LIGHT_SHADOWS
+// 不透明面で最後の枠を分け合う次点の光源。呼び出しも分けて、このライブラリを読む他のパスの再リンクを避ける
+const int BLOCKLIGHT_SPECULAR_LIGHTS = LIGHT_SPECULAR_COUNT + 1;
+#else
 const int BLOCKLIGHT_SPECULAR_LIGHTS = LIGHT_SPECULAR_COUNT;
+#endif
 
 // ボクセルだけの反射 (方式 4) は SSR を使わず、画面の像を拾わない。その時は映す点の距離だけで渡す
 #if (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2) && REFLECTIONS != 4 && RAY_BLOCK_REFLECTIONS != 4
@@ -218,9 +223,16 @@ float blockSpecularImageScale(int bin, uint slot, vec3 source, vec3 receiver, ve
  */
 #if defined LIGHT_SPECULAR && defined LIGHT_SHADOWS
 // 照度の大きい順の枠の番号を topIdx に入れる (足りない枠は -1)。光源の選び方は deferred1 と同じ (幾何法線で地平線の下の光源を除く)
+#ifdef BLOCK_SPECULAR_CROSSFADE
+float selectBlockSpecularLights(int bin, uint n, vec3 fromVoxel, vec3 geoNormal, out int topIdx[BLOCKLIGHT_SPECULAR_LIGHTS]) {
+#else
 void selectBlockSpecularLights(int bin, uint n, vec3 fromVoxel, vec3 geoNormal, out int topIdx[BLOCKLIGHT_SPECULAR_LIGHTS]) {
+#endif
     // ビンの中の枠の番号 (境界の重みを lightBinLight で掛けるため、光源のインデックスではなく枠で持つ)
     float topW[BLOCKLIGHT_SPECULAR_LIGHTS];
+#ifdef BLOCK_SPECULAR_CROSSFADE
+    float outside = 0.0;
+#endif
     for (int j = 0; j < BLOCKLIGHT_SPECULAR_LIGHTS; j++) { topIdx[j] = -1; topW[j] = 0.0; }
     for (uint k = 0u; k < n; k++) {
         int ci = int(k);
@@ -233,8 +245,32 @@ void selectBlockSpecularLights(int bin, uint n, vec3 fromVoxel, vec3 geoNormal, 
                 ci = ti; cw = tw;
             }
         }
+#ifdef BLOCK_SPECULAR_CROSSFADE
+        outside = max(outside, cw);
+#endif
     }
+#ifdef BLOCK_SPECULAR_CROSSFADE
+    // 拡散の照度が等しくても照り返しの向きは異なる。順位が入れ替わる所でだけ最後の枠を半分ずつに近づける
+    const float CROSSFADE_WIDTH = 0.2;
+    float last = topW[LIGHT_SPECULAR_COUNT - 1];
+    float next = topW[LIGHT_SPECULAR_COUNT];
+    // 前後の順位と並ぶ所まで混ぜると、そちらの入れ替わりに新しい線が出る
+    float width = min(CROSSFADE_WIDTH * last, last - outside);
+    #if LIGHT_SPECULAR_COUNT > 1
+    width = min(width, topW[LIGHT_SPECULAR_COUNT - 2] - next);
+    #endif
+    float gap = last - next;
+    if (gap < width) return 0.5 * (1.0 - smoothstep(0.0, width, gap));
+    topIdx[LIGHT_SPECULAR_COUNT] = -1;
+    return 0.0;
+#endif
 }
+
+#ifdef BLOCK_SPECULAR_CROSSFADE
+float blockSpecularShare(int j, float nextShare) {
+    return j == LIGHT_SPECULAR_COUNT ? nextShare : (j == LIGHT_SPECULAR_COUNT - 1 ? 1.0 - nextShare : 1.0);
+}
+#endif
 
 // 影を掛ける前の鏡面の光。voxelPos は着色点 (押し出し前)、scale は可視率と体積の端の弱め
 LightSample blockSpecularSample(LightInstance L, vec3 voxelPos, float scale) {
@@ -270,7 +306,11 @@ int getBlockLightSpecular(ivec2 texel, vec3 playerPos, vec3 geoNormal, bool emis
     if (!isInLightVolume(fromVoxel)) return 0;
     int bin = lightBinIndex(ivec3(fromVoxel));
     int topIdx[BLOCKLIGHT_SPECULAR_LIGHTS];
+    #ifdef BLOCK_SPECULAR_CROSSFADE
+    float nextShare = selectBlockSpecularLights(bin, lightBinCount(bin), fromVoxel, geoNormal, topIdx);
+    #else
     selectBlockSpecularLights(bin, lightBinCount(bin), fromVoxel, geoNormal, topIdx);
+    #endif
     float scale = blockSpecularSharedVisibility(texel) * blockDirectCoverage(playerPos);
     vec3 voxelPos = playerToVoxel(playerPos);
     int count = 0;
@@ -278,7 +318,11 @@ int getBlockLightSpecular(ivec2 texel, vec3 playerPos, vec3 geoNormal, bool emis
         if (topIdx[j] < 0) break;
         uint slot = uint(topIdx[j]);
         LightInstance source = lightBinLight(bin, slot);
+    #ifdef BLOCK_SPECULAR_CROSSFADE
+        s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularShare(j, nextShare) * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, geoNormal, emissive, dynamicEmissive));
+    #else
         s[j] = blockSpecularSample(source, voxelPos, scale * blockSpecularImageScale(bin, slot, source.posRadius.xyz, voxelPos, geoNormal, emissive, dynamicEmissive));
+    #endif
         count++;
     }
     return count;
