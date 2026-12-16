@@ -252,15 +252,16 @@ DEEP_SKY_MODEL = {
     ]},
     # 星団の星は星の表。反射星雲はメローペの南に扇形に広がり、マイア・エレクトラ・アルキオネの周りと全体の淡い筋。
     # 反射星雲の積分の明るさは測定値が無く、メローペの南の最も明るい所が暗い空 (約 21 等 / 平方秒角) 程度になる見た目の値
-    "M45": {"noise_scale": 4.0, "nebula_vmag": 6.0, "members": ("Celaeno", "Asterope", "Pleione"), "components": [
-        {"share": 0.18, "at": "Q13436", "offset": (-1.5, -3.0), "h": 3.0, "ratio": 0.5, "pa": 200, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
+    # 点像は星表に任せ、広い裾を含めた面光だけを 0.35 等明るくする
+    "M45": {"noise_scale": 4.0, "nebula_vmag": 5.65, "members": ("Celaeno", "Asterope", "Pleione"), "components": [
+        {"share": 0.18, "at": "Q13436", "offset": (-1.5, -3.0), "h": 3.3, "ratio": 0.54, "pa": 200, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
         {"share": 0.04, "at": "Q13436", "offset": (0.0, -0.5), "h": 0.8, "ratio": 0.7, "pa": 200, "n": 1.0, "color": REFLECTION_BLUE},
-        {"share": 0.10, "at": "Q13434", "h": 3.0, "ratio": 0.7, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
-        {"share": 0.08, "at": "Q13429", "h": 3.0, "ratio": 0.7, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
-        {"share": 0.12, "at": "Q13425", "h": 4.0, "ratio": 0.75, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
+        {"share": 0.10, "at": "Q13434", "h": 3.3, "ratio": 0.7, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
+        {"share": 0.08, "at": "Q13429", "h": 3.3, "ratio": 0.7, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
+        {"share": 0.12, "at": "Q13425", "h": 4.4, "ratio": 0.75, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
         {"share": 0.05, "at": "Q13439", "h": 2.5, "ratio": 0.75, "pa": 45, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.6},
-        {"share": 0.07, "at": "Q13436", "offset": (-2.6, -7.8), "h": 5.8, "ratio": 0.24, "pa": 197, "n": 0.6, "color": REFLECTION_BLUE, "noise": 0.9},
-        {"share": 0.04, "at": "Q13436", "offset": (-5.2, -6.0), "h": 5.5, "ratio": 0.15, "pa": 219, "n": 0.6, "color": REFLECTION_BLUE, "noise": 0.8},
+        {"share": 0.07, "at": "Q13436", "offset": (-2.6, -7.8), "h": 5.8, "ratio": 0.29, "pa": 197, "n": 0.6, "color": REFLECTION_BLUE, "noise": 0.9},
+        {"share": 0.04, "at": "Q13436", "offset": (-5.2, -6.0), "h": 5.5, "ratio": 0.19, "pa": 219, "n": 0.6, "color": REFLECTION_BLUE, "noise": 0.8},
         {"share": 0.05, "at": "Q13434", "offset": (3.1, 0.5), "h": 6.0, "ratio": 0.21, "pa": 65, "n": 0.7, "color": REFLECTION_BLUE, "noise": 0.7},
         {"share": 0.27, "h": 14.0, "ratio": 0.75, "pa": 140, "n": 1.0, "color": REFLECTION_BLUE, "noise": 0.9},
     ]},
