@@ -183,10 +183,17 @@ void reprojectGiHistory(ivec2 texel, float depth, float linZ, ivec2 screen, out 
 }
 #endif
 
+// 生の GI を書く条件と近傍を読む条件を揃え、手の深度域に入る前ボケにも光を残す
+#ifdef DOF
+    #define GI_HAND_PIXEL(d, p) (isHandDepth(d) && isHandMaterial(readMaterialId(p)))
+#else
+    #define GI_HAND_PIXEL(d, p) isHandDepth(d)
+#endif
+
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     float depth = texelFetch(depthtex1, texel, 0).r;
-    if (depth >= 1.0 || isHandDepth(depth)) {
+    if (depth >= 1.0 || GI_HAND_PIXEL(depth, texel)) {
         outHistory = vec4(0.0, 0.0, 0.0, 1.0);
 #if GI_DENOISE >= 1
         outHistoryInfo = vec4(0.0);
@@ -230,7 +237,7 @@ void main() {
             ivec2 L = clamp(center + GI_TAP_OFFSET(ivec2(dx, dy)), ivec2(0), lowSize - 1);
             ivec2 P = min(L * scale + offset, screen - 1);
             float dP = texelFetch(depthtex1, P, 0).r;
-            if (dP >= 1.0 || isHandDepth(dP)) continue;
+            if (dP >= 1.0 || GI_HAND_PIXEL(dP, P)) continue;
             vec4 raw = hdrFromStore(texelFetch(TEX_GI_RAW, L, 0));
             float wDepth = bilateralDepthWeight(linearizeDepth(dP), linZ, linZ * GI_DEPTH_SIGMA + 0.05);
             float wNormal = bilateralNormalWeight(normal, readGeoNormal(P), GI_NORMAL_POWER);
@@ -251,7 +258,7 @@ void main() {
                 ivec2 L = clamp(center + ivec2(dx, dy), ivec2(0), lowSize - 1);
                 ivec2 P = min(L * scale + offset, screen - 1);
                 float dP = texelFetch(depthtex1, P, 0).r;
-                if (dP >= 1.0 || isHandDepth(dP)) continue;
+                if (dP >= 1.0 || GI_HAND_PIXEL(dP, P)) continue;
                 vec4 raw = hdrFromStore(texelFetch(TEX_GI_RAW, L, 0));
                 float wDepth = bilateralDepthWeight(linearizeDepth(dP), linZ, linZ * GI_DEPTH_SIGMA + 0.05);
                 float wNormal = bilateralNormalWeight(normal, readGeoNormal(P), GI_NORMAL_POWER);

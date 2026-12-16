@@ -66,20 +66,20 @@ void main() {
     if (gl_LocalInvocationIndex == 0u) tileReach = 0u;
     ivec2 tile = ivec2(gl_WorkGroupID.xy);
     ivec2 tiles = dofTileCount();
-    float maxRadius = dofMaxRadius();
+    float maxRadius = dofNearLimit();
     ivec2 screen = ivec2(viewSize());
     for (int i = int(gl_LocalInvocationIndex); i < APRON * APRON; i += DOF_TILE_SIZE * DOF_TILE_SIZE) {
         ivec2 p = clamp(tile * DOF_TILE_SIZE + ivec2(i % APRON, i / APRON) - 1, ivec2(0), screen - 1);
         DofField field = dofField(p);
         float depth = texelFetch(depthtex0, field.sourceTexel, 0).r;
-        apronCoc[i] = isHandDepth(depth) ? DOF_HAND_COC : dofSignedCoc(field, dofDistance(dofDepth(field.sourceTexel, depth)), maxRadius);
+        apronCoc[i] = dofIsHand(field.sourceTexel, depth) ? DOF_HAND_COC : dofSignedCoc(field, dofDistance(dofDepth(field.sourceTexel, depth)), maxRadius);
     }
     barrier();
 
     // タイルの中心間で補間しても、前ボケの柔らかい縁と輪郭の外へ広げた 1 画素を取りこぼさない
     vec3 lca = dofAxialCa();
     float spacingLimit = DOF_SAMPLE_SPACING * viewHeight / REFERENCE_HEIGHT;
-    float maxSpacing = max(spacingLimit, maxRadius * sqrt(PI / float(DOF_SAMPLE_LIMIT)));
+    float maxSpacing = max(spacingLimit, maxRadius * sqrt(PI / float(DOF_WIDE_SAMPLES)));
     float tilePad = 0.5 * float(DOF_TILE_SIZE);
     float edgePad = 0.5 * maxSpacing + 1.0;
     int reachTiles = 1 + int((maxRadius - min(lca.r, lca.b) + tilePad + edgePad) / float(DOF_TILE_SIZE));

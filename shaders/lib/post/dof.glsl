@@ -23,6 +23,15 @@ float dofDistance(float depth) {
     return depth >= 1.0 ? far * 4.0 : linearizeDepth(depth);
 }
 
+// カメラから約 11 cm までは地形も手の深度域に入るので、最前面の材質で手だけを残す
+bool dofIsHand(ivec2 p, float depth) {
+    if (!isHandDepth(depth)) return false;
+    if (depth < texelFetch(depthtex1, p, 0).r) {
+        return isHandMaterial(decodeId8(unpack2x8(texelFetch(colortex5, p, 0).a).x));
+    }
+    return isHandMaterial(decodeId8(texelFetch(colortex1, p, 0).a));
+}
+
 /*
  * ボケの計算に使う深度。水中から見た水面は水の外の景色を映す窓なので、面そのもの (数ブロック先) の深度で数えると
  * 水の外の遠景が手前の物としてすべてぼける。面の向こうの深度 (depthtex2) で数える
@@ -108,9 +117,45 @@ DofField dofField(ivec2 texel) {
     return f;
 }
 
+// 実絞り・固定絞りでは口径を変えず、ボケの量で作画する時だけ至近の模様より円盤を大きくする
+#if DOF_APERTURE_MODE == 0 && !defined EXPOSURE_CAMERA && !defined LENS_FIXED_APERTURE && !defined LENS_TELESCOPE
+    #define DOF_CLOSE_FOREGROUND
+#endif
+const vec2 DOF_CLOSE_DISTANCE = vec2(0.5, 1.3);
+const vec2 DOF_CLOSE_DEFOCUS = vec2(0.2, 0.7);
+const float DOF_CLOSE_GAIN = 3.0;
+const float DOF_CLOSE_LIMIT = 0.21;
+const vec2 DOF_WIDE_REACH = vec2(0.025, 0.055);
+#if DOF_QUALITY == 0
+const int DOF_WIDE_SAMPLES = 64;
+#elif DOF_QUALITY == 1
+const int DOF_WIDE_SAMPLES = 96;
+#else
+const int DOF_WIDE_SAMPLES = 144;
+#endif
+
+float dofNearLimit() {
+#ifdef DOF_CLOSE_FOREGROUND
+    return min(dofMaxRadius() * DOF_CLOSE_GAIN, DOF_CLOSE_LIMIT * viewHeight);
+#else
+    return dofMaxRadius();
+#endif
+}
+
+float dofObjectCoc(DofField f, float dist) {
+    float coc = circleOfConfusion(dist, f.focus) * f.cocMag;
+#ifdef DOF_CLOSE_FOREGROUND
+    // マクロ撮影でピントの近くまで強めると、合焦した花までぼける
+    float close = 1.0 - smoothstep(DOF_CLOSE_DISTANCE.x, DOF_CLOSE_DISTANCE.y, dist);
+    float defocus = smoothstep(DOF_CLOSE_DEFOCUS.x, DOF_CLOSE_DEFOCUS.y, 1.0 - dist / f.focus);
+    coc *= mix(1.0, DOF_CLOSE_GAIN, close * defocus);
+#endif
+    return coc;
+}
+
 // 符号付きのボケ半径 (px、負 = 前ボケ)。像面の焦点ずれを足して上限で止めたもの
 float dofSignedCoc(DofField f, float dist, float maxRadius) {
-    return clamp(circleOfConfusion(dist, f.focus) * f.cocMag + f.cocBias, -maxRadius, maxRadius);
+    return clamp(dofObjectCoc(f, dist) + f.cocBias, -maxRadius, dofMaxRadius());
 }
 
 /*

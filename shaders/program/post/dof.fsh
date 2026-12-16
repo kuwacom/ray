@@ -109,6 +109,12 @@ const float DOF_BACKGROUND_FALLBACK = 1e-3;
 const vec2 DOF_NEAR_BEHIND = vec2(0.9, 0.97);
 // 背景の層の送り元を、中心を覆う前景として数え始める・全部数えるボケ半径の差 (サンプル間隔の倍数)
 const vec2 DOF_OCCLUDER_COC = vec2(0.25, 0.5);
+// 大径で標本を間引いた分だけミップを粗くし、縁の明るさは一部残してレンズごとの透け方を保つ
+const float DOF_WIDE_LOD_BIAS = 0.25;
+// TAA のずれを覆う両側の余白と細い花の茎を越えて、ピントの合った背景を補える幅
+const int DOF_FOCUS_TAP = 4;
+const vec2 DOF_THIN_LAYER = vec2(0.2, 0.45);
+const vec2 DOF_FOCUS_SHARE = vec2(0.05, 0.40);
 
 /*
  * 円板の中の位置 r (0-1、半径 rDisc px) のサンプルの重み。円板全体の平均は 1
@@ -167,15 +173,15 @@ void main() {
     vec2 uv = (vec2(texel) + 0.5) * texelSize();
     DofField field = dofField(texel);
     float depth0 = texelFetch(depthtex0, field.sourceTexel, 0).r;
-    if (isHandDepth(depth0)) {
+    if (dofIsHand(field.sourceTexel, depth0)) {
         outColor = centerRaw;
         return;
     }
 
-    float maxRadius = dofMaxRadius();
+    float maxRadius = dofNearLimit();
     float dist0 = dofDistance(dofDepth(field.sourceTexel, depth0));
-    float objectCoc0 = circleOfConfusion(dist0, field.focus) * field.cocMag;
-    float cocSigned0 = clamp(objectCoc0 + field.cocBias, -maxRadius, maxRadius);
+    float objectCoc0 = dofObjectCoc(field, dist0);
+    float cocSigned0 = clamp(objectCoc0 + field.cocBias, -maxRadius, dofMaxRadius());
     vec3 lca = dofAxialCa();
     vec3 coc03 = abs(cocSigned0 + lca);
     /*
@@ -188,7 +194,14 @@ void main() {
 
     // 周りの前ボケが届く半径 (program/post/dof_near.csh)。中心がピント内でも、届く前景があれば探索半径を広げる
     float nearReach = dofNearReach(gl_FragCoord.xy);
-    float radius = min(max(max(coc03.r, max(coc03.g, coc03.b)), nearReach), maxRadius);
+    float centerRadius = min(max(coc03.r, max(coc03.g, coc03.b)), cocSigned0 < 0.0 ? maxRadius : dofMaxRadius());
+    float radius = max(centerRadius, min(nearReach, maxRadius));
+    // 前景の輪郭の内外で同じ円盤を使う。中心の深度で軸を入れ替えると葉の形に沿って被覆率が飛ぶ
+#ifdef DOF_CLOSE_FOREGROUND
+    float wide = smoothstep(DOF_WIDE_REACH.x, DOF_WIDE_REACH.y, nearReach / viewHeight);
+#else
+    const float wide = 0.0;
+#endif
     if (radius < 0.5) {
         #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
         outColor = addDofRain(centerRaw, uv);
@@ -200,7 +213,8 @@ void main() {
 
     // 大きなボケは、1 サンプルの受け持ち幅が DOF_SAMPLE_SPACING (1080p 換算) 以下になるまでサンプルを増やす
     float spacingLimit = DOF_SAMPLE_SPACING * viewHeight / REFERENCE_HEIGHT;
-    int sampleCount = clamp(int(ceil(PI * sqr(radius / spacingLimit))), DOF_SAMPLE_COUNT, DOF_SAMPLE_LIMIT);
+    int limit = int(mix(float(DOF_SAMPLE_LIMIT), float(DOF_WIDE_SAMPLES), wide));
+    int sampleCount = clamp(int(ceil(PI * sqr(radius / spacingLimit))), DOF_SAMPLE_COUNT, limit);
     float sampleCountF = float(sampleCount);
     // サンプル 1 個が受け持つ円板の幅。ミップはこの幅に合わせる (MIP-Bokeh)
     float spacing = radius * sqrt(PI / sampleCountF);
@@ -211,7 +225,8 @@ void main() {
      * 間隔と同じ幅だと、Vogel 配置とミップの格子のうなりで玉ボケの中がまだらになり、縁も花のように欠ける
      */
     float largeBlend = saturate(radius / (DOF_MAX_RADIUS * viewHeight) - 1.0);
-    float lod = clamp(log2(spacing) + DOF_LARGE_LOD_BIAS * largeBlend, 0.0, largeBlend > 0.0 ? DOF_MAX_LOD_LARGE : DOF_MAX_LOD);
+    float lod = clamp(log2(spacing) + DOF_LARGE_LOD_BIAS * largeBlend + DOF_WIDE_LOD_BIAS * wide,
+                      0.0, largeBlend > 0.0 ? DOF_MAX_LOD_LARGE : DOF_MAX_LOD);
     // 背景を補う探索幅も輪郭の両側で連続にして、手前の元の輪郭に沿って背景の色が切り替わるのを防ぐ
     vec4 filteredLayer = textureLod(TEX_DOF_LAYER, uv, lod);
     vec3 fillCoc = filteredLayer.r - filteredLayer.a * lca;
@@ -232,9 +247,12 @@ void main() {
     vec2 axisScale = cocSigned0 >= 0.0 ? vec2(1.0 / sqrt(stretch), stretch) : vec2(stretch, 1.0 / sqrt(stretch));
 #endif
     // 魚眼の周辺は放射方向に縮むので、出力ではボケも放射方向に潰れる
+    axisScale = mix(axisScale, vec2(1.0), wide);
     if (LENS_WARP_TAA) axisScale *= field.warpMag / field.cocMag;
     // 口径食: 入射瞳 (半径 pupil) のうち、ずれた前玉の縁 (半径 1) の内側だけが通る -> 猫目 (レモン形) のボケ
     vec2 catsEye = lensCatsEyeRho(field.rhoField);
+    // 至近では口径食で個々の標本を落とすと画面の端で前景の厚さが飛ぶ。瞳も一様な円盤へつなぐ
+    catsEye = mix(catsEye, vec2(1.0, 0.0), wide);
     float catsShift = max(catsEye.y - (1.0 - catsEye.x), 0.0) * 0.5 / catsEye.x;
 
     /*
@@ -280,7 +298,7 @@ void main() {
         float r = sqrt((float(i) + 0.5) / sampleCountF);
         float theta = float(i) * GOLDEN_ANGLE;
         // 円板上の半径 r の点を、絞りの形の同じ「等高線」上へ移す (単位は開口半径)
-        vec2 o = vec2(cos(theta), sin(theta)) * (r * apertureShape(theta));
+        vec2 o = vec2(cos(theta), sin(theta)) * (r * mix(apertureShape(theta), 1.0, wide));
         if (CATS_EYE) {
             if (length(o * catsEye.x - radial * catsEye.y) > 1.0) continue;
             o -= radial * catsShift;
@@ -333,12 +351,15 @@ void main() {
             float cocN = layerS.r / nearS.a;
             vec3 cocN3 = cocN - lca;
             vec3 colorN = sanitizeColor(nearS.rgb / nearS.a);
-            float rim = bokehRim(r, rDisc, -cocN, apodBeta, apodNorm) * nearS.a;
+            // 縁の明るいレンズでも、大きな前ボケの一部が口径食で欠けた時に被覆率が落ちて背景が浮かないようにする
+            float rim = mix(bokehRim(r, rDisc, -cocN, apodBeta, apodNorm), 1.0, wide) * nearS.a;
             /*
              * 中心が前ボケで、送り元がそれより奥 (ボケが小さい) なら、中心の面に隠れる背景として扱う
              * 前ボケの半径は距離に反比例するので、比で同じ面 (3% ほど) を手前に含める
              */
             float front = nearCoc0 > 0.0 ? smoothstep(DOF_NEAR_BEHIND.x, DOF_NEAR_BEHIND.y, cocN / nearCoc0) : 1.0;
+            // 至近の花の板が交差する所で、中心が別の板に変わっても前景の積分から送り元を急に外さない
+            front = mix(front, 1.0, wide);
             vec3 coverage = saturate((cocN3 - rDisc) / spacing + 0.5) * rim;
             vec3 w = coverage * front / coverageArea(cocN3, spacing);
             nearSum += colorN * w;
@@ -355,6 +376,51 @@ void main() {
     vec3 result = (bgSum + nearColor * DOF_BACKGROUND_FALLBACK) / (bgWeight + DOF_BACKGROUND_FALLBACK);
 #if defined LENS_AXIAL_CA && defined SPECULAR_SPARKLE && defined TAA
     result += sparkleSum / (sparkleWeight + DOF_BACKGROUND_FALLBACK);
+#endif
+#ifdef DOF_CLOSE_FOREGROUND
+    // 粗いミップで補うのは背景が隠れた所だけ。花の細い縁で背景の模様が平均色に切り替わるのを防ぐ
+    if (wide > 0.0) {
+        if (centerNear == 0.0) {
+            float focus = 1.0 - smoothstep(0.5, 1.0, abs(cocSigned0));
+            result = mix(result, sanitizeColor(hdrFromStore(centerRaw.rgb)), wide * focus);
+        } else if (filteredLayer.a < 1.0) {
+            // 太い境界の裏は半幅のミップから、前景の色を引いた背景だけを延ばす
+            float fillLod = max(lod - 1.0, 0.0);
+            vec4 layer = textureLod(TEX_DOF_LAYER, uv, fillLod);
+            float visible = 1.0 - layer.a;
+            if (visible > DOF_FOCUS_SHARE.x && layer.b == 0.0) {
+                vec3 raw = hdrFromStore(textureLod(colortex0, uv, fillLod).rgb);
+                vec3 nearPart = hdrFromStore(textureLod(TEX_DOF_NEAR, uv, fillLod).rgb);
+                float focus = 1.0 - smoothstep(0.5, 1.0, abs(layer.g) / visible);
+                float weight = smoothstep(DOF_FOCUS_SHARE.x, DOF_FOCUS_SHARE.y, visible);
+                result = mix(result, sanitizeColor((raw - nearPart) / visible), wide * focus * weight);
+            }
+            // 手前の縁にも細い茎と同じ補間を使い、合焦面に切り替わる位置で色が飛ぶのを防ぐ
+            // 粗いミップの格子では境界の直前でも前景率が 1 近くになるので、実際に見える背景までの距離でつなぐ
+            float thin = 1.0 - smoothstep(DOF_THIN_LAYER.x, DOF_THIN_LAYER.y, filteredLayer.a);
+            const ivec2 offsets[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+            vec3 focusSum = vec3(0.0);
+            float focusWeight = 0.0;
+            for (int i = 0; i < 4; i++) {
+                ivec2 p = clamp(texel + DOF_FOCUS_TAP * offsets[i], ivec2(0), ivec2(viewSize()) - 1);
+                vec4 tap = texelFetch(TEX_DOF_LAYER, p, 0);
+                if (tap.a + tap.b > 0.0 || abs(tap.g) >= 1.0) continue;
+                float weight = 1.0;
+                // 先端の色で埋めると背景の縞がタップの幅だけずれて二重に出る。縁に一番近い合焦色を使う
+                for (int j = DOF_FOCUS_TAP - 1; j > 0; j--) {
+                    ivec2 q = clamp(texel + j * offsets[i], ivec2(0), ivec2(viewSize()) - 1);
+                    vec4 neighbor = texelFetch(TEX_DOF_LAYER, q, 0);
+                    if (neighbor.a + neighbor.b > 0.0 || abs(neighbor.g) >= 1.0) break;
+                    p = q;
+                    weight += 1.0;
+                }
+                weight = max(thin, weight / float(DOF_FOCUS_TAP));
+                focusSum += sanitizeColor(hdrFromStore(texelFetch(colortex0, p, 0).rgb)) * weight;
+                focusWeight += weight;
+            }
+            if (focusWeight > 0.0) result = mix(result, focusSum / focusWeight, wide * min(focusWeight, 1.0));
+        }
+    }
 #endif
     result = mix(result, nearColor, alpha);
     outColor = vec4(hdrToStore(result), centerRaw.a);

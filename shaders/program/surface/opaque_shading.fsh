@@ -416,15 +416,22 @@ void main() {
 
     GBufferData g = readGBuffer(texel);
     Material m = decodeMaterial(g);
+#ifdef DOF
+    // 至近の被写体が手の深度域に入っても、前ボケに渡す明るさと影が手用に切り替わらないようにする
+    bool hand = isHandDepth(depth) && isHandMaterial(g.materialId);
+    float opaqueViewDepth = hand ? fixHandDepth(depth) : depth;
+#else
     bool hand = isHandDepth(depth);
+    #define opaqueViewDepth fixHandDepth(depth)
+#endif
     // 画面空間の接触影は深度バッファと同じくジッター込みの位置から辿る
-    vec3 viewPos = screenToView(vec3(texcoord, fixHandDepth(depth)));
+    vec3 viewPos = screenToView(vec3(texcoord, opaqueViewDepth));
     /*
      * 光と影はジッターを戻した面の上の点で求める。texcoord のまま戻すと面から最大で半画素ぶん浮くか沈み、
      * 影マップの解像度が高い足元では深度の余裕より大きくなって、ジッターの向きによっては足元の円の中の日向が
      * 自分の影になっていた (動いて TAA の履歴が効かない時にだけ 1 フレーム見える)
      */
-    vec3 playerPos = viewToPlayer(screenToView(vec3(removeTaaJitter(texcoord), fixHandDepth(depth))));
+    vec3 playerPos = viewToPlayer(screenToView(vec3(removeTaaJitter(texcoord), opaqueViewDepth)));
 #if defined CAUSTIC_TILE_BUFFER && DEBUG_VIEW == 15
     outColor = vec4(hdrToStore(hand ? vec3(0.018) : reflectorDebugColor(texel, playerPos, g.geoNormal)), 1.0);
     return;
