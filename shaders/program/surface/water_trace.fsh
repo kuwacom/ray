@@ -184,6 +184,7 @@
 #include "/lib/surface/material_emission.glsl"
 #include "/lib/surface/offscreen_gi.glsl"
 #include "/lib/surface/water_shading.glsl"
+#include "/lib/surface/translucent_layer.glsl"
 #include "/lib/surface/water_self.glsl"
 #include "/lib/surface/water_refraction_trace.glsl"
 #include "/lib/surface/water_underside.glsl"

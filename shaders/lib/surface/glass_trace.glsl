@@ -64,6 +64,7 @@ struct GlassTraceSample {
     float depth;
     float screenWeight;
     bool internal;
+    bool entity;
 #if DEBUG_VIEW == 16
     bool averageFace;
     bool farWater;
@@ -110,8 +111,8 @@ bool readGlassTraceScreen(ivec2 texel, ivec2 anchor, ivec2 screen, float depth, 
     if (farWater && !glassTraceWaterSurface(hitTexel, hitDepth, terrainDepth)) return false;
     bool sky = (flags & GLASS_TRACE_SKY_SAMPLE) != 0;
     if ((hitDepth >= 1.0) != sky || isHandDepth(hitDepth) || (!result.internal && hitDepth <= depth)) return false;
+    bool entity = (flags & (GLASS_TRACE_SCREEN_ENTITY | GLASS_TRACE_NEEDS_SHADE)) == GLASS_TRACE_SCREEN_ENTITY;
     if (!sky && anchor != texel) {
-        bool entity = (flags & (GLASS_TRACE_SCREEN_ENTITY | GLASS_TRACE_NEEDS_SHADE)) == GLASS_TRACE_SCREEN_ENTITY;
         if (entity && !isEntityMaterial(readMaterialId(hitTexel))) return false;
         ivec2 anchorHit = clamp(ivec2(vec2(anchor) + 0.5 + offset), ivec2(0), screen - 1);
         float reference = linearizeDepth(farWater ? texelFetch(depthtex0, anchorHit, 0).r : texelFetch(depthtex1, anchorHit, 0).r);
@@ -120,6 +121,7 @@ bool readGlassTraceScreen(ivec2 texel, ivec2 anchor, ivec2 screen, float depth, 
     result.uv = pixel / viewSize();
     result.texel = hitTexel;
     result.depth = hitDepth;
+    result.entity = entity;
     return true;
 }
 
@@ -154,6 +156,7 @@ int readGlassTrace(ivec2 texel, float depth, vec3 player, vec3 face, vec4 surfac
     result.texel = texel;
     result.depth = 1.0;
     result.screenWeight = 0.0;
+    result.entity = false;
     if (kind != GLASS_TRACE_SKY && kind != GLASS_TRACE_WORLD) {
         if (readGlassTraceScreen(texel, anchor, screen, depth, hit.xy, hitFlags, farWater, result)) {
             result.screenWeight = 1.0;
