@@ -90,8 +90,8 @@ const vec3 MW_DUST_K = vec3(0.85047, 1.01347, 1.33879);
 const float MW_DETAIL_SIGMA0 = 0.0456;
 const float MW_DETAIL_SIGMA_TOTAL = 0.0715;
 // 暗所視の比 S/P の色度の 1 次式。連続光は (1, log2(R/G), log2(B/G))、輝線は (1, R の割合, B の割合)
-const vec3 MW_SCOTOPIC_STAR = vec3(2.40138, -0.24123, 0.55536);
-const vec3 MW_SCOTOPIC_LINE = vec3(8.87029, -8.50464, 8.15707);
+const vec3 MW_SCOTOPIC_STAR = vec3(2.5022, -0.25021, 0.5185);
+const vec3 MW_SCOTOPIC_LINE = vec3(8.69856, -8.32803, 8.4338);
 
 /*
  * 表より細かい塵 (面の奥の層だけ)。τ = τ_mid g、ln g は値ノイズの段の和で、段の標準偏差の比は 2^-(β-2)/2 (β 2.7、
