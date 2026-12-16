@@ -34,11 +34,11 @@ PLATES = {
         ("heic0601a.jpg", 266.20, 270.75, -19.98, 0.0),
     ),
     "M31": (
-        ("commons-scherer.jpg", 305.985, 176.078, 0.17142, -2.77538),
+        ("m31-full.jpg", 305.45, 202.50, 2.12, -0.757),
         ("heic2501a.jpg", 248.25, 92.15, 4.267, 0.0),
     ),
     "M45": (
-        ("rahn.jpg", 307.071, 199.231, 0.19081, 3.62750),
+        ("m45.jpg", 285.5, 231.8, -7.32, -0.064),
         ("opo0036a.jpg", 300, 336.74, -1193.6, -273.4),
     ),
 }
@@ -104,24 +104,18 @@ def photograph(path, name, field, size):
         rgb = suppress_stars(rgb, 7)
         # 前景の星と M32・M110 は本体が描く。腕から離れた背景は指数円盤へ戻す
         radius = np.hypot(x, y / 0.31)
-        # 広域写真で持ち上げられた空の色と中間調を戻して、モザイクの外も腕の吸収を残す
-        rgb = np.maximum(rgb - (23, 18, 31), 0)
-        rgb = (rgb / 240) ** 4 * 240**2.6 * (0.68, 0.64, 0.76)
+        rgb = np.maximum(rgb - 13, 0) ** 2.6
         fade = np.clip((radius - 66) / 34, 0, 1)[..., None]
         rgb = rgb * (1 - fade) + fade * np.exp(-radius[..., None] / 21) * 2e5
     else:
         rgb = plate(path, wide, x, y, step)
         if name == "M45":
-            # 星の飽和した芯を弱めて青い散乱光の広がりを残す
-            # 広域とメローペ周辺で同じ角幅の星を除き、赤い前景星のハローを青く染めない
-            width = min(size - 1, 2 * round(1.1 / step) + 1)
-            blue = rgb[..., 2] - 0.45 * rgb[..., 0]
+            # 写真乾板の輪と回折光条を弱めて青い散乱光の広がりを残す
             light = gaussian_filter(
-                suppress_stars(blue[..., None], width)[..., 0], max(1, 0.18 / step)
+                suppress_stars(rgb, 11)[..., 2], max(1, 0.12 / step)
             )
-            rgb = np.maximum(light[..., None] - 22, 0) ** 2.5 * (0.26, 0.56, 1.25)
-            # 星団の外の前景星を反射星雲に含めない
-            rgb *= np.clip((41 - np.hypot(x, y)) / 13, 0, 1)[..., None]
+            rgb = np.maximum(light[..., None] - 32, 0) ** 2.5 * (0.26, 0.56, 1.25)
+            rgb *= np.clip((26 - np.abs(y + 2)) / 6, 0, 1)[..., None]
             if rx < 1:
                 cloud = plate(path, detail, x - cx, y - cy, step)
                 border = np.maximum(np.abs(x - cx) / rx, np.abs(y - cy) / ry)
