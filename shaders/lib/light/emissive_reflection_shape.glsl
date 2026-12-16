@@ -13,6 +13,12 @@ const uint REFLECT_LIGHT_BODY = 1u;
 const uint REFLECT_LIGHT_FRAME = 2u;
 const uint REFLECT_LIGHT_BOX = 3u;
 
+#ifdef EMISSIVE_REFLECTION_IMAGE_ONLY
+// 形を記録する体積の対角線なら、どの受け面から辿っても体積の中で像を打ち切らない
+const float REFLECT_LIGHT_RANGE = length(vec3(VOXEL_SIZE_X, VOXEL_SIZE_Y, VOXEL_SIZE_Z));
+const float REFLECT_LIGHT_RECEIVER_RANGE = REFLECT_LIGHT_RANGE;
+const float REFLECT_LIGHT_WATER_RANGE = REFLECT_LIGHT_RANGE;
+#else
 // 画面の外の光源は、映す点から光源までの距離のこの間で像からローブへ渡す (ボクセルの形のトレースもここまで)。2 ブロックの間で渡すと、歩くと像が急に白い円盤に変わった
 const float REFLECT_LIGHT_NEAR = 16.0;
 const float REFLECT_LIGHT_RANGE = 24.0;
@@ -20,9 +26,16 @@ const float REFLECT_LIGHT_RECEIVER_RANGE = 24.0;
 // 水面はカメラから映す点までの距離のこの間で像からローブへ渡す (ガラス・水たまりは REFLECT_LIGHT_RECEIVER_RANGE で切る)
 const float REFLECT_LIGHT_WATER_NEAR = 32.0;
 const float REFLECT_LIGHT_WATER_RANGE = 48.0;
+#endif
 const float REFLECT_LIGHT_SSR_TOLERANCE = 0.08;
 const float REFLECT_LIGHT_MIN_FRESNEL = 0.01;
 
+#ifdef EMISSIVE_REFLECTION_IMAGE_ONLY
+// 遠い光源の像は、光源の光が直接は届かない面にも映る
+bool emissiveReflectionReceiver(float dist, float blockLm) { return true; }
+float emissiveReflectionOwnership(float lightDist) { return 1.0; }
+float emissiveReceiverOwnership(float receiverDist) { return 1.0; }
+#else
 bool emissiveReflectionReceiver(float dist, float blockLm) {
     return blockLm > 0.0 && dist < REFLECT_LIGHT_RECEIVER_RANGE;
 }
@@ -48,6 +61,7 @@ float emissiveMirrorOwnership(vec3 source, vec3 receiver, vec3 normal, vec3 came
     vec3 mirrorPoint = camera + (image - camera) * (cameraHeight / max(cameraHeight + sourceHeight, 1e-4));
     return emissiveReflectionOwnership(distance(source, mirrorPoint)) * emissiveReceiverOwnership(distance(camera, mirrorPoint));
 }
+#endif
 
 /*
  * ローブを渡した光源の像に掛ける倍率 (合成でフレネル F を掛けると、見えている発光体と同じ明るさになる)

@@ -772,6 +772,7 @@ void main() {
      * ガラス・氷もライトマップで分けない (opaque_shading.fsh と同じく、ローブだけ残るブロックが四角く出る)
      */
     lp.emissiveReflection = waterImage || lp.dynamicReflection;
+    lp.waterReflection = waterImage;
 #endif
     vec2 handScale = handReflectionSpecularScale(surfPlayer, lp.dynamicReflection);
 #ifdef FIREWORK_LIGHT

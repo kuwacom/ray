@@ -328,6 +328,10 @@ void main() {
             if (s.translucent) {
                 receiver = waterTop || s.materialId == MAT_GLASS || s.materialId == MAT_STAINED_GLASS || s.materialId == MAT_ICE;
                 bool lit = unpack2x8(texelFetch(colortex5, texel, 0).b).x > 0.0;
+#ifdef EMISSIVE_REFLECTION_IMAGE_ONLY
+                // 画面外の灯りを点で補わない時は、暗い受け面でも既存のレイで形を探す
+                emissive = receiver || (waterSurface && lit);
+#else
                 // 上から見た水面は composite2 がローブを光源ごとに像へ渡すので、SSR の倍率はこの画素のライトマップで絞らない
                 emissive = (receiver || waterSurface) && (waterTop || lit);
                 /*
@@ -335,6 +339,7 @@ void main() {
                  * 画面に見えている光源は SSR が像を拾い、全部の水面で辿ると夜の湖で 0.5 ms を超えた
                  */
                 if (waterTop) shapeTrace = dist < REFLECT_LIGHT_WATER_RANGE && (!reflectDirOnScreen(R) || (lit && dist < REFLECT_LIGHT_RECEIVER_RANGE));
+#endif
             } else if (s.perceptualRoughness < MIRROR_ROUGHNESS) {
                 float pomShadow, puddle;
                 readSurfaceExtra(texel, pomShadow, puddle);
@@ -344,6 +349,9 @@ void main() {
                 receiver = receiver || voxelOnly;
 #endif
                 emissive = receiver && unpack2x8(texelFetch(colortex2, texel, 0).a).x > 0.0;
+#ifdef EMISSIVE_REFLECTION_IMAGE_ONLY
+                emissive = emissive || puddle >= 0.5;
+#endif
             }
             dynamicEmissive = receiver && dynamicReflectionAvailable();
             // 合成が掛ける F と同じ材質の屈折率 (水たまりは水)
@@ -385,7 +393,7 @@ void main() {
             float voxelLen;
             bool hitEmissive;
 #if RAY_HAS_VOXEL_ONLY_REFLECTIONS
-            vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, voxelOnly, emissive, dynamicEmissive, shadeWorld, imageGain, voxelLen, hitEmissive);
+            vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, voxelOnly, waterTop, emissive, dynamicEmissive, shadeWorld, imageGain, voxelLen, hitEmissive);
 #else
             vec4 v = traceVoxelRadiance(origin, R, voxelDist, s.skyLm, true, emissive, dynamicEmissive, shadeWorld, imageGain, voxelLen, hitEmissive);
 #endif
