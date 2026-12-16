@@ -632,6 +632,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 - 段の並び: どの設定も 1 つ下の段より軽い・粗い・簡素な値にしない (GI の方式も なし < RSM < ボクセル RT の順)。RT の名の段 (MINIMAL_RT から) はブロックライトのレイの影、LITE_RT からボクセル RT の GI。水面の反射光とコースティクス・反射体は HIGH から、光と影の水面の屈折「すべて」と灯りのコースティクスは EXTREME から。レンズの見た目はプロファイルに含めない (LENS_QUALITY だけ)
 - EXTREME_PLUS2 はスクリーンショット向け (光源トレース 16 本・GI 8 サンプル・雲と VL のフル解像度)。EXTREME_PLUS とほとんど同じ見た目で 2 倍以上重い
 - 素の既定値 = HIGH (iterationT 方式。`tools/validate_shaders.py` が不一致を検出する)
+- BBS と Iris Uniforms は、読み込み前のソースで `#define 名前 数値 // [候補]` のスライダーの参照を `bbs_名前` の uniform に置き換え、依存する `const` も外す (`#if` / `#elif` の行に名前が出る設定は対象から外れる)。SSBO の配列の大きさや `layout(offset)` に連鎖する設定は定数式でなくなり、NVIDIA が `non constant expression for array size` で落とす。該当する設定 (REFLECTOR_CAUSTIC_RANGE・REFLECTOR_CAUSTIC_CELLS・REFLECTOR_CAUSTIC_LOD_DISTANCE・WATER_REFLECT_RANGE・LIGHT_SPECULAR_COUNT) は `lib/settings/` で `#if defined` に出して置き換えから外す。配列の大きさや layout の番地に使う設定を足したら同じ行を足す
 - 個別スイッチ (プロファイルと独立に ON/OFF 可): LIGHT_SHADOWS (光源シャドウ) / LIGHT_ENTITY_OCCLUSION / LIGHT_PLAYER_OCCLUSION (エンティティ遮蔽) / HAND_LIGHT・HAND_LIGHT_RAYS・HAND_LIGHT_SS_SHADOWS (手持ちレイ) / ENTITY_LIGHTS と ITEM_LIGHTS・PROJECTILE_LIGHTS・BURNING_ENTITY_LIGHTS・GLOWING_ENTITY_LIGHTS (ドロップ等の光源)
 - shadowDistance は常にボクセル半径 (voxelDistance) 以上 (reversed culling の制約)
 - 雲の形は LITE 以上で同じ。CLOUD_QUALITY は視線方向の歩数だけを変え (光源方向・真上方向の歩数は品質 0 でも 1 と同じ)、中層は全品質で描く。CLOUD_MULTISCATTER は 1 で光源からの直達だけ、2〜4 では残りのオクターブの寄与 (等比の和) を最後のオクターブにまとめる。8 はすべての項を個別に計算する
