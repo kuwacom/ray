@@ -392,6 +392,9 @@ void main() {
     #endif
     if (!snow) {
         // 板の重なりを均した分、灯りの細粒は本数や太さを変えず、薄い部分ほど被覆を補う
+        #ifdef DOF
+        c.a = saturate(c.a);
+        #endif
         float coverage = mix(c.a, 1.0, c.a * rainPattern.w) * cloudRainBelowDeck();
         if (lightningBoltPosition.w > 0.5) coverage *= 1.0 - RAIN_LIGHTNING_CLEAR;
         vec3 transmission = rainParticleTransmission(dropPos, length(dropPos));
@@ -400,8 +403,8 @@ void main() {
         // 別の層に乗算済みの RGB を書くので、フォグと TAA は背景の色だけを処理できる
         outRain = vec4(hdrToStore(color * coverage * transmission), coverage * (1.0 - RAIN_TRANSPARENCY));
         #ifdef DOF
-        outRainFocus = outRain * rainFocusShare(-playerToView(dropPos).z);
-        outRain -= outRainFocus;
+        outRainFocus = outRain;
+        outRain = vec4(0.0);
         #endif
         outColor = vec4(0.0);
         #if SNOW_PARTICLES_MODE == 1

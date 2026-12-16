@@ -34,7 +34,7 @@ vec4 rainWindow(ivec2 texel, vec2 uv, inout float limit) {
 shared uint rainFarTileCount;
 shared uint rainFarTileLights[RAIN_FAR_TILE_LIGHTS];
 #ifdef DOF
-shared float rainFarTileFocus[RAIN_FAR_TILE_LIGHTS];
+float rainBlurRadius(float dist);
 #endif
 shared vec2 rainFarJitter;
 shared vec3 rainFarTrail;
@@ -127,6 +127,13 @@ vec3 rainFarPlane(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight l
     float slope = planeTrail[a] / planeTrail.y;
     float pixelAngle = 2.0 / (gbufferProjection[1][1] * viewHeight);
     float columns = ceil(RAIN_FAR_COLUMNS * RAIN_STREAK_DENSITY);
+    #ifdef DOF
+    float lampDist = length(center);
+    float spread = rainBlurRadius(lampDist) * (lampDist * pixelAngle);
+    float lanes = min(columns, max(1.0, floor(1.0 / max(4.0 * spread, EPS))));
+    float represented = columns / lanes;
+    columns = lanes;
+    #endif
     ivec3 lampCell = ivec3(floor(lamp.sphere.xyz + getCameraFract())) + getCameraBlock();
     uint lampSeed = uint(lampCell.y) * 1234567u;
     vec3 tail = rainFarTrail - dir * dot(rainFarTrail, dir);
@@ -149,7 +156,9 @@ vec3 rainFarPlane(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight l
     float offset = mix(0.15, 0.32, noise.y);
     float dy = (row - phase + (planeTrail.y < 0.0 ? 1.0 - offset : offset)) * cellHeight - y;
     float aa = max(RAIN_STREAK_WIDTH * 0.5, dist * pixelAngle * 0.58);
+    #ifndef DOF
     if (dy > max(-planeTrail.y, 0.0) + aa || dy < min(-planeTrail.y, 0.0) - aa) return vec3(0.0);
+    #endif
 
     vec3 head = point + lamp.sphere.xyz;
     head.y += dy;
@@ -157,9 +166,20 @@ vec3 rainFarPlane(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight l
     vec3 delta = head - origin - dir * dist;
     vec3 fromRay = delta - dir * dot(delta, dir);
     vec2 shape = rainDropShape(float(h >> 24u) / 255.0);
+    #ifdef DOF
+    // 一つの面に並ぶ筋でも、頭から尾までの中点で奥行きを求める
+    float depth = length(head + rainFarTrail * (0.5 * shape.y) - origin);
+    float wide = aa + rainBlurRadius(depth) * (depth * pixelAngle);
+    if (dy > max(-planeTrail.y, 0.0) + wide || dy < min(-planeTrail.y, 0.0) - wide) return vec3(0.0);
+    #endif
     float s = clamp(-dot(fromRay, tail) / max(dot(tail, tail), EPS), 0.0, shape.y);
     vec3 miss = fromRay + tail * s;
+    #ifdef DOF
+    float coverage = 1.0 - smoothstep(0.0, sqr(wide), dot(miss, miss));
+    coverage *= represented * rainAreaRatio(aa, wide, length(tail) * shape.y, RAIN_SMOOTH_CAP);
+    #else
     float coverage = 1.0 - smoothstep(0.0, sqr(aa), dot(miss, miss));
+    #endif
     if (coverage <= 0.0) return vec3(0.0);
     #ifdef RAIN_BANDS
     float density = clamp(rainBandDensity(head + cameraPosition, 0.0), RAIN_BAND_MIN_DENSITY, RAIN_BAND_MAX_DENSITY);
@@ -185,12 +205,7 @@ vec3 rainFarPlane(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight l
     return rainFarLit(drop, dir, lamp, lightDistance) * transmission * (coverage * width * falloff * rangeFade * (1.0 - 0.6 * s));
 }
 
-#ifdef DOF
-vec3 rainFarRadiance(ivec2 texel, out vec3 focused) {
-    focused = vec3(0.0);
-#else
 vec3 rainFarRadiance(ivec2 texel) {
-#endif
     float depth = texelFetch(depthtex0, texel, 0).r;
     if (isHandDepth(depth)) return vec3(0.0);
     vec2 uv = (vec2(texel) + 0.5) / viewSize() + rainFarJitter;
@@ -208,18 +223,10 @@ vec3 rainFarRadiance(ivec2 texel) {
         int layer = int(k % uint(RAIN_FAR_PLANES));
         light += rainFarPlane(origin, dir, limit, glass, rainFar.lights[rainFarTileLights[i]], layer);
         if (layer + 1 < RAIN_FAR_PLANES) continue;
-        #ifdef DOF
-        focused += light * rainFarTileFocus[i];
-        color += light * (1.0 - rainFarTileFocus[i]);
-        #else
         color += light;
-        #endif
         light = vec3(0.0);
     }
     float strength = RAIN_LIGHT_STRENGTH * rainStrength * cloudRainBelowDeck();
-    #ifdef DOF
-    focused = hdrToStore(focused * strength);
-    #endif
     return hdrToStore(color * strength);
 }
 #endif

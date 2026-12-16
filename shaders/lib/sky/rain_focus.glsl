@@ -3,10 +3,9 @@
 
 //@include "/lib/post/camera.glsl"
 
-// 半透明の粒は背景の深度を書き換えない。混ざる前に薄レンズの半径でピント内外の二層へ振り分ける
-float rainFocusShare(float viewDepth) {
-    float radius = abs(circleOfConfusion(viewDepth, cameraFocusDistance()));
-    return 1.0 - smoothstep(0.5, 2.0, radius);
+// 半透明の粒は背景の深度を書き換えない。重ねる前に筋の中心までの距離で錯乱円を決める
+float rainBlurRadius(float dist) {
+    return abs(circleOfConfusion(dist, cameraFocusDistance()));
 }
 
 #endif

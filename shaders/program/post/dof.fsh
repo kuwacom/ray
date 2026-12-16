@@ -152,8 +152,8 @@ float dofNearReach(vec2 pixel) {
 }
 
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
-// 背景がぼけても、焦点面にある雨粒はそのまま残す。雨層と出力はどちらも P 倍
-vec4 addFocusedRain(vec4 scene, vec2 uv) {
+// 筋のぼけと遮蔽は描画時に決まっている。背景の層分けに混ぜると柱の縁で同じ筋の幅が変わる
+vec4 addDofRain(vec4 scene, vec2 uv) {
     if (!rainLayerActive()) return scene;
     vec2 source = postSourceUv(uv) - removeTaaJitter(vec2(0.0));
     vec4 rain = hdrFromStore(textureLod(TEX_RAIN_FOCUS, source, 0.0));
@@ -191,7 +191,7 @@ void main() {
     float radius = min(max(max(coc03.r, max(coc03.g, coc03.b)), nearReach), maxRadius);
     if (radius < 0.5) {
         #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
-        outColor = addFocusedRain(centerRaw, uv);
+        outColor = addDofRain(centerRaw, uv);
         #else
         outColor = centerRaw;
         #endif
@@ -359,6 +359,6 @@ void main() {
     result = mix(result, nearColor, alpha);
     outColor = vec4(hdrToStore(result), centerRaw.a);
     #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
-    outColor = addFocusedRain(outColor, uv);
+    outColor = addDofRain(outColor, uv);
     #endif
 }

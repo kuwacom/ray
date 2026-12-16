@@ -20,6 +20,11 @@
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
 // 投影幅、短辺の逆数、長辺の逆数
 flat in vec3 precipFootprint;
+#ifdef DOF
+flat in vec2 rainBlurLayout;
+// カメラの定義は DoF が有効な本体だけで読む
+float rainBlurRadius(float dist);
+#endif
 
 // 単位正方形を通る距離は中央が長辺の逆数、両端で線形にゼロ。台形の面積は向きによらず 1
 float precipEdge(float lateral) {
@@ -131,7 +136,12 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     if (dy < 0.0) head = sc.z - head;
     float headDy = head - sc.y;
     float along = -sign(dy) * headDy;
+    #ifdef DOF
+    float endReach = fwW + rainBlurLayout.x;
+    if (along < -endReach) return 0.0;
+    #else
     if (along < -fwW) return 0.0;
+    #endif
     float headY = ray.y + headDy;
     float headStretch = 1.0 - depthSlope * headY / trail.y;
     // 採否と同じビットで粒径を決めると薄い帯で大粒が消える
@@ -142,6 +152,9 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     float share = rainLayerShare(abs(dir.y), abs(dot(dir, normalize(trail))));
     float diameter = rainApparentWidth(shape.x, sky, share);
     float footprint = max(diameter * sqrt(1.0 + slope * slope) / max(abs(headStretch), 0.08), fwU);
+    #ifdef DOF
+    footprint += rainBlurLayout.x * sqrt(1.0 + slope * slope) / max(abs(headStretch), 0.08);
+    #endif
     // 隣の通り道へはみ出さないよう、太さと縁のぼかしの分だけ内側に置く
     float room = max(0.5 - footprint * slots, 0.0);
     float du = (sc.x - (precipHashByte(h, 16u) - 0.5) * 2.0 * room) / slots;
@@ -155,7 +168,11 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     float trailScale = min(shape.y * exposure, 0.45 / max(-depthSlope, EPS));
     float headDyProjected = abs(trail.y - headY * depthSlope);
     trailScale = min(trailScale, margin / max(headDyProjected - margin * depthSlope, EPS));
+    #ifdef DOF
+    if (along > trailScale * headDyProjected / (1.0 + trailScale * depthSlope) + endReach) return 0.0;
+    #else
     if (along > trailScale * headDyProjected / (1.0 + trailScale * depthSlope) + fwW) return 0.0;
+    #endif
 
     float lateral = slope * headDy - du * headStretch;
     headPos = playerPos + vec3(across.x * lateral, headDy, across.y * lateral);
@@ -172,8 +189,16 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     float width = diameter * (0.5 * viewHeight * gbufferProjection[1][1]) / -viewHead.z;
     float radius = 0.5 * max(width, 1.0);
     float d = length(pixel - headPx - segment * s);
+    #ifdef DOF
+    vec3 midpoint = headPos + trail * (0.5 * trailScale) - gbufferModelViewInverse[3].xyz;
+    float blur = rainBlurRadius(length(midpoint));
+    float wide = radius + blur;
+    if (d >= wide + 0.5) return 0.0;
+    #endif
     #ifdef RAIN_BANDS
+    #ifndef DOF
     if (d >= radius + 0.5) return 0.0;
+    #endif
     // 板の上下の端から補間すると数ブロックの斑が消える。尾の画素も頭と同じ採否を使う
     presence *= clamp(rainBandDensity(headPos + cameraPosition, 0.0), RAIN_BAND_MIN_DENSITY, RAIN_BAND_MAX_DENSITY);
     if (pick >= presence) return 0.0;
@@ -181,8 +206,20 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     dropPos = headPos + trail * (trailScale * s);
     glint = rainDropGlint(shape, precipHashByte(h, 0u), trail.y) * shape.x / (shape.x + sky);
     // 粒の大きさのばらつきを濃さに (採否に使った乱数を [0,1) に引き伸ばして使い回す)
+    #ifdef DOF
+    // smoothstep の遷移帯の中心が線の実効半径。端の半円には遷移帯の二次モーメントも含める
+    float span = length(segment);
+    float meanRadius = radius + 0.5 * blur;
+    const float SMOOTH_VARIANCE = 1.0 / 20.0;
+    float baseArea = span * radius + HALF_PI * (sqr(radius) + SMOOTH_VARIANCE);
+    float softArea = span * meanRadius + HALF_PI * (sqr(meanRadius) + SMOOTH_VARIANCE * sqr(blur + 1.0));
+    float edge = 1.0 - smoothstep(max(radius - 0.5, 0.0), wide + 0.5, d);
+    return edge * (baseArea / softArea) * min(width, 1.0) * rainBlurLayout.y
+        * (1.0 - RAIN_TAIL_FADE * s) * (0.55 + 0.45 * pick / presence) * (1.0 - share);
+    #else
     return (1.0 - smoothstep(radius - 0.5, radius + 0.5, d)) * min(width, 1.0)
         * (1.0 - RAIN_TAIL_FADE * s) * (0.55 + 0.45 * pick / presence) * (1.0 - share);
+    #endif
 }
 #endif
 

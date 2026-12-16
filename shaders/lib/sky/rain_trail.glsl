@@ -2,6 +2,7 @@
 #define SKY_RAIN_TRAIL_GLSL
 
 //@include "/lib/settings.glsl"
+//@include "/lib/common/constants.glsl"
 //@include "/lib/post/camera_exposure.glsl"
 
 #if SNOW_PARTICLES_MODE == 1
@@ -37,6 +38,15 @@ float snowSkyWeight(float rayY) {
 #endif
 
 #if RAIN_PARTICLES_MODE == 1
+#if defined DOF && defined PRECIP_FLAKES
+// 両端の半円も含めた被覆の積分で補正する。短い粒を線の幅だけで割ると大きな前ぼけが光りすぎる
+// 半径に対する分布 k(t) ごとに、半円と直線部の重みの比は π ∫t k(t)dt / ∫k(t)dt
+const float RAIN_PARABOLIC_CAP = PI * (3.0 / 8.0);
+const float RAIN_SMOOTH_CAP = PI * (35.0 / 96.0);
+float rainAreaRatio(float radius, float wide, float span, float cap) {
+    return radius * (span + cap * radius) / (wide * (span + cap * wide));
+}
+#endif
 // 設定の長さは大粒の上限。長時間露光で複数フレームを重ねる分はカメラ側で扱う
 float rainTrailLength() {
 #ifdef SHUTTER
