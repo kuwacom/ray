@@ -104,7 +104,7 @@ vec3 rainFarLit(vec3 drop, vec3 dir, RainFarLight lamp, float distToLight) {
     return direct * phase * rainParticleTransmission(drop, length(drop));
 }
 
-vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight lamp) {
+vec3 rainFarPlane(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight lamp, int layer) {
     const float RAIN_FAR_COLUMNS = 14.0;
     const float RAIN_FAR_CELL_HEIGHT = 0.42;
     const float RAIN_FAR_PRESENCE = 0.44;
@@ -130,63 +130,59 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight
     ivec3 lampCell = ivec3(floor(lamp.sphere.xyz + getCameraFract())) + getCameraBlock();
     uint lampSeed = uint(lampCell.y) * 1234567u;
     vec3 tail = rainFarTrail - dir * dot(rainFarTrail, dir);
-    vec3 result = vec3(0.0);
-    for (int layer = 0; layer < RAIN_FAR_PLANES; layer++) {
-        // 一層だけでも逆光の強い手前を残す
-        float plane = float(layer - 1) * sign(center[n]) * RAIN_FAR_PLANE_GAP;
-        float dist = (center[n] + plane) / dir[n];
-        if (dist <= RAIN_STREAK_RANGE.x || dist >= limit) continue;
-        vec3 point = dir * dist - center;
-        if (abs(point[a]) >= radius || point.y > radius || point.y < -lamp.dropRange) continue;
-        float y = point.y + RAIN_FALL_SPEED * frameTimeCounter;
-        float u = point[a] - slope * point.y;
-        float column = u * columns;
-        uint columnSeed = precipColumnSeed(ivec2(int(floor(column)), layer) + lampCell.xz) ^ lampSeed;
-        // 同じ高さから筋が始まると、灯りのぼけで筋どうしがつながって水平な縞になる
-        float phase = float(pcgHash(columnSeed) & 0xffffu) * (1.0 / 65536.0);
-        float row = floor(y / cellHeight + phase);
-        uint h = pcgHash(columnSeed ^ (uint(int(row)) * 2654435761u));
-        vec3 noise = vec3(uvec3(h, h >> 8u, h >> 16u) & 0xffu) * (1.0 / 256.0);
-        if (noise.x >= RAIN_FAR_PRESENCE * 2.0) continue;
-        float offset = mix(0.15, 0.32, noise.y);
-        float dy = (row - phase + (planeTrail.y < 0.0 ? 1.0 - offset : offset)) * cellHeight - y;
-        float aa = max(RAIN_STREAK_WIDTH * 0.5, dist * pixelAngle * 0.58);
-        if (dy > max(-planeTrail.y, 0.0) + aa || dy < min(-planeTrail.y, 0.0) - aa) continue;
+    // 一層だけでも逆光の強い手前を残す
+    float plane = float(layer - 1) * sign(center[n]) * RAIN_FAR_PLANE_GAP;
+    float dist = (center[n] + plane) / dir[n];
+    if (dist <= RAIN_STREAK_RANGE.x || dist >= limit) return vec3(0.0);
+    vec3 point = dir * dist - center;
+    if (abs(point[a]) >= radius || point.y > radius || point.y < -lamp.dropRange) return vec3(0.0);
+    float y = point.y + RAIN_FALL_SPEED * frameTimeCounter;
+    float u = point[a] - slope * point.y;
+    float column = u * columns;
+    uint columnSeed = precipColumnSeed(ivec2(int(floor(column)), layer) + lampCell.xz) ^ lampSeed;
+    // 同じ高さから筋が始まると、灯りのぼけで筋どうしがつながって水平な縞になる
+    float phase = float(pcgHash(columnSeed) & 0xffffu) * (1.0 / 65536.0);
+    float row = floor(y / cellHeight + phase);
+    uint h = pcgHash(columnSeed ^ (uint(int(row)) * 2654435761u));
+    vec3 noise = vec3(uvec3(h, h >> 8u, h >> 16u) & 0xffu) * (1.0 / 256.0);
+    if (noise.x >= RAIN_FAR_PRESENCE * 2.0) return vec3(0.0);
+    float offset = mix(0.15, 0.32, noise.y);
+    float dy = (row - phase + (planeTrail.y < 0.0 ? 1.0 - offset : offset)) * cellHeight - y;
+    float aa = max(RAIN_STREAK_WIDTH * 0.5, dist * pixelAngle * 0.58);
+    if (dy > max(-planeTrail.y, 0.0) + aa || dy < min(-planeTrail.y, 0.0) - aa) return vec3(0.0);
 
-        vec3 head = point + lamp.sphere.xyz;
-        head.y += dy;
-        head[a] += slope * dy + (mix(0.15, 0.85, noise.z) - fract(column)) / columns;
-        vec3 delta = head - origin - dir * dist;
-        vec3 fromRay = delta - dir * dot(delta, dir);
-        vec2 shape = rainDropShape(float(h >> 24u) / 255.0);
-        float s = clamp(-dot(fromRay, tail) / max(dot(tail, tail), EPS), 0.0, shape.y);
-        vec3 miss = fromRay + tail * s;
-        float coverage = 1.0 - smoothstep(0.0, sqr(aa), dot(miss, miss));
-        if (coverage <= 0.0) continue;
-        #ifdef RAIN_BANDS
-        float density = clamp(rainBandDensity(head + cameraPosition, 0.0), RAIN_BAND_MIN_DENSITY, RAIN_BAND_MAX_DENSITY);
-        #else
-        const float density = 1.0;
-        #endif
-        if (noise.x >= RAIN_FAR_PRESENCE * density) continue;
-        vec3 drop = head + rainFarTrail * s;
-        if (dot(drop - origin, dir) >= limit) continue;
-        float lightDistance = length(drop - lamp.sphere.xyz);
-        // 横幅と上側の範囲はそのままに、下側だけ光源の到達距離まで延ばす。照度には実距離を使う
-        vec3 offsetToLight = drop - lamp.sphere.xyz;
-        offsetToLight.y *= offsetToLight.y < 0.0 ? radius / lamp.dropRange : 1.0;
-        float falloff = (1.0 - smoothstep(radius * 0.5, radius, length(offsetToLight))) * rainAt(drop.y);
-        if (falloff <= 0.0) continue;
-        if (rainPathBlocked(head)) continue;
-        float rangeFade = smoothstep(RAIN_STREAK_RANGE.x, RAIN_STREAK_RANGE.y, dist) * lampFade;
-        // 画素が複数の列を覆っても一候補しか引かないので、画素内で重なる細粒の面積をまとめる
-        float footprint = dist * pixelAngle;
-        float drops = max(1.0, footprint * RAIN_FAR_COLUMNS) * max(1.0, footprint * RAIN_SLOTS_PER_METRE);
-        float width = min(1.0, RAIN_STREAK_WIDTH * shape.x * 0.5 * drops / aa);
-        vec3 transmission = dot(drop - origin, dir) > glass.a ? glass.rgb : vec3(1.0);
-        result += rainFarLit(drop, dir, lamp, lightDistance) * transmission * (coverage * width * falloff * rangeFade * (1.0 - 0.6 * s));
-    }
-    return result;
+    vec3 head = point + lamp.sphere.xyz;
+    head.y += dy;
+    head[a] += slope * dy + (mix(0.15, 0.85, noise.z) - fract(column)) / columns;
+    vec3 delta = head - origin - dir * dist;
+    vec3 fromRay = delta - dir * dot(delta, dir);
+    vec2 shape = rainDropShape(float(h >> 24u) / 255.0);
+    float s = clamp(-dot(fromRay, tail) / max(dot(tail, tail), EPS), 0.0, shape.y);
+    vec3 miss = fromRay + tail * s;
+    float coverage = 1.0 - smoothstep(0.0, sqr(aa), dot(miss, miss));
+    if (coverage <= 0.0) return vec3(0.0);
+    #ifdef RAIN_BANDS
+    float density = clamp(rainBandDensity(head + cameraPosition, 0.0), RAIN_BAND_MIN_DENSITY, RAIN_BAND_MAX_DENSITY);
+    #else
+    const float density = 1.0;
+    #endif
+    if (noise.x >= RAIN_FAR_PRESENCE * density) return vec3(0.0);
+    vec3 drop = head + rainFarTrail * s;
+    if (dot(drop - origin, dir) >= limit) return vec3(0.0);
+    float lightDistance = length(drop - lamp.sphere.xyz);
+    // 横幅と上側の範囲はそのままに、下側だけ光源の到達距離まで延ばす。照度には実距離を使う
+    vec3 offsetToLight = drop - lamp.sphere.xyz;
+    offsetToLight.y *= offsetToLight.y < 0.0 ? radius / lamp.dropRange : 1.0;
+    float falloff = (1.0 - smoothstep(radius * 0.5, radius, length(offsetToLight))) * rainAt(drop.y);
+    if (falloff <= 0.0) return vec3(0.0);
+    if (rainPathBlocked(head)) return vec3(0.0);
+    float rangeFade = smoothstep(RAIN_STREAK_RANGE.x, RAIN_STREAK_RANGE.y, dist) * lampFade;
+    // 画素が複数の列を覆っても一候補しか引かないので、画素内で重なる細粒の面積をまとめる
+    float footprint = dist * pixelAngle;
+    float drops = max(1.0, footprint * RAIN_FAR_COLUMNS) * max(1.0, footprint * RAIN_SLOTS_PER_METRE);
+    float width = min(1.0, RAIN_STREAK_WIDTH * shape.x * 0.5 * drops / aa);
+    vec3 transmission = dot(drop - origin, dir) > glass.a ? glass.rgb : vec3(1.0);
+    return rainFarLit(drop, dir, lamp, lightDistance) * transmission * (coverage * width * falloff * rangeFade * (1.0 - 0.6 * s));
 }
 
 #ifdef DOF
@@ -205,19 +201,26 @@ vec3 rainFarRadiance(ivec2 texel) {
     vec4 glass = rainWindow(texel, uv, limit);
     if (limit <= RAIN_STREAK_RANGE.x) return vec3(0.0);
     vec3 color = vec3(0.0);
-    for (uint i = 0u; i < rainFarTileCount; i++) {
+    // 遮蔽を辿る本体を二重ループに入れるとリンクが重い。灯りごとに手前から加算する順は保つ
+    vec3 light = vec3(0.0);
+    for (uint k = 0u; k < rainFarTileCount * uint(RAIN_FAR_PLANES); k++) {
+        uint i = k / uint(RAIN_FAR_PLANES);
+        int layer = int(k % uint(RAIN_FAR_PLANES));
+        light += rainFarPlane(origin, dir, limit, glass, rainFar.lights[rainFarTileLights[i]], layer);
+        if (layer + 1 < RAIN_FAR_PLANES) continue;
         #ifdef DOF
-        vec3 light = rainFarStreaks(origin, dir, limit, glass, rainFar.lights[rainFarTileLights[i]]);
         focused += light * rainFarTileFocus[i];
         color += light * (1.0 - rainFarTileFocus[i]);
         #else
-        color += rainFarStreaks(origin, dir, limit, glass, rainFar.lights[rainFarTileLights[i]]);
+        color += light;
         #endif
+        light = vec3(0.0);
     }
+    float strength = RAIN_LIGHT_STRENGTH * rainStrength * cloudRainBelowDeck();
     #ifdef DOF
-    focused = hdrToStore(focused * (RAIN_LIGHT_STRENGTH * rainStrength * cloudRainBelowDeck()));
+    focused = hdrToStore(focused * strength);
     #endif
-    return hdrToStore(color * (RAIN_LIGHT_STRENGTH * rainStrength * cloudRainBelowDeck()));
+    return hdrToStore(color * strength);
 }
 #endif
 
