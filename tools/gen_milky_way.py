@@ -5,7 +5,7 @@
 模型 (値と出典は tools/milky_way/model.toml と sources.csv):
 - 星: 薄い円盤・厚い円盤 (Jurić et al. 2008)、腕の若い星 (Reid et al. 2019 の対数螺旋)、箱型のバルジ (Dwek et al. 1995 の形) と長い棒
   (Wegg et al. 2015)。光度関数は Bahcall & Soneira (1980) の円盤の式を種族で分け、正規化は Allen (1973) の星数に合わせる
-- 色: 絶対等級ごとの主系列と巨星の温度の黒体を CIE 1931 (Wyman et al. 2013 の近似) で線形 Rec.709 に、暗所視は CIE 1951 の V'(λ)
+- 色: 絶対等級ごとの主系列と巨星の温度の黒体を CIE 1931 (Wyman et al. 2013 の近似) で線形 Rec.709 に、暗所視は桿体の吸収の近似
 - 塵: 1.25 kpc までは Edenhofer et al. (2024) の 3D の地図 (取得してキャッシュに縮める。CC BY 4.0)、より遠くは Drimmel & Spergel (2001) の
   塵の円盤に対数正規の揺らぎ。赤化は Cardelli, Clayton & Mathis (1989) の R_V 3.1
 - 輝線: 名のある HII 領域と殻 (tools/milky_way/hii_regions.csv、case B) と拡散した電離ガス (WIM、Hill et al. 2008 の規格化)。
@@ -87,11 +87,8 @@ FAR_SHELLS = (MAP_EDGE_PC, 2500.0, 5000.0, 10000.0, S_MAX)
 # 揺らぎの場の細かさ (地図の標本の間隔、度)
 FIELD_FINEST_DEG = 14.0 / 60.0
 SEED = 0x4D57
-# 暗所視の視感効率 V'(λ) (CIE 1951、380〜720 nm の 10 nm ごと。より長い波長は 0)
-SCOTOPIC_V = np.array([
-    0.000589, 0.002209, 0.00929, 0.03484, 0.0966, 0.1998, 0.3281, 0.455, 0.567, 0.676, 0.793, 0.904, 0.982, 0.997, 0.935,
-    0.811, 0.650, 0.481, 0.3288, 0.2076, 0.1212, 0.0655, 0.03315, 0.01593, 0.00737, 0.003335, 0.001497, 0.000677,
-    0.0003129, 0.0001480, 0.0000715, 0.00003533, 0.00001780, 0.00000914, 0.00000478])
+SCOTOPIC_PEAK_NM = 507.0
+SCOTOPIC_OBSERVER_AGE = 20.0
 SCOTOPIC_PER_PHOTOPIC = 1700.0 / 683.0
 # 輝線の波長 (nm)。群の中の比: [NII] 6548 = 6583 / 3、[SII] 6716 : 6731 = 1.4 : 1、[OIII] 4959 = 5007 / 3 (エネルギー)
 LINE_HA, LINE_HB = 656.28, 486.13
@@ -130,10 +127,30 @@ def distance_grid() -> np.ndarray:
 # 色と塵
 
 
+def scotopic_response(lam: np.ndarray) -> np.ndarray:
+    # 可視域の暗所視を桿体の A1 色素の α 帯で近似する (Govardovskii et al. 2000, doi:10.1017/S0952523800174036)
+    x = SCOTOPIC_PEAK_NM / lam
+    a = 0.8795 + 0.0459 * math.exp(-(SCOTOPIC_PEAK_NM - 300.0) ** 2 / 11940.0)
+    pigment = 1.0 / (np.exp(69.7 * (a - x)) + np.exp(28.0 * (0.922 - x)) + np.exp(-14.9 * (1.104 - x)) + 0.674)
+    # 桿体までの短波長の減衰を含める (van de Kraats & van Norren 2007、CIE 203:2012 正誤表の式 4)
+    media_nm = np.minimum(lam, 700.0)
+    age_sq = SCOTOPIC_OBSERVER_AGE ** 2
+    density = (
+        (0.15 + 0.000031 * age_sq) * (400.0 / media_nm) ** 4
+        + 14.19 * 10.68 * np.exp(-(0.057 * (media_nm - 273.0)) ** 2)
+        + (1.05 - 0.000063 * age_sq) * 2.13 * np.exp(-(0.029 * (media_nm - 370.0)) ** 2)
+        + (0.059 + 0.000186 * age_sq) * 11.95 * np.exp(-(0.021 * (media_nm - 325.0)) ** 2)
+        + (0.016 + 0.000132 * age_sq) * 1.43 * np.exp(-(0.008 * (media_nm - 325.0)) ** 2)
+        + 0.06
+    )
+    return pigment * 10.0 ** -density
+
+
+SCOTOPIC_RESPONSE_PEAK = scotopic_response(LAMBDA).max()
+
+
 def scotopic(lam: np.ndarray) -> np.ndarray:
-    grid = np.arange(380.0, 380.0 + 10.0 * len(SCOTOPIC_V), 10.0)
-    v = np.exp(np.interp(lam, grid, np.log(SCOTOPIC_V)))
-    return np.where(lam > grid[-1], 0.0, v)
+    return scotopic_response(lam) / SCOTOPIC_RESPONSE_PEAK
 
 
 SCOT = scotopic(LAMBDA)
