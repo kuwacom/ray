@@ -3,6 +3,7 @@
 
 //@include "/lib/settings.glsl"
 //@include "/lib/common/constants.glsl"
+//@include "/lib/common/math.glsl"
 //@include "/lib/post/camera_exposure.glsl"
 
 #if SNOW_PARTICLES_MODE == 1
@@ -46,6 +47,15 @@ const float RAIN_SMOOTH_CAP = PI * (35.0 / 96.0);
 float rainAreaRatio(float radius, float wide, float span, float cap) {
     return radius * (span + cap * radius) / (wide * (span + cap * wide));
 }
+
+// smoothstep の遷移帯の中心が線の実効半径。端の半円には遷移帯の二次モーメントも含める
+float rainTrailAreaRatio(float radius, float blur, float span, float pixelWidth) {
+    const float SMOOTH_VARIANCE = 1.0 / 20.0;
+    float meanRadius = radius + 0.5 * blur;
+    float baseArea = span * radius + HALF_PI * (sqr(radius) + SMOOTH_VARIANCE * sqr(pixelWidth));
+    float softArea = span * meanRadius + HALF_PI * (sqr(meanRadius) + SMOOTH_VARIANCE * sqr(blur + pixelWidth));
+    return baseArea / softArea;
+}
 #endif
 // 設定の長さは大粒の上限。長時間露光で複数フレームを重ねる分はカメラ側で扱う
 float rainTrailLength() {
@@ -60,6 +70,12 @@ float rainTrailLength() {
 vec2 rainDropShape(float seed) {
     float diameter = mix(0.36, 1.0, seed * seed);
     return vec2(diameter, sqrt(diameter));
+}
+
+// 粒の大きさのばらつきを濃さに (採否に使った乱数を [0,1) に引き伸ばして使い回す)
+float rainTrailOpacity(float along, float variation) {
+    const float RAIN_TAIL_FADE = 0.65;      // 尾の端で弱める割合
+    return (1.0 - RAIN_TAIL_FADE * along) * (0.55 + 0.45 * variation);
 }
 
 float rainDropGlint(vec2 shape, float phase, float trail) {
