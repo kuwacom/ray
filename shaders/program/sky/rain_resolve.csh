@@ -372,6 +372,7 @@ vec4 zenithRain(ivec2 texel, bool snow) {
     float skyWidth = smoothstep(0.10, 0.60, dir.y);
     float dropWidth = rainApparentWidth(1.0, skyWidth, angleFade);
     float nightDown = !snow && dir.y < 0.0 ? rainNight() : 0.0;
+    float edgeAngle = nightDown > 0.0 ? 0.5 * pixelAngle * (-view.z / limit) : 0.0;
     float farHeight = ZENITH_NEAR + float(ZENITH_LAYERS) * gap;
 #if SNOW_PARTICLES_MODE == 1
     bool foot = snow && dir.y < 0.0;
@@ -393,7 +394,8 @@ vec4 zenithRain(ivec2 texel, bool snow) {
 #else
         if (dist - (ZENITH_HEIGHT_JITTER + RAIN_LAYER_TRAIL) / absY >= limit) break;
 #endif
-        float pixelRadius = 0.6 * dist * pixelAngle;
+        float edgeWidth = dist * edgeAngle;
+        float pixelRadius = mix(0.6 * dist * pixelAngle, edgeWidth, nightDown);
         vec2 grid = g.phase + (dir.xz * g.axes) * (dist / g.cellSize);
 #if SNOW_PARTICLES_MODE == 1
         int stream = i & 1;
@@ -409,10 +411,11 @@ vec4 zenithRain(ivec2 texel, bool snow) {
 #else
         float maxRadius = snow ? 1.4 * ZENITH_SNOW_RADIUS : 0.5 * dropWidth;
 #endif
+        maxRadius = max(maxRadius, pixelRadius);
         #ifdef DOF
         if (!snow) maxRadius += rainBlurRadius(dist) * (dist * pixelAngle);
         #endif
-        float aaReach = max(maxRadius, pixelRadius) / absY;
+        float aaReach = (maxRadius + edgeWidth) / absY;
 #if SNOW_PARTICLES_MODE == 1
         if (snow) aaReach += SNOW_LAYER_SWAY;
         vec2 radiusReach = (abs(slope * g.axes) * heightReach + aaReach) / g.cellSize;
@@ -510,16 +513,15 @@ vec4 zenithRain(ivec2 texel, bool snow) {
                 if (snow) radius = ZENITH_SNOW_RADIUS * (0.4 + sqr(variations.z));
                 float radiusPx = max(radius, pixelRadius);
 #endif
-                #ifdef DOF
                 float baseRadius = radiusPx;
+                #ifdef DOF
                 if (!snow) {
                     float centerDist = length(dir * dist + delta + trail * (0.5 * lengthScale));
                     radiusPx += rainBlurRadius(centerDist) * (centerDist * pixelAngle);
                 }
                 #endif
                 vec3 miss = fromRay + trailInView * s;
-                float w = saturate(1.0 - dot(miss, miss) / sqr(radiusPx));
-                if (w <= 0.0) continue;
+                if (dot(miss, miss) >= sqr(radiusPx + edgeWidth)) continue;
 
                 vec3 drop = dir * dist + delta + trail * s;
                 if (dot(drop, dir) >= limit) continue;
@@ -529,13 +531,21 @@ vec4 zenithRain(ivec2 texel, bool snow) {
                 if (!snow) density *= clamp(rainBandDensity(drop + cameraPosition, 0.0), RAIN_BAND_MIN_DENSITY, RAIN_BAND_MAX_DENSITY);
                 #endif
                 if (variations.x >= min(0.98, density) || rainPathBlocked(drop - trail * s)) continue;
-                // 一画素より長い筋は幅だけが画素未満。面積の二乗で弱めるのは点になった粒だけ
+                float w = saturate(1.0 - dot(miss, miss) / sqr(radiusPx));
                 #ifdef DOF
                 if (!snow) w *= rainAreaRatio(baseRadius, radiusPx, length(trailInView) * lengthScale, RAIN_PARABOLIC_CAP);
-                radiusPx = baseRadius;
                 #endif
-                float ratio = radius / radiusPx;
-                float line = saturate(dot(trailInView, trailInView) / sqr(2.0 * radiusPx));
+                // 板と同じく雨筋の内側は全幅を使い、輪郭の 1 画素と錯乱円の分だけをぼかす
+                if (nightDown > 0.0) {
+                    float edge = 1.0 - smoothstep(baseRadius - edgeWidth, radiusPx + edgeWidth, length(miss));
+                    #ifdef DOF
+                    edge *= rainTrailAreaRatio(baseRadius, radiusPx - baseRadius, length(trailInView) * lengthScale, 2.0 * edgeWidth);
+                    #endif
+                    w = mix(w, edge, nightDown);
+                }
+                // 一画素より長い筋は幅だけが画素未満。面積の二乗で弱めるのは点になった粒だけ
+                float ratio = radius / baseRadius;
+                float line = saturate(dot(trailInView, trailInView) / sqr(2.0 * baseRadius));
 #if SNOW_PARTICLES_MODE == 1
                 // ぼけた塊には粒が重なる分を残し、画素より小さい粉雪だけ面積で薄める
                 if (snow && blur > 0.0) line = 1.0;
@@ -660,7 +670,7 @@ void main() {
     #if RAIN_PARTICLES_MODE == 1
     // 夜の暗い壁から明るい路面に背景が変わると、同じ筋でもトーンマップ後の明暗差が半分以下になる
     // 浅い俯角だけ中間調での圧縮を補い、発光面や真下の近い粒まで強めない
-    float night = smoothstep(0.50, 0.59, sunAngle) * (1.0 - smoothstep(0.91, 1.0, sunAngle));
+    float night = rainNight();
     if (night > 0.0 && rainAt(0.0) > 0.0) {
         vec2 uv = (vec2(texel) + 0.5) / viewSize();
         float down = -viewToPlayerDir(normalize(screenToView(vec3(uv, 0.5)))).y;

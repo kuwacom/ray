@@ -3,6 +3,7 @@
 
 //@include "/lib/settings.glsl"
 //@include "/lib/common/constants.glsl"
+//@include "/lib/common/math.glsl"
 //@include "/lib/post/camera_exposure.glsl"
 
 #if SNOW_PARTICLES_MODE == 1
@@ -45,6 +46,15 @@ const float RAIN_PARABOLIC_CAP = PI * (3.0 / 8.0);
 const float RAIN_SMOOTH_CAP = PI * (35.0 / 96.0);
 float rainAreaRatio(float radius, float wide, float span, float cap) {
     return radius * (span + cap * radius) / (wide * (span + cap * wide));
+}
+
+// smoothstep の遷移帯の中心が線の実効半径。端の半円には遷移帯の二次モーメントも含める
+float rainTrailAreaRatio(float radius, float blur, float span, float pixelWidth) {
+    const float SMOOTH_VARIANCE = 1.0 / 20.0;
+    float meanRadius = radius + 0.5 * blur;
+    float baseArea = span * radius + HALF_PI * (sqr(radius) + SMOOTH_VARIANCE * sqr(pixelWidth));
+    float softArea = span * meanRadius + HALF_PI * (sqr(meanRadius) + SMOOTH_VARIANCE * sqr(blur + pixelWidth));
+    return baseArea / softArea;
 }
 #endif
 // 設定の長さは大粒の上限。長時間露光で複数フレームを重ねる分はカメラ側で扱う

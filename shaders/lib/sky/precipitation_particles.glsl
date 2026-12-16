@@ -205,14 +205,8 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     dropPos = headPos + trail * (trailScale * s);
     glint = rainDropGlint(shape, precipHashByte(h, 0u), trail.y) * shape.x / (shape.x + sky);
     #ifdef DOF
-    // smoothstep の遷移帯の中心が線の実効半径。端の半円には遷移帯の二次モーメントも含める
-    float span = length(segment);
-    float meanRadius = radius + 0.5 * blur;
-    const float SMOOTH_VARIANCE = 1.0 / 20.0;
-    float baseArea = span * radius + HALF_PI * (sqr(radius) + SMOOTH_VARIANCE);
-    float softArea = span * meanRadius + HALF_PI * (sqr(meanRadius) + SMOOTH_VARIANCE * sqr(blur + 1.0));
     float edge = 1.0 - smoothstep(max(radius - 0.5, 0.0), wide + 0.5, d);
-    return edge * (baseArea / softArea) * min(width, 1.0) * rainBlurLayout.y
+    return edge * rainTrailAreaRatio(radius, blur, length(segment), 1.0) * min(width, 1.0) * rainBlurLayout.y
         * rainTrailOpacity(s, pick / presence) * (1.0 - share);
     #else
     return (1.0 - smoothstep(radius - 0.5, radius + 0.5, d)) * min(width, 1.0)
