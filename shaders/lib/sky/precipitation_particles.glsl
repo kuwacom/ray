@@ -96,7 +96,6 @@ float precipHashByte(uint hash, uint shift) { return float((hash >> shift) & 0xf
  * 濃さ m で採否の確率を変える (粒の数が変わる。明るさは変えない)。太さは画素の幅で広げ、細い筋は面積の割合だけ薄くする
  */
 const float RAIN_CELL_JITTER = 0.2;     // 区画の中の筋の位置のずれ (区画の高さの割合)
-const float RAIN_TAIL_FADE = 0.65;      // 尾の端で弱める割合
 const float RAIN_VIEW_NEAR = 0.1;
 
 float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip, vec3 flow, vec4 plane,
@@ -205,7 +204,6 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     #endif
     dropPos = headPos + trail * (trailScale * s);
     glint = rainDropGlint(shape, precipHashByte(h, 0u), trail.y) * shape.x / (shape.x + sky);
-    // 粒の大きさのばらつきを濃さに (採否に使った乱数を [0,1) に引き伸ばして使い回す)
     #ifdef DOF
     // smoothstep の遷移帯の中心が線の実効半径。端の半円には遷移帯の二次モーメントも含める
     float span = length(segment);
@@ -215,10 +213,10 @@ float rainStreakCoverage(vec3 playerPos, vec2 pixel, vec3 trail, vec4 trailClip,
     float softArea = span * meanRadius + HALF_PI * (sqr(meanRadius) + SMOOTH_VARIANCE * sqr(blur + 1.0));
     float edge = 1.0 - smoothstep(max(radius - 0.5, 0.0), wide + 0.5, d);
     return edge * (baseArea / softArea) * min(width, 1.0) * rainBlurLayout.y
-        * (1.0 - RAIN_TAIL_FADE * s) * (0.55 + 0.45 * pick / presence) * (1.0 - share);
+        * rainTrailOpacity(s, pick / presence) * (1.0 - share);
     #else
     return (1.0 - smoothstep(radius - 0.5, radius + 0.5, d)) * min(width, 1.0)
-        * (1.0 - RAIN_TAIL_FADE * s) * (0.55 + 0.45 * pick / presence) * (1.0 - share);
+        * rainTrailOpacity(s, pick / presence) * (1.0 - share);
     #endif
 }
 #endif

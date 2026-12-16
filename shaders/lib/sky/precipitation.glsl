@@ -37,6 +37,10 @@ const vec2 PRECIP_HANDOFF = vec2(0.61, 0.95);
 const vec2 PRECIP_WIND_HANDOFF = vec2(0.82, 0.97);
 const float PRECIP_TILE_MARGIN = 0.04;
 
+float rainNight() {
+    return smoothstep(0.50, 0.59, sunAngle) * (1.0 - smoothstep(0.91, 1.0, sunAngle));
+}
+
 // カメラを傾けても同じ視線上の粒の形と分担を変えない。落下軸に近い所は板の投影が先に潰れる
 float rainLayerShare(float absY, float axial) {
     #ifdef RAIN_ZENITH_DROPS

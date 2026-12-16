@@ -141,11 +141,15 @@ void main() {
         // 灯りの近くでは長い一本の代わりに、短い露光の間に光を返す多数の滴を置く
         const float LAMP_TRAIL_RATIO = 0.35;
         const float LAMP_COVERAGE = 0.9;
+        const float LAMP_CHANCE = 0.68;
         bool lit = lmcoord.x > 2.5 / 15.0 && RAIN_LIGHT_STRENGTH > 0.0;
         float trailLength = min(rainTrailLength(), RAIN_STREAK_LENGTH * (lit ? LAMP_TRAIL_RATIO : 1.0));
         float cellHeight = lit ? max(0.115, 2.0 * LAMP_TRAIL_RATIO * RAIN_STREAK_LENGTH) : RAIN_CELL_HEIGHT;
         float slots = lit ? 58.0 * RAIN_STREAK_DENSITY : RAIN_VOLUME * cellHeight / RAIN_CELL_CHANCE;
-        rainPattern = vec4(ceil(slots * span / major), cellHeight, lit ? 0.68 : RAIN_CELL_CHANCE, lit ? LAMP_COVERAGE : 0.0);
+        // 通り道を動かさず、夜に重なって霧のように見える細粒と薄い縁の補正だけを減らす
+        float lampScale = 1.0 - 0.5 * rainNight();
+        rainPattern = vec4(ceil(slots * span / major), cellHeight,
+                           lit ? LAMP_CHANCE * lampScale : RAIN_CELL_CHANCE, lit ? LAMP_COVERAGE * lampScale : 0.0);
         #ifdef DOF
         // ぼけが隣の通り道にまたがる範囲では、その幅の粒を一つで代表させる。板の中で本数が変わらないよう中心で決める
         float planeDistance = length(cell);

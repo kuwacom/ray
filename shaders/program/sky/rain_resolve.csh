@@ -371,6 +371,7 @@ vec4 zenithRain(ivec2 texel, bool snow) {
     float gap = zenithGap;
     float skyWidth = smoothstep(0.10, 0.60, dir.y);
     float dropWidth = rainApparentWidth(1.0, skyWidth, angleFade);
+    float nightDown = !snow && dir.y < 0.0 ? rainNight() : 0.0;
     float farHeight = ZENITH_NEAR + float(ZENITH_LAYERS) * gap;
 #if SNOW_PARTICLES_MODE == 1
     bool foot = snow && dir.y < 0.0;
@@ -540,9 +541,15 @@ vec4 zenithRain(ivec2 texel, bool snow) {
                 if (snow && blur > 0.0) line = 1.0;
 #endif
                 w *= ratio * mix(ratio, 1.0, line) * fadeIn * fadeOut;
+                // 夜の足元も板と同じ露光跡。投影で短くなっても、尾の濃さと反射光を別々に扱う
+                float glint = mix(0.62, 1.48, variations.w);
+                if (nightDown > 0.0) {
+                    w *= mix(1.0, rainTrailOpacity(s / lengthScale, variations.x / min(0.98, density)), nightDown);
+                    glint = mix(glint, rainDropGlint(shapeScale, variations.w, trail.y), nightDown);
+                }
                 cover += w;
                 if (dot(drop - origin, dir) > glass.a) behindGlass += w;
-                litCover += w * mix(0.62, 1.48, variations.w);
+                litCover += w * glint;
                 positionSum += w * drop;
             }
         }
@@ -552,7 +559,7 @@ vec4 zenithRain(ivec2 texel, bool snow) {
     vec3 dropPos = positionSum / cover;
     LightSample light = getCelestialLight();
     vec3 sky = getSkyIrradiance(vec3(0.0, 1.0, 0.0));
-    vec3 ambient = rainSkyRadiance(sky, dir.y);
+    vec3 ambient = rainSkyRadiance(sky);
 #if SNOW_PARTICLES_MODE == 1
     vec3 direct = rainLampRadiance(dropPos, dir, snow)
         + light.irradiance * ((snow ? 0.5 * RCP_PI : rainDropPhase(dot(dir, light.direction))) * getCloudShadow(dropPos));
@@ -585,8 +592,10 @@ vec4 zenithRain(ivec2 texel, bool snow) {
     float alpha = coverage * (1.0 - RAIN_TRANSPARENCY) * luminance(through);
     // 風上では露光中に同じ画素を長く占める。手持ち光まで増幅せず、空を映す分を補う
     float skyGain = mix(dir.y > 0.0 ? 2.8 : 1.9, ZENITH_WIND_SKY_GAIN, atWind * (1.0 - overhead));
-    vec3 color = srgbToLinear(ZENITH_SRGB) * (ambient * skyGain + direct * RAIN_LIGHT_STRENGTH)
-        * rainParticleTransmission(dropPos, length(dropPos)) * (coverage * litCover / cover) * through;
+    float glint = litCover / cover;
+    skyGain = mix(skyGain * glint, 1.0, nightDown);
+    vec3 color = srgbToLinear(ZENITH_SRGB) * (ambient * skyGain + direct * (glint * RAIN_LIGHT_STRENGTH))
+        * rainParticleTransmission(dropPos, length(dropPos)) * coverage * through;
     return vec4(hdrToStore(color), alpha);
 }
 #endif

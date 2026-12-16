@@ -62,6 +62,12 @@ vec2 rainDropShape(float seed) {
     return vec2(diameter, sqrt(diameter));
 }
 
+// 粒の大きさのばらつきを濃さに (採否に使った乱数を [0,1) に引き伸ばして使い回す)
+float rainTrailOpacity(float along, float variation) {
+    const float RAIN_TAIL_FADE = 0.65;      // 尾の端で弱める割合
+    return (1.0 - RAIN_TAIL_FADE * along) * (0.55 + 0.45 * variation);
+}
+
 float rainDropGlint(vec2 shape, float phase, float trail) {
     const float REFERENCE_TRAIL = 0.12;
     float dwell = shape.x / shape.y * REFERENCE_TRAIL / trail;
