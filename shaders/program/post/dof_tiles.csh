@@ -59,7 +59,7 @@ void main() {
         float depth0 = texelFetch(depthtex0, field.sourceTexel, 0).r;
         // 手はぼかさず、周りへも広げない
         if (!dofIsHand(field.sourceTexel, depth0)) {
-            float coc = dofSignedCoc(field, dofDistance(dofDepth(field.sourceTexel, depth0)), dofMaxRadius());
+            float coc = dofSignedCoc(field, dofDistance(dofDepth(field.sourceTexel, depth0)), dofNearLimit());
             // 軸上色収差で赤と青は緑より前ボケの側に広がる。正の浮動小数のビットは値と同じ順に並ぶ
             vec3 lca = dofAxialCa();
             atomicMax(tileReach, floatBitsToUint(max(-(coc + min(lca.r, lca.b)), 0.0)));

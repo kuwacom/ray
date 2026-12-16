@@ -434,7 +434,12 @@ void main() {
     if (any(greaterThanEqual(low, lowSize))) return;
 
     float depth = texelFetch(depthtex1, texel, 0).r;
+#ifdef DOF
+    // 前ボケに入る近接物から手用の深度域で間接光だけが消えないようにする
+    if (depth >= 1.0 || (isHandDepth(depth) && isHandMaterial(readMaterialId(texel)))) {
+#else
     if (depth >= 1.0 || isHandDepth(depth)) {
+#endif
         imageStore(STORE_GI_RAW, low, vec4(0.0, 0.0, 0.0, 1.0));
         return;
     }
