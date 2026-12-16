@@ -16,6 +16,9 @@
 //@include "/lib/post/post_internal.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/sky/rain_layer.glsl"
+#if defined DOF && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1
+    //@include "/lib/sky/rain_defocus.glsl"
+#endif
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/sky/beacon_beam_shape.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
@@ -71,6 +74,9 @@
 #include "/lib/post/lens.glsl"
 #include "/lib/post/post_internal.glsl"
 #include "/lib/sky/rain_layer.glsl"
+#if defined DOF && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1
+    #include "/lib/sky/rain_defocus.glsl"
+#endif
 #include "/lib/sky/beacon_beam_shape.glsl"
 // END GENERATED includes
 
@@ -181,7 +187,11 @@ void writeTaaOutput(vec3 result, vec3 sparkleNow, vec3 sparkleMax, vec2 prevUv, 
 #if defined RAIN_PARTICLE_LAYER && defined WORLD_OVERWORLD
     // 雨は粒自体の色で重ね、背景色と同じ色で復元したり、背景の TAA 履歴へ混ぜたりしない
     if (rainLayerActive()) {
+        #if defined DOF && RAIN_PARTICLES_MODE == 1
+        vec4 rain = defocusedRain(rainUv);
+        #else
         vec4 rain = hdrFromStore(textureLod(TEX_RAIN_RESOLVE, rainUv, 0.0));
+        #endif
         float through = 1.0 - rain.a;
         color = color * through + rain.rgb;
         sparkleLum = sparkleLum * through + luminance(rain.rgb);

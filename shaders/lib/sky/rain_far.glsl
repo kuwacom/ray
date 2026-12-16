@@ -33,6 +33,9 @@ vec4 rainWindow(ivec2 texel, vec2 uv, inout float limit) {
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
 shared uint rainFarTileCount;
 shared uint rainFarTileLights[RAIN_FAR_TILE_LIGHTS];
+#ifdef DOF
+shared float rainFarTileFocus[RAIN_FAR_TILE_LIGHTS];
+#endif
 shared vec2 rainFarJitter;
 shared vec3 rainFarTrail;
 
@@ -186,7 +189,12 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight
     return result;
 }
 
+#ifdef DOF
+vec3 rainFarRadiance(ivec2 texel, out vec3 focused) {
+    focused = vec3(0.0);
+#else
 vec3 rainFarRadiance(ivec2 texel) {
+#endif
     float depth = texelFetch(depthtex0, texel, 0).r;
     if (isHandDepth(depth)) return vec3(0.0);
     vec2 uv = (vec2(texel) + 0.5) / viewSize() + rainFarJitter;
@@ -198,8 +206,17 @@ vec3 rainFarRadiance(ivec2 texel) {
     if (limit <= RAIN_STREAK_RANGE.x) return vec3(0.0);
     vec3 color = vec3(0.0);
     for (uint i = 0u; i < rainFarTileCount; i++) {
+        #ifdef DOF
+        vec3 light = rainFarStreaks(origin, dir, limit, glass, rainFar.lights[rainFarTileLights[i]]);
+        focused += light * rainFarTileFocus[i];
+        color += light * (1.0 - rainFarTileFocus[i]);
+        #else
         color += rainFarStreaks(origin, dir, limit, glass, rainFar.lights[rainFarTileLights[i]]);
+        #endif
     }
+    #ifdef DOF
+    focused = hdrToStore(focused * (RAIN_LIGHT_STRENGTH * rainStrength * cloudRainBelowDeck()));
+    #endif
     return hdrToStore(color * (RAIN_LIGHT_STRENGTH * rainStrength * cloudRainBelowDeck()));
 }
 #endif

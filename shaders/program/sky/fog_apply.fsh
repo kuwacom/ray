@@ -27,6 +27,9 @@
 #ifndef TAA
     //@include "/lib/sky/rain_layer.glsl"
 #endif
+#if !defined TAA && defined DOF && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1
+    //@include "/lib/sky/rain_defocus.glsl"
+#endif
 //@include "/lib/sky/beacon_beam.glsl"
 //@include "/lib/common/jitter.glsl"
 //@include "/lib/light/light.glsl"
@@ -125,6 +128,10 @@
 #include "/lib/sky/godrays.glsl"
 #ifndef TAA
     #include "/lib/sky/rain_layer.glsl"
+#endif
+#if !defined TAA && defined DOF && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1
+    #include "/lib/sky/rain_layer.glsl"
+    #include "/lib/sky/rain_defocus.glsl"
 #endif
 #include "/lib/sky/beacon_beam_shape.glsl"
 #include "/lib/sky/beacon_beam.glsl"
@@ -527,7 +534,11 @@ void main() {
 #if defined RAIN_PARTICLE_LAYER && !defined TAA && defined WORLD_OVERWORLD
     // TAA 無効時も、粒の位置まで減衰した色を背景の霧の後に重ねる
     if (rainLayerActive()) {
+        #if defined DOF && RAIN_PARTICLES_MODE == 1
+        vec4 rain = defocusedRain((vec2(texel) + 0.5) * texelSize());
+        #else
         vec4 rain = hdrFromStore(texelFetch(TEX_RAIN_RESOLVE, texel, 0));
+        #endif
         color = color * (1.0 - rain.a) + rain.rgb;
         if (!lavaGlow) sparkle = sparkle * (1.0 - rain.a) + luminance(rain.rgb);
     }

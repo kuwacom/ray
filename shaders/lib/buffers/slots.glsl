@@ -44,6 +44,7 @@
 #define TEX_WATER_REFR_SPLIT TEX_BLOCKLIGHT_HIST // composite1 -> composite2 (方式 D。履歴を読み直さず、同じ番号の反対側に書く。composite2 の後に元へ戻す)
 #define TEX_TRANSLUCENT_TRANSMISSION colortex14 // composite2 -> composite20_a (rgb = 透過率、a = 通常の透過率。ガラスは a < 0。光芒・ビーコン・火花・フォグが読む)
 #define TEX_GI_AUX        colortex10  // deferred11 (永続) -> deferred10 (GI_EXTRA_RAYS、前フレームの値)
+#define TEX_RAIN_FOCUS    TEX_GI_AUX  // deferred31 -> composite22 (GI 履歴の反対側。ピント内の雨筋、RGB は P 倍)
 #define TEX_SURFACE_MIRROR giRawSampler         // composite1 -> composite2 (水か不透明面の鏡面 SSR、P 倍。image は TEX_GI_RAW と共用)
 #define TEX_EARLY_MIRROR   blockLightAuxSampler // composite1 -> composite1 (compute から fragment へ。ガラスの鏡面 SSR と水面のビーコンの像、P 倍)
 #define TEX_WATER_SUNVIS  blockLightRawSampler  // composite1 -> composite2 (rgb = 水・ガラスの太陽の可視率、a = 水の白飛びまたはガラスのコートの強さ/隣の ID。composite2_f が近くの水面の値を更新。image は TEX_BLOCKLIGHT_RAW と共用)
@@ -76,6 +77,7 @@
 #define STORE_BLOCKLIGHT_RAW blockLightRawImg
 #define STORE_BLOCKLIGHT_AUX blockLightAuxImg
 #define STORE_RAIN_LIT    colorimg13
+#define STORE_RAIN_FOCUS  colorimg10
 #define STORE_RAIN_RESOLVE blockLightRawImg
 #define STORE_REFLECTOR_LIGHT blockLightRawImg
 #define STORE_CLEAR_GLASS_SPECULAR blockLightAuxImg

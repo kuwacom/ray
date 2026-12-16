@@ -4,6 +4,7 @@
  * 滴は世界の格子を風と落下の方向へ流して選び、板の継ぎ目を作らない
  */
 #define IMG_COLORIMG13
+#define IMG_COLORIMG10
 #define IMG_BLOCKLIGHT_RAW
 #define PRECIP_FLAKES
 //@include "/lib/buffers/images.glsl"
@@ -20,6 +21,9 @@
 //@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/precipitation_light.glsl"
 //@include "/lib/sky/precipitation_roof.glsl"
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined DOF
+    //@include "/lib/sky/rain_focus.glsl"
+#endif
 //@include "/lib/sky/rain_far.glsl"
 //@include "/lib/sky/rain_layer.glsl"
 //@include "/lib/sky/rain_trail.glsl"
@@ -107,6 +111,13 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/precipitation_light.glsl"
 #include "/lib/sky/precipitation_roof.glsl"
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined DOF
+    #include "/lib/post/lens_presets.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/post/camera.glsl"
+    #include "/lib/sky/rain_focus.glsl"
+#endif
 #include "/lib/buffers/rain_far.glsl"
 #include "/lib/sky/rain_far_range.glsl"
 #include "/lib/sky/rain_layer.glsl"
@@ -314,7 +325,11 @@ void prepareSnowFootCells(vec3 ray) {
 }
 #endif
 
+#ifdef DOF
+vec4 zenithRain(ivec2 texel, bool snow, inout vec4 focused) {
+#else
 vec4 zenithRain(ivec2 texel, bool snow) {
+#endif
     float depth = texelFetch(depthtex0, texel, 0).r;
     if (isHandDepth(depth)) return vec4(0.0);
     vec2 uv = (vec2(texel) + 0.5) / viewSize() + zenithJitterUv;
@@ -556,7 +571,14 @@ vec4 zenithRain(ivec2 texel, bool snow) {
     float skyGain = mix(dir.y > 0.0 ? 2.8 : 1.9, ZENITH_WIND_SKY_GAIN, atWind * (1.0 - overhead));
     vec3 color = srgbToLinear(ZENITH_SRGB) * (ambient * skyGain + direct * RAIN_LIGHT_STRENGTH)
         * rainParticleTransmission(dropPos, length(dropPos)) * (coverage * litCover / cover) * through;
+    #ifdef DOF
+    vec4 rain = vec4(hdrToStore(color), alpha);
+    vec4 sharp = rain * rainFocusShare(-playerToView(dropPos).z);
+    focused = focused * (1.0 - alpha) + sharp;
+    return rain - sharp;
+    #else
     return vec4(hdrToStore(color), alpha);
+    #endif
 }
 #endif
 
@@ -567,7 +589,18 @@ void main() {
     #if RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
     bool drawFar = rainAt(-RAIN_FAR_DISTANCE) > 0.0 && rainFar.count > 0u;
     if (drawFar) {
+        #ifdef DOF
+        if (gl_LocalInvocationIndex == 0u) {
+            prepareRainFarTile(gl_WorkGroupSize.xy);
+            // 遠灯の三面は中心から前後 1.45 m 以内なので、タイルごとに灯りの奥行きで代表する
+            for (uint i = 0u; i < rainFarTileCount; i++) {
+                vec3 center = rainFar.lights[rainFarTileLights[i]].sphere.xyz;
+                rainFarTileFocus[i] = rainFocusShare(-playerToView(center).z);
+            }
+        }
+        #else
         if (gl_LocalInvocationIndex == 0u) prepareRainFarTile(gl_WorkGroupSize.xy);
+        #endif
         barrier();
     }
     #endif
@@ -599,12 +632,31 @@ void main() {
     #endif
     if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
     vec4 layer = imageLoad(STORE_RAIN_LIT, texel);
+    #if RAIN_PARTICLES_MODE == 1 && defined DOF && (defined RAIN_FAR_LAMPS || defined RAIN_ZENITH_DROPS)
+    vec4 focused = imageLoad(STORE_RAIN_FOCUS, texel);
+    #endif
     #if RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
+    #ifdef DOF
+    if (drawFar && rainFarTileCount > 0u) {
+        vec3 sharp;
+        float through = (1.0 - layer.a) * (1.0 - focused.a);
+        layer.rgb += rainFarRadiance(texel, sharp) * through;
+        focused.rgb += sharp * through;
+    }
+    #else
     if (drawFar && rainFarTileCount > 0u) layer.rgb += rainFarRadiance(texel) * (1.0 - layer.a);
     #endif
+    #endif
     #if RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
+    #ifdef DOF
+    vec4 drops = drawZenith ? zenithRain(texel, snow, focused) : vec4(0.0);
+    #else
         vec4 drops = drawZenith ? zenithRain(texel, snow) : vec4(0.0);
+    #endif
     layer = layer * (1.0 - drops.a) + drops;
+    #endif
+    #if RAIN_PARTICLES_MODE == 1 && defined DOF && (defined RAIN_FAR_LAMPS || defined RAIN_ZENITH_DROPS)
+    imageStore(STORE_RAIN_FOCUS, texel, focused);
     #endif
     imageStore(STORE_RAIN_RESOLVE, texel, layer);
 #endif

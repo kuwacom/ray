@@ -112,6 +112,9 @@ layout(rgba16f) uniform image2D colorimg6;
 #ifdef IMG_COLORIMG7
 layout(rgba16f) uniform image2D colorimg7;
 #endif
+#if defined IMG_COLORIMG10 && defined DOF && RAIN_PARTICLES_MODE == 1
+layout(rgba16f) uniform image2D colorimg10;
+#endif
 #ifdef IMG_COLORIMG14
 layout(rgba16f) uniform image2D colorimg14;
 #endif
