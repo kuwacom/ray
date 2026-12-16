@@ -72,7 +72,7 @@ void main() {
         ivec2 p = clamp(tile * DOF_TILE_SIZE + ivec2(i % APRON, i / APRON) - 1, ivec2(0), screen - 1);
         DofField field = dofField(p);
         float depth = texelFetch(depthtex0, field.sourceTexel, 0).r;
-        apronCoc[i] = isHandDepth(depth) ? DOF_HAND_COC : dofSignedCoc(field, dofDistance(dofDepth(field.sourceTexel, depth)), maxRadius);
+        apronCoc[i] = dofIsHand(field.sourceTexel, depth) ? DOF_HAND_COC : dofSignedCoc(field, dofDistance(dofDepth(field.sourceTexel, depth)), maxRadius);
     }
     barrier();
 

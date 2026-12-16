@@ -150,7 +150,7 @@ void main() {
     vec2 uv = (vec2(texel) + 0.5) * texelSize();
     DofField field = dofField(texel);
     float depth0 = texelFetch(depthtex0, field.sourceTexel, 0).r;
-    if (isHandDepth(depth0)) {
+    if (dofIsHand(field.sourceTexel, depth0)) {
         outColor = centerRaw;
         return;
     }

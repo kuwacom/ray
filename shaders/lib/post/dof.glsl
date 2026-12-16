@@ -23,6 +23,15 @@ float dofDistance(float depth) {
     return depth >= 1.0 ? far * 4.0 : linearizeDepth(depth);
 }
 
+// 近面から約 11 cm までは地形も手の深度域に入るので、最前面の材質で手だけを残す
+bool dofIsHand(ivec2 p, float depth) {
+    if (!isHandDepth(depth)) return false;
+    if (depth < texelFetch(depthtex1, p, 0).r) {
+        return isHandMaterial(decodeId8(unpack2x8(texelFetch(colortex5, p, 0).a).x));
+    }
+    return isHandMaterial(decodeId8(texelFetch(colortex1, p, 0).a));
+}
+
 /*
  * ボケの計算に使う深度。水中から見た水面は水の外の景色を映す窓なので、面そのもの (数ブロック先) の深度で数えると
  * 水の外の遠景が手前の物としてすべてぼける。面の向こうの深度 (depthtex2) で数える
