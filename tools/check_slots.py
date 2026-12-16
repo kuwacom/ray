@@ -235,7 +235,7 @@ def direct_use_problems(shaders: Path, slots: list[Slot]) -> list[str]:
 PRE_EXPOSED_READ_RE = re.compile(
     r"\b(?:texelFetch|texture|textureLod|sampleCatmullRom|sampleBSplineClamped4?)\(\s*"
     r"(colortex0|colortex9|colortex11|colortex12|colortex13|skyViewSampler|fogHistorySampler|giRawSampler"
-    r"|TEX_GI_HIST|TEX_GI_RAW|TEX_GI|TEX_CLOUD_LOW|TEX_WATER_REFR(?:_SPLIT)?|TEX_GLASS_MIRROR|TEX_SURFACE_MIRROR|TEX_EARLY_MIRROR|TEX_BLOOM|TEX_CLEAR_GLASS_SPECULAR|TEX_DOF_NEAR|TEX_TAA_HISTORY|TEX_RAIN_(?:LIT|RESOLVE))\b")
+    r"|TEX_GI_HIST|TEX_GI_RAW|TEX_GI|TEX_CLOUD_LOW|TEX_WATER_REFR(?:_SPLIT)?|TEX_GLASS_MIRROR|TEX_SURFACE_MIRROR|TEX_EARLY_MIRROR|TEX_BLOOM|TEX_CLEAR_GLASS_SPECULAR|TEX_DOF_NEAR|TEX_TAA_HISTORY|TEX_RAIN_(?:LIT|RESOLVE|FOCUS))\b")
 ALPHA_ONLY_RE = re.compile(r"\)\s*\.a\b")
 # 戻さずに読んでよい所 (ファイル, 行に含まれる文字列): 理由
 PRE_EXPOSED_RAW_OK = {

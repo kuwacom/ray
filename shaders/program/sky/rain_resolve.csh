@@ -4,12 +4,16 @@
  * 滴は世界の格子を風と落下の方向へ流して選び、板の継ぎ目を作らない
  */
 #define IMG_COLORIMG13
+#define IMG_COLORIMG10
 #define IMG_BLOCKLIGHT_RAW
 #define PRECIP_FLAKES
 //@include "/lib/buffers/images.glsl"
 //@include "/lib/buffers/frame_data.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/common/color.glsl"
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    //@include "/lib/common/exposure.glsl"
+#endif
 //@include "/lib/common/jitter.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/pre_exposure.glsl"
@@ -20,6 +24,9 @@
 //@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/precipitation_light.glsl"
 //@include "/lib/sky/precipitation_roof.glsl"
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined DOF
+    //@include "/lib/sky/rain_focus.glsl"
+#endif
 //@include "/lib/sky/rain_far.glsl"
 //@include "/lib/sky/rain_layer.glsl"
 //@include "/lib/sky/rain_trail.glsl"
@@ -40,6 +47,9 @@
 #include "/lib/common/constants.glsl"
 #include "/lib/common/math.glsl"
 #include "/lib/common/color.glsl"
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
+    #include "/lib/common/exposure.glsl"
+#endif
 #include "/lib/common/uniforms.glsl"
 #include "/lib/common/jitter.glsl"
 #include "/lib/common/noise.glsl"
@@ -107,6 +117,13 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/precipitation_light.glsl"
 #include "/lib/sky/precipitation_roof.glsl"
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined DOF
+    #include "/lib/post/lens_presets.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/post/camera.glsl"
+    #include "/lib/sky/rain_focus.glsl"
+#endif
 #include "/lib/buffers/rain_far.glsl"
 #include "/lib/sky/rain_far_range.glsl"
 #include "/lib/sky/rain_layer.glsl"
@@ -391,6 +408,9 @@ vec4 zenithRain(ivec2 texel, bool snow) {
 #else
         float maxRadius = snow ? 1.4 * ZENITH_SNOW_RADIUS : 0.5 * dropWidth;
 #endif
+        #ifdef DOF
+        if (!snow) maxRadius += rainBlurRadius(dist) * (dist * pixelAngle);
+        #endif
         float aaReach = max(maxRadius, pixelRadius) / absY;
 #if SNOW_PARTICLES_MODE == 1
         if (snow) aaReach += SNOW_LAYER_SWAY;
@@ -489,6 +509,13 @@ vec4 zenithRain(ivec2 texel, bool snow) {
                 if (snow) radius = ZENITH_SNOW_RADIUS * (0.4 + sqr(variations.z));
                 float radiusPx = max(radius, pixelRadius);
 #endif
+                #ifdef DOF
+                float baseRadius = radiusPx;
+                if (!snow) {
+                    float centerDist = length(dir * dist + delta + trail * (0.5 * lengthScale));
+                    radiusPx += rainBlurRadius(centerDist) * (centerDist * pixelAngle);
+                }
+                #endif
                 vec3 miss = fromRay + trailInView * s;
                 float w = saturate(1.0 - dot(miss, miss) / sqr(radiusPx));
                 if (w <= 0.0) continue;
@@ -502,6 +529,10 @@ vec4 zenithRain(ivec2 texel, bool snow) {
                 #endif
                 if (variations.x >= min(0.98, density) || rainPathBlocked(drop - trail * s)) continue;
                 // 一画素より長い筋は幅だけが画素未満。面積の二乗で弱めるのは点になった粒だけ
+                #ifdef DOF
+                if (!snow) w *= rainAreaRatio(baseRadius, radiusPx, length(trailInView) * lengthScale, RAIN_PARABOLIC_CAP);
+                radiusPx = baseRadius;
+                #endif
                 float ratio = radius / radiusPx;
                 float line = saturate(dot(trailInView, trailInView) / sqr(2.0 * radiusPx));
 #if SNOW_PARTICLES_MODE == 1
@@ -599,12 +630,47 @@ void main() {
     #endif
     if (any(greaterThanEqual(texel, ivec2(viewSize())))) return;
     vec4 layer = imageLoad(STORE_RAIN_LIT, texel);
+    #if RAIN_PARTICLES_MODE == 1 && defined DOF
+    vec4 rain = imageLoad(STORE_RAIN_FOCUS, texel);
+    #endif
     #if RAIN_PARTICLES_MODE == 1 && defined RAIN_FAR_LAMPS
+    #ifdef DOF
+    if (drawFar && rainFarTileCount > 0u) rain.rgb += rainFarRadiance(texel) * ((1.0 - layer.a) * (1.0 - rain.a));
+    #else
     if (drawFar && rainFarTileCount > 0u) layer.rgb += rainFarRadiance(texel) * (1.0 - layer.a);
     #endif
+    #endif
     #if RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
-        vec4 drops = drawZenith ? zenithRain(texel, snow) : vec4(0.0);
-    layer = layer * (1.0 - drops.a) + drops;
+    vec4 drops = drawZenith ? zenithRain(texel, snow) : vec4(0.0);
+    #ifdef DOF
+    if (!snow) rain = rain * (1.0 - drops.a) + drops;
+    else
+    #endif
+        layer = layer * (1.0 - drops.a) + drops;
+    #endif
+    #if RAIN_PARTICLES_MODE == 1
+    // 夜の暗い壁から明るい路面に背景が変わると、同じ筋でもトーンマップ後の明暗差が半分以下になる
+    // 浅い俯角だけ中間調での圧縮を補い、発光面や真下の近い粒まで強めない
+    float night = smoothstep(0.50, 0.59, sunAngle) * (1.0 - smoothstep(0.91, 1.0, sunAngle));
+    if (night > 0.0 && rainAt(0.0) > 0.0) {
+        vec2 uv = (vec2(texel) + 0.5) / viewSize();
+        float down = -viewToPlayerDir(normalize(screenToView(vec3(uv, 0.5)))).y;
+        float slope = smoothstep(-0.04, 0.03, down) * (1.0 - smoothstep(0.45, 0.70, down));
+        if (slope > 0.0) {
+            float background = luminance(hdrFromStore(texelFetch(colortex0, texel, 0).rgb)) * getExposure();
+            float midtone = smoothstep(0.04, 0.12, background) * (1.0 - smoothstep(0.18, 0.65, background));
+            const float RAIN_MIDTONE_GAIN = 2.5;
+            float gain = mix(1.0, RAIN_MIDTONE_GAIN, night * slope * midtone);
+            layer.rgb *= gain;
+            #ifdef DOF
+            // 輪郭の両側で一つの筋の明るさも変わらないよう、雨の層は背面の輝度に依存させない
+            rain.rgb *= mix(1.0, RAIN_MIDTONE_GAIN, night * slope * smoothstep(0.0, 0.10, down));
+            #endif
+        }
+    }
+    #ifdef DOF
+    imageStore(STORE_RAIN_FOCUS, texel, rain);
+    #endif
     #endif
     imageStore(STORE_RAIN_RESOLVE, texel, layer);
 #endif

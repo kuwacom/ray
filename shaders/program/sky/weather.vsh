@@ -14,6 +14,9 @@
     //@include "/lib/sky/rain_trail.glsl"
     //@include "/lib/buffers/rain_roof.glsl"
 #endif
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined DOF
+    //@include "/lib/sky/rain_focus.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -47,6 +50,16 @@
     #include "/lib/sky/precipitation.glsl"
     #include "/lib/buffers/rain_roof.glsl"
 #endif
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined DOF
+    #include "/lib/buffers/frame_data.glsl"
+    #include "/lib/post/lens_presets.glsl"
+    #include "/lib/common/look_presets.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/post/telescope.glsl"
+    #include "/lib/post/camera.glsl"
+    #include "/lib/sky/rain_focus.glsl"
+#endif
 // END GENERATED includes
 
 out vec2 texcoord;
@@ -61,6 +74,9 @@ out vec3 rainFlow;
 flat out vec4 rainPlane;
 flat out uint rainColumnSeed;
 flat out vec4 rainPattern;
+#ifdef DOF
+flat out vec2 rainBlurLayout;
+#endif
 flat out vec3 precipFootprint;
 #if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
 flat out vec3 rainRoofBound;
@@ -130,6 +146,14 @@ void main() {
         float cellHeight = lit ? max(0.115, 2.0 * LAMP_TRAIL_RATIO * RAIN_STREAK_LENGTH) : RAIN_CELL_HEIGHT;
         float slots = lit ? 58.0 * RAIN_STREAK_DENSITY : RAIN_VOLUME * cellHeight / RAIN_CELL_CHANCE;
         rainPattern = vec4(ceil(slots * span / major), cellHeight, lit ? 0.68 : RAIN_CELL_CHANCE, lit ? LAMP_COVERAGE : 0.0);
+        #ifdef DOF
+        // ぼけが隣の通り道にまたがる範囲では、その幅の粒を一つで代表させる。板の中で本数が変わらないよう中心で決める
+        float planeDistance = length(cell);
+        float blur = rainBlurRadius(planeDistance) * (2.0 * planeDistance / (viewHeight * gbufferProjection[1][1]));
+        float lanes = min(rainPattern.x, max(1.0, floor(span / max(4.0 * blur, EPS))));
+        rainBlurLayout = vec2(blur, rainPattern.x / lanes);
+        rainPattern.x = lanes;
+        #endif
         vec2 wind = -precipitationWind() * (trailLength / RAIN_FALL_SPEED);
         float depthSlope = dot(wind, n) / max(depth, 0.05);
 

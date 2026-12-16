@@ -16,6 +16,10 @@
 //@include "/lib/post/dof.glsl"
 //@include "/lib/post/post_internal.glsl"
 //@include "/lib/common/pre_exposure.glsl"
+#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+    //@include "/lib/sky/rain_layer.glsl"
+    //@include "/lib/common/jitter.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -64,6 +68,9 @@
 #include "/lib/post/lens_flare.glsl"
 #include "/lib/post/lens.glsl"
 #include "/lib/post/post_internal.glsl"
+#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+    #include "/lib/sky/rain_layer.glsl"
+#endif
 // END GENERATED includes
 
 const bool colortex0MipmapEnabled = true;
@@ -144,6 +151,16 @@ float dofNearReach(vec2 pixel) {
     return mix(mix(r00, r10, blend.x), mix(r01, r11, blend.x), blend.y);
 }
 
+#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+// 筋のぼけと遮蔽は描画時に決まっている。背景の層分けに混ぜると柱の縁で同じ筋の幅が変わる
+vec4 addDofRain(vec4 scene, vec2 uv) {
+    if (!rainLayerActive()) return scene;
+    vec2 source = postSourceUv(uv) - removeTaaJitter(vec2(0.0));
+    vec4 rain = hdrFromStore(textureLod(TEX_RAIN_FOCUS, source, 0.0));
+    return vec4(scene.rgb * (1.0 - rain.a) + hdrToStore(rain.rgb), scene.a);
+}
+#endif
+
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     vec4 centerRaw = texelFetch(colortex0, texel, 0);
@@ -173,7 +190,11 @@ void main() {
     float nearReach = dofNearReach(gl_FragCoord.xy);
     float radius = min(max(max(coc03.r, max(coc03.g, coc03.b)), nearReach), maxRadius);
     if (radius < 0.5) {
+        #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+        outColor = addDofRain(centerRaw, uv);
+        #else
         outColor = centerRaw;
+        #endif
         return;
     }
 
@@ -337,4 +358,7 @@ void main() {
 #endif
     result = mix(result, nearColor, alpha);
     outColor = vec4(hdrToStore(result), centerRaw.a);
+    #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+    outColor = addDofRain(outColor, uv);
+    #endif
 }

@@ -11,7 +11,11 @@
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     //@include "/lib/common/pre_exposure.glsl"
     //@include "/lib/sky/rain_layer.glsl"
+    //@include "/lib/common/transforms.glsl"
     //@include "/lib/common/noise.glsl"
+#endif
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined DOF
+    //@include "/lib/sky/rain_focus.glsl"
 #endif
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
     //@include "/lib/sky/precipitation_roof.glsl"
@@ -118,6 +122,13 @@
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
     #include "/lib/sky/rain_layer.glsl"
 #endif
+#if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined DOF
+    #include "/lib/post/lens_presets.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/post/camera.glsl"
+    #include "/lib/sky/rain_focus.glsl"
+#endif
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
     #include "/lib/sky/precipitation_roof.glsl"
 #endif
@@ -148,10 +159,20 @@ flat in vec3 rainRoofBound;
 #endif
 
 #if defined DETAILED_RAIN && SNOW_PARTICLES_MODE == 1
+#ifdef DOF
+/* RENDERTARGETS: 4,15,13,10 */
+layout(location = 3) out vec4 outRainFocus;
+#else
 /* RENDERTARGETS: 4,15,13 */
+#endif
 layout(location = 2) out vec4 outRain;
 #elif defined DETAILED_RAIN
+#ifdef DOF
+/* RENDERTARGETS: 4,13,10 */
+layout(location = 2) out vec4 outRainFocus;
+#else
 /* RENDERTARGETS: 4,13 */
+#endif
 layout(location = 1) out vec4 outRain;
 #elif SNOW_PARTICLES_MODE == 1
 /* RENDERTARGETS: 4,15 */
@@ -366,8 +387,14 @@ void main() {
 #endif
 #ifdef DETAILED_RAIN
     outRain = vec4(0.0);
+    #ifdef DOF
+    outRainFocus = vec4(0.0);
+    #endif
     if (!snow) {
         // 板の重なりを均した分、灯りの細粒は本数や太さを変えず、薄い部分ほど被覆を補う
+        #ifdef DOF
+        c.a = saturate(c.a);
+        #endif
         float coverage = mix(c.a, 1.0, c.a * rainPattern.w) * cloudRainBelowDeck();
         if (lightningBoltPosition.w > 0.5) coverage *= 1.0 - RAIN_LIGHTNING_CLEAR;
         vec3 transmission = rainParticleTransmission(dropPos, length(dropPos));
@@ -375,6 +402,10 @@ void main() {
         vec3 color = srgbToLinear(c.rgb) * (rainSkyRadiance(ambient, V.y) * skyGain + irradiance * (glint * RAIN_LIGHT_STRENGTH));
         // 別の層に乗算済みの RGB を書くので、フォグと TAA は背景の色だけを処理できる
         outRain = vec4(hdrToStore(color * coverage * transmission), coverage * (1.0 - RAIN_TRANSPARENCY));
+        #ifdef DOF
+        outRainFocus = outRain;
+        outRain = vec4(0.0);
+        #endif
         outColor = vec4(0.0);
         #if SNOW_PARTICLES_MODE == 1
         outParticleLum = vec4(0.0);
