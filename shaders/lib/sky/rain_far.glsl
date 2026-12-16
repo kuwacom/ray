@@ -44,6 +44,7 @@ void prepareRainFarTile(uvec2 tileSize) {
     float reach = length(vec2(tileSize)) / (gbufferProjection[1][1] * viewHeight);
     vec2 best = vec2(0.0);
     uint written = 0u;
+    float invHorizontal = 1.0 / max(dot(dir.xz, dir.xz), EPS);
     // 外接矩形に触れた順では、並んだ灯りの正面でも隣の二灯で埋まる
     for (uint i = 0u; i < rainFar.count; i++) {
         vec4 sphere = rainFar.lights[i].sphere;
@@ -51,7 +52,12 @@ void prepareRainFarTile(uvec2 tileSize) {
         float along = dot(center, dir);
         vec3 delta = center - dir * along;
         float d2 = dot(delta, delta);
-        if (along <= 0.0 || d2 > sqr(sphere.w + reach * length(center))) continue;
+        // 光の届く下端まで縦に延ばした区間と視線の最近点。選ぶ順は光源自体との距離で保つ
+        float extent = rainFar.lights[i].dropRange - sphere.w;
+        float below = center.y - dir.y * dot(center.xz, dir.xz) * invHorizontal;
+        vec3 closest = center - vec3(0.0, clamp(below, 0.0, extent), 0.0);
+        vec3 gap = closest - dir * max(dot(closest, dir), 0.0);
+        if (dot(gap, gap) > sqr(sphere.w + reach * (length(center) + extent))) continue;
         float score = rainFar.lights[i].power / (0.25 + d2);
         if (score <= best.y) continue;
         if (score > best.x) {
@@ -102,10 +108,7 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight
     vec3 center = lamp.sphere.xyz - origin;
     // 設定は光源までの距離。端の灯りも全層を残し、そこから光球の半径だけ先で消す
     float lampFade = 1.0 - smoothstep(RAIN_FAR_DISTANCE, RAIN_FAR_DISTANCE + lamp.sphere.w, length(center));
-    float centerT = dot(center, dir);
     float radius = lamp.sphere.w;
-    vec3 offRay = center - dir * centerT;
-    if (dot(offRay, offRay) >= sqr(radius) || centerT <= 0.0 || centerT - radius >= limit) return vec3(0.0);
 
     // 視線の正面に近いワールド軸へ平面を固定し、深度が変わっても粒の位置を変えない
     bool normalX = abs(center.x) > abs(center.z);
@@ -131,6 +134,7 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight
         float dist = (center[n] + plane) / dir[n];
         if (dist <= RAIN_STREAK_RANGE.x || dist >= limit) continue;
         vec3 point = dir * dist - center;
+        if (abs(point[a]) >= radius || point.y > radius || point.y < -lamp.dropRange) continue;
         float y = point.y + RAIN_FALL_SPEED * frameTimeCounter;
         float u = point[a] - slope * point.y;
         float column = u * columns;
@@ -165,7 +169,10 @@ vec3 rainFarStreaks(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight
         vec3 drop = head + rainFarTrail * s;
         if (dot(drop - origin, dir) >= limit) continue;
         float lightDistance = length(drop - lamp.sphere.xyz);
-        float falloff = (1.0 - smoothstep(radius * 0.5, radius, lightDistance)) * rainAt(drop.y);
+        // 横幅と上側の範囲はそのままに、下側だけ光源の到達距離まで延ばす。照度には実距離を使う
+        vec3 offsetToLight = drop - lamp.sphere.xyz;
+        offsetToLight.y *= offsetToLight.y < 0.0 ? radius / lamp.dropRange : 1.0;
+        float falloff = (1.0 - smoothstep(radius * 0.5, radius, length(offsetToLight))) * rainAt(drop.y);
         if (falloff <= 0.0) continue;
         if (rainPathBlocked(head)) continue;
         float rangeFade = smoothstep(RAIN_STREAK_RANGE.x, RAIN_STREAK_RANGE.y, dist) * lampFade;

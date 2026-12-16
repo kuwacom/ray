@@ -108,7 +108,12 @@ void main() {
         float dist = length(view);
         if (dist < RAIN_STREAK_RANGE.x || dist > RAIN_FAR_DISTANCE + radius || -view.z <= radius) continue;
         vec4 bounds = rainFarBounds(view, radius);
-        if (any(greaterThan(bounds.xy, vec2(1.0))) || any(lessThan(bounds.zw, vec2(0.0)))) continue;
+        // 画面の上に外れた街灯でも、光の届く足元が見えていれば候補に残す
+        vec3 bottom = view - gbufferModelView[1].xyz * (light.posRadius.w - radius);
+        if (-bottom.z > radius) {
+            vec4 lower = rainFarBounds(bottom, radius);
+            if (any(greaterThan(min(bounds.xy, lower.xy), vec2(1.0))) || any(lessThan(max(bounds.zw, lower.zw), vec2(0.0)))) continue;
+        }
         ivec3 cell = ivec3(floor(light.posRadius.xyz));
         // 細かい窓の外から一覧に入るのは影パスが登録した設置光だけ
         if (isInVoxelVolume(cell) && getBlockLightIndex(fetchVoxelBlockId(cell)) == LIGHT_NONE) continue;
@@ -145,7 +150,7 @@ void main() {
             if (winner.x == 0u) break;
             vec4 light = globalLights.lights[winner.z].posRadius;
             vec4 sphere = vec4(voxelToPlayer(light.xyz), min(RAIN_FAR_LIGHT_RADIUS, light.w));
-            rainFar.lights[written++] = RainFarLight(sphere, winner.z, abs(globalLights.lightPower[winner.z]));
+            rainFar.lights[written++] = RainFarLight(sphere, winner.z, abs(globalLights.lightPower[winner.z]), light.w);
             rainFarEnd[best] -= RAIN_FAR_STRIDE;
             for (uint j = best; j < rainFarEnd[best]; j += RAIN_FAR_STRIDE)
                 rainFarCandidate[j] = rainFarCandidate[j + RAIN_FAR_STRIDE];

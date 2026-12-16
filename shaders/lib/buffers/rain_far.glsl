@@ -14,6 +14,7 @@ struct RainFarLight {
     vec4 sphere;
     uint lightIndex;
     float power;
+    float dropRange;
 };
 
 #ifdef SSBO_RAIN_FAR_WRITE
