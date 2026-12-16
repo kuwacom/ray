@@ -146,8 +146,8 @@ void main() {
         float trailLength = min(rainTrailLength(), RAIN_STREAK_LENGTH * (lit ? LAMP_TRAIL_RATIO : 1.0));
         float cellHeight = lit ? max(0.115, 2.0 * LAMP_TRAIL_RATIO * RAIN_STREAK_LENGTH) : RAIN_CELL_HEIGHT;
         float slots = lit ? 58.0 * RAIN_STREAK_DENSITY : RAIN_VOLUME * cellHeight / RAIN_CELL_CHANCE;
-        // 通り道を動かさず、夜に重なって霧のように見える細粒と薄い縁の補正だけを減らす
-        float lampScale = 1.0 - 0.5 * rainNight();
+        // 粒を間引くほど重なって隠れていた筋も見える。夜に見える面積を半分にするには候補を約 1/4 に絞る
+        float lampScale = 1.0 - 0.75 * rainNight();
         rainPattern = vec4(ceil(slots * span / major), cellHeight,
                            lit ? LAMP_CHANCE * lampScale : RAIN_CELL_CHANCE, lit ? LAMP_COVERAGE * lampScale : 0.0);
         #ifdef DOF
