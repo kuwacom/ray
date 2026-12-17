@@ -20,6 +20,10 @@
 //@include "/lib/sky/precipitation.glsl"
 //@include "/lib/sky/precipitation_light.glsl"
 //@include "/lib/sky/precipitation_roof.glsl"
+#if defined DOF_TRACE_ACTIVE && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1
+    //@include "/lib/post/dof_rain.glsl"
+    //@include "/lib/post/dof.glsl"
+#endif
 //@include "/lib/sky/rain_far.glsl"
 //@include "/lib/sky/rain_layer.glsl"
 //@include "/lib/sky/rain_trail.glsl"
@@ -107,6 +111,21 @@
 #include "/lib/sky/fog.glsl"
 #include "/lib/sky/precipitation_light.glsl"
 #include "/lib/sky/precipitation_roof.glsl"
+#if defined DOF_TRACE_ACTIVE && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/gbuffer.glsl"
+    #include "/lib/common/glass_depth.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/lens_presets.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/post/camera.glsl"
+    #include "/lib/post/sampling.glsl"
+    #include "/lib/post/bloom.glsl"
+    #include "/lib/post/velocity.glsl"
+    #include "/lib/post/lens_optics.glsl"
+    #include "/lib/post/dof.glsl"
+    #include "/lib/post/dof_rain.glsl"
+#endif
 #include "/lib/buffers/rain_far.glsl"
 #include "/lib/sky/rain_far_range.glsl"
 #include "/lib/sky/rain_layer.glsl"
@@ -115,6 +134,16 @@
 #include "/lib/sky/rain_trail.glsl"
 #include "/lib/sky/rain_far.glsl"
 // END GENERATED includes
+
+#if defined DOF_TRACE_ACTIVE && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1
+// 板の雨と同じ面だけを透かす。ガラスの奥に不透明な地形があれば、その面で雨を止める
+float dofRainDepth(ivec2 texel, float depth) {
+    if (depth >= 1.0) return depth;
+    float opaque = texelFetch(depthtex1, texel, 0).r;
+    if (depth < opaque && !rainBehindGlass(texelFetch(colortex5, texel, 0))) return depth;
+    return opaque < 1.0 && dofRainOccluder(texel, linearizeDepth(opaque)) ? 1.0 : opaque;
+}
+#endif
 
 layout(local_size_x = RAIN_LAYER_TILE, local_size_y = RAIN_LAYER_TILE) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);
@@ -316,7 +345,12 @@ void prepareSnowFootCells(vec3 ray) {
 
 vec4 zenithRain(ivec2 texel, bool snow) {
     float depth = texelFetch(depthtex0, texel, 0).r;
+    #ifdef DOF_TRACE_ACTIVE
+    if (dofIsHand(texel, depth)) return vec4(0.0);
+    depth = dofRainDepth(texel, depth);
+    #else
     if (isHandDepth(depth)) return vec4(0.0);
+    #endif
     vec2 uv = (vec2(texel) + 0.5) / viewSize() + zenithJitterUv;
     vec3 view = screenToView(vec3(uv, depth));
     float limit = length(view);

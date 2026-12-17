@@ -457,7 +457,7 @@ void main() {
     // 太陽・月のフレアと汚れはレンズ (像面) に固定なので、出力の座標で描く (既存のプリセットは元画像の座標のまま)
     vec2 uvFlare = LENS_FLARE_OUTPUT ? uv : uvL;
 
-#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE && (defined SPECULAR_SPARKLE || defined BLOOM)
+#if defined DOF_TRACE_ACTIVE && (defined SPECULAR_SPARKLE || defined BLOOM)
     // 再投影しない時は点像に使う被覆を中心色と一緒に読む
     vec4 centerTap = hdrFromStore(texelFetch(colortex0, texelL, 0));
     vec3 center = LENS_DISTORT && !LENS_WARP_TAA ? sanitizeColor(hdrFromStore(sampleCatmullRom(colortex0, uvL, viewSize()))) : sanitizeColor(centerTap.rgb);
@@ -505,7 +505,7 @@ void main() {
         float cocDist = depth >= 1.0 ? far * 4.0 : linearizeDepth(fixHandDepth(depth));
         float cocPx = isHandDepth(depth) ? 0.0 : circleOfConfusion(cocDist, max(cameraFocusDistance(), 0.1));
         focusFade *= saturate(1.0 - abs(cocPx) / POINT_SPREAD_COC_FADE);
-        #if defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+        #if defined DOF_TRACE_ACTIVE
         // DoF 前の点像は前景に隠れた所で欠けている。抜きの縁で芯や裾だけを描き戻さない
         focusFade *= 1.0 - saturate(centerTap.a);
         #endif
@@ -566,7 +566,7 @@ void main() {
     // ブルーミーフォグ: 遠くと雨・水中ほど広いブルームで霞ませる (全面の滲みは弱く)
     float dist = depth >= 1.0 ? far : linearizeDepth(fixHandDepth(depth));
     float fogFactor = (1.0 - exp(-dist / BLOOM_FOG_DISTANCE)) * mix(LK_BLOOM_FOG_CLEAR, 1.0, rainStrength);
-#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+#if defined DOF_TRACE_ACTIVE
     // 前ボケの内側で元の深度を使うと、雨の霞にガラスの枠や葉の輪郭だけが戻る
     fogFactor *= 1.0 - saturate(centerTap.a);
 #endif

@@ -412,7 +412,7 @@ DISABLED: list[Disable] = [
     Disable(("composite21_a",), "#ifndef SHUTTER"),
     Disable(("composite18", "composite22"), "#ifndef DOF"),
     # 水の屈折か反射の面表を借りる。表を作らない設定では通常の画面からの補間だけで足りる
-    Disable(("composite22_a",), "#if !defined DOF || !defined DOF_BACKGROUND_TRACE || !((WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2) || (REFLECTION_VOXEL_TEXTURE > 0 && (REFLECTIONS >= 3 || BLOCK_REFLECTIONS >= 3)))"),
+    Disable(("composite22_a",), "#if !defined DOF || !defined DOF_BACKGROUND_TRACE || !(DOF_APERTURE_MODE == 0 && (EXPOSURE_MODE < 3 || EXPOSURE_MODE > 6) && LENS_PRESET != 10 && LENS_PRESET != 13 && LENS_PRESET != 19) || !((WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2) || (REFLECTION_VOXEL_TEXTURE > 0 && (REFLECTIONS >= 3 || BLOCK_REFLECTIONS >= 3)))"),
     # 局所トーンマップもブルームの縮小タイルを読む
     Disable(("composite23", "composite24"), "#if !defined BLOOM && LOCAL_TONEMAP == 0 && !(defined EXPOSURE_DR && (EXPOSURE_MODE == 1 || EXPOSURE_MODE == 2) && EXPOSURE_RESPONSE_MODE == 0)"),
     Disable(("composite25_a",), "#ifndef DOF_FOCUS_GLASS"),

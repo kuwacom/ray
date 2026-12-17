@@ -36,6 +36,9 @@
 #ifdef FIREWORK_LIGHT
     //@include "/lib/light/firework_light.glsl"
 #endif
+#ifdef DOF_TRACE_ACTIVE
+    //@include "/lib/post/dof_background.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -162,6 +165,9 @@
 #ifdef FIREWORK_LIGHT
     #include "/lib/buffers/firework_light.glsl"
     #include "/lib/light/firework_light.glsl"
+#endif
+#ifdef DOF_TRACE_ACTIVE
+    #include "/lib/post/dof_background.glsl"
 #endif
 // END GENERATED includes
 
@@ -385,8 +391,15 @@ void main() {
             frontClouds = getCloudLayer(texel);
             // 半透明が手前にある画素の雲は奥の地形 (空) まで積分してあるので、半透明までの分だけに割り引く
             float depthOpaque = texelFetch(depthtex1, texel, 0).r;
+#ifdef DOF_TRACE_ACTIVE
+            // 前ボケの復元用に奥まで積分した雲を、手前の葉の色にも重ねない
+            bool beyond = linearizeDepth(depthOpaque) < DOF_TRACE_DISTANCE.y;
+            if (beyond || depth < depthOpaque) {
+                float backDist = beyond || depthOpaque >= 1.0 ? CLOUD_RAY_FAR : length(screenToPlayer(vec3(texcoord, fixHandDepth(depthOpaque))));
+#else
             if (depth < depthOpaque) {
                 float backDist = depthOpaque >= 1.0 ? CLOUD_RAY_FAR : length(screenToPlayer(vec3(texcoord, fixHandDepth(depthOpaque))));
+#endif
 #if TRANSLUCENT_BLOCK_MATERIAL > 0
                 frontClouds = cloudFrontPart(frontClouds, dir, surfaceDist, backDist);
 #else

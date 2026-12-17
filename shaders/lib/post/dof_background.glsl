@@ -5,9 +5,10 @@
 //@include "/lib/common/samplers.glsl"
 //@include "/lib/common/transforms.glsl"
 
-#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+#if defined DOF_TRACE_ACTIVE
 const vec2 DOF_TRACE_DISTANCE = vec2(1.05, 3.0);
 const vec2 DOF_TRACE_REACH = vec2(0.012, 0.024);
+const float DOF_HORIZON_FADE = 0.2;
 
 // 短いレイが地形に当たらなかっただけで森や洞窟を空にしない。近くの同じ高さか上に空が見える時に限る
 bool dofOpenSky() {

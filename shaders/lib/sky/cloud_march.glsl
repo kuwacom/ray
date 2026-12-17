@@ -100,7 +100,7 @@ float cloudNearBoost(CloudSteps s, float t) {
 #endif
 }
 
-#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+#if defined DOF_TRACE_ACTIVE
 // 手前の物で遮られた空は半解像度で復元し前景と混ぜるので、通常の空ほど細かい積分は要らない
 float cloudBehindBudget = 1.0;
 #endif
@@ -112,7 +112,7 @@ CloudAccum cloudMarchLow(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
     float yMid = 0.5 * (CLOUD_BASE + ctx.lowTopWorld);
     // 水平に近い視線ほど層の中を長く通るので歩数を増やす (上限 3 倍)
     float stepScale = clamp(segLength / share / ((ctx.lowTopWorld - CLOUD_BASE) * 1.5), 1.0, CLOUD_STEP_SCALE_MAX);
-#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+#if defined DOF_TRACE_ACTIVE
     stepScale *= cloudBehindBudget;
 #endif
     int steps = max(int(float(CLOUD_LOW_STEPS) * stepScale * share), 4);
@@ -316,7 +316,7 @@ CloudAccum cloudMarchMid(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
     float segLength = seg.y - seg.x;
     float yMid = 0.5 * (CLOUD_MID_BASE + CLOUD_MID_TOP);
     float stepScale = clamp(segLength / ((CLOUD_MID_TOP - CLOUD_MID_BASE) * 2.0), 1.0, CLOUD_STEP_SCALE_MAX);
-#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+#if defined DOF_TRACE_ACTIVE
     stepScale *= cloudBehindBudget;
 #endif
     int steps = int(float(CLOUD_MID_STEPS) * stepScale);
@@ -378,7 +378,7 @@ CloudAccum cloudMarchHigh(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg,
     float segLength = seg.y - seg.x;
     float yMid = 0.5 * (CLOUD_HIGH_BASE + CLOUD_HIGH_TOP);
     float stepScale = clamp(segLength / ((CLOUD_HIGH_TOP - CLOUD_HIGH_BASE) * 2.0), 1.0, 1.5);
-#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+#if defined DOF_TRACE_ACTIVE
     stepScale *= cloudBehindBudget;
 #endif
     int steps = int(float(CLOUD_HIGH_STEPS) * stepScale);

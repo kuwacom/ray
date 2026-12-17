@@ -4,19 +4,24 @@
 //@include "/lib/common/encoding.glsl"
 //@include "/lib/common/glass_depth.glsl"
 //@include "/lib/common/uniforms.glsl"
-//@include "/lib/post/camera.glsl"
-//@include "/lib/post/post_constants.glsl"
+//@include "/lib/post/dof.glsl"
+//@include "/lib/post/lens_optics.glsl"
+//@include "/lib/common/transforms.glsl"
 
-bool dofRainOccluder(float distanceZ) {
-    float fullRadius = DOF_SAMPLE_SPACING * viewHeight / REFERENCE_HEIGHT;
-    return circleOfConfusion(distanceZ, cameraFocusDistance()) < -fullRadius;
+bool dofRainOccluder(ivec2 texel, float distanceZ) {
+    if (LENS_WARP_TAA) {
+        vec2 uv = lensForwardUv((vec2(texel) + 0.5) * texelSize());
+        texel = clamp(ivec2(uv * viewSize()), ivec2(0), ivec2(viewSize()) - 1);
+    }
+    float coc = dofSignedCoc(dofField(texel), distanceZ, dofNearLimit());
+    return dofNearShare(-coc) == 1.0;
 }
 
-// 雨の描画中は現在の深度を読めないので、ガラスが前景に入るかを枠と透明部で法線の下位 1 bit で伝える
-void markRainGlass(inout vec4 data, int materialId, float distanceZ) {
+// 雨の描画中は現在の深度を読めないので、枠と透明部に共通の前景判定を法線の下位 1 bit で伝える
+void markRainGlass(inout vec4 data, int materialId, ivec2 texel, float distanceZ) {
     if (!isGlassMaterial(materialId)) return;
     uint normalX = uint(round(data.r * UNORM16_MAX));
-    data.r = float((normalX & ~1u) | uint(dofRainOccluder(distanceZ))) / UNORM16_MAX;
+    data.r = float((normalX & ~1u) | uint(dofRainOccluder(texel, distanceZ))) / UNORM16_MAX;
 }
 
 bool rainBehindGlass(vec4 data) {

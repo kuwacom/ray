@@ -147,7 +147,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 const vec2 workGroupsRender = vec2(0.5, 0.5);
 
-#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+#if defined DOF_TRACE_ACTIVE
 const float DOF_BACKGROUND_INSET = 0.01;
 const vec2 DOF_BACKGROUND_GAP = vec2(0.25, 1.0);
 const vec2 DOF_BACKGROUND_BLUR = vec2(2.0, 8.0);
@@ -311,11 +311,10 @@ vec4 traceDofBackground(ivec2 base) {
         // 下向きは同じ高さで空が見えている時だけ。上の空から下の森へ広げない
         if (isEyeInWater == 0 && (visibleSky || skyEdge || (!visibleSurface && dofOpenSky()))) {
             // 見下ろした森では描画距離で切れた地形も深度が空になる。地平線より下を横の空で置き換えない
-            const float horizonFade = 0.2;
             const float horizonStart = 0.07;
             float forwardY = viewToPlayerDir(vec3(0.0, 0.0, -1.0)).y;
             // 地平線より上でも空の寄与を落とすと、柱と空の境で原画の混合率が跳ねて前ボケに縦線が残る
-            confidence *= max(smoothstep(-horizonFade, -horizonStart, forwardY), smoothstep(-horizonStart, 0.0, dir.y));
+            confidence *= max(smoothstep(-DOF_HORIZON_FADE, -horizonStart, forwardY), smoothstep(-horizonStart, 0.0, dir.y));
             if (confidence <= 0.0) return vec4(0.0);
             vec4 clouds = getCloudLayer(p);
             vec3 sky = renderSky(dir, vec3(0.0)) * clouds.a + clouds.rgb;
@@ -425,7 +424,7 @@ vec4 traceDofBackground(ivec2 base) {
 #endif
 
 void main() {
-#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+#if defined DOF_TRACE_ACTIVE
     ivec2 low = ivec2(gl_GlobalInvocationID.xy);
     // 半解像度 8×8 は前景の到達タイル 1 個に対応。端の画面外スレッドも同期まで参加する
     ivec2 tile = ivec2(gl_WorkGroupID.xy) + ivec2(0, dofTileCount().y);

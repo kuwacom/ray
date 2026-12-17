@@ -17,7 +17,7 @@
     //@include "/lib/sky/precipitation_roof.glsl"
     //@include "/lib/sky/precipitation.glsl"
 #endif
-#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF_TRACE_ACTIVE
     //@include "/lib/post/dof_rain.glsl"
     //@include "/lib/common/transforms.glsl"
 #endif
@@ -125,14 +125,20 @@
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
     #include "/lib/sky/precipitation_roof.glsl"
 #endif
-#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF_TRACE_ACTIVE
     #include "/lib/common/encoding.glsl"
     #include "/lib/common/gbuffer.glsl"
     #include "/lib/common/glass_depth.glsl"
-    #include "/lib/post/lens_presets.glsl"
     #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/lens_presets.glsl"
     #include "/lib/post/camera_exposure.glsl"
     #include "/lib/post/camera.glsl"
+    #include "/lib/common/jitter.glsl"
+    #include "/lib/post/sampling.glsl"
+    #include "/lib/post/bloom.glsl"
+    #include "/lib/post/velocity.glsl"
+    #include "/lib/post/lens_optics.glsl"
+    #include "/lib/post/dof.glsl"
     #include "/lib/post/dof_rain.glsl"
 #endif
 // END GENERATED includes
@@ -236,6 +242,10 @@ void main() {
     #else
     bool snow = biome_precipitation == 2;
     #endif
+    #if defined POST_DOF_RAIN_GLSL
+    // 雨が深度を選ぶパスでは早期深度テストが効かないため、地形の裏の雪を粒の計算前に落とす
+    if (snow && gl_FragCoord.z > texelFetch(depthtex1, ivec2(gl_FragCoord.xy), 0).r) discard;
+    #endif
     float cover;
     #ifdef DETAILED_RAIN
     bool detailed = !snow || SNOW_PARTICLES_MODE == 1;
@@ -263,7 +273,7 @@ void main() {
             ivec2 rainPixel = ivec2(gl_FragCoord.xy);
             float surface = texelFetch(depthtex1, rainPixel, 0).r;
             if (gl_FragCoord.z > surface) {
-                if (surface <= 0.0 || !dofRainOccluder(linearizeDepth(surface))) discard;
+                if (surface <= 0.0 || !dofRainOccluder(rainPixel, linearizeDepth(surface))) discard;
                 gl_FragDepth = uintBitsToFloat(floatBitsToUint(surface) - 1u);
             }
             if (rainBehindGlass(texelFetch(colortex5, rainPixel, 0))) gl_FragDepth = 0.0;
