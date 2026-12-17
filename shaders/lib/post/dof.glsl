@@ -180,8 +180,12 @@ const int DOF_TILE_SIZE = 16;
  * サンプル間隔より小さなボケを入れると、近くに大きな前ボケがある所だけ間隔の分ぼやける
  */
 float dofNearShare(float nearCoc) {
+#ifdef DOF_TRACE_ACTIVE
+    return smoothstep(DOF_FOCUS_FOOTPRINT.x, DOF_FOCUS_FOOTPRINT.y, nearCoc * REFERENCE_HEIGHT / viewHeight);
+#else
     float spacingLimit = DOF_SAMPLE_SPACING * viewHeight / REFERENCE_HEIGHT;
     return smoothstep(DOF_NEAR_LAYER_COC.x, DOF_NEAR_LAYER_COC.y, nearCoc / spacingLimit);
+#endif
 }
 
 // タイル (DOF_TILE_SIZE 四方) の数。前ボケの届く半径を周りへ広げた値は、生のタイルの下に並べる

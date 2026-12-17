@@ -478,8 +478,7 @@ void main() {
         if (centerNear == 0.0) {
 #if defined DOF_TRACE_ACTIVE
             // 大径用の標本間隔では 1〜2 px の後ボケも粗い平均色に変わる。補った面の足跡に近い所は原画を保つ
-            const vec2 focusFootprint = vec2(2.0, 4.0);
-            float focus = 1.0 - smoothstep(focusFootprint.x, focusFootprint.y, abs(cocSigned0) * REFERENCE_HEIGHT / viewHeight);
+            float focus = 1.0 - dofNearShare(abs(cocSigned0));
 #else
             float focus = 1.0 - smoothstep(0.5, 1.0, abs(cocSigned0));
 #endif
@@ -527,7 +526,7 @@ void main() {
     // 画面で拾える奥の面も、追跡できた面もない時、最後の 1 標本が消える所に段が出るのを防ぐ
     const float visibleShare = 0.12;
     float backgroundSupport = smoothstep(0.0, visibleShare * sampleCountF, bgWeight.g);
-    if (wide > 0.0 && alpha.g > 0.0) {
+    if (wide > 0.0 && (alpha.g > 0.0 || entitySum > 0.0)) {
         // 復元色を使う範囲も元のマスクではなく口径内の被覆で決める
         float blend = wide * smoothstep(0.0, visibleShare, alpha.g);
 #if defined DOF && (defined SPECULAR_SPARKLE || defined BLOOM)
@@ -537,10 +536,13 @@ void main() {
         const float transitionScale = 0.45;
         const float minTransitionLod = 3.5;
         float broad = smoothstep(DOF_WIDE_REACH.x, DOF_WIDE_REACH.y, nearReach / viewHeight);
+        float entityCoverage = alpha.g;
         // 大径ではミップの箱が葉の穴に収まると、口径被覆が十分でも合焦色に切り替わってしまう
         if (broad < 1.0) {
             float transitionLod = max(minTransitionLod, log2(nearReach * transitionScale));
             float vicinity = textureLod(TEX_DOF_LAYER, uv, transitionLod).a;
+            // 中径では葉の側面だけで被覆が途切れる。人物の輪郭に空の筋を残さないよう周囲の被覆でつなぐ
+            entityCoverage = max(entityCoverage, vicinity);
             blend *= mix(smoothstep(0.0, visibleShare, vicinity), 1.0, broad);
         }
         // 柵のように面を引けない所で原画が 1 px だけ残ると、前景の透けた縁に筋が立つ
@@ -566,7 +568,7 @@ void main() {
         }
         result = result * (1.0 - blend * restored.a) + blend * restored.rgb;
         // 隠れた面には主画像の直接光がない。奥にもボケがある時は口径全体でつなぎ、合焦した面の細部は残す
-        if (broad > 0.0 && uncovered.a > 0.0) {
+        if ((broad > 0.0 || entitySum > 0.0) && uncovered.a > 0.0) {
             const float supportShare = 0.025;
             const vec2 defocusRange = vec2(0.01, 0.08);
             float support = smoothstep(0.0, supportShare * sampleCountF, uncovered.a);
@@ -576,7 +578,8 @@ void main() {
             // ボクセルに無い物は葉の隙間だけで復元が切れる。口径内で見える分を周りにも連続的に残す
             const float entityThreshold = 0.02;
             float entity = smoothstep(0.0, entityThreshold * uncovered.a, entitySum);
-            result = mix(result, ambient, max(fill * (1.0 - glassShare), entity) * support * broad * blend);
+            entity *= smoothstep(0.0, visibleShare, min(wide, entityCoverage));
+            result = mix(result, ambient, max(fill * (1.0 - glassShare) * broad * blend, entity) * support);
         }
         backgroundSupport = max(backgroundSupport, blend * restored.a);
     }

@@ -15,6 +15,7 @@
 //@include "/lib/post/dof.glsl"
 //@include "/lib/common/glass_depth.glsl"
 //@include "/lib/common/encoding.glsl"
+//@include "/lib/ids/material_ids.glsl"
 #ifdef DOF_TRACE_ACTIVE
     //@include "/lib/post/dof_background.glsl"
 #endif
@@ -136,14 +137,14 @@ void main() {
         float marker = 0.0;
         if (uintBitsToFloat(tileReach) > DOF_TRACE_REACH.x * viewHeight && layer.b == 0.0) {
             ivec2 p = dofField(texel).sourceTexel;
+            int mat = int(round(texelFetch(colortex5, p, 0).a * UNORM16_MAX)) & 255;
             if (layer.a == 0.0) {
-                marker = -texelFetch(TEX_VELOCITY, p, 0).a;
+                // 三人称のスキンは半透明パスが速度を消すため、表面の材質からも拾う
+                bool entity = isMovingEntityMaterial(mat) && mat != MAT_LIGHTNING;
+                marker = entity || texelFetch(TEX_VELOCITY, p, 0).a > 0.5 ? -1.0 : 0.0;
             }
             #if TRANSLUCENT_BLOCK_MATERIAL > 0
-            else {
-                int mat = int(round(texelFetch(colortex5, p, 0).a * UNORM16_MAX)) & 255;
-                if (isGlassMaterial(mat)) marker = layer.a;
-            }
+            else if (isGlassMaterial(mat)) marker = layer.a;
             #endif
         }
         imageStore(STORE_DOF_NEAR, texel, vec4(texelFetch(colortex0, texel, 0).rgb * layer.a, marker));
