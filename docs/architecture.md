@@ -198,7 +198,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 1 | RGBA8 | G: rgb アルベド (sRGB エンコード), a マテリアル ID | surface (gbuffers) | 全 | 毎フレーム |
 | 2 | RGBA16 | G: rg テクスチャ法線 (oct), b 幾何法線 (oct 8+8), a ライトマップ (8+8) | surface | 全 | 毎フレーム |
 | 3 | RGBA16 | G: r smoothness+f0, g sss+emission, b ao+wetness, a 予備 | surface | 全 | 毎フレーム |
-| 4 | RGBA16F | 半透明の色 (乗算済みアルファ, 既定ブレンドで自然にそうなる)。composite2 の後は sky: 画面空間の光芒 (rgb、左上 1/GODRAYS_RES を `scale.composite12`〜`14` の viewport で使う)。composite12 -> 13 -> 14 でピンポンして読み書きし、composite19 が足す (読みは低解像度の範囲の端に clamp)。post: DoF の前景の層 (composite22 の compute -> fragment。rgb = 前景の割合を掛けた色で P 倍、a = 前景の割合。ミップで読む) | surface, sky(雨), sky, post | surface (composite2), sky, post | 毎フレーム |
+| 4 | RGBA16F | 半透明の色 (乗算済みアルファ, 既定ブレンドで自然にそうなる)。composite2 の後は sky: 画面空間の光芒 (rgb、左上 1/GODRAYS_RES を `scale.composite12`〜`14` の viewport で使う)。composite12 -> 13 -> 14 でピンポンして読み書きし、composite19 が足す (読みは低解像度の範囲の端に clamp)。post: DoF の前景の層 (composite22 の compute -> fragment。rgb = 前景の割合を掛けた色で P 倍、a = 前景の割合。背景追跡とガラス材質が有効なら a はガラスの前景分のみで、全前景の割合は colortex14.a。ミップで読む) | surface, sky(雨), sky, post | surface (composite2), sky, post | 毎フレーム |
 | 5 | RGBA16 | 半透明のデータ: rg 法線, b ライトマップ, a マテリアル ID + 予備 8bit (下位 6bit はガラスの透過色の index、0x40 はリアルのすりガラス・霜、0x80 は DoF・TAA・空中のフォグで奥の深度を使う透過部分の印。DoF はすりガラス・霜の模様を面の深度でぼかす。テクスチャモードでは色付きガラスの DoF のみ。金属の防具は滑らかさ) | surface | surface, sky, post | 毎フレーム |
 | 6 | RGBA16F | light: ブロックライト直接光 (拡散照度, デノイズ済み) | light (deferred2) | surface (light の関数経由) | 毎フレーム |
 | 7 | RGBA16F | light: ブロックライト履歴。方式 D のとき、履歴の反対側に composite1 が水の屈折先とガラスの鏡面 (rgb P 倍) を置き、水の画素を composite2 の compute で更新する。composite2 後に履歴の側へ切り替える | light, surface | light, surface | 履歴のみ永続 |

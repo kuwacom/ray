@@ -55,7 +55,7 @@
 #define TEX_GLASS_TRACE TEX_CLEAR_GLASS_SPECULAR // composite2_b -> composite2 (左上の反射を除く 3 区画)
 // 無印の compute と fragment は検査上同じ位置なので、間に入る _a を読み始めとして書く。書き手は composite22.csh
 #define TEX_DOF_LAYER     colortex14  // composite22_a -> composite22 (compute から fragment へ。被写界深度の層の分け方。r = 前景の割合 x 前ボケの半径、g = 背景の割合 x 符号付きのボケ半径、b = 手、a = 前景の割合。ミップで読む)
-#define TEX_DOF_NEAR      colortex4   // composite22 -> composite22 (compute から fragment へ。rgb = 前景の割合を掛けた色で P 倍、a = 前景の割合。ミップで読む)
+#define TEX_DOF_NEAR      colortex4   // composite22 -> composite22 (compute から fragment へ。rgb = 前景の割合を掛けた色で P 倍、a = 前景の割合。背景追跡とガラス材質が有効なら a はガラスの前景分のみ。ミップで読む)
 #define TEX_DOF_TILES     giRawSampler // composite18 -> composite22 (左上のタイルごとの前ボケの届く半径。生の値の下に周りへ広げた値。image は TEX_GI_RAW と共用)
 #define TEX_DOF_BACKGROUND blockLightAuxSampler // composite22_a -> composite22 (左上の半解像度。rgb = 隠れた背景色 × 信頼度、P 倍。a = 信頼度)
 

@@ -178,7 +178,7 @@ vec4 sampleDofBackground(vec2 pixel) {
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     vec4 centerRaw = texelFetch(colortex0, texel, 0);
-#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE && defined SPECULAR_SPARKLE
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE && (defined SPECULAR_SPARKLE || defined BLOOM)
     // 点像の割合はこのパスまで。負の溶岩の印は残し、正の領域で現像へ前ボケの被覆を渡す
     float sparkleShare = saturate(centerRaw.a);
     centerRaw.a = min(centerRaw.a, 0.0);
@@ -347,6 +347,9 @@ void main() {
         vec4 rawS = hdrFromStore(textureLod(colortex0, uvS, lod));
         vec4 nearS = hdrFromStore(textureLod(TEX_DOF_NEAR, uvS, lod));
         vec4 layerS = textureLod(TEX_DOF_LAYER, uvS, lod);
+#if defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE && TRANSLUCENT_BLOCK_MATERIAL > 0
+        nearS.a = layerS.a;
+#endif
         float farShare = max(1.0 - nearS.a - layerS.b, 0.0);
 
         if (farShare > 1e-3) {
@@ -417,10 +420,18 @@ void main() {
     // 明るい芯を粗い色や被覆圧縮で置き換えると、背後の面の有無で光量が急変する。口径内の露光量で連続的に外す
     const vec2 highlightRange = vec2(0.18, 0.75);
     float diffuseShare = 1.0;
+    float glassShare = 0.0;
     // 奥の面の有無で前景色を切り替えると、完全に覆った灯具にも背景の角が写る
 #endif
     if (soften > 0.0) {
         vec4 coarse = hdrFromStore(textureLod(TEX_DOF_NEAR, uv, log2(nearReach * detailScale)));
+#if RAY_VOXEL_FACE_TABLE && TRANSLUCENT_BLOCK_MATERIAL > 0
+        // ガラスの細い枠から離れた光源の色まで混ぜると、背後の街灯の像が枠の両側に二重に広がる
+        const vec2 glassRange = vec2(0.01, 0.15);
+        glassShare = smoothstep(glassRange.x, glassRange.y, coarse.a) * soften;
+        coarse.a = textureLod(TEX_DOF_LAYER, uv, log2(nearReach * detailScale)).a;
+        soften *= 1.0 - glassShare;
+#endif
         if (coarse.a > 0.0) {
             vec3 average = coarse.rgb / coarse.a;
 #if RAY_VOXEL_FACE_TABLE
@@ -497,7 +508,7 @@ void main() {
     if (wide > 0.0 && alpha.g > 0.0) {
         // 復元色を使う範囲も元のマスクではなく口径内の被覆で決める
         float blend = wide * smoothstep(0.0, visibleShare, alpha.g);
-#if defined DOF && defined SPECULAR_SPARKLE
+#if defined DOF && (defined SPECULAR_SPARKLE || defined BLOOM)
         if (centerRaw.a >= 0.0) centerRaw.a = blend;
 #endif
         // 可視側では縁を越えた範囲だけをつなぐ。口径全域を半解像度の面で覆うと合焦した木目まで鈍る
@@ -540,7 +551,7 @@ void main() {
             vec3 ambient = sanitizeColor(uncovered.rgb / uncovered.a);
             float defocus = (defocusSum.x / defocusSum.y) * REFERENCE_HEIGHT / viewHeight;
             float fill = smoothstep(defocusRange.x, defocusRange.y, defocus);
-            result = mix(result, ambient, fill * support * broad * blend);
+            result = mix(result, ambient, fill * support * broad * blend * (1.0 - glassShare));
         }
         backgroundSupport = max(backgroundSupport, blend * restored.a);
     }

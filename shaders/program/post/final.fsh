@@ -457,7 +457,7 @@ void main() {
     // 太陽・月のフレアと汚れはレンズ (像面) に固定なので、出力の座標で描く (既存のプリセットは元画像の座標のまま)
     vec2 uvFlare = LENS_FLARE_OUTPUT ? uv : uvL;
 
-#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE && defined SPECULAR_SPARKLE
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE && (defined SPECULAR_SPARKLE || defined BLOOM)
     // 再投影しない時は点像に使う被覆を中心色と一緒に読む
     vec4 centerTap = hdrFromStore(texelFetch(colortex0, texelL, 0));
     vec3 center = LENS_DISTORT && !LENS_WARP_TAA ? sanitizeColor(hdrFromStore(sampleCatmullRom(colortex0, uvL, viewSize()))) : sanitizeColor(centerTap.rgb);
@@ -566,6 +566,10 @@ void main() {
     // ブルーミーフォグ: 遠くと雨・水中ほど広いブルームで霞ませる (全面の滲みは弱く)
     float dist = depth >= 1.0 ? far : linearizeDepth(fixHandDepth(depth));
     float fogFactor = (1.0 - exp(-dist / BLOOM_FOG_DISTANCE)) * mix(LK_BLOOM_FOG_CLEAR, 1.0, rainStrength);
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    // 前ボケの内側で元の深度を使うと、雨の霞にガラスの枠や葉の輪郭だけが戻る
+    fogFactor *= 1.0 - saturate(centerTap.a);
+#endif
     /*
      * 水中は前方散乱で遠い物ほど輪郭がにじむ。散った光の割合 1 - exp(-b_f d) で広いブルームへ寄せる (遠くは今までどおり全部)。
      * 一様に掛けると手元の物まで同じだけ白っぽくにじみ、近くはくっきり・奥は柔らかい水中写真の奥行きが出なかった

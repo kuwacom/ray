@@ -13,6 +13,8 @@
 #define IMG_GI_RAW
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/post/dof.glsl"
+//@include "/lib/common/glass_depth.glsl"
+//@include "/lib/common/encoding.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/common/samplers.glsl"
 #include "/lib/settings/look.glsl"
@@ -119,7 +121,18 @@ void main() {
             layer = vec4(share * nearCoc, (1.0 - share) * coc, 0.0, share);
         }
         imageStore(STORE_DOF_LAYER, texel, layer);
+#if defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE && TRANSLUCENT_BLOCK_MATERIAL > 0
+        // 前景の被覆は層の a にもあるため、色の a は口径内のガラスの枠の割合に使える
+        float glass = 0.0;
+        if (layer.a > 0.0) {
+            ivec2 p = dofField(texel).sourceTexel;
+            int mat = int(round(texelFetch(colortex5, p, 0).a * UNORM16_MAX)) & 255;
+            if (isGlassMaterial(mat)) glass = layer.a;
+        }
+        imageStore(STORE_DOF_NEAR, texel, vec4(texelFetch(colortex0, texel, 0).rgb * layer.a, glass));
+#else
         imageStore(STORE_DOF_NEAR, texel, vec4(texelFetch(colortex0, texel, 0).rgb * layer.a, layer.a));
+#endif
     }
     barrier();
     if (gl_LocalInvocationIndex == 0u) imageStore(STORE_DOF_TILES, tile + ivec2(0, tiles.y), vec4(uintBitsToFloat(tileReach)));
