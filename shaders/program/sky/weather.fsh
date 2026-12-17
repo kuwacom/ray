@@ -267,7 +267,13 @@ void main() {
         #endif
         {
             #if SNOW_PARTICLES_MODE == 1
+            #if PRECIP_QUALITY == 0
+            const vec2 SNOW_RANGE = vec2(3.5, 5.0);
+            #elif PRECIP_QUALITY == 1
+            const vec2 SNOW_RANGE = vec2(4.5, 6.5);
+            #else
             const vec2 SNOW_RANGE = vec2(6.0, 8.5);
+            #endif
             if (near2 >= sqr(SNOW_RANGE.y)) discard;
             vec3 center;
             #ifdef DETAILED_RAIN

@@ -164,6 +164,7 @@
 #define END_FOG_DENSITY 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0]
 // 天候の粒 (雨・雪の粒、風に流れる雨の濃淡、雨の跳ね)
 #define RAIN_PARTICLES_MODE 1 // [0 1] 雨粒 0=標準 (バニラの絵) 1=写実 (細い雨筋を作り直して風で傾ける)
+#define RAIN_PARTICLES_QUALITY 1 // [0 1 2] 写実の雨と雪の細かさ。0=軽い 1=標準 2=写実
 #define RAIN_STREAK_WIDTH 0.003 // [0.003 0.004 0.006 0.008 0.010 0.012] 写実の雨筋の見かけの太さ (m)
 #define RAIN_STREAK_LENGTH 0.12 // [0.12 0.18 0.24 0.36 0.48 0.60 0.78] 写実の雨筋の長さ (m)
 #define RAIN_STREAK_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0] 写実の雨粒の数の倍率

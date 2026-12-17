@@ -33,7 +33,11 @@ const float RAIN_DROP_PHASE_G = 0.7;
  */
 const float RAIN_SCATTER_GAIN = 1.6;
 // 雨粒を照らす光源の数 (ビンの先頭 = 重要度の高い順から)
+#if PRECIP_QUALITY == 0
+const uint RAIN_LAMP_LIGHTS = 1u;
+#else
 const uint RAIN_LAMP_LIGHTS = 2u;
+#endif
 
 // 雨粒の散乱の位相 (1/sr)。光源と視線が一直線 (cosTheta = 1) で最大
 float rainDropPhase(float cosTheta) {

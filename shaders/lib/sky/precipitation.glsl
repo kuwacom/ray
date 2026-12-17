@@ -8,9 +8,17 @@
 
 //@include "/lib/settings.glsl"
 //@include "/lib/common/constants.glsl"
+//@include "/lib/common/dimension.glsl"
 //@include "/lib/common/math.glsl"
 //@include "/lib/common/noise.glsl"
 //@include "/lib/common/uniforms.glsl"
+
+// 片方がバニラの粒なら、従来の距離・層数のまま描く
+#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && SNOW_PARTICLES_MODE == 1
+    #define PRECIP_QUALITY RAIN_PARTICLES_QUALITY
+#else
+    #define PRECIP_QUALITY 2
+#endif
 
 #if defined RAIN_BANDS || RAIN_PARTICLES_MODE == 1 || SNOW_PARTICLES_MODE == 1
 // 風向は低層の雲と同じ (0 度が +X、角度が増えると +Z)。地表の風の強さは雷雨で強める
@@ -22,7 +30,14 @@ vec2 precipitationWind() {
 }
 
 #if RAIN_PARTICLES_MODE == 1
+// 手前の密度を保ち、遠灯の雨への受け渡しと一緒に奥の板を減らす
+#if PRECIP_QUALITY == 0
+const vec2 RAIN_STREAK_RANGE = vec2(4.0, 6.0);
+#elif PRECIP_QUALITY == 1
+const vec2 RAIN_STREAK_RANGE = vec2(6.0, 8.0);
+#else
 const vec2 RAIN_STREAK_RANGE = vec2(8.0, 11.0);
+#endif
 #define RAIN_SLOTS_PER_METRE 30.0
 #ifdef RAIN_WIND_OCCLUSION
 #define RAIN_WIND_TRACE_HEIGHT 12.0

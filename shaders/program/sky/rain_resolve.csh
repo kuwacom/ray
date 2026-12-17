@@ -137,7 +137,11 @@ layout(local_size_x = RAIN_LAYER_TILE, local_size_y = RAIN_LAYER_TILE) in;
 const vec2 workGroupsRender = vec2(1.0, 1.0);
 
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined RAIN_ZENITH_DROPS
+#if PRECIP_QUALITY == 0
+const int ZENITH_LAYERS = 2;
+#else
 const int ZENITH_LAYERS = 3;
+#endif
 const float ZENITH_GAP = 1.62;
 const float ZENITH_DOWN_GAP = 0.30;
 const float ZENITH_NEAR = 0.65;
@@ -146,8 +150,14 @@ const float ZENITH_WIND_SKY_GAIN = 4.0;
 const float SNOW_LAYER_SWAY = 0.009;
 const int SNOW_DOWN_LAYERS = 6;
 const float SNOW_DOWN_GAP = 0.50;
+#if PRECIP_QUALITY < 2
+// 交代時刻の異なる二組を残し、セル当たりの採用率を保ったまま格子を粗くする
+const int SNOW_DOWN_GRID = 5 + PRECIP_QUALITY;
+const float SNOW_DOWN_DENSITY = 254.0 * float(SNOW_DOWN_GRID * SNOW_DOWN_GRID) / (7.0 * 7.0);
+#else
 const float SNOW_DOWN_DENSITY = 254.0;
 const int SNOW_DOWN_GRID = 7;
+#endif
 const float SNOW_DOWN_CROSSFADE = 0.24;
 const float SNOW_DOWN_DIAMETER = 0.018;
 const float SNOW_DOWN_BLUR = 0.002;
