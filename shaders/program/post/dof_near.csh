@@ -13,6 +13,12 @@
 #define IMG_GI_RAW
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/post/dof.glsl"
+//@include "/lib/common/glass_depth.glsl"
+//@include "/lib/common/encoding.glsl"
+//@include "/lib/ids/material_ids.glsl"
+#ifdef DOF_TRACE_ACTIVE
+    //@include "/lib/post/dof_background.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/common/samplers.glsl"
 #include "/lib/settings/look.glsl"
@@ -49,6 +55,9 @@
 #include "/lib/post/velocity.glsl"
 #include "/lib/post/lens_optics.glsl"
 #include "/lib/post/dof.glsl"
+#ifdef DOF_TRACE_ACTIVE
+    #include "/lib/post/dof_background.glsl"
+#endif
 // END GENERATED includes
 
 layout(local_size_x = 16, local_size_y = 16) in;
@@ -92,6 +101,10 @@ void main() {
         if (reach > 0.0 && length(gap) <= reach + edgePad) atomicMax(tileReach, floatBitsToUint(reach));
     }
 
+#ifdef DOF_TRACE_ACTIVE
+    // タイル内の全スレッドが届く半径を決めてから、必要な所だけ材質を調べる
+    barrier();
+#endif
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     if (all(lessThan(texel, screen))) {
         ivec2 local = ivec2(gl_LocalInvocationID.xy) + 1;
@@ -119,8 +132,28 @@ void main() {
             layer = vec4(share * nearCoc, (1.0 - share) * coc, 0.0, share);
         }
         imageStore(STORE_DOF_LAYER, texel, layer);
+#ifdef DOF_TRACE_ACTIVE
+        // 前景の被覆は層の a にもあるため、色の a はガラスの枠を正、奥のエンティティを負で記録する
+        float marker = 0.0;
+        if (uintBitsToFloat(tileReach) > DOF_TRACE_REACH.x * viewHeight && layer.b == 0.0) {
+            ivec2 p = dofField(texel).sourceTexel;
+            int mat = int(round(texelFetch(colortex5, p, 0).a * UNORM16_MAX)) & 255;
+            if (layer.a == 0.0) {
+                // 三人称のスキンは半透明パスが速度を消すため、表面の材質からも拾う
+                bool entity = isMovingEntityMaterial(mat) && mat != MAT_LIGHTNING;
+                marker = entity || texelFetch(TEX_VELOCITY, p, 0).a > 0.5 ? -1.0 : 0.0;
+            }
+            #if TRANSLUCENT_BLOCK_MATERIAL > 0
+            else if (isGlassMaterial(mat)) marker = layer.a;
+            #endif
+        }
+        imageStore(STORE_DOF_NEAR, texel, vec4(texelFetch(colortex0, texel, 0).rgb * layer.a, marker));
+#else
         imageStore(STORE_DOF_NEAR, texel, vec4(texelFetch(colortex0, texel, 0).rgb * layer.a, layer.a));
+#endif
     }
+#ifndef DOF_TRACE_ACTIVE
     barrier();
+#endif
     if (gl_LocalInvocationIndex == 0u) imageStore(STORE_DOF_TILES, tile + ivec2(0, tiles.y), vec4(uintBitsToFloat(tileReach)));
 }

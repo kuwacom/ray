@@ -119,6 +119,7 @@ BODIES: dict[str, str] = {
     "composite21.fsh": "post/motion_blur.fsh",
     "composite21_a.csh": "post/shutter_state.csh",
     "composite22.csh": "post/dof_near.csh",
+    "composite22_a.csh": "post/dof_background.csh",
     "composite22.fsh": "post/dof.fsh",
     "composite23.fsh": "post/bloom_down.fsh",
     "composite24.fsh": "post/bloom_blur.fsh",
@@ -237,7 +238,7 @@ PROGRAMS: dict[str, list[str] | dict[str, Body | None]] = {
     "composite20": fullscreen("fsh", "csh_a"),
     # composite21_a はシャッター速度の反映の状態をフレームに 1 回進める (fragment より先に走る)
     "composite21": fullscreen("fsh", "csh_a"),
-    "composite22": fullscreen("fsh", "csh"),
+    "composite22": fullscreen("fsh", "csh", "csh_a"),
     "composite23": fullscreen("fsh"),
     "composite24": fullscreen("fsh"),
     "composite25": ["csh", "csh_a"],
@@ -410,6 +411,8 @@ DISABLED: list[Disable] = [
     Disable(("composite21",), "#if !defined MOTION_BLUR && !defined SHUTTER"),
     Disable(("composite21_a",), "#ifndef SHUTTER"),
     Disable(("composite18", "composite22"), "#ifndef DOF"),
+    # 水の屈折か反射の面表を借りる。表を作らない設定では通常の画面からの補間だけで足りる
+    Disable(("composite22_a",), "#if !defined DOF || !defined DOF_BACKGROUND_TRACE || !(DOF_APERTURE_MODE == 0 && (EXPOSURE_MODE < 3 || EXPOSURE_MODE > 6) && LENS_PRESET != 10 && LENS_PRESET != 13 && LENS_PRESET != 19) || !((WATER_REFRACTION >= 1 && WATER_REFRACTION_MODE == 2) || (REFLECTION_VOXEL_TEXTURE > 0 && (REFLECTIONS >= 3 || BLOCK_REFLECTIONS >= 3)))"),
     # 局所トーンマップもブルームの縮小タイルを読む
     Disable(("composite23", "composite24"), "#if !defined BLOOM && LOCAL_TONEMAP == 0 && !(defined EXPOSURE_DR && (EXPOSURE_MODE == 1 || EXPOSURE_MODE == 2) && EXPOSURE_RESPONSE_MODE == 0)"),
     Disable(("composite25_a",), "#ifndef DOF_FOCUS_GLASS"),

@@ -686,6 +686,9 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
 #elif defined TRACE_RAY_FIRST_CELL
     // 始点と途中で同じ部分形状と透過率の判定を使い、リンク時に本体を二重に展開しない
     int firstStep = isInVoxelVolume(cell) ? -1 : 0;
+#elif defined DOF_TRACE_LANTERN && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
+    // 前ボケを作る灯体の裏面も同じセルなので、背景の追跡は次のセルから始める
+    const int firstStep = 0;
 #elif defined TRACE_EMISSIVE_REFLECTION && (REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2)
     // 発光体が窓に接している時は、窓から押し出したセル自身にも小さな形があり得る
     // 始点も同じループで判定して、2 種類の形状の交差処理を重複して展開しない
@@ -737,6 +740,11 @@ bool traceVoxelRay(vec3 originVoxel, vec3 dir, float maxDist, out vec3 hitVoxel,
         }
 
         int id = fetchVoxelBlockId(cell);
+#ifdef TRACE_DOF_BACKGROUND
+        // 揺れた葉の側面では始点が葉のセルから外れる。直後の同じ葉で背景を遮ると復元率が細い筋状に落ちる
+        const float leafSpan = 1.0;
+        if (id == BLOCK_LEAVES && tEnter < leafSpan) continue;
+#endif
 #if defined TRACE_VOXEL_RAY_VISIBILITY && !defined TRACE_GI_GLASS
         if (id == BLOCK_AIR && flags == 0u) continue;
 #elif RAY_WATER_SHAPE_FACES && defined TRACE_WATER_PLANT_FACE

@@ -23,6 +23,12 @@
     //@include "/lib/sky/precipitation_roof.glsl"
     //@include "/lib/sky/precipitation.glsl"
 #endif
+#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF_TRACE_ACTIVE
+    //@include "/lib/post/dof_rain.glsl"
+    //@include "/lib/post/dof.glsl"
+    //@include "/lib/post/lens_optics.glsl"
+    //@include "/lib/common/transforms.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -135,6 +141,22 @@
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
     #include "/lib/sky/precipitation_roof.glsl"
 #endif
+#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF_TRACE_ACTIVE
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/gbuffer.glsl"
+    #include "/lib/common/glass_depth.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/lens_presets.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/post/camera.glsl"
+    #include "/lib/common/jitter.glsl"
+    #include "/lib/post/sampling.glsl"
+    #include "/lib/post/bloom.glsl"
+    #include "/lib/post/velocity.glsl"
+    #include "/lib/post/lens_optics.glsl"
+    #include "/lib/post/dof.glsl"
+    #include "/lib/post/dof_rain.glsl"
+#endif
 // END GENERATED includes
 
 in vec2 texcoord;
@@ -239,6 +261,9 @@ float weatherPointScatter(bool snow, float cosTheta) {
 void main() {
 #if defined DETAILED_RAIN && defined DOF
     gl_FragDepth = gl_FragCoord.z;
+    #ifdef POST_DOF_RAIN_GLSL
+    vec4 rainSurface;
+    #endif
     outParticleLum = vec4(0.0);
 #endif
 #if defined DETAILED_RAIN || SNOW_PARTICLES_MODE == 1
@@ -248,6 +273,10 @@ void main() {
     bool snow = hash1(rainColumnSeed ^ 0x71c39a45u) < 1.0 - rainFraction(playerPos.y);
     #else
     bool snow = biome_precipitation == 2;
+    #endif
+    #if defined DETAILED_RAIN && defined DOF_TRACE_ACTIVE
+    // 雨が深度を選ぶパスでは早期深度テストが効かないため、地形の裏の雪を粒の計算前に落とす
+    if (snow && gl_FragCoord.z > texelFetch(depthtex1, ivec2(gl_FragCoord.xy), 0).r) discard;
     #endif
     float cover;
     #ifdef DETAILED_RAIN
@@ -274,10 +303,24 @@ void main() {
             #ifdef DOF
             float surface = texelFetch(depthtex1, ivec2(gl_FragCoord.xy), 0).r;
             if (gl_FragCoord.z > surface) {
+                #ifdef POST_DOF_RAIN_GLSL
+                // 像面湾曲・歪曲と至近の倍率補正がない時だけ、頂点で求めた境界をそのまま使える
+                #ifndef LENS_SWIRL
+                if (!LENS_WARP_TAA && linearizeDepth(surface) >= DOF_CLOSE_DISTANCE.y) {
+                    if (surface >= rainBlurLayout.z) discard;
+                } else
+                #endif
+                if (surface <= 0.0 || !dofRainOccluder(ivec2(gl_FragCoord.xy), linearizeDepth(surface))) discard;
+                #else
                 if (surface <= 0.0 || surface >= rainBlurLayout.z) discard;
+                #endif
                 // 手前に半透明面があれば従来どおり深度テストで止める
                 gl_FragDepth = uintBitsToFloat(floatBitsToUint(surface) - 1u);
             }
+            #ifdef POST_DOF_RAIN_GLSL
+            rainSurface = texelFetch(colortex5, ivec2(gl_FragCoord.xy), 0);
+            if (rainBehindGlass(rainSurface)) gl_FragDepth = 0.0;
+            #endif
             #endif
             cover = rainStreakCoverage(playerPos, gl_FragCoord.xy + rainPixelOffset, rainTrail, rainTrailClip,
                                         rainFlow, rainPlane, rainColumnSeed, rainPattern.xyz, dropPos, headPos, glint);
@@ -439,7 +482,11 @@ void main() {
         #endif
         #ifdef DOF
         // 雪と装備が使わない画素の b に、重なった雨の被覆で重み付けした逆深度を負で加算する
+        #ifdef POST_DOF_RAIN_GLSL
+        if (!snowParticlesActive() && decodeId8(unpack2x8(rainSurface.a).x) != MAT_METAL_ARMOR)
+        #else
         if (!snowParticlesActive() && decodeId8(unpack2x8(texelFetch(colortex5, ivec2(gl_FragCoord.xy), 0).a).x) != MAT_METAL_ARMOR)
+        #endif
             outParticleLum.b = -outRainFocus.a * gl_FragCoord.w;
         #endif
         return;

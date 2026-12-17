@@ -23,6 +23,10 @@
 #ifdef DOF
 bool rainDofForeground(float depth);
 #endif
+#ifdef DOF_TRACE_ACTIVE
+float dofRainDepth(ivec2 texel, float depth);
+bool dofIsHand(ivec2 p, float depth);
+#endif
 // 半透明合成がガラスだけに負の a を書く。鏡は透過率 0、手と水は手前の深度で止める
 vec4 rainWindow(ivec2 texel, vec2 uv, inout float limit) {
     vec4 glass = texelFetch(TEX_TRANSLUCENT_TRANSMISSION, texel, 0);
@@ -210,9 +214,14 @@ vec3 rainFarPlane(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight l
 
 vec3 rainFarRadiance(ivec2 texel) {
     float depth = texelFetch(depthtex0, texel, 0).r;
+    #ifdef DOF_TRACE_ACTIVE
+    if (dofIsHand(texel, depth)) return vec3(0.0);
+    depth = dofRainDepth(texel, depth);
+    #else
     if (isHandDepth(depth)) return vec3(0.0);
     #ifdef DOF
     if (rainDofForeground(depth) && depth >= texelFetch(depthtex1, texel, 0).r) depth = 1.0;
+    #endif
     #endif
     vec2 uv = (vec2(texel) + 0.5) / viewSize() + rainFarJitter;
     vec3 view = screenToView(vec3(uv, depth));

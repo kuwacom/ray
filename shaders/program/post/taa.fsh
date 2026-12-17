@@ -178,7 +178,7 @@ void writeTaaOutput(vec3 result, vec3 sparkleNow, vec3 sparkleMax, vec2 prevUv, 
 #endif
     vec3 color = result + sparkle;
     float sparkleLum = luminance(sparkle);
-#if defined RAIN_PARTICLE_LAYER && defined WORLD_OVERWORLD
+#if defined RAIN_PARTICLE_LAYER && defined WORLD_OVERWORLD && !defined DOF_RAIN_LAYER
     // 雨は粒自体の色で重ね、背景色と同じ色で復元したり、背景の TAA 履歴へ混ぜたりしない
     if (rainLayerActive()) {
         vec4 rain = hdrFromStore(textureLod(TEX_RAIN_RESOLVE, rainUv, 0.0));

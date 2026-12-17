@@ -70,6 +70,9 @@
     //@include "/lib/surface/particle_glow.glsl"
     //@include "/lib/surface/spark_screen.glsl"
 #endif
+#if defined GBUF_WATER && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF_TRACE_ACTIVE
+    //@include "/lib/post/dof_rain.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -215,6 +218,20 @@
     #include "/lib/surface/particle_glow.glsl"
     #include "/lib/surface/spark_screen.glsl"
 #endif
+#if defined GBUF_WATER && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF_TRACE_ACTIVE
+    #include "/lib/common/glass_depth.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/lens_presets.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/post/camera.glsl"
+    #include "/lib/common/jitter.glsl"
+    #include "/lib/post/sampling.glsl"
+    #include "/lib/post/bloom.glsl"
+    #include "/lib/post/velocity.glsl"
+    #include "/lib/post/lens_optics.glsl"
+    #include "/lib/post/dof.glsl"
+    #include "/lib/post/dof_rain.glsl"
+#endif
 // END GENERATED includes
 
 in vec2 texcoord;
@@ -310,6 +327,9 @@ const float FROSTED_GLASS_SCATTER = 0.12;
 vec4 encodeTranslucentDataTint(vec3 normal, vec2 lightmap, int materialId, int tintIndex) {
     vec4 d = encodeTranslucentData(normal, lightmap, materialId);
     d.a = pack2x8(vec2(float(materialId), float(tintIndex)) / 255.0);
+#if defined GBUF_WATER && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF_TRACE_ACTIVE
+    markRainGlass(d, materialId, ivec2(gl_FragCoord.xy), -viewPos.z);
+#endif
     return d;
 }
 
@@ -471,10 +491,17 @@ void main() {
     vec2 glowCornerWidth = fwidth(glowCorner);
     // 四角の幅 (ブロック) = 画素数 x 1 画素の長さ
     float quadSize = 2.0 / max(glowCornerWidth.x, 1e-4) * length(dFdx(viewPos));
-    if (glowGain > 0.0 || isFireworkFlash(quadSize, lmcoord.y)) {
-        vec4 glow = glowGain > 0.0 ? evalParticleGlow(tex, glcolor, glowCorner, glowCornerWidth, glowGain, length(viewPos)) : evalFireworkFlash(glcolor, glowCorner);
+#if defined DOF_TRACE_ACTIVE
+    // 屋外の焚き火に重なる煙もライトマップの両方が最大になる。火花として加算すると粒の深度が残らず奥の空に合焦する
+    const float sparkMaxSize = 0.45;
+    float sparkGain = quadSize < sparkMaxSize ? glowGain : 0.0;
+#else
+    #define sparkGain glowGain
+#endif
+    if (sparkGain > 0.0 || isFireworkFlash(quadSize, lmcoord.y)) {
+        vec4 glow = sparkGain > 0.0 ? evalParticleGlow(tex, glcolor, glowCorner, glowCornerWidth, sparkGain, length(viewPos)) : evalFireworkFlash(glcolor, glowCorner);
         if (glow.a < 0.01) discard;
-        if (glowGain > 0.0) {
+        if (sparkGain > 0.0) {
             // early_fragment_tests を付けると、色ガラスより奥の火花がここに届かない
             ivec2 texel = ivec2(gl_FragCoord.xy);
             if (gl_FragCoord.z < texelFetch(depthtex1, texel, 0).r) recordSparkScreen(texel, -viewPos.z, glow.rgb * glow.a);
@@ -483,6 +510,7 @@ void main() {
         outColor = glow;
         return;
     }
+    #undef sparkGain
 #endif
 #if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     bool keepGlassFace = glass;

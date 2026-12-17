@@ -26,9 +26,15 @@ float rainForegroundDepth() {
     float focus = cameraFocusDistance();
     #endif
     float s = max(focus * CAMERA_BLOCK_TO_MM, closest);
-    float diameter = 2.0 * DOF_SENSOR_HEIGHT * DOF_SAMPLE_SPACING / REFERENCE_HEIGHT;
+    #ifdef DOF_TRACE_ACTIVE
+    #define RAIN_FULL_RADIUS DOF_FOCUS_FOOTPRINT.y
+    #else
+    #define RAIN_FULL_RADIUS DOF_SAMPLE_SPACING
+    #endif
+    float diameter = 2.0 * DOF_SENSOR_HEIGHT * RAIN_FULL_RADIUS / REFERENCE_HEIGHT;
     float d = s / (1.0 + diameter * (s - f) / (cameraApertureDiameter() * f));
-    if (d <= closest || dofMaxRadius() <= DOF_SAMPLE_SPACING * viewHeight / REFERENCE_HEIGHT) return 0.0;
+    if (d <= closest || dofMaxRadius() <= RAIN_FULL_RADIUS * viewHeight / REFERENCE_HEIGHT) return 0.0;
+    #undef RAIN_FULL_RADIUS
     vec4 clip = gbufferProjection * vec4(0.0, 0.0, -d / CAMERA_BLOCK_TO_MM, 1.0);
     return 0.5 * (clip.z / clip.w + 1.0);
 }

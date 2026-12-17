@@ -9,6 +9,10 @@
 const uint RAIN_LAYER_TILE = 8u;
 
 #ifdef WORLD_OVERWORLD
+// 雪片と跳ねも復元前に重ねると奥の空と一緒に消える
+#if defined DOF_TRACE_ACTIVE && defined RAIN_PARTICLE_LAYER
+    #define DOF_RAIN_LAYER 1
+#endif
 #if RAIN_PARTICLES_MODE == 1 && SNOW_PARTICLES_MODE == 1
 uniform float precipitationHeat;
 uniform float precipitationChance;

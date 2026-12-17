@@ -274,6 +274,8 @@
 #endif
 #ifdef DOF
 #endif
+#ifdef DOF_BACKGROUND_TRACE
+#endif
 #ifdef DOF_FOCUS_GLASS
 #endif
 #ifdef DOF_FOCUS_WATER

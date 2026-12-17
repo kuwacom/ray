@@ -12,6 +12,11 @@
 #endif
 //@include "/lib/sky/cloud_volume.glsl"
 //@include "/lib/common/pre_exposure.glsl"
+//@include "/lib/post/dof_background.glsl"
+#ifdef DOF_TRACE_ACTIVE
+    //@include "/lib/common/encoding.glsl"
+    //@include "/lib/ids/material_ids.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -71,6 +76,11 @@
 #include "/lib/sky/cloud_lighting.glsl"
 #include "/lib/sky/cloud_march.glsl"
 #include "/lib/sky/cloud_volume.glsl"
+#include "/lib/post/dof_background.glsl"
+#ifdef DOF_TRACE_ACTIVE
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/ids/material_ids.glsl"
+#endif
 // END GENERATED includes
 
 in vec2 texcoord;
@@ -106,6 +116,18 @@ void main() {
     vec2 uv = (vec2(sampleTexel) + 0.5) / viewSize();
     vec3 dir = normalize(viewToPlayerDir(screenToView(vec3(uv, 1.0))));
     float maxDist = depth >= 1.0 ? 1e9 : length(screenToPlayer(vec3(uv, fixHandDepth(depth))));
+#if defined DOF_TRACE_ACTIVE
+    // 空と葉の境目で雲そのものが切れないよう、前ボケの向こうの雲も通常の解像度と履歴で求めておく
+    // 雲底より高い場所では水平付近の下向きの空にも雲がある。手の深度域に入る至近の葉は材質で区別する
+    if ((dir.y > 0.0 || (cameraPosition.y >= cloudLowestBase() && dir.y > -DOF_HORIZON_FADE)) && linearizeDepth(depth) < DOF_TRACE_DISTANCE.y
+            && !(isHandDepth(depth) && isHandMaterial(decodeId8(texelFetch(colortex1, sampleTexel, 0).a)))) {
+        if (dofOpenSky()) {
+            maxDist = 1e9;
+            const float hiddenSteps = 0.5;
+            cloudBehindBudget = hiddenSteps;
+        }
+    }
+#endif
 
     // 雲の層にかからない視線 (雲の下から地形を見る等) はマーチしない
     if (maxDist < 1e8 && cameraPosition.y < cloudLowestBase() && maxDist < cloudLowestBase() - cameraPosition.y) {

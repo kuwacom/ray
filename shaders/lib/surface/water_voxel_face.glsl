@@ -252,6 +252,23 @@ bool readWaterVoxelFace(ivec3 cell, vec3 hitVoxel, vec3 N, float footprint, int 
     }
 #endif
     vec3 rgb = textureLod(waterTerrainAtlas, uv, lod).rgb;
+#ifdef TRACE_DOF_BACKGROUND
+    // 半解像度の点で発光の窓と枠を二択にすると、わずかに傾いた縁に 2 px の段が出る
+    // 拡大時だけ標本の足跡が隣のテクセルを覆う割合で補間し、面の外のスプライトは読まない
+    if (lod == 0.0 && getBlockLightIndex(block) != LIGHT_NONE) {
+        vec2 size = uTexels + vTexels;
+        vec2 center = (uv0 + 0.5 * (du + dv)) * atlas;
+        vec2 pos = uv * atlas - 0.5;
+        vec2 w = saturate((fract(pos) - 0.5) / (footprint * size) + 0.5);
+        ivec2 lo = ivec2(round(center - 0.5 * size));
+        ivec2 hi = ivec2(round(center + 0.5 * size)) - 1;
+        ivec2 a = clamp(ivec2(floor(pos)), lo, hi);
+        ivec2 b = clamp(ivec2(floor(pos)) + 1, lo, hi);
+        vec3 row0 = mix(texelFetch(waterTerrainAtlas, a, 0).rgb, texelFetch(waterTerrainAtlas, ivec2(b.x, a.y), 0).rgb, w.x);
+        vec3 row1 = mix(texelFetch(waterTerrainAtlas, ivec2(a.x, b.y), 0).rgb, texelFetch(waterTerrainAtlas, b, 0).rgb, w.x);
+        rgb = mix(row0, row1, w.y);
+    }
+#endif
     albedo = applyColorBlockAlbedo(block, srgbToLinear(rgb * tint.rgb), isPatternAlbedoBlock(block) ? colorBlockMeanMax(block) : 0.0);
     sky = waterFaceSky(data.w);
     return true;

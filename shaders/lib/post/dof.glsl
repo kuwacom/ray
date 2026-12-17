@@ -117,10 +117,6 @@ DofField dofField(ivec2 texel) {
     return f;
 }
 
-// 実絞り・固定絞りでは口径を変えず、ボケの量で作画する時だけ至近の模様より円盤を大きくする
-#if DOF_APERTURE_MODE == 0 && !defined EXPOSURE_CAMERA && !defined LENS_FIXED_APERTURE && !defined LENS_TELESCOPE
-    #define DOF_CLOSE_FOREGROUND
-#endif
 const vec2 DOF_CLOSE_DISTANCE = vec2(0.5, 1.3);
 const vec2 DOF_CLOSE_DEFOCUS = vec2(0.2, 0.7);
 const float DOF_CLOSE_GAIN = 3.0;
@@ -184,8 +180,12 @@ const int DOF_TILE_SIZE = 16;
  * サンプル間隔より小さなボケを入れると、近くに大きな前ボケがある所だけ間隔の分ぼやける
  */
 float dofNearShare(float nearCoc) {
+#ifdef DOF_TRACE_ACTIVE
+    return smoothstep(DOF_FOCUS_FOOTPRINT.x, DOF_FOCUS_FOOTPRINT.y, nearCoc * REFERENCE_HEIGHT / viewHeight);
+#else
     float spacingLimit = DOF_SAMPLE_SPACING * viewHeight / REFERENCE_HEIGHT;
     return smoothstep(DOF_NEAR_LAYER_COC.x, DOF_NEAR_LAYER_COC.y, nearCoc / spacingLimit);
+#endif
 }
 
 // タイル (DOF_TILE_SIZE 四方) の数。前ボケの届く半径を周りへ広げた値は、生のタイルの下に並べる

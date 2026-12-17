@@ -12,6 +12,13 @@ const uint REFLECT_LIGHT_NONE = 0u;
 const uint REFLECT_LIGHT_BODY = 1u;
 const uint REFLECT_LIGHT_FRAME = 2u;
 const uint REFLECT_LIGHT_BOX = 3u;
+#ifdef DOF_TRACE_LANTERN
+const uint DOF_LANTERN_HANDLE = 4u;
+// 置いたランタンの取っ手は幅 3 の交差面を 45 度回したもの。投影幅に合わせて包む
+const float DOF_HANDLE_HALF = 1.5 * 0.70710678;
+const vec3 DOF_HANDLE_MIN = vec3(8.0 - DOF_HANDLE_HALF, 9.0, 8.0 - DOF_HANDLE_HALF);
+const vec3 DOF_HANDLE_MAX = vec3(8.0 + DOF_HANDLE_HALF, 11.0, 8.0 + DOF_HANDLE_HALF);
+#endif
 
 #ifdef EMISSIVE_REFLECTION_IMAGE_ONLY
 // 形を記録する体積の対角線なら、どの受け面から辿っても体積の中で像を打ち切らない
@@ -215,6 +222,16 @@ uint emissiveShapeHit(int id, int light, int candles, vec3 ro, vec3 dir, float t
             n = sn;
         }
     }
+#ifdef DOF_TRACE_LANTERN
+    // 前景が灯体を覆っても上の取っ手には光が残る。通常の反射では小さく、この交差は不要
+    if (lantern && !isHangingLantern(id)) {
+        vec3 sn;
+        if (emissiveBoxHit(ro, invDir, DOF_HANDLE_MIN, DOF_HANDLE_MAX, tEnter, tHit, sn)) {
+            part = DOF_LANTERN_HANDLE;
+            n = sn;
+        }
+    }
+#endif
     n = basis * n;
     return part;
 }

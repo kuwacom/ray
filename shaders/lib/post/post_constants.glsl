@@ -388,6 +388,10 @@ const float DOF_MAX_LOD = 4.0;
  * 既定の上限半径 (画面高さの 2.2%) では基本数 (DOF_QUALITY) のままなので、既定の見た目と負荷は解像度に依らず変わらない
  */
 const float DOF_SAMPLE_SPACING = 11.0;
+#ifdef DOF_TRACE_ACTIVE
+// 原画から離れる足跡と前景の層へ移す範囲をそろえる。間に隙間があると薄い葉の側面が両方に残る
+const vec2 DOF_FOCUS_FOOTPRINT = vec2(2.0, 4.0);
+#endif
 const float REFERENCE_HEIGHT = 1080.0;  // px: 画素数で決めた値を画面の高さに合わせて拡縮する基準
 #if DOF_QUALITY == 0
 #define DOF_SAMPLE_LIMIT 256

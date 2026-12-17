@@ -14,9 +14,12 @@
 //@include "/lib/common/common.glsl"
 //@include "/lib/buffers/slots.glsl"
 //@include "/lib/post/dof.glsl"
+//@include "/lib/post/dof_background.glsl"
 //@include "/lib/post/post_internal.glsl"
 //@include "/lib/common/pre_exposure.glsl"
-#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+//@include "/lib/buffers/frame_data.glsl"
+#if defined WORLD_OVERWORLD && defined DOF && (RAIN_PARTICLES_MODE == 1 || defined DOF_TRACE_ACTIVE)
+    //@include "/lib/post/lens_optics.glsl"
     //@include "/lib/sky/rain_layer.glsl"
     //@include "/lib/common/jitter.glsl"
 #endif
@@ -59,6 +62,7 @@
 #include "/lib/post/velocity.glsl"
 #include "/lib/post/lens_optics.glsl"
 #include "/lib/post/dof.glsl"
+#include "/lib/post/dof_background.glsl"
 #include "/lib/post/tonemap.glsl"
 #include "/lib/post/post.glsl"
 #include "/lib/post/exposure.glsl"
@@ -68,7 +72,7 @@
 #include "/lib/post/lens_flare.glsl"
 #include "/lib/post/lens.glsl"
 #include "/lib/post/post_internal.glsl"
-#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+#if defined WORLD_OVERWORLD && defined DOF && (RAIN_PARTICLES_MODE == 1 || defined DOF_TRACE_ACTIVE)
     #include "/lib/sky/rain_layer.glsl"
 #endif
 // END GENERATED includes
@@ -164,14 +168,52 @@ vec4 dofRain(vec2 source) {
 }
 #endif
 
+#if defined DOF_TRACE_ACTIVE
+// 画面の左上 1/4 の領域のみが有効。無効点の色を混ぜないよう信頼度を掛けたまま補間する
+vec4 sampleDofBackground(vec2 pixel) {
+    ivec2 last = (ivec2(viewSize()) - 1) / 2;
+    vec2 p = clamp(pixel * 0.5 - 0.5, vec2(0.0), vec2(last));
+    ivec2 lo = ivec2(p);
+    ivec2 hi = min(lo + 1, last);
+    vec2 f = fract(p);
+    vec4 a = hdrFromStore(texelFetch(TEX_DOF_BACKGROUND, lo, 0));
+    vec4 b = hdrFromStore(texelFetch(TEX_DOF_BACKGROUND, ivec2(hi.x, lo.y), 0));
+    vec4 c = hdrFromStore(texelFetch(TEX_DOF_BACKGROUND, ivec2(lo.x, hi.y), 0));
+    vec4 d = hdrFromStore(texelFetch(TEX_DOF_BACKGROUND, hi, 0));
+    vec4 value = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    // 揺れる葉の側面だけが追跡の下限に入っても、周りに同じ奥の面があれば隙間を生の色で埋めない
+    const float quarterTexel = 0.25;
+    float strongest = max(max(a.a, b.a), max(c.a, d.a));
+    float support = strongest * smoothstep(0.0, quarterTexel, value.a);
+    // support > value.a なら分母は正で、smoothstep の形から増幅率は最大 4.5 倍
+    if (support > value.a) value *= support / value.a;
+    return value;
+}
+#endif
+
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     vec4 centerRaw = texelFetch(colortex0, texel, 0);
+#if defined DOF_TRACE_ACTIVE && (defined SPECULAR_SPARKLE || defined BLOOM)
+    // 点像の割合はこのパスまで。負の溶岩の印は残し、正の領域で現像へ前ボケの被覆を渡す
+    float sparkleShare = saturate(centerRaw.a);
+    centerRaw.a = min(centerRaw.a, 0.0);
+#endif
     vec2 uv = (vec2(texel) + 0.5) * texelSize();
+#ifdef DOF_RAIN_LAYER
+    vec4 resolved = vec4(0.0);
+    if (rainLayerActive()) {
+        vec2 rainUv = postSourceUv(uv) - removeTaaJitter(vec2(0.0));
+        resolved = hdrFromStore(textureLod(TEX_RAIN_RESOLVE, rainUv, 0.0));
+    }
+#endif
     DofField field = dofField(texel);
     float depth0 = texelFetch(depthtex0, field.sourceTexel, 0).r;
     if (dofIsHand(field.sourceTexel, depth0)) {
         outColor = centerRaw;
+#ifdef DOF_RAIN_LAYER
+        outColor.rgb = centerRaw.rgb * (1.0 - resolved.a) + hdrToStore(resolved.rgb);
+#endif
         return;
     }
 
@@ -195,19 +237,28 @@ void main() {
     float radius = max(centerRadius, min(nearReach, maxRadius));
     // 前景の輪郭の内外で同じ円盤を使う。中心の深度で軸を入れ替えると葉の形に沿って被覆率が飛ぶ
 #ifdef DOF_CLOSE_FOREGROUND
+    #if defined DOF_TRACE_ACTIVE
+    float wide = smoothstep(DOF_TRACE_REACH.x, DOF_TRACE_REACH.y, nearReach / viewHeight);
+    #else
     float wide = smoothstep(DOF_WIDE_REACH.x, DOF_WIDE_REACH.y, nearReach / viewHeight);
+    #endif
 #else
     const float wide = 0.0;
 #endif
     if (radius < 0.5) {
-        #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
         outColor = centerRaw;
+        #ifdef DOF_RAIN_LAYER
+        outColor.rgb = centerRaw.rgb * (1.0 - resolved.a) + hdrToStore(resolved.rgb);
+        #endif
+        #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
         if (rainLayerActive()) {
             vec4 rain = dofRain(postSourceUv(uv) - removeTaaJitter(vec2(0.0)));
+            #ifdef DOF_RAIN_LAYER
+            outColor.rgb = outColor.rgb * (1.0 - rain.a) + hdrToStore(rain.rgb);
+            #else
             outColor.rgb = centerRaw.rgb * (1.0 - rain.a) + hdrToStore(rain.rgb);
+            #endif
         }
-        #else
-        outColor = centerRaw;
         #endif
         return;
     }
@@ -284,12 +335,26 @@ void main() {
      * 白を大きく超えた点は、緑だけ鋭く赤と青が周りへ広がり、トーンマップで中心が緑・周りが紫の 1-2 px になった
      * (実際のセンサーは白で頭打ちになるので、明るい点の芯は白のまま縁だけ色付く)。白より下の縁の色付きは残る
      */
+#if defined DOF_TRACE_ACTIVE
+    vec3 sparkleSum = bgSum * sparkleShare;
+#else
     vec3 sparkleSum = bgSum * saturate(centerRaw.a);
+#endif
     float sparkleWeight = centerWeight;
     bgSum -= sparkleSum;
 #endif
     vec3 nearSum = vec3(0.0);
     vec3 nearWeight = vec3(0.0);
+#if defined DOF_TRACE_ACTIVE
+    vec4 restored = vec4(0.0);
+    if (wide > 0.0) restored = sampleDofBackground(gl_FragCoord.xy);
+    vec4 uncovered = vec4(0.0);
+    vec2 defocusSum = vec2(0.0);
+    float entitySum = 0.0;
+    // 単独ならぼかさない半画素以下の焦点ずれで、奥の灯具を前景の口径まで広げない
+    const float focusRadius = 0.5;
+    float sharpRadius = focusRadius * viewHeight / REFERENCE_HEIGHT;
+#endif
     #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
     float nearMoment = 0.0;
     #endif
@@ -306,7 +371,12 @@ void main() {
         float r = sqrt((float(i) + 0.5) / sampleCountF);
         float theta = float(i) * GOLDEN_ANGLE;
         // 円板上の半径 r の点を、絞りの形の同じ「等高線」上へ移す (単位は開口半径)
+#if defined DOF_TRACE_ACTIVE
+        // 羽根の形は送り元の深度に依存しないので、至近でも口径食と一緒に円へ戻す必要はない
+        vec2 o = vec2(cos(theta), sin(theta)) * (r * apertureShape(theta));
+#else
         vec2 o = vec2(cos(theta), sin(theta)) * (r * mix(apertureShape(theta), 1.0, wide));
+#endif
         if (CATS_EYE) {
             if (length(o * catsEye.x - radial * catsEye.y) > 1.0) continue;
             o -= radial * catsShift;
@@ -325,18 +395,37 @@ void main() {
         vec4 rawS = hdrFromStore(textureLod(colortex0, uvS, lod));
         vec4 nearS = hdrFromStore(textureLod(TEX_DOF_NEAR, uvS, lod));
         vec4 layerS = textureLod(TEX_DOF_LAYER, uvS, lod);
+#if defined DOF_TRACE_ACTIVE
+        float entityShare = max(-nearS.a, 0.0);
+        nearS.a = layerS.a;
+#endif
         float farShare = max(1.0 - nearS.a - layerS.b, 0.0);
 
+#ifdef DOF_TRACE_ACTIVE
+        if (wide > 0.0 && farShare > 1e-3) {
+            // 復元範囲外の背景も元の輪郭の両側で同じ口径から集める。端の標本が抜ける時は重みを 0 にする
+            float kernel = layerS.b == 0.0 ? sqr(1.0 - r * r) : 0.0;
+            uncovered += vec4(max(rawS.rgb - nearS.rgb, vec3(0.0)), farShare) * kernel;
+            entitySum += entityShare * kernel;
+            // 合焦面より遠い空を含めると、手前の抜きから見える小さな街灯まで広がる
+            defocusSum += vec2(max(-layerS.g - sharpRadius * farShare, 0.0), farShare) * (1.0 - r * r);
+        }
+        float discShare = farShare;
+#else
+        // 追跡しない時は円板以外に使わないので、雨単体と同じ本文に戻す
+        #define discShare farShare
+#endif
         #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
         // 雨の遮蔽に数える送り元も含め、円板の縁が全色で届かない標本は重みが 0
         float inner = rDisc - 0.5 * spacing;
-        if (inner > backgroundReach && abs(layerS.g) < (inner - caReach) * farShare) farShare = 0.0;
+        if (inner > backgroundReach && abs(layerS.g) < (inner - caReach) * farShare) discShare = 0.0;
         #endif
-        if (farShare > 1e-3) {
-            float cocSignedS = layerS.g / farShare;
+        if (discShare > 1e-3) {
+            float cocSignedS = layerS.g / discShare;
             vec3 cocS3 = abs(cocSignedS + lca);
             vec3 colorS = sanitizeColor((rawS.rgb - nearS.rgb) / (1.0 - nearS.a));
-            float rim = bokehRim(r, rDisc, cocSignedS, apodBeta, apodNorm) * farShare;
+            float rim = bokehRim(r, rDisc, cocSignedS, apodBeta, apodNorm) * discShare;
+            #undef discShare
             /*
              * 中心より手前で、ボケが中心よりサンプル間隔の半分ほど大きい送り元は、中心を覆う前景として前景層に数える
              * 背景層に入れると中心の重み 1 と平均されて広がりが弱まり、小さな前ボケの草や柵が元の形のまま切り抜いたように残った
@@ -401,6 +490,33 @@ void main() {
     }
 
     vec3 nearColor = nearSum / max(nearWeight, vec3(1e-8));
+#ifdef DOF_TRACE_ACTIVE
+    // ごく近いと 1 テクセルが円盤より大きくなる。背景や被覆率まで同じ幅で均すと合焦した線が欠ける
+    const vec2 detailReach = vec2(0.05, 0.14);
+    const float detailScale = 2.0;
+    float soften = wide * smoothstep(detailReach.x, detailReach.y, nearReach / viewHeight);
+    // 明るい芯を粗い色や被覆圧縮で置き換えると、背後の面の有無で光量が急変する。口径内の露光量で連続的に外す
+    const vec2 highlightRange = vec2(0.18, 0.75);
+    float diffuseShare = 1.0;
+    float glassShare = 0.0;
+    // 奥の面の有無で前景色を切り替えると、完全に覆った灯具にも背景の角が写る
+    if (soften > 0.0) {
+        vec4 coarse = hdrFromStore(textureLod(TEX_DOF_NEAR, uv, log2(nearReach * detailScale)));
+        // ガラスの細い枠から離れた光源の色まで混ぜると、背後の街灯の像が枠の両側に二重に広がる
+        const vec2 glassRange = vec2(0.01, 0.15);
+        glassShare = smoothstep(glassRange.x, glassRange.y, coarse.a) * soften;
+        coarse.a = textureLod(TEX_DOF_LAYER, uv, log2(nearReach * detailScale)).a;
+        soften *= 1.0 - glassShare;
+        if (coarse.a > 0.0) {
+            vec3 average = coarse.rgb / coarse.a;
+            // 円盤の外で積分値だけが暗くなっても、粗いミップの明るい芯を戻して二重の輪を作らない
+            float peak = max(maxOf(average), maxOf(nearColor)) * frameData.exposure;
+            diffuseShare = 1.0 - smoothstep(highlightRange.x, highlightRange.y, peak);
+            soften *= diffuseShare;
+            nearColor = mix(nearColor, average, soften * smoothstep(0.0, 0.25, coarse.a));
+        }
+    }
+#endif
     // サンプル 1 個が受け持つ面積 (円板の空間) x 送り元の円板に対する覆い = 前景が中心を覆う割合
     vec3 alpha = saturate(nearWeight * (PI * radius * radius / max(accepted, 1.0)));
     vec3 result = (bgSum + nearColor * DOF_BACKGROUND_FALLBACK) / (bgWeight + DOF_BACKGROUND_FALLBACK);
@@ -411,7 +527,12 @@ void main() {
     // 粗いミップで補うのは背景が隠れた所だけ。花の細い縁で背景の模様が平均色に切り替わるのを防ぐ
     if (wide > 0.0) {
         if (centerNear == 0.0) {
+#if defined DOF_TRACE_ACTIVE
+            // 大径用の標本間隔では 1〜2 px の後ボケも粗い平均色に変わる。補った面の足跡に近い所は原画を保つ
+            float focus = 1.0 - dofNearShare(abs(cocSigned0));
+#else
             float focus = 1.0 - smoothstep(0.5, 1.0, abs(cocSigned0));
+#endif
             result = mix(result, sanitizeColor(hdrFromStore(centerRaw.rgb)), wide * focus);
         } else if (filteredLayer.a < 1.0) {
             // 太い境界の裏は半幅のミップから、前景の色を引いた背景だけを延ばす
@@ -452,13 +573,98 @@ void main() {
         }
     }
 #endif
+#if defined DOF_TRACE_ACTIVE
+    // 画面で拾える奥の面も、追跡できた面もない時、最後の 1 標本が消える所に段が出るのを防ぐ
+    const float visibleShare = 0.12;
+    float backgroundSupport = smoothstep(0.0, visibleShare * sampleCountF, bgWeight.g);
+    if (wide > 0.0 && (alpha.g > 0.0 || entitySum > 0.0)) {
+        // 復元色を使う範囲も元のマスクではなく口径内の被覆で決める
+        float blend = wide * smoothstep(0.0, visibleShare, alpha.g);
+#if defined DOF && (defined SPECULAR_SPARKLE || defined BLOOM)
+        if (centerRaw.a >= 0.0) centerRaw.a = blend;
+#endif
+        // 可視側では縁を越えた範囲だけをつなぐ。口径全域を半解像度の面で覆うと合焦した木目まで鈍る
+        const float transitionScale = 0.45;
+        const float minTransitionLod = 3.5;
+        float broad = smoothstep(DOF_WIDE_REACH.x, DOF_WIDE_REACH.y, nearReach / viewHeight);
+        float entityCoverage = alpha.g;
+        // 大径ではミップの箱が葉の穴に収まると、口径被覆が十分でも合焦色に切り替わってしまう
+        if (broad < 1.0) {
+            float transitionLod = max(minTransitionLod, log2(nearReach * transitionScale));
+            float vicinity = textureLod(TEX_DOF_LAYER, uv, transitionLod).a;
+            // 中径では葉の側面だけで被覆が途切れる。人物の輪郭に空の筋を残さないよう周囲の被覆でつなぐ
+            entityCoverage = max(entityCoverage, vicinity);
+            blend *= mix(smoothstep(0.0, visibleShare, vicinity), 1.0, broad);
+        }
+        // 柵のように面を引けない所で原画が 1 px だけ残ると、前景の透けた縁に筋が立つ
+        // 小径では広い口径から拾うと近くの点光源が漏れるので、縁の近傍の色を残す
+        if (broad < 1.0 && blend > 0.0 && restored.a < 1.0) {
+            const float edgeLod = 2.0;
+            vec4 layer = textureLod(TEX_DOF_LAYER, uv, edgeLod);
+            float visible = 1.0 - layer.a;
+            if (visible > DOF_FOCUS_SHARE.x && layer.b == 0.0) {
+                vec3 raw = hdrFromStore(textureLod(colortex0, uv, edgeLod).rgb);
+                vec3 front = hdrFromStore(textureLod(TEX_DOF_NEAR, uv, edgeLod).rgb);
+                float weight = blend * (1.0 - restored.a) * smoothstep(DOF_FOCUS_SHARE.x, DOF_FOCUS_SHARE.y, visible);
+                result = mix(result, sanitizeColor((raw - front) / visible), weight * (1.0 - broad));
+            }
+        }
+        // 追跡で埋まらない分だけ、手前の色を除いた同じ口径で縁の両側をつなぐ
+        if (broad > 0.0 && uncovered.a > 0.0 && restored.a < 1.0) {
+            const float edgeCoverage = 0.44;
+            const float kernelMean = 1.0 / 3.0;
+            float support = smoothstep(0.0, visibleShare * kernelMean * sampleCountF, uncovered.a);
+            float weight = broad * smoothstep(0.0, edgeCoverage, alpha.g) * (1.0 - restored.a);
+            result = mix(result, sanitizeColor(uncovered.rgb / uncovered.a), weight * support);
+        }
+        result = result * (1.0 - blend * restored.a) + blend * restored.rgb;
+        // 隠れた面には主画像の直接光がない。奥にもボケがある時は口径全体でつなぎ、合焦した面の細部は残す
+        if ((broad > 0.0 || entitySum > 0.0) && uncovered.a > 0.0) {
+            const float supportShare = 0.025;
+            const vec2 defocusRange = vec2(0.01, 0.08);
+            float support = smoothstep(0.0, supportShare * sampleCountF, uncovered.a);
+            vec3 ambient = sanitizeColor(uncovered.rgb / uncovered.a);
+            float defocus = (defocusSum.x / defocusSum.y) * REFERENCE_HEIGHT / viewHeight;
+            float fill = smoothstep(defocusRange.x, defocusRange.y, defocus);
+            // ボクセルに無い物は葉の隙間だけで復元が切れる。口径内で見える分を周りにも連続的に残す
+            const float entityThreshold = 0.02;
+            float entity = smoothstep(0.0, entityThreshold * uncovered.a, entitySum);
+            entity *= smoothstep(0.0, visibleShare, min(wide, entityCoverage));
+            result = mix(result, ambient, max(fill * (1.0 - glassShare) * broad * blend, entity) * support);
+        }
+        backgroundSupport = max(backgroundSupport, blend * restored.a);
+    }
+    if (wide > 0.0) {
+        // 画面に収まらない口径では、中心付近の飽和した被覆だけを圧縮し、縁の傾きは保つ
+        // 葉の穴で手前の模様が浮かないよう、画面と追跡のどちらで奥の光を得ても同じ曲線にする
+        const vec2 veilReach = vec2(0.08, 0.20);
+        const float veilKnee = 0.35;
+        const float veilSlope = 0.75;
+        // 面を復元できない時は口径積分の色を使う。粗い色と被覆の圧縮を重ねると遠景と明るさが揃い、縁だけが際立つ
+        float veil = smoothstep(veilReach.x, veilReach.y, nearReach / viewHeight) * restored.a * diffuseShare;
+        alpha -= veilSlope * veil * backgroundSupport * sqr(max(alpha - veilKnee, 0.0));
+    }
+#endif
+    #ifdef DOF_RAIN_LAYER
+    result = result * (1.0 - resolved.a) + resolved.rgb;
+    #endif
     #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
     if (rainLayerActive()) {
         vec2 source = postSourceUv(uv) - removeTaaJitter(vec2(0.0));
         vec4 rain = dofRain(source);
         // 元の輪郭の内外で同じ送り元の奥行きを使う。雨が前景より近い時だけ前景の上にも重ねる
         if (nearWeight.g > 0.0 && rain.a > 0.0) {
+            #ifdef DOF_TRACE_ACTIVE
+            // 水面のきらめきや装備の正値を雨の負の逆深度に混ぜない
+            vec4 moments = max(-textureGather(TEX_VELOCITY, source, 2), 0.0);
+            #ifdef RAY_WATER_GLINT_SPLIT
+            moments = max(moments, -textureGather(TEX_VELOCITY, source, 3));
+            #endif
+            vec2 f = fract(source * viewSize() - 0.5);
+            float moment = mix(mix(moments.w, moments.z, f.x), mix(moments.x, moments.y, f.x), f.y);
+            #else
             float moment = -textureLod(TEX_VELOCITY, source, 0.0).b;
+            #endif
             if (moment > 0.0) {
                 float rainCoc = -dofSignedCoc(field, rain.a / moment, maxRadius);
                 float front = smoothstep(DOF_NEAR_BEHIND.x, DOF_NEAR_BEHIND.y, rainCoc * nearWeight.g / max(nearMoment, 1e-8));

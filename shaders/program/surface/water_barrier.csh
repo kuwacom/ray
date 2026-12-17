@@ -197,6 +197,10 @@ void main() {
     vec4 velocity = imageLoad(STORE_WATER_GLINT_GAIN, texel);
     sparkle.a = sunAlpha;
     const float fp16Max = 65504.0;
+#if defined DOF_TRACE_ACTIVE && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1
+    // きらめきの保存先と重なる雨の逆深度は、速度が無効な水面に限り負のまま a へ退避する
+    if (velocity.a == 0.0 && velocity.b < 0.0) velocity.a = velocity.b;
+#endif
     velocity.b = min(glitter, fp16Max);
     imageStore(STORE_WATER_GLINT_ALPHA, texel, sparkle);
     imageStore(STORE_WATER_GLINT_GAIN, texel, velocity);

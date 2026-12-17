@@ -31,12 +31,12 @@
 #define TEX_GODRAYS       colortex4   // composite12 -> composite19 (左上 1/GODRAYS_RES、scale.composite12-14)
 #define TEX_TAA_HISTORY    colortex13  // composite20 (永続) -> final
 #define TEX_RAIN_LIT      TEX_TAA_HISTORY // deferred31 -> composite4 (TAA 履歴の反対側。写実の雨筋と跳ね、RGB は P 倍)
-#define TEX_RAIN_RESOLVE  blockLightRawSampler  // composite4 -> composite20 (粒の位置まで減衰した雨、RGB は P 倍)
+#define TEX_RAIN_RESOLVE  blockLightRawSampler  // composite4 -> composite22 (雪片と跳ねは背景の復元後、前景の合成前に重ねる。RGB は P 倍)
 #define TEX_SPARKLE_HIST  colortex8   // composite20 (永続) -> final
 #define TEX_FRAME_FREE_TERRAIN TEX_SPARKLE_HIST // deferred29 -> composite1_b / composite2_e (白飛びの履歴の反対側。ガラスの輪郭を除いた半透明の地形、絶対値)
 #define TEX_VELOCITY      colortex15  // gbuffers -> final (速度と装備の環境鏡面。写実の雪では b に粒の輝度、写実の雨と DoF では空いた b に負の被覆加重逆深度)
 #define TEX_WATER_GLINT_ALPHA TEX_SPARKLE_HIST // composite2_a -> composite2 (a のみ、白飛びの履歴 rgb は維持)
-#define TEX_WATER_GLINT_GAIN  TEX_VELOCITY // composite2_a -> composite2 (水の画素の b のみ、速度 rg/a と装備の画素は維持)
+#define TEX_WATER_GLINT_GAIN  TEX_VELOCITY // composite2_a -> composite2 (水の画素の b のみ、速度と装備は維持。背景追跡時は負の雨の逆深度を速度が無効な水面の a に退避)
 #define TEX_WATER_BEHIND  colortex14  // deferred30 -> composite2_c / composite2_e / composite2_f / composite2 (水より先に描かれた半透明の地形の色。deferred30 が 0 にし、gbuffers_water が colortex4 と同じブレンドで重ね、屈折した向きで読む。方式 D 以外は composite1 で屈折先に替え、composite2_f が経路長を読む)
 #define TEX_WATER_REFR    TEX_WATER_BEHIND // composite1 -> composite2 (方式 D 以外。composite1 で奥の層から屈折先に切り替わる)
 #define TEX_GLASS_MIRROR  TEX_WATER_REFR // composite1 -> composite2 (水の屈折と排他、P 倍)
@@ -54,9 +54,11 @@
 #define TEX_REFLECTOR_LIGHT blockLightRawSampler // deferred10_a -> deferred30 (反射光の芯の照度と向き、lib/surface/reflector_store.glsl。image は TEX_BLOCKLIGHT_RAW と共用)
 #define TEX_CLEAR_GLASS_SPECULAR blockLightAuxSampler // composite2_b -> composite19 (ガラスの透明な画素の反射光、P 倍)
 #define TEX_GLASS_TRACE TEX_CLEAR_GLASS_SPECULAR // composite2_b -> composite2 (左上の反射を除く 3 区画)
-#define TEX_DOF_LAYER     colortex14  // composite22 -> composite22 (compute から fragment へ。被写界深度の層の分け方。r = 前景の割合 x 前ボケの半径、g = 背景の割合 x 符号付きのボケ半径、b = 手、a = 前景の割合。ミップで読む)
-#define TEX_DOF_NEAR      colortex4   // composite22 -> composite22 (compute から fragment へ。rgb = 前景の割合を掛けた色で P 倍、a = 前景の割合。ミップで読む)
+// 無印の compute と fragment は検査上同じ位置なので、間に入る _a を読み始めとして書く。書き手は composite22.csh
+#define TEX_DOF_LAYER     colortex14  // composite22_a -> composite22 (compute から fragment へ。被写界深度の層の分け方。r = 前景の割合 x 前ボケの半径、g = 背景の割合 x 符号付きのボケ半径、b = 手、a = 前景の割合。ミップで読む)
+#define TEX_DOF_NEAR      colortex4   // composite22 -> composite22 (compute から fragment へ。rgb = 前景の割合を掛けた色で P 倍、a = 前景の割合。背景追跡が有効なら a は手前のガラスの割合を正、奥のエンティティの割合を負で記録。ミップで読む)
 #define TEX_DOF_TILES     giRawSampler // composite18 -> composite22 (左上のタイルごとの前ボケの届く半径。生の値の下に周りへ広げた値。image は TEX_GI_RAW と共用)
+#define TEX_DOF_BACKGROUND blockLightAuxSampler // composite22_a -> composite22 (左上の半解像度。rgb = 隠れた背景色 × 信頼度、P 倍。a = 信頼度)
 
 /*
  * 上の image の書き側の名前。宣言の opt-in は今までどおり IMG_GI_RAW / IMG_BLOCKLIGHT_RAW (lib/buffers/images.glsl) で、
@@ -85,5 +87,6 @@
 #define STORE_DOF_LAYER   colorimg14
 #define STORE_DOF_NEAR    colorimg4
 #define STORE_DOF_TILES   giRawImg
+#define STORE_DOF_BACKGROUND blockLightAuxImg
 
 #endif

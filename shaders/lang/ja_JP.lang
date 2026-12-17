@@ -1399,6 +1399,8 @@ option.END_FOG_DENSITY=エンドのフォグの濃さ
 
 # カメラ
 option.DOF=被写界深度
+option.DOF_BACKGROUND_TRACE=前ボケの背景を追跡
+option.DOF_BACKGROUND_TRACE.comment=レンズ直前の模様を柔らかくし、隠れた景色をボクセルで補います。水の屈折や反射が記録した近くの面の模様を使い、記録のない所は周囲の画面から補います。
 option.DOF_QUALITY=被写界深度の品質
 value.DOF_QUALITY.0=30 サンプル
 value.DOF_QUALITY.1=50 サンプル

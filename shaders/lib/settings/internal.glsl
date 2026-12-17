@@ -5,6 +5,15 @@
 //@include "/lib/settings/surface.glsl"
 //@include "/lib/settings/post.glsl"
 
+// 実絞り・固定絞りでは口径を変えず、ボケの量で作画する時だけ至近の模様より円盤を大きくする
+// 露出のカメラモードと固定絞りのプリセットは properties でも判定できる設定値でそろえる
+#if DOF_APERTURE_MODE == 0 && (EXPOSURE_MODE < 3 || EXPOSURE_MODE > 6) && LENS_PRESET != 10 && LENS_PRESET != 13 && LENS_PRESET != 19
+    #define DOF_CLOSE_FOREGROUND 1
+    #if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+        #define DOF_TRACE_ACTIVE 1
+    #endif
+#endif
+
 // Iris の定数 (設定画面には出さない)
 const float ambientOcclusionLevel = 1.0;
 const float eyeBrightnessHalflife = 4.0;
