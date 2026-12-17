@@ -314,7 +314,8 @@ vec4 traceDofBackground(ivec2 base) {
             const float horizonFade = 0.2;
             const float horizonStart = 0.07;
             float forwardY = viewToPlayerDir(vec3(0.0, 0.0, -1.0)).y;
-            confidence *= max(smoothstep(-horizonFade, -horizonStart, forwardY), smoothstep(0.0, horizonFade, dir.y));
+            // 地平線より上でも空の寄与を落とすと、柱と空の境で原画の混合率が跳ねて前ボケに縦線が残る
+            confidence *= max(smoothstep(-horizonFade, -horizonStart, forwardY), smoothstep(-horizonStart, 0.0, dir.y));
             if (confidence <= 0.0) return vec4(0.0);
             vec4 clouds = getCloudLayer(p);
             vec3 sky = renderSky(dir, vec3(0.0)) * clouds.a + clouds.rgb;
