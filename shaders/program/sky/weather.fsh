@@ -274,7 +274,7 @@ void main() {
             #ifdef DOF
             float surface = texelFetch(depthtex1, ivec2(gl_FragCoord.xy), 0).r;
             if (gl_FragCoord.z > surface) {
-                if (surface <= 0.0 || !rainDofForeground(surface)) discard;
+                if (surface <= 0.0 || surface >= rainBlurLayout.z) discard;
                 // 手前に半透明面があれば従来どおり深度テストで止める
                 gl_FragDepth = uintBitsToFloat(floatBitsToUint(surface) - 1u);
             }

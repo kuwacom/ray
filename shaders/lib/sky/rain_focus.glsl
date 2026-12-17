@@ -16,4 +16,21 @@ bool rainDofForeground(float depth) {
     return circleOfConfusion(linearizeDepth(depth), cameraFocusDistance()) < -fullRadius;
 }
 
+// 雨の板は何枚も重なるので、同じ面の錯乱円を繰り返し求めず、前景に入る境界を頂点で深度に戻す
+float rainForegroundDepth() {
+    float f = cameraFocalLength();
+    float closest = f * CAMERA_MIN_DIST_RATIO;
+    #ifdef LENS_TELESCOPE
+    float focus = far * 4.0;
+    #else
+    float focus = cameraFocusDistance();
+    #endif
+    float s = max(focus * CAMERA_BLOCK_TO_MM, closest);
+    float diameter = 2.0 * DOF_SENSOR_HEIGHT * DOF_SAMPLE_SPACING / REFERENCE_HEIGHT;
+    float d = s / (1.0 + diameter * (s - f) / (cameraApertureDiameter() * f));
+    if (d <= closest || dofMaxRadius() <= DOF_SAMPLE_SPACING * viewHeight / REFERENCE_HEIGHT) return 0.0;
+    vec4 clip = gbufferProjection * vec4(0.0, 0.0, -d / CAMERA_BLOCK_TO_MM, 1.0);
+    return 0.5 * (clip.z / clip.w + 1.0);
+}
+
 #endif

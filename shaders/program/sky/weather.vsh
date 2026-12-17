@@ -75,7 +75,7 @@ flat out vec4 rainPlane;
 flat out uint rainColumnSeed;
 flat out vec4 rainPattern;
 #ifdef DOF
-flat out vec2 rainBlurLayout;
+flat out vec3 rainBlurLayout;
 #endif
 flat out vec3 precipFootprint;
 #if defined RAIN_WIND_OCCLUSION && defined RAIN_ROOF_COLUMNS
@@ -155,7 +155,7 @@ void main() {
         float planeDistance = length(cell);
         float blur = rainBlurRadius(planeDistance) * (2.0 * planeDistance / (viewHeight * gbufferProjection[1][1]));
         float lanes = min(rainPattern.x, max(1.0, floor(span / max(4.0 * blur, EPS))));
-        rainBlurLayout = vec2(blur, rainPattern.x / lanes);
+        rainBlurLayout = vec3(blur, rainPattern.x / lanes, rainForegroundDepth());
         rainPattern.x = lanes;
         #endif
         vec2 wind = -precipitationWind() * (trailLength / RAIN_FALL_SPEED);

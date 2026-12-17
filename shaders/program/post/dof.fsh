@@ -231,6 +231,10 @@ void main() {
     // 背景を補う探索幅も輪郭の両側で連続にして、手前の元の輪郭に沿って背景の色が切り替わるのを防ぐ
     vec4 filteredLayer = textureLod(TEX_DOF_LAYER, uv, lod);
     vec3 fillCoc = filteredLayer.r - filteredLayer.a * lca;
+    #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+    float caReach = max(abs(lca.r), abs(lca.b));
+    float backgroundReach = max(fillCoc.r, max(fillCoc.g, fillCoc.b));
+    #endif
 
     // 画面中心から見た放射方向 (縦横比込み)。猫目・ぐるぐるの向きに使う
     vec2 radial = (uv - 0.5) * vec2(aspectRatio, 1.0);
@@ -323,6 +327,11 @@ void main() {
         vec4 layerS = textureLod(TEX_DOF_LAYER, uvS, lod);
         float farShare = max(1.0 - nearS.a - layerS.b, 0.0);
 
+        #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+        // 雨の遮蔽に数える送り元も含め、円板の縁が全色で届かない標本は重みが 0
+        float inner = rDisc - 0.5 * spacing;
+        if (inner > backgroundReach && abs(layerS.g) < (inner - caReach) * farShare) farShare = 0.0;
+        #endif
         if (farShare > 1e-3) {
             float cocSignedS = layerS.g / farShare;
             vec3 cocS3 = abs(cocSignedS + lca);
@@ -358,6 +367,17 @@ void main() {
             float cocN = layerS.r / nearS.a;
             vec3 cocN3 = cocN - lca;
             vec3 colorN = sanitizeColor(nearS.rgb / nearS.a);
+            #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+            // 至近の円板では前景の割合が 1 で、奥へ回る重みは 0。雨の前後判定も同じ重みで集める
+            if (wide == 1.0) {
+                if (cocN + caReach < inner) continue;
+                vec3 w = saturate((cocN3 - rDisc) / spacing + 0.5) * nearS.a / coverageArea(cocN3, spacing);
+                nearSum += colorN * w;
+                nearWeight += w;
+                nearMoment += w.g * cocN;
+                continue;
+            }
+            #endif
             // 縁の明るいレンズでも、大きな前ボケの一部が口径食で欠けた時に被覆率が落ちて背景が浮かないようにする
             float rim = mix(bokehRim(r, rDisc, -cocN, apodBeta, apodNorm), 1.0, wide) * nearS.a;
             /*
