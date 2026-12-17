@@ -343,7 +343,6 @@ vec4 traceDofBackground(ivec2 base) {
     float footprint = 2.0 * max(blur, 1.0) * dist * texelSize().y / (gbufferProjection[1][1] * max(dot(-dir, normal), 0.05));
     vec3 albedo;
     float sky;
-    bool hasFace = readWaterVoxelFace(cell, hit, normal, footprint, block, albedo, sky);
 #if REFLECTIONS >= 2 || RAY_BLOCK_REFLECTIONS >= 2
     // 灯具と壁が同一平面に並ぶ時は、2 px の足跡が隣の面を覆う分も含める
     // 発光と反射は別々に評価し、混ぜたアルベドから枠を発光させない
@@ -353,32 +352,43 @@ vec4 traceDofBackground(ivec2 base) {
     vec3 edge = 0.5 - abs(local) + abs(normal);
     float gap = minOf(edge);
     const float maxEdgeFootprint = 0.125;
-    if (hasFace && footprint < maxEdgeFootprint && gap < 0.5 * footprint && isVoxelOpaque(block)) {
+    bool hasFace = false;
+    bool luminous = part == REFLECT_LIGHT_BOX;
+    ivec3 faceCell = cell;
+    vec3 faceHit = hit;
+    int faceBlock = block;
+    int lamp = LIGHT_NONE;
+    // 同じアトラスの復号と補間を二重に展開しない。隣の面が必要な時だけ 2 回目を読む
+    for (int face = 0; face < 2; ++face) {
+        vec3 color;
+        float faceSky;
+        if (!readWaterVoxelFace(faceCell, faceHit, normal, footprint, faceBlock, color, faceSky)) break;
+        if (face == 1) {
+            float across = 0.5 - gap / footprint;
+            glowShare = luminous ? 1.0 - across : across;
+            vec3 source = luminous ? albedo : color;
+            float emission = estimateEmission(linearToSrgb(source), MAT_EMISSIVE_BLOCK);
+            edgeGlow = visibleEmissionRadiance(source, emission, emissionKindGain(getLightDef(lamp).info.x));
+            if (luminous) {
+                albedo = color;
+                sky = faceSky;
+            }
+            break;
+        }
+        hasFace = true;
+        albedo = color;
+        sky = faceSky;
+        if (footprint >= maxEdgeFootprint || gap >= 0.5 * footprint || !isVoxelOpaque(block)) break;
         int axis = gap == edge.x ? 0 : gap == edge.y ? 1 : 2;
         ivec3 stepCell = ivec3(0);
         stepCell[axis] = int(sign(local[axis]));
-        ivec3 other = cell + stepCell;
-        int otherBlock = unpackVoxelBlockId(readVoxelBlock(other));
-        bool luminous = part == REFLECT_LIGHT_BOX;
-        int otherLight = getBlockLightIndex(otherBlock);
-        int lamp = luminous ? getBlockLightIndex(block) : otherLight;
-        if (lamp != LIGHT_NONE && (!luminous || otherLight == LIGHT_NONE)
-                && isVoxelOpaque(otherBlock) && (getLightDef(lamp).info.x & LIGHT_FLAG_FACING) == 0u) {
-            vec3 otherColor;
-            float otherSky;
-            vec3 otherHit = hit + vec3(stepCell) * (0.5 * gap + 0.25 * footprint);
-            if (readWaterVoxelFace(other, otherHit, normal, footprint, otherBlock, otherColor, otherSky)) {
-                float across = 0.5 - gap / footprint;
-                glowShare = luminous ? 1.0 - across : across;
-                vec3 source = luminous ? albedo : otherColor;
-                float emission = estimateEmission(linearToSrgb(source), MAT_EMISSIVE_BLOCK);
-                edgeGlow = visibleEmissionRadiance(source, emission, emissionKindGain(getLightDef(lamp).info.x));
-                if (luminous) {
-                    albedo = otherColor;
-                    sky = otherSky;
-                }
-            }
-        }
+        faceCell = cell + stepCell;
+        faceBlock = unpackVoxelBlockId(readVoxelBlock(faceCell));
+        int otherLight = getBlockLightIndex(faceBlock);
+        lamp = luminous ? getBlockLightIndex(block) : otherLight;
+        if (lamp == LIGHT_NONE || (luminous && otherLight != LIGHT_NONE)
+                || !isVoxelOpaque(faceBlock) || (getLightDef(lamp).info.x & LIGHT_FLAG_FACING) != 0u) break;
+        faceHit = hit + vec3(stepCell) * (0.5 * gap + 0.25 * footprint);
     }
     // 点灯した小物は単位面の UV を持たない。反射と同じ発光部の形で、円盤に隠れた光を復元する
     if (part != REFLECT_LIGHT_NONE && glowShare == 1.0) {
@@ -398,6 +408,8 @@ vec4 traceDofBackground(ivec2 base) {
         }
         return vec4(hdrToStore(glow * confidence), confidence);
     }
+#else
+    bool hasFace = readWaterVoxelFace(cell, hit, normal, footprint, block, albedo, sky);
 #endif
     if (!hasFace) return vec4(0.0);
     vec3 light = shadeSecondaryHit(player, normal, vec3(1.0), sky, false);
