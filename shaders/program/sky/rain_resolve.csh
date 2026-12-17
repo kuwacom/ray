@@ -334,6 +334,9 @@ void prepareSnowFootCells(vec3 ray) {
 vec4 zenithRain(ivec2 texel, bool snow) {
     float depth = texelFetch(depthtex0, texel, 0).r;
     if (isHandDepth(depth)) return vec4(0.0);
+    #ifdef DOF
+    if (!snow && rainDofForeground(depth) && depth >= texelFetch(depthtex1, texel, 0).r) depth = 1.0;
+    #endif
     vec2 uv = (vec2(texel) + 0.5) / viewSize() + zenithJitterUv;
     vec3 view = screenToView(vec3(uv, depth));
     float limit = length(view);

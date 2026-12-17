@@ -164,7 +164,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 33 | composite21_a.csh | post | シャッター速度の反映の長時間露光の状態をフレームに 1 回進める (溜める重みと印、`postParams[7]`)。1 枚ずつは溜め直しの後、自動露出が落ち着くまで (1〜10 秒) 最初の露光を待つ | - | SSBO 0 | 1x1 | SHUTTER |
 | 34 | composite21.vsh/fsh | post | モーションブラー。SHUTTER の時はぶれの長さをシャッター速度にし、ぶれの後の色を SSBO 7 (1 枚ずつは 8 も) に溜めて溜めた絵を書く | colortex0/15, SSBO 7/8 | colortex0, SSBO 7/8 | 画面 | MOTION_BLUR か SHUTTER |
 | 34a | composite22.csh | post | DoF の層分け (`program/post/dof_near.csh`): 画素ごとの前景の層の割合と層ごとのボケ半径、前景の割合を掛けた色。タイルの前ボケの半径を、届く周りのタイルへ広げる | colortex0, depthtex0/1/2, colortex1/5, giRawImg, SSBO0 focus | colortex4 (前景の色), colortex14 (層), giRawImg (広げたタイル) | local 16², 画面 | DOF |
-| 35 | composite22.vsh/fsh | post | DoF (MIP-Bokeh, colortex0 と層のミップ)。背景の層を集め、前景の層を送り元の円板が覆う割合だけ上に重ねる。筋ごとにぼかした雨は最後に重ねる | colortex0/4/14 (ミップ), depthtex0/1/2, colortex1/5, TEX_RAIN_FOCUS, giRawImg, SSBO0 focus | colortex0 | 画面 | DOF |
+| 35 | composite22.vsh/fsh | post | DoF (MIP-Bokeh, colortex0 と層のミップ)。背景を集めてから筋ごとにぼかした雨を重ね、前景の円板の被覆率で隠す。前景より近い雨だけ前景にも重ねる | colortex0/4/14 (ミップ), depthtex0/1/2, colortex1/5, TEX_RAIN_FOCUS, TEX_VELOCITY.b, giRawImg, SSBO0 focus | colortex0 | 画面 | DOF |
 | 36 | composite23.vsh/fsh | post | ブルーム縮小タイル、局所トーンマップと DR の log2 輝度のタイル | colortex0 ミップ | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 または DR 補正 |
 | 37 | composite24.vsh/fsh | post | タイルのぼかし。BLOOM の時は画面フレアのタイルも生成 (1/4、P 倍) | colortex14 | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 または DR 補正 |
 | 38 | composite25.csh | post | 自動露出 (ヒストグラム。屋外の夜の持ち上げは画面の暗い側の計測で決める)。ガラスを除く設定ではオートフォーカスも行う | colortex0, centerDepthSmooth | SSBO0 exposure/focus/histogram/ゴーストの表 | local 16², (1,1,1) | 常時 |
@@ -222,12 +222,12 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_TAA_HISTORY | colortex13 | composite20 (永続) -> final |
 | TEX_RAIN_LIT | colortex13 | deferred31 -> composite4 (TAA 履歴の反対側を借り、composite19 の後に戻す) |
 | TEX_RAIN_RESOLVE | blockLightRawSampler | composite4 -> composite20 (雨と雪の色と透過を背景の TAA から分ける。RGB は P 倍、a は背景の減衰率) |
-| TEX_RAIN_FOCUS | colortex10 | deferred31 -> composite22 (写実の雨と DoF の併用時だけ GI 補助履歴の反対側を借りる。weather の板と composite4 の水平層・遠灯の層で筋の中心までの距離から錯乱円を求め、広げた面積に合わせて被覆を減らす。手前の遮蔽は粒を描く時に判定し、シーンの DoF 後に合成する。RGB は P 倍、a は背景の減衰率) |
+| TEX_RAIN_FOCUS | colortex10 | deferred31 -> composite22 (写実の雨と DoF の併用時だけ GI 補助履歴の反対側を借りる。weather の板と composite4 の水平層・遠灯の層で筋の中心までの距離から錯乱円を求め、広げた面積に合わせて被覆を減らす。合焦面は描画時に遮蔽し、前ボケに入る大きな円板だけ元の輪郭を通して composite22 の前景の被覆で隠す。RGB は P 倍、a は背景の減衰率) |
 | TEX_GI / TEX_GI_HIST | colortex9 | deferred11、設定により deferred12 / 13 で上書き (永続) -> composite2 / final (TEX_GI は今フレームの出力で、deferred10 / 11 が読む次フレームの履歴 TEX_GI_HIST と同じ値) |
 | TEX_GI_AUX | colortex10 | deferred11 (永続) -> deferred10 (前フレームの値、GI_EXTRA_RAYS) / deferred12 / 13 |
 | TEX_SPARKLE_HIST | colortex8 | composite20 (永続) -> final |
 | TEX_FRAME_FREE_TERRAIN | colortex8 | deferred29 -> composite1_b / composite2_e (ガラスの輪郭を除いた半透明の地形。履歴の反対側を借り、各枠の解決後に履歴の面へ戻す) |
-| TEX_VELOCITY | colortex15 | gbuffers -> final (速度 rg/a、半透明の装備の鏡面 rgb。雨が標準で SNOW_PARTICLES_MODE 1 のときは weather が雪片の乗算済みの輝度を b へ加算し、composite2 が読む) |
+| TEX_VELOCITY | colortex15 | gbuffers -> final (速度 rg/a、半透明の装備の鏡面 rgb。雨が標準で SNOW_PARTICLES_MODE 1 のときは weather が雪片の乗算済みの輝度を b へ加算し、composite2 が読む。写実の雨と DoF では雪と装備が使わない b に板の雨の被覆を掛けた逆深度を負で加算し、composite22 で前景との前後を近似する。水のきらめきで上書きされた正の値は使わない) |
 | TEX_WATER_GLINT_ALPHA / TEX_WATER_GLINT_GAIN | colortex8.a / colortex15.b | composite2_a -> composite2 (水の画素だけ。白飛びの履歴・速度・装備の鏡面を保つ) |
 | TEX_CLOUD_LOW | colortex14 | deferred20 -> deferred21 |
 | TEX_FAINT_STARS | colortex14 | deferred28 -> deferred30 (空の画素だけ。統計の星と天の川、P 倍) |
