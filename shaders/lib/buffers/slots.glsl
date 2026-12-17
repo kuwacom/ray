@@ -31,7 +31,7 @@
 #define TEX_GODRAYS       colortex4   // composite12 -> composite19 (左上 1/GODRAYS_RES、scale.composite12-14)
 #define TEX_TAA_HISTORY    colortex13  // composite20 (永続) -> final
 #define TEX_RAIN_LIT      TEX_TAA_HISTORY // deferred31 -> composite4 (TAA 履歴の反対側。写実の雨筋と跳ね、RGB は P 倍)
-#define TEX_RAIN_RESOLVE  blockLightRawSampler  // composite4 -> composite20 (粒の位置まで減衰した雨、RGB は P 倍)
+#define TEX_RAIN_RESOLVE  blockLightRawSampler  // composite4 -> composite22 (粒の位置まで減衰した雨、RGB は P 倍。背景を復元する時は前景を重ねる直前まで保持)
 #define TEX_SPARKLE_HIST  colortex8   // composite20 (永続) -> final
 #define TEX_FRAME_FREE_TERRAIN TEX_SPARKLE_HIST // deferred29 -> composite1_b / composite2_e (白飛びの履歴の反対側。ガラスの輪郭を除いた半透明の地形、絶対値)
 #define TEX_VELOCITY      colortex15  // gbuffers -> final (速度と装備の環境鏡面。写実の雪では b に粒の輝度)

@@ -17,6 +17,10 @@
     //@include "/lib/sky/precipitation_roof.glsl"
     //@include "/lib/sky/precipitation.glsl"
 #endif
+#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    //@include "/lib/post/dof_rain.glsl"
+    //@include "/lib/common/transforms.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -121,6 +125,16 @@
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD && defined RAIN_WIND_OCCLUSION
     #include "/lib/sky/precipitation_roof.glsl"
 #endif
+#if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    #include "/lib/common/encoding.glsl"
+    #include "/lib/common/gbuffer.glsl"
+    #include "/lib/common/glass_depth.glsl"
+    #include "/lib/post/lens_presets.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/post/camera.glsl"
+    #include "/lib/post/dof_rain.glsl"
+#endif
 // END GENERATED includes
 
 in vec2 texcoord;
@@ -134,7 +148,11 @@ in float bandDensity;
 #if RAIN_PARTICLES_MODE == 1 && defined WORLD_OVERWORLD
 #define DETAILED_RAIN
 // rain.depth=false なので、透明部分が深度を汚さず、地形の奥の板だけを先に落とせる
+#ifdef POST_DOF_RAIN_GLSL
+layout(depth_less) out float gl_FragDepth;
+#else
 layout(early_fragment_tests) in;
+#endif
 flat in vec2 rainPixelOffset;
 flat in vec3 rainTrail;
 flat in vec4 rainTrailClip;
@@ -207,6 +225,9 @@ float weatherPointScatter(bool snow, float cosTheta) {
 }
 
 void main() {
+#ifdef POST_DOF_RAIN_GLSL
+    gl_FragDepth = gl_FragCoord.z;
+#endif
 #if defined DETAILED_RAIN || SNOW_PARTICLES_MODE == 1
     vec4 c;
     #if defined DETAILED_RAIN && SNOW_PARTICLES_MODE == 1
@@ -237,6 +258,16 @@ void main() {
         #ifdef DETAILED_RAIN
         if (!snow) {
             if (isEyeInWater != 0 || near2 >= sqr(RAIN_STREAK_RANGE.y)) discard;
+            #ifdef POST_DOF_RAIN_GLSL
+            // 近い面を深度テストと前ボケの両方で遮ると、雨の切れ目に元の輪郭が残る
+            ivec2 rainPixel = ivec2(gl_FragCoord.xy);
+            float surface = texelFetch(depthtex1, rainPixel, 0).r;
+            if (gl_FragCoord.z > surface) {
+                if (surface <= 0.0 || !dofRainOccluder(linearizeDepth(surface))) discard;
+                gl_FragDepth = uintBitsToFloat(floatBitsToUint(surface) - 1u);
+            }
+            if (rainBehindGlass(texelFetch(colortex5, rainPixel, 0))) gl_FragDepth = 0.0;
+            #endif
             cover = rainStreakCoverage(playerPos, gl_FragCoord.xy + rainPixelOffset, rainTrail, rainTrailClip,
                                         rainFlow, rainPlane, rainColumnSeed, rainPattern.xyz, dropPos, headPos, glint);
             // 遠い筋は幅が画素より細く、雨の濃淡は霧の内散乱に残る

@@ -165,7 +165,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 34 | composite21.vsh/fsh | post | モーションブラー。SHUTTER の時はぶれの長さをシャッター速度にし、ぶれの後の色を SSBO 7 (1 枚ずつは 8 も) に溜めて溜めた絵を書く | colortex0/15, SSBO 7/8 | colortex0, SSBO 7/8 | 画面 | MOTION_BLUR か SHUTTER |
 | 34a | composite22.csh | post | DoF の層分け (`program/post/dof_near.csh`): 画素ごとの前景の層の割合と層ごとのボケ半径、前景の割合を掛けた色。タイルの前ボケの半径を、届く周りのタイルへ広げる | colortex0, depthtex0/1/2, colortex1/5, giRawImg, SSBO0 focus | colortex4 (前景の色), colortex14 (層), giRawImg (広げたタイル) | local 16², 画面 | DOF |
 | 34b | composite22_a.csh | post | 至近の前景の背後を辿り、水の屈折・反射用の面の記録と同一平面の照明から背景を復元。可視側にも同じ面を延ばす。発光は箱の面の模様または反射用の形を使い、ランタンは側面の UV から窓と蓋、置いた型の取っ手も読む。空と雲も使い、信頼度の低い点は通常の画面補間へ戻す | colortex0/1/5/11/14, depthtex0/1/2, giRawImg, voxel, SSBO0/6 | blockLightAuxImg | local 8², 0.5 | DOF + DOF_BACKGROUND_TRACE + 面の記録あり |
-| 35 | composite22.vsh/fsh | post | DoF (MIP-Bokeh, colortex0 と層のミップ)。背景の層を集め、前景の層を送り元の円板が覆う割合だけ上に重ねる | colortex0/4/14 (ミップ), depthtex0/1/2, colortex1/5, giRawImg, blockLightAuxImg, SSBO0 focus | colortex0 | 画面 | DOF |
+| 35 | composite22.vsh/fsh | post | DoF (MIP-Bokeh, colortex0 と層のミップ)。背景の層を集め、背景を復元する時は写実の雨を重ねてから、前景の層を送り元の円板が覆う割合だけ上に重ねる | colortex0/4/14 (ミップ), depthtex0/1/2, colortex1/5, giRawImg, blockLightAuxImg, TEX_RAIN_RESOLVE, SSBO0 focus | colortex0 | 画面 | DOF |
 | 36 | composite23.vsh/fsh | post | ブルーム縮小タイル、局所トーンマップと DR の log2 輝度のタイル | colortex0 ミップ | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 または DR 補正 |
 | 37 | composite24.vsh/fsh | post | タイルのぼかし。BLOOM の時は画面フレアのタイルも生成 (1/4、P 倍) | colortex14 | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 または DR 補正 |
 | 38 | composite25.csh | post | 自動露出 (ヒストグラム。屋外の夜の持ち上げは画面の暗い側の計測で決める)。ガラスを除く設定ではオートフォーカスも行う | colortex0, centerDepthSmooth | SSBO0 exposure/focus/histogram/ゴーストの表 | local 16², (1,1,1) | 常時 |
@@ -199,7 +199,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 2 | RGBA16 | G: rg テクスチャ法線 (oct), b 幾何法線 (oct 8+8), a ライトマップ (8+8) | surface | 全 | 毎フレーム |
 | 3 | RGBA16 | G: r smoothness+f0, g sss+emission, b ao+wetness, a 予備 | surface | 全 | 毎フレーム |
 | 4 | RGBA16F | 半透明の色 (乗算済みアルファ, 既定ブレンドで自然にそうなる)。composite2 の後は sky: 画面空間の光芒 (rgb、左上 1/GODRAYS_RES を `scale.composite12`〜`14` の viewport で使う)。composite12 -> 13 -> 14 でピンポンして読み書きし、composite19 が足す (読みは低解像度の範囲の端に clamp)。post: DoF の前景の層 (composite22 の compute -> fragment。rgb = 前景の割合を掛けた色で P 倍、a = 前景の割合。背景追跡とガラス材質が有効なら a はガラスの前景分のみで、全前景の割合は colortex14.a。ミップで読む) | surface, sky(雨), sky, post | surface (composite2), sky, post | 毎フレーム |
-| 5 | RGBA16 | 半透明のデータ: rg 法線, b ライトマップ, a マテリアル ID + 予備 8bit (下位 6bit はガラスの透過色の index、0x40 はリアルのすりガラス・霜、0x80 は DoF・TAA・空中のフォグで奥の深度を使う透過部分の印。DoF はすりガラス・霜の模様を面の深度でぼかす。テクスチャモードでは色付きガラスの DoF のみ。金属の防具は滑らかさ) | surface | surface, sky, post | 毎フレーム |
+| 5 | RGBA16 | 半透明のデータ: rg 法線 (写実の雨と背景復元が有効なガラスは r の最下位ビットに、奥の雨の遮蔽を前景の被覆率で決める印), b ライトマップ, a マテリアル ID + 予備 8bit (下位 6bit はガラスの透過色の index、0x40 はリアルのすりガラス・霜、0x80 は DoF・TAA・空中のフォグで奥の深度を使う透過部分の印。DoF はすりガラス・霜の模様を面の深度でぼかす。テクスチャモードでは色付きガラスの DoF のみ。金属の防具は滑らかさ) | surface | surface, sky, post | 毎フレーム |
 | 6 | RGBA16F | light: ブロックライト直接光 (拡散照度, デノイズ済み) | light (deferred2) | surface (light の関数経由) | 毎フレーム |
 | 7 | RGBA16F | light: ブロックライト履歴。方式 D のとき、履歴の反対側に composite1 が水の屈折先とガラスの鏡面 (rgb P 倍) を置き、水の画素を composite2 の compute で更新する。composite2 後に履歴の側へ切り替える | light, surface | light, surface | 履歴のみ永続 |
 | 8 | RGBA16F | post: 鏡面の白飛び分の履歴 (rgb = 露出前の線形)。SPECULAR_SPARKLE の時だけ composite20 が読み書きし、final がミップで読んで点像の芯と裾を作る (LENS_POINT_SPREAD_STRENGTH)。a は水面のきらめきの一時値にも使う | post, surface | post, surface | 履歴のみ永続 |
@@ -222,7 +222,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_GODRAYS | colortex4 | composite12 -> composite19 (左上 1/GODRAYS_RES、`scale.composite12`〜`14`) |
 | TEX_TAA_HISTORY | colortex13 | composite20 (永続) -> final |
 | TEX_RAIN_LIT | colortex13 | deferred31 -> composite4 (TAA 履歴の反対側を借り、composite19 の後に戻す) |
-| TEX_RAIN_RESOLVE | blockLightRawSampler | composite4 -> composite20 (雨と雪の色と透過を背景の TAA から分ける。RGB は P 倍、a は背景の減衰率) |
+| TEX_RAIN_RESOLVE | blockLightRawSampler | composite4 -> composite22 (雨と雪の色と透過を背景の TAA から分ける。背景復元時は composite22、それ以外は composite20 または TAA なしの composite19 で重ねる。RGB は P 倍、a は背景の減衰率) |
 | TEX_GI / TEX_GI_HIST | colortex9 | deferred11、設定により deferred12 / 13 で上書き (永続) -> composite2 / final (TEX_GI は今フレームの出力で、deferred10 / 11 が読む次フレームの履歴 TEX_GI_HIST と同じ値) |
 | TEX_GI_AUX | colortex10 | deferred11 (永続) -> deferred10 (前フレームの値、GI_EXTRA_RAYS) / deferred12 / 13 |
 | TEX_SPARKLE_HIST | colortex8 | composite20 (永続) -> final |

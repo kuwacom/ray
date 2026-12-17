@@ -70,6 +70,9 @@
     //@include "/lib/surface/particle_glow.glsl"
     //@include "/lib/surface/spark_screen.glsl"
 #endif
+#if defined GBUF_WATER && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    //@include "/lib/post/dof_rain.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -215,6 +218,14 @@
     #include "/lib/surface/particle_glow.glsl"
     #include "/lib/surface/spark_screen.glsl"
 #endif
+#if defined GBUF_WATER && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    #include "/lib/common/glass_depth.glsl"
+    #include "/lib/post/lens_presets.glsl"
+    #include "/lib/post/post_constants.glsl"
+    #include "/lib/post/camera_exposure.glsl"
+    #include "/lib/post/camera.glsl"
+    #include "/lib/post/dof_rain.glsl"
+#endif
 // END GENERATED includes
 
 in vec2 texcoord;
@@ -310,6 +321,9 @@ const float FROSTED_GLASS_SCATTER = 0.12;
 vec4 encodeTranslucentDataTint(vec3 normal, vec2 lightmap, int materialId, int tintIndex) {
     vec4 d = encodeTranslucentData(normal, lightmap, materialId);
     d.a = pack2x8(vec2(float(materialId), float(tintIndex)) / 255.0);
+#if defined GBUF_WATER && defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    markRainGlass(d, materialId, -viewPos.z);
+#endif
     return d;
 }
 

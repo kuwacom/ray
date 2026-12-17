@@ -524,7 +524,7 @@ void main() {
         sparkle *= blindT;
     }
 
-#if defined RAIN_PARTICLE_LAYER && !defined TAA && defined WORLD_OVERWORLD
+#if defined RAIN_PARTICLE_LAYER && !defined TAA && defined WORLD_OVERWORLD && !defined DOF_RAIN_LAYER
     // TAA 無効時も、粒の位置まで減衰した色を背景の霧の後に重ねる
     if (rainLayerActive()) {
         vec4 rain = hdrFromStore(texelFetch(TEX_RAIN_RESOLVE, texel, 0));

@@ -9,6 +9,10 @@
 const uint RAIN_LAYER_TILE = 8u;
 
 #ifdef WORLD_OVERWORLD
+// 背景を復元すると TAA 済みの空と一緒に雨も消える。粒別のボケ層がある時はそちらで重ねる
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE && RAIN_PARTICLES_MODE == 1 && !defined TEX_RAIN_FOCUS
+    #define DOF_RAIN_LAYER
+#endif
 #if RAIN_PARTICLES_MODE == 1 && SNOW_PARTICLES_MODE == 1
 uniform float precipitationHeat;
 uniform float precipitationChance;

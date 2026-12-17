@@ -18,6 +18,11 @@
 //@include "/lib/post/post_internal.glsl"
 //@include "/lib/common/pre_exposure.glsl"
 //@include "/lib/buffers/frame_data.glsl"
+#if defined WORLD_OVERWORLD && defined DOF && defined DOF_BACKGROUND_TRACE && RAIN_PARTICLES_MODE == 1
+    //@include "/lib/sky/rain_layer.glsl"
+    //@include "/lib/common/jitter.glsl"
+    //@include "/lib/post/lens_optics.glsl"
+#endif
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -67,6 +72,9 @@
 #include "/lib/post/lens_flare.glsl"
 #include "/lib/post/lens.glsl"
 #include "/lib/post/post_internal.glsl"
+#if defined WORLD_OVERWORLD && defined DOF && defined DOF_BACKGROUND_TRACE && RAIN_PARTICLES_MODE == 1
+    #include "/lib/sky/rain_layer.glsl"
+#endif
 // END GENERATED includes
 
 const bool colortex0MipmapEnabled = true;
@@ -184,10 +192,20 @@ void main() {
     centerRaw.a = min(centerRaw.a, 0.0);
 #endif
     vec2 uv = (vec2(texel) + 0.5) * texelSize();
+#ifdef DOF_RAIN_LAYER
+    vec4 rain = vec4(0.0);
+    if (rainLayerActive()) {
+        vec2 source = postSourceUv(uv) - removeTaaJitter(vec2(0.0));
+        rain = hdrFromStore(textureLod(TEX_RAIN_RESOLVE, source, 0.0));
+    }
+#endif
     DofField field = dofField(texel);
     float depth0 = texelFetch(depthtex0, field.sourceTexel, 0).r;
     if (dofIsHand(field.sourceTexel, depth0)) {
         outColor = centerRaw;
+#ifdef DOF_RAIN_LAYER
+        outColor.rgb = centerRaw.rgb * (1.0 - rain.a) + hdrToStore(rain.rgb);
+#endif
         return;
     }
 
@@ -221,6 +239,9 @@ void main() {
 #endif
     if (radius < 0.5) {
         outColor = centerRaw;
+#ifdef DOF_RAIN_LAYER
+        outColor.rgb = centerRaw.rgb * (1.0 - rain.a) + hdrToStore(rain.rgb);
+#endif
         return;
     }
 
@@ -565,6 +586,10 @@ void main() {
         float veil = smoothstep(veilReach.x, veilReach.y, nearReach / viewHeight) * restored.a * diffuseShare;
         alpha -= veilSlope * veil * backgroundSupport * sqr(max(alpha - veilKnee, 0.0));
     }
+#endif
+#ifdef DOF_RAIN_LAYER
+    // 背景の復元率とは独立に、奥の雨のコントラストには前景の透過率を一度だけ掛ける
+    result = result * (1.0 - rain.a) + rain.rgb;
 #endif
     result = mix(result, nearColor, alpha);
     outColor = vec4(hdrToStore(result), centerRaw.a);
