@@ -100,6 +100,11 @@ float cloudNearBoost(CloudSteps s, float t) {
 #endif
 }
 
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+// 手前の物で遮られた空は半解像度で復元し前景と混ぜるので、通常の空ほど細かい積分は要らない
+float cloudBehindBudget = 1.0;
+#endif
+
 // share: 区間を分けて呼ぶ時のこの区間の歩数の割合 (分けない時 1)
 CloudAccum cloudMarchLow(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, vec2 dither, float share) {
     CloudAccum acc = CloudAccum(vec3(0.0), 1.0, 0.0, 0.0);
@@ -107,6 +112,9 @@ CloudAccum cloudMarchLow(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
     float yMid = 0.5 * (CLOUD_BASE + ctx.lowTopWorld);
     // 水平に近い視線ほど層の中を長く通るので歩数を増やす (上限 3 倍)
     float stepScale = clamp(segLength / share / ((ctx.lowTopWorld - CLOUD_BASE) * 1.5), 1.0, CLOUD_STEP_SCALE_MAX);
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    stepScale *= cloudBehindBudget;
+#endif
     int steps = max(int(float(CLOUD_LOW_STEPS) * stepScale * share), 4);
     CloudSteps walk = cloudStepsSetup(seg, steps);
     float y0 = cameraPosition.y;
@@ -308,6 +316,9 @@ CloudAccum cloudMarchMid(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg, 
     float segLength = seg.y - seg.x;
     float yMid = 0.5 * (CLOUD_MID_BASE + CLOUD_MID_TOP);
     float stepScale = clamp(segLength / ((CLOUD_MID_TOP - CLOUD_MID_BASE) * 2.0), 1.0, CLOUD_STEP_SCALE_MAX);
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    stepScale *= cloudBehindBudget;
+#endif
     int steps = int(float(CLOUD_MID_STEPS) * stepScale);
     CloudSteps walk = cloudStepsSetup(seg, steps);
     float y0 = cameraPosition.y;
@@ -367,6 +378,9 @@ CloudAccum cloudMarchHigh(CloudContext ctx, CloudLighting l, vec3 dir, vec2 seg,
     float segLength = seg.y - seg.x;
     float yMid = 0.5 * (CLOUD_HIGH_BASE + CLOUD_HIGH_TOP);
     float stepScale = clamp(segLength / ((CLOUD_HIGH_TOP - CLOUD_HIGH_BASE) * 2.0), 1.0, 1.5);
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    stepScale *= cloudBehindBudget;
+#endif
     int steps = int(float(CLOUD_HIGH_STEPS) * stepScale);
     // 上層の被覆は天気図の規模 (数十 km) でしか変わらないので、層の中ほどで 1 回だけ読む
     float cover = cloudMapFetch(dir.xz * ((seg.x + 0.5 * segLength) * CLOUD_KH)).a * CLOUD_COVER_RANGE;

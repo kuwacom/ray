@@ -34,6 +34,11 @@
 //@include "/lib/surface/water_voxel_face.glsl"
 //@include "/lib/surface/puddle_reflect_source.glsl"
 //@include "/lib/settings/capabilities.glsl"
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    //@include "/lib/buffers/surface_scratch.glsl"
+    //@include "/lib/ids/light_ids.glsl"
+    //@include "/lib/light/light_def.glsl"
+#endif
 #if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     //@include "/lib/common/glass_transfer.glsl"
     //@include "/lib/surface/brdf.glsl"
@@ -95,6 +100,9 @@
 #include "/lib/surface/puddle.glsl"
 #include "/lib/surface/puddle_reflect_source.glsl"
 #include "/lib/settings/capabilities.glsl"
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    #include "/lib/light/light_def.glsl"
+#endif
 #if TRANSLUCENT_BLOCK_MATERIAL > 0 && defined SHADOW_COLORED
     #include "/lib/common/glass_transfer.glsl"
     #include "/lib/common/encoding.glsl"
@@ -263,6 +271,20 @@ void main() {
                                                       glcolor.rgb, normalPlayer.y > VOXEL_COLOR_UP_NORMAL_Y, renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT);
     #if RAY_VOXEL_FACE_TABLE
         bool opaqueStage = renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT;
+        #if defined DOF && defined DOF_BACKGROUND_TRACE
+        // ランタンの窓は単位面でない。上面の x を空のままにして水・反射の読み手からは無効な面にする
+        int lamp = getBlockLightIndex(blockId);
+        if (opaqueStage && lamp >= LIGHT_LANTERN && lamp <= LIGHT_COPPER_LANTERN && abs(normalPlayer.y) < 0.01
+                && midOffset.y >= 0.5 - LANTERN_HANGING_OFFSET && all(greaterThan(midOffset.xz, vec2(0.0)))) {
+            int slot = waterVoxelFaceCellBase(terrainCell);
+            if (slot >= 0) {
+                vec2 center = decodeTerrainMidUv(mc_midTexCoord);
+                vec2 extent = abs(texcoord - center);
+                atomicMax(waterVoxelFace.faces[slot].y, packUnorm2x16(center - extent));
+                atomicMax(waterVoxelFace.faces[slot].z, packUnorm2x16(center + extent));
+            }
+        }
+        #endif
         #if RAY_REFLECTION_VOXEL_TEXTURE > 0 || defined RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE
         // 反射とガラスには草ブロック・葉 (cutout の段) も映る
         bool unitFaceStage = opaqueStage;

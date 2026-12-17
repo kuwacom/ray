@@ -457,7 +457,13 @@ void main() {
     // 太陽・月のフレアと汚れはレンズ (像面) に固定なので、出力の座標で描く (既存のプリセットは元画像の座標のまま)
     vec2 uvFlare = LENS_FLARE_OUTPUT ? uv : uvL;
 
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE && defined SPECULAR_SPARKLE
+    // 再投影しない時は点像に使う被覆を中心色と一緒に読む
+    vec4 centerTap = hdrFromStore(texelFetch(colortex0, texelL, 0));
+    vec3 center = LENS_DISTORT && !LENS_WARP_TAA ? sanitizeColor(hdrFromStore(sampleCatmullRom(colortex0, uvL, viewSize()))) : sanitizeColor(centerTap.rgb);
+#else
     vec3 center = LENS_DISTORT && !LENS_WARP_TAA ? sanitizeColor(hdrFromStore(sampleCatmullRom(colortex0, uvL, viewSize()))) : fetchScene(texel);
+#endif
     vec3 hdr = center;
 
     // レンズ: 倍率色収差 (波長ごとに倍率が違い、画面の隅ほど縁が虹色にずれる)
@@ -499,6 +505,10 @@ void main() {
         float cocDist = depth >= 1.0 ? far * 4.0 : linearizeDepth(fixHandDepth(depth));
         float cocPx = isHandDepth(depth) ? 0.0 : circleOfConfusion(cocDist, max(cameraFocusDistance(), 0.1));
         focusFade *= saturate(1.0 - abs(cocPx) / POINT_SPREAD_COC_FADE);
+        #if defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+        // DoF 前の点像は前景に隠れた所で欠けている。抜きの縁で芯や裾だけを描き戻さない
+        focusFade *= 1.0 - saturate(centerTap.a);
+        #endif
     #endif
         // 配るのは点の光の全部まで。強さで先に裾を増やし、芯は残りの分 (和が 1 を超えると中心の地まで引かれて黒く抜けた)
         float spreadAmount = min((POINT_SPREAD_BASE + POINT_SPREAD_PER_GLARE * LP_VEILING_GLARE) * focusFade, 1.0);

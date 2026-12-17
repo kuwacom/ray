@@ -471,10 +471,17 @@ void main() {
     vec2 glowCornerWidth = fwidth(glowCorner);
     // 四角の幅 (ブロック) = 画素数 x 1 画素の長さ
     float quadSize = 2.0 / max(glowCornerWidth.x, 1e-4) * length(dFdx(viewPos));
-    if (glowGain > 0.0 || isFireworkFlash(quadSize, lmcoord.y)) {
-        vec4 glow = glowGain > 0.0 ? evalParticleGlow(tex, glcolor, glowCorner, glowCornerWidth, glowGain, length(viewPos)) : evalFireworkFlash(glcolor, glowCorner);
+#if defined DOF && defined DOF_BACKGROUND_TRACE
+    // 屋外の焚き火に重なる煙もライトマップの両方が最大になる。火花として加算すると粒の深度が残らず奥の空に合焦する
+    const float sparkMaxSize = 0.45;
+    float sparkGain = quadSize < sparkMaxSize ? glowGain : 0.0;
+#else
+    #define sparkGain glowGain
+#endif
+    if (sparkGain > 0.0 || isFireworkFlash(quadSize, lmcoord.y)) {
+        vec4 glow = sparkGain > 0.0 ? evalParticleGlow(tex, glcolor, glowCorner, glowCornerWidth, sparkGain, length(viewPos)) : evalFireworkFlash(glcolor, glowCorner);
         if (glow.a < 0.01) discard;
-        if (glowGain > 0.0) {
+        if (sparkGain > 0.0) {
             // early_fragment_tests を付けると、色ガラスより奥の火花がここに届かない
             ivec2 texel = ivec2(gl_FragCoord.xy);
             if (gl_FragCoord.z < texelFetch(depthtex1, texel, 0).r) recordSparkScreen(texel, -viewPos.z, glow.rgb * glow.a);
@@ -483,6 +490,7 @@ void main() {
         outColor = glow;
         return;
     }
+    #undef sparkGain
 #endif
 #if defined GBUF_WATER && TRANSLUCENT_BLOCK_MATERIAL > 0
     bool keepGlassFace = glass;

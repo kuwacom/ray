@@ -76,6 +76,7 @@
 | TAA の variance clipping | Salvi, "An Excursion in Temporal Supersampling", GDC 2016 / Pedersen, "Temporal Reprojection Anti-Aliasing in INSIDE", GDC 2016 | program/post/taa.fsh |
 | モーションブラー | McGuire et al., "A Reconstruction Filter for Plausible Motion Blur", I3D 2012 | program/post/motion_blur.fsh |
 | 被写界深度の前ボケ (タイルごとの最大半径と被覆率による合成) | [AMD FidelityFX Depth of Field 1.1](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/depth-of-field/) のタイルの拡張と前景の合成を参考に自前実装 | program/post/dof_tiles.csh, dof_near.csh, dof.fsh |
+| 前ボケに隠れた背景 | [ハイブリッド被写界深度の研究](https://arxiv.org/abs/2210.04981) の部分遮蔽をレイで補う考え方を参考に、既存のボクセルと地形の面の記録で自前実装 | program/post/dof_background.csh, dof.fsh |
 | 大きな前ボケの被覆率と背後の補間 | [Jimenez, Next Generation Post Processing (2014)](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare) の散乱の近似と [Abadie, A Life of a Bokeh (2018)](https://advances.realtimerendering.com/s2018/) の前景の穴埋めを参考に自前実装 | lib/post/dof.glsl, program/post/dof.fsh |
 | CAS | AMD FidelityFX Contrast Adaptive Sharpening (アルゴリズムを参照して自前実装) | program/post/final.fsh |
 | Purkinje 効果の桿体輝度 | Larson et al., "A Visibility Matching Tone Reproduction Operator for High Dynamic Range Scenes", TVCG 1997 | lib/post/grading.glsl |

@@ -1392,6 +1392,8 @@ option.END_FOG_DENSITY=End Fog Density
 
 # Camera
 option.DOF=Depth of Field
+option.DOF_BACKGROUND_TRACE=Trace Behind Foreground Bokeh
+option.DOF_BACKGROUND_TRACE.comment=Softens very close foreground detail and traces hidden scenery through the voxel grid. Uses nearby textured faces recorded for water refraction or reflections, falling back to the screen elsewhere.
 option.DOF_QUALITY=DoF Quality
 value.DOF_QUALITY.0=30 samples
 value.DOF_QUALITY.1=50 samples

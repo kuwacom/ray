@@ -128,7 +128,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 18a | deferred12.vsh/fsh | surface | GI の時間蓄積後の空間フィルタ (`program/surface/gi_filter.fsh`)。回転した 3x3 の格子を 2 x GI_RES 画素おきに引き、中心の面からの距離と、蓄積後の揺れ (付属の標準偏差 / sqrt(2n - 1)) に対する輝度差で重みを落とす。まれな当たりは中心とタップのどちらからも除く。出力を次の履歴に戻す。AO は均さない | colortex9, colortex10, G バッファ | colortex9 | 画面 | GI_DENOISE 3 以上、GI_MODE > 0 |
 | 18b | deferred13.vsh/fsh | surface | 18a の 2 段目 (同じ本体、`GI_FILTER_WIDE` で 4 x GI_RES 画素おきの十字 4 タップ) | 同上 | colortex9 | 画面 | GI_DENOISE 4、GI_MODE > 0 |
 | 18c | deferred14.csh | surface | 面の間接光の周囲 3x3 を共有指数つきの 3 行にまとめる。屈折の画素ごとに隣接面のキーを探さず、必要な 2 行から 4 面を補間する | SSBO6 の面の照度 | SSBO6 の補間用の行 | (64,1,1)、local 64 | deferred10_b が動き、WATER_OFFSCREEN_GI_QUALITY 1 の時 |
-| 19 | deferred20.vsh/fsh | sky | 体積雲レイマーチ (低解像度 + チェッカーボード。CLOUD_RES 1 の CLOUD_CHECKERBOARD はチェッカーの片方を横に詰めて描き、deferred21 が 3x3 の描いた画素で埋める) | weather, skyView | colortex14 (左上 1/CLOUD_RES) | 画面 (範囲外は早期終了) | CLOUDS>=2, world0 |
+| 19 | deferred20.vsh/fsh | sky | 体積雲レイマーチ (低解像度 + チェッカーボード。CLOUD_RES 1 の CLOUD_CHECKERBOARD はチェッカーの片方を横に詰めて描き、deferred21 が 3x3 の描いた画素で埋める)。前ボケの背景追跡時は、雲の下で近い遮蔽物の周囲に空が見える上向きの光線を奥まで辿る | weather, skyView, depthtex1 | colortex14 (左上 1/CLOUD_RES) | 画面 (範囲外は早期終了) | CLOUDS>=2, world0 |
 | 20 | deferred21.vsh/fsh | sky | 雲の時間アップスケール (CLOUD_MOTION 1 は、カメラの平行移動で履歴がずれる画素ほど今フレームの重みを上げ、履歴は Catmull-Rom で読む。詳しくは雲の行) | colortex14, 履歴 | colortex11 | 画面 | 同上 |
 | 20a | deferred27.csh | sky | 強く拡大した時だけ、15.5 等より暗い星の候補を 16×16 画素の区画ごとに天球の格子から選ぶ | milky_way_stars.dat, SSBO0 (露出) | SSBO5 の後半 (候補の投影座標・等級・色) | local 8²、画面の 1/16。広角では最初に抜ける | STAR_CATALOG・STARS・STAR_FAINT・SKY_ZOOM_DETAIL > 0、world0 |
 | 20b | deferred28.vsh/fsh | sky | 表の星を除く夜空の天体 (深天体・惑星・統計で置く暗い星 (STAR_FAINT) と天の川) を空の画素に描く (`program/sky/faint_stars.fsh`)。星の候補の探索・天の川の模様・惑星の円盤は、最適化の打ち切りの限度に近く、コードがあるだけで重くなる deferred30 から外した。肉眼風は銀河面の星の雲と暗黒帯を現像する。拡大時は M42・M31・すばるの各 3 段の合成タイルに、画素角で解像する小さな塵と星の集団を重ね、区画で共有した暗い星の候補を読む | depthtex0, star_catalog.dat, milky_way.dat, milky_way_stars.dat, SSBO0 (露出・惑星の暦)。拡大解像度が有効なら深天体・天の川の細部の表と SSBO5 | colortex14 (TEX_FAINT_STARS、空の画素だけ、P 倍。a は惑星が表の星を透かす割合) | 画面 (空でない画素は捨てる) | STAR_CATALOG・STARS、world0 (STAR_FAINT が OFF でも点を外した面の光を描く) |
@@ -164,7 +164,8 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | 33 | composite21_a.csh | post | シャッター速度の反映の長時間露光の状態をフレームに 1 回進める (溜める重みと印、`postParams[7]`)。1 枚ずつは溜め直しの後、自動露出が落ち着くまで (1〜10 秒) 最初の露光を待つ | - | SSBO 0 | 1x1 | SHUTTER |
 | 34 | composite21.vsh/fsh | post | モーションブラー。SHUTTER の時はぶれの長さをシャッター速度にし、ぶれの後の色を SSBO 7 (1 枚ずつは 8 も) に溜めて溜めた絵を書く | colortex0/15, SSBO 7/8 | colortex0, SSBO 7/8 | 画面 | MOTION_BLUR か SHUTTER |
 | 34a | composite22.csh | post | DoF の層分け (`program/post/dof_near.csh`): 画素ごとの前景の層の割合と層ごとのボケ半径、前景の割合を掛けた色。タイルの前ボケの半径を、届く周りのタイルへ広げる | colortex0, depthtex0/1/2, colortex1/5, giRawImg, SSBO0 focus | colortex4 (前景の色), colortex14 (層), giRawImg (広げたタイル) | local 16², 画面 | DOF |
-| 35 | composite22.vsh/fsh | post | DoF (MIP-Bokeh, colortex0 と層のミップ)。背景の層を集め、前景の層を送り元の円板が覆う割合だけ上に重ねる | colortex0/4/14 (ミップ), depthtex0/1/2, colortex1/5, giRawImg, SSBO0 focus | colortex0 | 画面 | DOF |
+| 34b | composite22_a.csh | post | 至近の前景の背後を辿り、水の屈折・反射用の面の記録と同一平面の照明から背景を復元。可視側にも同じ面を延ばす。発光は箱の面の模様または反射用の形を使い、ランタンは側面の UV から窓と蓋、置いた型の取っ手も読む。空と雲も使い、信頼度の低い点は通常の画面補間へ戻す | colortex0/1/5/11/14, depthtex0/1/2, giRawImg, voxel, SSBO0/6 | blockLightAuxImg | local 8², 0.5 | DOF + DOF_BACKGROUND_TRACE + 面の記録あり |
+| 35 | composite22.vsh/fsh | post | DoF (MIP-Bokeh, colortex0 と層のミップ)。背景の層を集め、前景の層を送り元の円板が覆う割合だけ上に重ねる | colortex0/4/14 (ミップ), depthtex0/1/2, colortex1/5, giRawImg, blockLightAuxImg, SSBO0 focus | colortex0 | 画面 | DOF |
 | 36 | composite23.vsh/fsh | post | ブルーム縮小タイル、局所トーンマップと DR の log2 輝度のタイル | colortex0 ミップ | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 または DR 補正 |
 | 37 | composite24.vsh/fsh | post | タイルのぼかし。BLOOM の時は画面フレアのタイルも生成 (1/4、P 倍) | colortex14 | colortex14 | 画面 | BLOOM または LOCAL_TONEMAP > 0 または DR 補正 |
 | 38 | composite25.csh | post | 自動露出 (ヒストグラム。屋外の夜の持ち上げは画面の暗い側の計測で決める)。ガラスを除く設定ではオートフォーカスも行う | colortex0, centerDepthSmooth | SSBO0 exposure/focus/histogram/ゴーストの表 | local 16², (1,1,1) | 常時 |
@@ -193,7 +194,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 
 | buf | フォーマット | 内容 | 書く | 読む | クリア |
 |---|---|---|---|---|---|
-| 0 | RGBA16F | シーン HDR (P 倍。deferred30 から後)。空テクスチャ (skybasic/skytextured) -> deferred30 -> composite* -> final。ANALOG の時は composite27 が表示値 (0-1) で書き、final がミップで読む | sky(空), surface, sky, post | 全 | 毎フレーム |
+| 0 | RGBA16F | シーン HDR (P 倍。deferred30 から後)。空テクスチャ (skybasic/skytextured) -> deferred30 -> composite* -> final。背景追跡と点像の裾が有効な時は composite22 で a の非負側を点像の割合から前ボケによる点像の抑制率に変える (負の溶岩の印は保持)。ANALOG の時は composite27 が表示値 (0-1) で書き、final がミップで読む | sky(空), surface, sky, post | 全 | 毎フレーム |
 | 1 | RGBA8 | G: rgb アルベド (sRGB エンコード), a マテリアル ID | surface (gbuffers) | 全 | 毎フレーム |
 | 2 | RGBA16 | G: rg テクスチャ法線 (oct), b 幾何法線 (oct 8+8), a ライトマップ (8+8) | surface | 全 | 毎フレーム |
 | 3 | RGBA16 | G: r smoothness+f0, g sss+emission, b ao+wetness, a 予備 | surface | 全 | 毎フレーム |
@@ -237,6 +238,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | TEX_DOF_LAYER / STORE_DOF_LAYER | colortex14 | composite22 -> composite22 (compute から fragment へ) |
 | TEX_DOF_NEAR / STORE_DOF_NEAR | colortex4 | composite22 -> composite22 (compute から fragment へ、P 倍) |
 | TEX_DOF_TILES / STORE_DOF_TILES | giRawImg | composite18 -> composite22 (左上のタイルの前ボケの届く半径、その下に周りへ広げた値) |
+| TEX_DOF_BACKGROUND / STORE_DOF_BACKGROUND | blockLightAuxImg | composite22_a -> composite22 (左上の半解像度、背景色 × 信頼度と信頼度) |
 | TEX_BLOOM | colortex14 | composite23 -> final |
 | TEX_GI_RAW / STORE_GI_RAW | giRawImg | deferred10 -> deferred11 |
 | TEX_BLOCKLIGHT_RAW / STORE_BLOCKLIGHT_RAW | blockLightRawImg | deferred1 -> deferred2 |
@@ -264,7 +266,7 @@ Iris の実行順 (setup -> begin -> shadow -> shadowcomp -> prepare -> gbuffers
 | cloudShadowImg | R16F | 512x512 | 永続 | sky | 雲影マップ |
 | cloudWeatherImg | RGBA8 | 512x512 | 永続 | sky | 天気マップ (r 低層の被覆, g 低層の雲種, b 中層の被覆, a 上層の被覆。被覆は 1/1.4 倍して格納)。バニラの形 (CLOUD_VANILLA_SHAPE) のときは天気図を使わず、バニラの雲のマス (clouds.png の 1 画素) ごとの柱の表 (r 柱の頭の高さ (ブロック。0 は雲のないマス), a 4x4 マスの区画に雲があるか) |
 | blockLightRawImg | RGBA16F | 画面 1.0 | 永続 | light, surface | deferred1 -> 2: トレース生値: rgb 影あり照度 S, a 視線方向の距離 (左上 1/LIGHT_TRACE_RES を使用)。deferred10_a -> 30: 反射光の芯 (REFLECTOR_LIGHT。左上 1/GI_RES): rgb 受け面に入る照度 (P 倍), a 鏡面用の代表方向の番号。composite1 -> 2: 水の画素だけ、上向きの水面の太陽の可視率 (影の PCSS + 雲影、rgb。内散乱・泡・波頭の透過光と太陽の照り返しに使う), a = 水の屈折先の白飛び分の輝度 (屈折先の deferred30 の a から) |
-| blockLightAuxImg | RGBA16F | 画面 1.0 | 永続 | light, surface | deferred1 -> 2: rgb 同じ光源選択での影なし照度 U, a 寄与最大の光源インデックス (鏡面用)。composite1 の compute -> fragment: ガラスの鏡面 SSR または水面のビーコンの像 (rgb、P 倍)。composite2_b -> 19: 左上にガラスの透明な画素の反射光 (rgb、P 倍)。composite2_b -> 2: 右上に空色 (P 倍) または交点の位置差と印 (composite2_c が交点色で上書き)、左下に透過率と水の距離、右下に画面のずれ・反射の重み・面の向き・着色する画素の印 |
+| blockLightAuxImg | RGBA16F | 画面 1.0 | 永続 | light, surface, post | deferred1 -> 2: rgb 同じ光源選択での影なし照度 U, a 寄与最大の光源インデックス (鏡面用)。composite1 の compute -> fragment: ガラスの鏡面 SSR または水面のビーコンの像 (rgb、P 倍)。composite2_b -> 19: 左上にガラスの透明な画素の反射光 (rgb、P 倍)。composite2_b -> 2: 右上に空色 (P 倍) または交点の位置差と印 (composite2_c が交点色で上書き)、左下に透過率と水の距離、右下に画面のずれ・反射の重み・面の向き・着色する画素の印。composite22_a -> 22: 左上を前ボケに隠れた背景に使う (rgb は信頼度を掛けた色、P 倍、a は信頼度) |
 | giRawImg | RGBA16F | 画面 1.0 | 永続 | surface | deferred10 -> 11: GI / AO 生値 (rgb は P 倍)。composite1 -> composite2: 水面・不透明面のフル解像度の鏡面 SSR (rgb = 当たりの色 x 画面端の重み + 光線の像、P 倍、a = 重み)、REFLECTIONS > 0。水面の奥の不透明面は別に求めない。composite18 -> composite22: DoF の前ボケの届く半径のタイル (左上、r) |
 | reflectionImg | RGBA16F | 画面 1.0 | 永続 | surface | 反射。上の半分は半分の解像度の 2 面 (偶奇のフレームで交互、時間蓄積の履歴)、下の半分の左は空間でぼかした結果 |
 | fogHistoryImg | RGBA16F | 画面 1.0 | 永続 | sky | VL の時間蓄積 (rgb は P 倍) |
@@ -326,7 +328,7 @@ image を使うライブラリ関数も同じマクロで囲む (`voxelizeTerrai
 | 5 | ZoomStarTiles (`zoomStarTiles`) | `zoom_star_tiles.glsl` | 6,553,680 (花火の 80 バイトを含む) | バイト 80 から、最大 256×256 区画。1 区画は件数 1 語と星 12 件の投影位置・対数の色付きの光 (1 件 2 語) | `deferred27` が書き、`deferred28` が拡大時だけ読む |
 | 6 | AnalogSmearBuffer (`analogSmear`) | `analog_smear.glsl` | 131072 (ANALOG かつ ANALOG_SMEAR の時だけ確保) | `vec4 columns[]` (8192 列。rgb = colortex0 の列の平均 (露出前の線形。空でない画素は露出の後の明るさがしきい値を超えた分を灯りの倍率で増やしてから足す)、a 予備)。宣言は opt-in: 読むプログラム (composite27 の現像) は `SSBO_ANALOG_SMEAR_USE` を定義し、ANALOG と ANALOG_SMEAR の時だけブロックが入る | `ANALOG_SMEAR`: composite26 |
 | 6 | RainFarBuffer (`rainFar`) | `rain_far.glsl` | 雨単独で 1024 | 半透明の合成が終わってから面の表の先頭を共用。灯りが届く球、光源の配列添字、光量を最大 30 件 (976 B)。面の表の後にある前フレームからの間接光には書かない | composite3_a が書き、composite4 が読む |
-| 6 | WaterVoxelFaceBuffer (`waterVoxelFace`) | `surface_scratch.glsl` | 655360 (屈折 ON かつ方式 D)。ボクセルの反射のテクスチャ (`REFLECTION_VOXEL_TEXTURE` R、反射 3 以上) では 2R x R x 2R セル x 6 面 (R 16 で 1572864、32 で 12582912)。反射のテクスチャなしでガラスの光路追跡が有効な場合は R 16 と同サイズ | `uvec4 faces[]`。方式 D 単独ではカメラの下の 32 x 8 x 32 セル (上面・四側面)、反射またはガラスの光路追跡ではカメラを中心とした窓に、3 頂点のアトラス UV と色・スカイライトを持つ (各語の最上位 bit は頂点色の無い四角形の印。草ブロックの側面の地と色を掛ける重ねのうち地を選ぶ)。`begin` でクリアし、`shadow` の不透明地形 (反射またはガラスの光路追跡では切り抜きも) で記録、`composite2_c` で水とガラスの屈折先のテクスチャを読む。反射のテクスチャでは水中にいると窓を R/4 下げる (サイズ不変)。`composite` / `composite2_b` が画面外のボクセルの当たりの模様を読む (窓の外・単位面でない面は面の平均の色)。残りのパスでは不要なので CCD の縦スミアと共用 | `begin`, `shadow` |
+| 6 | WaterVoxelFaceBuffer (`waterVoxelFace`) | `surface_scratch.glsl` | 655360 (屈折 ON かつ方式 D)。ボクセルの反射のテクスチャ (`REFLECTION_VOXEL_TEXTURE` R、反射 3 以上) では 2R x R x 2R セル x 6 面 (R 16 で 1572864、32 で 12582912)。反射のテクスチャなしでガラスの光路追跡が有効な場合は R 16 と同サイズ | `uvec4 faces[]`。方式 D 単独ではカメラの下の 32 x 8 x 32 セル (上面・四側面)、反射またはガラスの光路追跡ではカメラを中心とした窓に、3 頂点のアトラス UV と色・スカイライトを持つ (各語の最上位 bit は頂点色の無い四角形の印。草ブロックの側面の地と色を掛ける重ねのうち地を選ぶ)。`begin` でクリアし、`shadow` の不透明地形 (反射またはガラスの光路追跡では切り抜きも) で記録、`composite2_c` で水とガラスの屈折先のテクスチャを読む。反射のテクスチャでは水中にいると窓を R/4 下げる (サイズ不変)。`composite` / `composite2_b` が画面外のボクセルの当たりの模様を読む (窓の外・単位面でない面は面の平均の色)。前ボケの背景追跡時は `composite22_a` まで読む。ランタンは単位面のない上面の y・z に側面の UV 下限・上限を各 UNORM16×2 で置き、x は 0 のまま。以降は CCD の縦スミアと共用 | `begin`, `shadow` |
 | 6 | 面の間接光 (`waterVoxelFace` の末尾) | `lib/surface/offscreen_gi.glsl` | 面の表の直後に有効時だけ追加。軽量 294912、標準 98304 | 4096 バケツ。世界座標・面の向き・更新の進み具合とフレーム・既存の環境光からの線形照度差 (符号付き RGB と共通指数、露出倍率なし) を 1 件 16 B、次の更新要求と 16 回分を集める途中の平均を各 4 B で持つ。軽量だけその後にバケツあたり 3 行 48 B の補間用の値を置く。UV の表のクリアと CCD の書き込みの範囲外 | `composite2_c` が要求・読取、`deferred10_b` が消費・更新、`deferred14` が補間用の行を更新 |
 | 7 | ShutterAccumBuffer (`shutterAccum`) | `shutter.glsl` | 画面比 16 バイト/画素 (`16 true 1.0 1.0`、1080p で 33.2 MB。SHUTTER の時だけ確保) | `vec4 accum[]` (画素ごと、添字 y x int(viewWidth) + x。rgb = 溜めた平均の色 (露出前の線形、fp32)、a = colortex0.a の平均)。宣言は opt-in (`SSBO_SHUTTER_USE`) | `SHUTTER`: composite21 |
 | 8 | ShutterShownBuffer (`shutterShown`) / SurfaceLayersBuffer (`surfaceLayers`) | `shutter.glsl` / `surface_layers.glsl` | 画面比 8 バイト/画素 (SHUTTER かつ SHUTTER_MODE=1) + 4 バイト/画素 (RAY_BLOCK_REFLECTIONS>=2) + 4 バイト/画素 (FIREWORK_GLOW) + 4 バイト/画素 (RAY_TRANSLUCENT_BLOCK_REFRACTION_TRACE 無効) | 露光完了画像、透明な窓の深度・軸法線・ライトマップ、火花の深度・発光 RGB、ガラスの奥に隠れる水の深度・法線・スカイライトの順。設定で無効な領域は詰める。Iris 1.7 と Oculus の `bufferObject` の添字は 8 まで (最新の Iris は 12 まで) | composite21 (露光)、prepare3 / gbuffers_terrain / gbuffers_water (窓)、gbuffers_particles_translucent / composite20_a (火花)、prepare3 / gbuffers_water / composite1 / composite2_c / composite2 (水) |
@@ -862,6 +864,7 @@ GI の時間蓄積では、暗部で fp16 の精度が落ちないよう速い�
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | TAA | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON | ON |
 | DOF | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON | ON | ON |
+| DOF_BACKGROUND_TRACE | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | **ON** | **ON** | **ON** | **ON** |
 | DOF_QUALITY | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** | **1** | **2** | **2** |
 | MOTION_BLUR | ON | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | **OFF** | ON | ON | ON | ON | ON | ON | ON |
 | LENS_QUALITY | 2 | **0** | **1** | **1** | **1** | **1** | **1** | **1** | **1** | 2 | 2 | 2 | 2 | **3** | **3** |

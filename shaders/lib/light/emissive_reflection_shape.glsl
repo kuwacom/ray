@@ -12,6 +12,13 @@ const uint REFLECT_LIGHT_NONE = 0u;
 const uint REFLECT_LIGHT_BODY = 1u;
 const uint REFLECT_LIGHT_FRAME = 2u;
 const uint REFLECT_LIGHT_BOX = 3u;
+#ifdef DOF_TRACE_LANTERN
+const uint DOF_LANTERN_HANDLE = 4u;
+// 置いたランタンの取っ手は幅 3 の交差面を 45 度回したもの。投影幅に合わせて包む
+const float DOF_HANDLE_HALF = 1.5 * 0.70710678;
+const vec3 DOF_HANDLE_MIN = vec3(8.0 - DOF_HANDLE_HALF, 9.0, 8.0 - DOF_HANDLE_HALF);
+const vec3 DOF_HANDLE_MAX = vec3(8.0 + DOF_HANDLE_HALF, 11.0, 8.0 + DOF_HANDLE_HALF);
+#endif
 
 // 画面の外の光源は、映す点から光源までの距離のこの間で像からローブへ渡す (ボクセルの形のトレースもここまで)。2 ブロックの間で渡すと、歩くと像が急に白い円盤に変わった
 const float REFLECT_LIGHT_NEAR = 16.0;
@@ -201,6 +208,16 @@ uint emissiveShapeHit(int id, int light, int candles, vec3 ro, vec3 dir, float t
             n = sn;
         }
     }
+#ifdef DOF_TRACE_LANTERN
+    // 前景が灯体を覆っても上の取っ手には光が残る。通常の反射では小さく、この交差は不要
+    if (lantern && !isHangingLantern(id)) {
+        vec3 sn;
+        if (emissiveBoxHit(ro, invDir, DOF_HANDLE_MIN, DOF_HANDLE_MAX, tEnter, tHit, sn)) {
+            part = DOF_LANTERN_HANDLE;
+            n = sn;
+        }
+    }
+#endif
     n = basis * n;
     return part;
 }

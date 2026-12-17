@@ -12,6 +12,7 @@
 #endif
 //@include "/lib/sky/cloud_volume.glsl"
 //@include "/lib/common/pre_exposure.glsl"
+//@include "/lib/post/dof_background.glsl"
 // BEGIN GENERATED includes (tools/gen_includes.py)
 #include "/lib/settings/look.glsl"
 #include "/lib/settings/light.glsl"
@@ -71,6 +72,7 @@
 #include "/lib/sky/cloud_lighting.glsl"
 #include "/lib/sky/cloud_march.glsl"
 #include "/lib/sky/cloud_volume.glsl"
+#include "/lib/post/dof_background.glsl"
 // END GENERATED includes
 
 in vec2 texcoord;
@@ -106,6 +108,14 @@ void main() {
     vec2 uv = (vec2(sampleTexel) + 0.5) / viewSize();
     vec3 dir = normalize(viewToPlayerDir(screenToView(vec3(uv, 1.0))));
     float maxDist = depth >= 1.0 ? 1e9 : length(screenToPlayer(vec3(uv, fixHandDepth(depth))));
+#if defined DOF && defined DOF_BACKGROUND_TRACE && RAY_VOXEL_FACE_TABLE
+    // 空と葉の境目で雲そのものが切れないよう、前ボケの向こうの雲も通常の解像度と履歴で求めておく
+    if (cameraPosition.y < cloudLowestBase() && dir.y > 0.0 && linearizeDepth(depth) < DOF_TRACE_DISTANCE.y && dofOpenSky()) {
+        maxDist = 1e9;
+        const float hiddenSteps = 0.5;
+        cloudBehindBudget = hiddenSteps;
+    }
+#endif
 
     // 雲の層にかからない視線 (雲の下から地形を見る等) はマーチしない
     if (maxDist < 1e8 && cameraPosition.y < cloudLowestBase() && maxDist < cloudLowestBase() - cameraPosition.y) {

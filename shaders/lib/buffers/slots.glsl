@@ -53,9 +53,11 @@
 #define TEX_REFLECTOR_LIGHT blockLightRawSampler // deferred10_a -> deferred30 (反射光の芯の照度と向き、lib/surface/reflector_store.glsl。image は TEX_BLOCKLIGHT_RAW と共用)
 #define TEX_CLEAR_GLASS_SPECULAR blockLightAuxSampler // composite2_b -> composite19 (ガラスの透明な画素の反射光、P 倍)
 #define TEX_GLASS_TRACE TEX_CLEAR_GLASS_SPECULAR // composite2_b -> composite2 (左上の反射を除く 3 区画)
-#define TEX_DOF_LAYER     colortex14  // composite22 -> composite22 (compute から fragment へ。被写界深度の層の分け方。r = 前景の割合 x 前ボケの半径、g = 背景の割合 x 符号付きのボケ半径、b = 手、a = 前景の割合。ミップで読む)
+// 無印の compute と fragment は検査上同じ位置なので、間に入る _a を読み始めとして書く。書き手は composite22.csh
+#define TEX_DOF_LAYER     colortex14  // composite22_a -> composite22 (compute から fragment へ。被写界深度の層の分け方。r = 前景の割合 x 前ボケの半径、g = 背景の割合 x 符号付きのボケ半径、b = 手、a = 前景の割合。ミップで読む)
 #define TEX_DOF_NEAR      colortex4   // composite22 -> composite22 (compute から fragment へ。rgb = 前景の割合を掛けた色で P 倍、a = 前景の割合。ミップで読む)
 #define TEX_DOF_TILES     giRawSampler // composite18 -> composite22 (左上のタイルごとの前ボケの届く半径。生の値の下に周りへ広げた値。image は TEX_GI_RAW と共用)
+#define TEX_DOF_BACKGROUND blockLightAuxSampler // composite22_a -> composite22 (左上の半解像度。rgb = 隠れた背景色 × 信頼度、P 倍。a = 信頼度)
 
 /*
  * 上の image の書き側の名前。宣言の opt-in は今までどおり IMG_GI_RAW / IMG_BLOCKLIGHT_RAW (lib/buffers/images.glsl) で、
@@ -83,5 +85,6 @@
 #define STORE_DOF_LAYER   colorimg14
 #define STORE_DOF_NEAR    colorimg4
 #define STORE_DOF_TILES   giRawImg
+#define STORE_DOF_BACKGROUND blockLightAuxImg
 
 #endif
