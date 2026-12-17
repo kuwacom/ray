@@ -159,11 +159,8 @@ float dofNearReach(vec2 pixel) {
 
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
 // 筋のぼけと遮蔽は描画時に決まっている。背景の層分けに混ぜると柱の縁で同じ筋の幅が変わる
-vec4 addDofRain(vec4 scene, vec2 uv) {
-    if (!rainLayerActive()) return scene;
-    vec2 source = postSourceUv(uv) - removeTaaJitter(vec2(0.0));
-    vec4 rain = hdrFromStore(textureLod(TEX_RAIN_FOCUS, source, 0.0));
-    return vec4(scene.rgb * (1.0 - rain.a) + hdrToStore(rain.rgb), scene.a);
+vec4 dofRain(vec2 source) {
+    return hdrFromStore(textureLod(TEX_RAIN_FOCUS, source, 0.0));
 }
 #endif
 
@@ -204,7 +201,11 @@ void main() {
 #endif
     if (radius < 0.5) {
         #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
-        outColor = addDofRain(centerRaw, uv);
+        outColor = centerRaw;
+        if (rainLayerActive()) {
+            vec4 rain = dofRain(postSourceUv(uv) - removeTaaJitter(vec2(0.0)));
+            outColor.rgb = centerRaw.rgb * (1.0 - rain.a) + hdrToStore(rain.rgb);
+        }
         #else
         outColor = centerRaw;
         #endif
@@ -230,6 +231,10 @@ void main() {
     // 背景を補う探索幅も輪郭の両側で連続にして、手前の元の輪郭に沿って背景の色が切り替わるのを防ぐ
     vec4 filteredLayer = textureLod(TEX_DOF_LAYER, uv, lod);
     vec3 fillCoc = filteredLayer.r - filteredLayer.a * lca;
+    #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+    float caReach = max(abs(lca.r), abs(lca.b));
+    float backgroundReach = max(fillCoc.r, max(fillCoc.g, fillCoc.b));
+    #endif
 
     // 画面中心から見た放射方向 (縦横比込み)。猫目・ぐるぐるの向きに使う
     vec2 radial = (uv - 0.5) * vec2(aspectRatio, 1.0);
@@ -285,6 +290,9 @@ void main() {
 #endif
     vec3 nearSum = vec3(0.0);
     vec3 nearWeight = vec3(0.0);
+    #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+    float nearMoment = 0.0;
+    #endif
     float accepted = 0.0;
     /*
      * アポダイゼーションの瞳の透過率 exp(-β ρp^2)。絞ると開口の外側 (透過率の低い所) が切れて普通の円板に近づくので、
@@ -319,6 +327,11 @@ void main() {
         vec4 layerS = textureLod(TEX_DOF_LAYER, uvS, lod);
         float farShare = max(1.0 - nearS.a - layerS.b, 0.0);
 
+        #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+        // 雨の遮蔽に数える送り元も含め、円板の縁が全色で届かない標本は重みが 0
+        float inner = rDisc - 0.5 * spacing;
+        if (inner > backgroundReach && abs(layerS.g) < (inner - caReach) * farShare) farShare = 0.0;
+        #endif
         if (farShare > 1e-3) {
             float cocSignedS = layerS.g / farShare;
             vec3 cocS3 = abs(cocSignedS + lca);
@@ -333,6 +346,9 @@ void main() {
                 vec3 occluded = saturate((cocS3 - rDisc) / spacing + 0.5) * (rim * occluder) / coverageArea(cocS3, spacing);
                 nearSum += colorS * occluded;
                 nearWeight += occluded;
+                #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+                nearMoment -= occluded.g * cocSignedS;
+                #endif
                 rim *= 1.0 - occluder;
             }
             vec3 cocEff = cocSignedS > cocSigned0 ? min(cocS3, coc03) : cocS3;
@@ -351,6 +367,17 @@ void main() {
             float cocN = layerS.r / nearS.a;
             vec3 cocN3 = cocN - lca;
             vec3 colorN = sanitizeColor(nearS.rgb / nearS.a);
+            #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+            // 至近の円板では前景の割合が 1 で、奥へ回る重みは 0。雨の前後判定も同じ重みで集める
+            if (wide == 1.0) {
+                if (cocN + caReach < inner) continue;
+                vec3 w = saturate((cocN3 - rDisc) / spacing + 0.5) * nearS.a / coverageArea(cocN3, spacing);
+                nearSum += colorN * w;
+                nearWeight += w;
+                nearMoment += w.g * cocN;
+                continue;
+            }
+            #endif
             // 縁の明るいレンズでも、大きな前ボケの一部が口径食で欠けた時に被覆率が落ちて背景が浮かないようにする
             float rim = mix(bokehRim(r, rDisc, -cocN, apodBeta, apodNorm), 1.0, wide) * nearS.a;
             /*
@@ -364,6 +391,9 @@ void main() {
             vec3 w = coverage * front / coverageArea(cocN3, spacing);
             nearSum += colorN * w;
             nearWeight += w;
+            #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+            nearMoment += w.g * cocN;
+            #endif
             vec3 behind = saturate((max(min(cocN3, coc03), fillCoc) - rDisc) / spacing + 0.5) * (rim * (1.0 - front));
             bgSum += colorN * behind;
             bgWeight += behind;
@@ -422,9 +452,22 @@ void main() {
         }
     }
 #endif
+    #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
+    if (rainLayerActive()) {
+        vec2 source = postSourceUv(uv) - removeTaaJitter(vec2(0.0));
+        vec4 rain = dofRain(source);
+        // 元の輪郭の内外で同じ送り元の奥行きを使う。雨が前景より近い時だけ前景の上にも重ねる
+        if (nearWeight.g > 0.0 && rain.a > 0.0) {
+            float moment = -textureLod(TEX_VELOCITY, source, 0.0).b;
+            if (moment > 0.0) {
+                float rainCoc = -dofSignedCoc(field, rain.a / moment, maxRadius);
+                float front = smoothstep(DOF_NEAR_BEHIND.x, DOF_NEAR_BEHIND.y, rainCoc * nearWeight.g / max(nearMoment, 1e-8));
+                nearColor += (rain.rgb - nearColor * rain.a) * front;
+            }
+        }
+        result = result * (1.0 - rain.a) + rain.rgb;
+    }
+    #endif
     result = mix(result, nearColor, alpha);
     outColor = vec4(hdrToStore(result), centerRaw.a);
-    #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
-    outColor = addDofRain(outColor, uv);
-    #endif
 }

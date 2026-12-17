@@ -20,6 +20,9 @@
 //@include "/lib/sky/rain_trail.glsl"
 
 #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && (defined RAIN_FAR_LAMPS || defined RAIN_ZENITH_DROPS)
+#ifdef DOF
+bool rainDofForeground(float depth);
+#endif
 // 半透明合成がガラスだけに負の a を書く。鏡は透過率 0、手と水は手前の深度で止める
 vec4 rainWindow(ivec2 texel, vec2 uv, inout float limit) {
     vec4 glass = texelFetch(TEX_TRANSLUCENT_TRANSMISSION, texel, 0);
@@ -208,6 +211,9 @@ vec3 rainFarPlane(vec3 origin, vec3 dir, float limit, vec4 glass, RainFarLight l
 vec3 rainFarRadiance(ivec2 texel) {
     float depth = texelFetch(depthtex0, texel, 0).r;
     if (isHandDepth(depth)) return vec3(0.0);
+    #ifdef DOF
+    if (rainDofForeground(depth) && depth >= texelFetch(depthtex1, texel, 0).r) depth = 1.0;
+    #endif
     vec2 uv = (vec2(texel) + 0.5) / viewSize() + rainFarJitter;
     vec3 view = screenToView(vec3(uv, depth));
     float limit = length(view);

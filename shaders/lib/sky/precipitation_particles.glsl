@@ -21,7 +21,7 @@
 // 投影幅、短辺の逆数、長辺の逆数
 flat in vec3 precipFootprint;
 #ifdef DOF
-flat in vec2 rainBlurLayout;
+flat in vec3 rainBlurLayout;
 // カメラの定義は DoF が有効な本体だけで読む
 float rainBlurRadius(float dist);
 #endif

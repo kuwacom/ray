@@ -42,11 +42,21 @@ bool rainUpwindBlocked(vec3 head, vec3 trail, float height, out float rise) {
     for (int i = 0; i < RAIN_WIND_TRACE_CELLS; i++) {
         if (!isInVoxelVolume(cell)) break;
         if (!rainPassesBlock(fetchVoxelBlockId(cell))) return true;
+        #if defined DOF && defined PRECIP_FLAKES
+        // 前景の裏の雨も辿る時は、可変添字で 3 軸を書き戻さず同時に進める。同値なら従来の z, y, x 順
+        float t = min(next.x, min(next.y, next.z));
+        if (t >= height) break;
+        rise = t;
+        bvec3 axis = bvec3(next.x < min(next.y, next.z), next.y <= next.x && next.y < next.z, next.z == t);
+        cell += ivec3(axis) * stepCell;
+        next += vec3(axis) * invDir;
+        #else
         int a = next.x < next.y ? (next.x < next.z ? 0 : 2) : (next.y < next.z ? 1 : 2);
         if (next[a] >= height) break;
         rise = next[a];
         cell[a] += stepCell[a];
         next[a] += invDir[a];
+        #endif
     }
     return false;
 }
