@@ -33,7 +33,7 @@ from id_tables import (  # noqa: E402
     BARS_FIRST, FACINGS, FENCE_FIRST, WALL_FIRST, LIGHT_ENTITY_FIRST, LIGHT_ENTITY_LAST, LIGHT_FACING_LAST, LIGHT_FACING_STRIDE, LIGHT_ID_BASE, LIGHT_ITEM_FIRST,
     LIGHT_ITEM_LAST, LIGHT_MODEL_STATES, LIGHTS, Light, PANEL_CLOSED_FIRST, PANEL_OPEN_FIRST, STAIRS_FIRST, STAIRS_INNER_FIRST, with_state,
     ENTITY_METAL_BASE, ITEMLESS_METAL_BLOCKS, METAL_ENTITIES, METAL_GATE_STRIDE, METAL_GATES, METAL_ITEMS, METAL_LIGHT_ITEMS,
-    REFLECTORS, Reflector, metal_blocks,
+    PUDDLE_SMALL_PROP, REFLECTORS, TRAPDOOR_OPEN_FIRST, Reflector, metal_blocks,
 )
 from lib.color import linear_to_srgb, srgb_to_linear  # noqa: E402
 from lib.generated import check as generated_check  # noqa: E402
@@ -182,6 +182,11 @@ DYED_PROPS: list[tuple[int, str, list[str]]] = [
 if DYED_PROPS[-1][0] != block_const("BLOCK_DYED_LAST"):
     raise SystemExit("BLOCK_DYED_LAST が染めた小物の最後の ID と合わない")
 NON_OCCLUDING_ID = block_const("BLOCK_NON_OCCLUDING")
+PUDDLE_SMALL_PROPS = [
+    "lever", "redstone_wire", "repeater", "comparator", "tripwire", "tripwire_hook",
+    "stone_pressure_plate", "polished_blackstone_pressure_plate", *wood_prefixed("pressure_plate"),
+]
+BUTTONS = ["stone_button", "polished_blackstone_button", *wood_prefixed("button")]
 
 # 彩釉テラコッタ。もとは BLOCK_GLOSSY の行にあったものを、反射率の設定を掛けるために分けた。質感と遮蔽は BLOCK_GLOSSY と同じで、
 # BLOCK_GLOSSY のボクセルの色は分ける前と同じく彩釉テラコッタを含めた平均にする (render_albedo_glsl)
@@ -248,15 +253,13 @@ BLOCKS: list[tuple[int, str, list[str]]] = [
                               "spore_blossom", "sculk_vein"]),
     (105, "crops", ["wheat", "carrots", "potatoes", "beetroots", "melon_stem", "pumpkin_stem", "attached_melon_stem",
                  "attached_pumpkin_stem", "torchflower_crop", "pitcher_crop", "nether_wart"]),
-    (106, "small props that do not block light", ["rail", "powered_rail", "detector_rail", "activator_rail", "lever", "redstone_wire", "repeater",
-                         "comparator", "tripwire", "tripwire_hook", "ladder", "scaffolding", "chain", "iron_chain",
+    (106, "small props that do not block light", ["rail", "powered_rail", "detector_rail", "activator_rail", *PUDDLE_SMALL_PROPS, *BUTTONS,
+                         "ladder", "scaffolding", "chain", "iron_chain",
                          *[f"{p}copper_chain" for p in COPPER_PREFIX], *[f"waxed_{p}copper_chain" for p in COPPER_PREFIX],
                          *[f"{p}lightning_rod" for p in COPPER_PREFIX], *[f"waxed_{p}lightning_rod" for p in COPPER_PREFIX],
                          "pointed_dripstone", "turtle_egg", "frogspawn", "sea_pickle:waterlogged=false", "moss_carpet",
                          "pale_moss_carpet", "flower_pot", "bell", "redstone_torch:lit=false", "redstone_wall_torch:lit=false",
-                         "stone_button", "polished_blackstone_button", *wood_prefixed("button"),
-                         "stone_pressure_plate", "polished_blackstone_pressure_plate", "light_weighted_pressure_plate",
-                         "heavy_weighted_pressure_plate", *wood_prefixed("pressure_plate"),
+                         "light_weighted_pressure_plate", "heavy_weighted_pressure_plate",
                          *wood_prefixed("sign"), *wood_prefixed("wall_sign"), *wood_prefixed("hanging_sign"),
                          *wood_prefixed("wall_hanging_sign"),
                          *with_state(wood_prefixed("fence_gate"), "open=true"),
@@ -525,6 +528,24 @@ def all_blocks() -> list[Entry]:
     return BLOCKS + light_block_entries()
 
 
+def block_property_entries() -> list[Entry]:
+    entries = []
+    for bid, label, names in all_blocks():
+        if bid == NON_OCCLUDING_ID:
+            # 小物の平均色は従来と同じ組み合わせのまま、描画時の水たまりだけを分ける
+            entries.append((PUDDLE_SMALL_PROP, "small props without puddles", PUDDLE_SMALL_PROPS + with_state(BUTTONS, "face=floor")))
+            names = [n for n in names if n not in PUDDLE_SMALL_PROPS and n not in BUTTONS]
+            names += with_state(BUTTONS, "face=wall") + with_state(BUTTONS, "face=ceiling")
+        if PANEL_OPEN_FIRST <= bid < PANEL_OPEN_FIRST + 4:
+            # 平均色の表ではドアとトラップドアを一緒に扱ってきたので、描画用 ID だけを分ける
+            traps = [n for n in names if n.split(":", 1)[0].endswith("_trapdoor")]
+            entries.append((TRAPDOOR_OPEN_FIRST + bid - PANEL_OPEN_FIRST, label.replace("doors / trapdoors", "trapdoors"), traps))
+            names = [n for n in names if n.split(":", 1)[0].endswith("_door")]
+            label = label.replace("doors / trapdoors", "doors")
+        entries.append((bid, label, names))
+    return entries
+
+
 def item_metal_tables() -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """アイテム側の金属の判定。ブロックの金属は同じ名前のアイテム (手持ち・ドロップ・額縁) も同じ判定にする
     戻り値: (光源アイテムの ID を持つものの判定, 元の ID を持たないアイテムの判定)"""
@@ -567,7 +588,7 @@ def check_tables() -> None:
         if light.index >= LIGHT_ENTITY_FIRST and not light.entities and not light.shader_only:
             raise SystemExit(f"光源 {light.index} ({light.title}): エンティティ光源の帯なのにエンティティが無い")
     ids: dict[int, str] = {}
-    for bid, comment, _ in all_blocks():
+    for bid, comment, _ in block_property_entries():
         if bid in ids:
             raise SystemExit(f"ブロック ID {bid} が重複: {ids[bid]} / {comment}")
         ids[bid] = comment
@@ -722,6 +743,8 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]], masks: dict[str,
         " *   200-299  : 半透明 (透過色テーブル index = id - 200)",
         " *   300-399  : 部分形状 (形状テーブル index = id - 300)",
         " *   400-432  : 染めたブロックエンティティ (ベッド・シュルカーボックス。blockEntityId でだけ来る)",
+        " *   433      : 水たまりを溜めない小物の描画用 ID (遮蔽は 106 と同じ)",
+        " *   436-439  : 開いた木のトラップドアの描画用 ID (遮蔽は 302-305 と同じ)",
         " *   440-499  : 反射する部分形状 (材質と形状の対応は reflector_ids.glsl)",
         f" *   {LIGHT_ID_BASE + 1}-{LIGHT_ID_BASE + LIGHT_ENTITY_LAST}: 光源 (光源インデックス = id - {LIGHT_ID_BASE}, lib/ids/light_ids.glsl)",
         f" *   {LIGHT_ID_BASE + LIGHT_FACING_STRIDE + 1}-{LIGHT_FACING_LAST}: 光源の東・南・西と吊りランタン (id - {LIGHT_ID_BASE} の下位 8 bit が光源インデックス)",
@@ -1169,7 +1192,7 @@ def generated(shaders: Path = SHADERS) -> dict[Path, str]:
     ids = shaders / "lib" / "ids"
     item_gates, item_metal = item_metal_tables()
     return {
-        shaders / "block.properties": render("block", all_blocks() + colored, metal_blocks()),
+        shaders / "block.properties": render("block", block_property_entries() + colored, metal_blocks()),
         shaders / "item.properties": render("item", light_item_entries(), item_gates, item_metal),
         shaders / "entity.properties": render_entity_properties(),
         ids / "block_albedo.glsl": render_albedo_glsl(colors, tops, palette, palette_top),

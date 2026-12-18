@@ -416,7 +416,8 @@ void main() {
 
     // 金属の判定はテクスチャの元の色で行う (エンティティのダメージの赤や点滅で変わらないように)
     vec3 texRgb = albedo.rgb;
-    int blockBase = stripMetalGate(blockId);
+    int surfaceBlockId = stripMetalGate(blockId);
+    int blockBase = surfaceBlockBaseId(surfaceBlockId);
     int metalGate = 0;
 #ifdef AUTO_METAL_PARTS
     #if defined GBUF_TERRAIN
@@ -606,7 +607,8 @@ void main() {
             float puddleArea = smoothstep(0.7, 0.95, geoN.y) * smoothstep(PUDDLE_SKYLIGHT.x, PUDDLE_SKYLIGHT.y, lmcoord.y) * growth;
     #endif
             // 雪の上の雨は雪に染み込んでべちょべちょの雪になり、鏡の水面は張らない
-            if (materialId == MAT_LEAVES || materialId == MAT_LAVA || materialId == MAT_SNOW || isRail) puddleArea = 0.0;
+            // ドアの細い上端や閉じた板、小さな部品には水面を張らず、雨の濡れだけを残す
+            if (materialId == MAT_LEAVES || materialId == MAT_LAVA || materialId == MAT_SNOW || isRail || excludesPuddle(surfaceBlockId)) puddleArea = 0.0;
             float fringe = 0.0;
             float nearPuddle = 0.0;
             // 雨の波紋を入れる水の量 (破片に入れない設定のときは主な水たまりだけ)

@@ -36,6 +36,19 @@ bool isGenericEmitter(int voxelId, int emissionLevel) {
 // mc_Entity.x の流れる水を水に戻す (流れる水の ID はボクセルの印 VOXEL_WATER_FLOWING にだけ使う)
 int terrainBlockId(int blockId) { return blockId == BLOCK_WATER_FLOWING ? BLOCK_WATER : blockId; }
 
+bool isOpenWoodenTrapdoor(int id) { return uint(id - BLOCK_TRAPDOOR_OPEN_FIRST) < 4u; }
+
+int surfaceBlockBaseId(int id) {
+    if (id == BLOCK_PUDDLE_SMALL_PROP) return BLOCK_NON_OCCLUDING;
+    return isOpenWoodenTrapdoor(id) ? id - BLOCK_TRAPDOOR_OPEN_FIRST + BLOCK_PANEL_OPEN_FIRST : id;
+}
+
+bool excludesPuddle(int id) {
+    return id == BLOCK_PUDDLE_SMALL_PROP || uint(id - BLOCK_CANDLE) <= uint(BLOCK_DYED_LAST - BLOCK_CANDLE)
+        || uint(id - BLOCK_PANEL_OPEN_FIRST) < 4u || uint(id - BLOCK_PANEL_CLOSED_FIRST) <= uint(BLOCK_PANEL_CLOSED_LAST - BLOCK_PANEL_CLOSED_FIRST)
+        || isOpenWoodenTrapdoor(id) || reflectorPanelId(id) || reflectorShape(id) == REFLECTOR_SHAPE_PLATE;
+}
+
 // 光を通さない普通の固体 (未登録 = BLOCK_SOLID と、色の表に載せた 2000 番台)
 bool isPlainSolidBlock(int blockId) { return blockId == BLOCK_SOLID || blockId >= BLOCK_COLOR_FIRST; }
 
