@@ -351,6 +351,12 @@ void main() {
     vec4 uncovered = vec4(0.0);
     vec2 defocusSum = vec2(0.0);
     float entitySum = 0.0;
+    // 口径の中の前景の標本が持つ復元率の和と重み、植物の割合の和と前景の割合の和
+    vec2 traceShare = vec2(0.0);
+    vec2 plantShare = vec2(0.0);
+    // 中心を覆う前景の標本の前ボケの半径の和と重み
+    vec2 nearExtent = vec2(0.0);
+    ivec2 traceLast = (ivec2(viewSize()) - 1) / 2;
     // 単独ならぼかさない半画素以下の焦点ずれで、奥の灯具を前景の口径まで広げない
     const float focusRadius = 0.5;
     float sharpRadius = focusRadius * viewHeight / REFERENCE_HEIGHT;
@@ -398,6 +404,8 @@ void main() {
 #if defined DOF_TRACE_ACTIVE
         float entityShare = max(-nearS.a, 0.0);
         nearS.a = layerS.a;
+        plantShare += vec2(max(-layerS.b, 0.0), layerS.a);
+        layerS.b = max(layerS.b, 0.0);
 #endif
         float farShare = max(1.0 - nearS.a - layerS.b, 0.0);
 
@@ -456,6 +464,13 @@ void main() {
             float cocN = layerS.r / nearS.a;
             vec3 cocN3 = cocN - lca;
             vec3 colorN = sanitizeColor(nearS.rgb / nearS.a);
+#if defined DOF_TRACE_ACTIVE
+            if (wide > 0.0) {
+                ivec2 q = min(ivec2(uvS * viewSize() * 0.5), traceLast);
+                traceShare += vec2(hdrFromStore(texelFetch(TEX_DOF_BACKGROUND, q, 0)).a, 1.0) * nearS.a;
+            }
+            nearExtent += vec2(cocN, 1.0) * (nearS.a * saturate((cocN - rDisc) / spacing + 0.5));
+#endif
             #if defined WORLD_OVERWORLD && RAIN_PARTICLES_MODE == 1 && defined DOF
             // 至近の円板では前景の割合が 1 で、奥へ回る重みは 0。雨の前後判定も同じ重みで集める
             if (wide == 1.0) {
@@ -494,18 +509,20 @@ void main() {
     // ごく近いと 1 テクセルが円盤より大きくなる。背景や被覆率まで同じ幅で均すと合焦した線が欠ける
     const vec2 detailReach = vec2(0.05, 0.14);
     const float detailScale = 2.0;
-    float soften = wide * smoothstep(detailReach.x, detailReach.y, nearReach / viewHeight);
+    // タイルから補間した届く半径は帯の端の 1 タイルで急に縮み、粗い色への置き換えが階段状に切れる。中心を覆った前景の半径を使う
+    float coverReach = nearExtent.x / max(nearExtent.y, 1e-8);
+    float soften = wide * smoothstep(detailReach.x, detailReach.y, coverReach / viewHeight);
     // 明るい芯を粗い色や被覆圧縮で置き換えると、背後の面の有無で光量が急変する。口径内の露光量で連続的に外す
     const vec2 highlightRange = vec2(0.18, 0.75);
     float diffuseShare = 1.0;
     float glassShare = 0.0;
     // 奥の面の有無で前景色を切り替えると、完全に覆った灯具にも背景の角が写る
     if (soften > 0.0) {
-        vec4 coarse = hdrFromStore(textureLod(TEX_DOF_NEAR, uv, log2(nearReach * detailScale)));
+        vec4 coarse = hdrFromStore(textureLod(TEX_DOF_NEAR, uv, log2(coverReach * detailScale)));
         // ガラスの細い枠から離れた光源の色まで混ぜると、背後の街灯の像が枠の両側に二重に広がる
         const vec2 glassRange = vec2(0.01, 0.15);
         glassShare = smoothstep(glassRange.x, glassRange.y, coarse.a) * soften;
-        coarse.a = textureLod(TEX_DOF_LAYER, uv, log2(nearReach * detailScale)).a;
+        coarse.a = textureLod(TEX_DOF_LAYER, uv, log2(coverReach * detailScale)).a;
         soften *= 1.0 - glassShare;
         if (coarse.a > 0.0) {
             vec3 average = coarse.rgb / coarse.a;
@@ -538,6 +555,9 @@ void main() {
             // 太い境界の裏は半幅のミップから、前景の色を引いた背景だけを延ばす
             float fillLod = max(lod - 1.0, 0.0);
             vec4 layer = textureLod(TEX_DOF_LAYER, uv, fillLod);
+#ifdef DOF_TRACE_ACTIVE
+            layer.b = max(layer.b, 0.0);
+#endif
             float visible = 1.0 - layer.a;
             if (visible > DOF_FOCUS_SHARE.x && layer.b == 0.0) {
                 vec3 raw = hdrFromStore(textureLod(colortex0, uv, fillLod).rgb);
@@ -555,12 +575,18 @@ void main() {
             for (int i = 0; i < 4; i++) {
                 ivec2 p = clamp(texel + DOF_FOCUS_TAP * offsets[i], ivec2(0), ivec2(viewSize()) - 1);
                 vec4 tap = texelFetch(TEX_DOF_LAYER, p, 0);
+#ifdef DOF_TRACE_ACTIVE
+                tap.b = max(tap.b, 0.0);
+#endif
                 if (tap.a + tap.b > 0.0 || abs(tap.g) >= 1.0) continue;
                 float weight = 1.0;
                 // 先端の色で埋めると背景の縞がタップの幅だけずれて二重に出る。縁に一番近い合焦色を使う
                 for (int j = DOF_FOCUS_TAP - 1; j > 0; j--) {
                     ivec2 q = clamp(texel + j * offsets[i], ivec2(0), ivec2(viewSize()) - 1);
                     vec4 neighbor = texelFetch(TEX_DOF_LAYER, q, 0);
+#ifdef DOF_TRACE_ACTIVE
+                    neighbor.b = max(neighbor.b, 0.0);
+#endif
                     if (neighbor.a + neighbor.b > 0.0 || abs(neighbor.g) >= 1.0) break;
                     p = q;
                     weight += 1.0;
@@ -588,6 +614,16 @@ void main() {
         const float minTransitionLod = 3.5;
         float broad = smoothstep(DOF_WIDE_REACH.x, DOF_WIDE_REACH.y, nearReach / viewHeight);
         float entityCoverage = alpha.g;
+        // 茎や花の裏は口径内の隙間から見える画面の背景のほうが主画像に近い。追跡した面と口径の平均色は植物の割合だけ外す
+        // 茎の間の隙間より狭いミップで測ると、隙間の中だけ追跡した面に替わる
+        const float shareFloor = 1e-3;
+        float unplanted = 1.0 - saturate(plantShare.x / max(plantShare.y, shareFloor));
+        restored *= unplanted;
+        // 中心 1 点の復元率は、厚い前景で追跡を始められない所や空の照会点の境で画素単位に跳ぶ。口径内の前景の標本の平均へ寄せる
+        if (restored.a > 0.0) {
+            float known = smoothstep(0.0, visibleShare * sampleCountF, traceShare.y);
+            restored *= mix(1.0, traceShare.x / max(traceShare.y, shareFloor) / restored.a, known);
+        }
         // 大径ではミップの箱が葉の穴に収まると、口径被覆が十分でも合焦色に切り替わってしまう
         if (broad < 1.0) {
             float transitionLod = max(minTransitionLod, log2(nearReach * transitionScale));
@@ -601,11 +637,12 @@ void main() {
         if (broad < 1.0 && blend > 0.0 && restored.a < 1.0) {
             const float edgeLod = 2.0;
             vec4 layer = textureLod(TEX_DOF_LAYER, uv, edgeLod);
+            layer.b = max(layer.b, 0.0);
             float visible = 1.0 - layer.a;
             if (visible > DOF_FOCUS_SHARE.x && layer.b == 0.0) {
                 vec3 raw = hdrFromStore(textureLod(colortex0, uv, edgeLod).rgb);
                 vec3 front = hdrFromStore(textureLod(TEX_DOF_NEAR, uv, edgeLod).rgb);
-                float weight = blend * (1.0 - restored.a) * smoothstep(DOF_FOCUS_SHARE.x, DOF_FOCUS_SHARE.y, visible);
+                float weight = blend * (1.0 - restored.a) * unplanted * smoothstep(DOF_FOCUS_SHARE.x, DOF_FOCUS_SHARE.y, visible);
                 result = mix(result, sanitizeColor((raw - front) / visible), weight * (1.0 - broad));
             }
         }
@@ -614,7 +651,7 @@ void main() {
             const float edgeCoverage = 0.44;
             const float kernelMean = 1.0 / 3.0;
             float support = smoothstep(0.0, visibleShare * kernelMean * sampleCountF, uncovered.a);
-            float weight = broad * smoothstep(0.0, edgeCoverage, alpha.g) * (1.0 - restored.a);
+            float weight = broad * smoothstep(0.0, edgeCoverage, alpha.g) * (1.0 - restored.a) * unplanted;
             result = mix(result, sanitizeColor(uncovered.rgb / uncovered.a), weight * support);
         }
         result = result * (1.0 - blend * restored.a) + blend * restored.rgb;
@@ -630,7 +667,7 @@ void main() {
             const float entityThreshold = 0.02;
             float entity = smoothstep(0.0, entityThreshold * uncovered.a, entitySum);
             entity *= smoothstep(0.0, visibleShare, min(wide, entityCoverage));
-            result = mix(result, ambient, max(fill * (1.0 - glassShare) * broad * blend, entity) * support);
+            result = mix(result, ambient, max(fill * (1.0 - glassShare) * broad * blend, entity) * support * unplanted);
         }
         backgroundSupport = max(backgroundSupport, blend * restored.a);
     }

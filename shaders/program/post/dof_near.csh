@@ -131,7 +131,6 @@ void main() {
             }
             layer = vec4(share * nearCoc, (1.0 - share) * coc, 0.0, share);
         }
-        imageStore(STORE_DOF_LAYER, texel, layer);
 #ifdef DOF_TRACE_ACTIVE
         // 前景の被覆は層の a にもあるため、色の a はガラスの枠を正、奥のエンティティを負で記録する
         float marker = 0.0;
@@ -142,13 +141,18 @@ void main() {
                 // 三人称のスキンは半透明パスが速度を消すため、表面の材質からも拾う
                 bool entity = isMovingEntityMaterial(mat) && mat != MAT_LIGHTNING;
                 marker = entity || texelFetch(TEX_VELOCITY, p, 0).a > 0.5 ? -1.0 : 0.0;
+            } else if (decodeId8(texelFetch(colortex1, p, 0).a) == MAT_PLANT) {
+                // 細い茎や花の裏は、追跡した面より隙間から見える画面の背景のほうが主画像に近い。手 (正) と分けて b の負値で印す
+                layer.b = -layer.a;
             }
             #if TRANSLUCENT_BLOCK_MATERIAL > 0
             else if (isGlassMaterial(mat)) marker = layer.a;
             #endif
         }
+        imageStore(STORE_DOF_LAYER, texel, layer);
         imageStore(STORE_DOF_NEAR, texel, vec4(texelFetch(colortex0, texel, 0).rgb * layer.a, marker));
 #else
+        imageStore(STORE_DOF_LAYER, texel, layer);
         imageStore(STORE_DOF_NEAR, texel, vec4(texelFetch(colortex0, texel, 0).rgb * layer.a, layer.a));
 #endif
     }

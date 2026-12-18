@@ -265,13 +265,16 @@ vec4 traceDofBackground(ivec2 base) {
     ivec2 p = field.sourceTexel;
     float depth = texelFetch(depthtex0, p, 0).r;
     if (dofIsHand(p, depth)) return vec4(0.0);
+    vec4 layer = texelFetch(TEX_DOF_LAYER, base, 0);
+    // 植物の裏は fragment が画面の背景で埋めるので、追跡の結果を使わない
+    if (layer.b < 0.0) return vec4(0.0);
     // 透明なガラスの芯で表面の深度と奥の深度を混ぜると、枠との境でだけ復元が切れる
     float sceneDepth = dofDepth(p, depth);
     bool visibleSky = sceneDepth >= 1.0;
     float z = dofDistance(sceneDepth);
     // 合焦面では前景の抜きの内外に同じ面を張る。可視側を生の画素に切り替えると照明と標本位置の差が線になる
     // 交差する草の奥の板も前景層に入っている。中心の深度や CoC で復元率を落とすとその板の形が残る
-    bool foreground = z < DOF_TRACE_DISTANCE.y && texelFetch(TEX_DOF_LAYER, base, 0).a > 0.0;
+    bool foreground = z < DOF_TRACE_DISTANCE.y && layer.a > 0.0;
     bool visibleSurface = !visibleSky && !foreground;
     if (visibleSurface && sceneDepth != texelFetch(depthtex1, p, 0).r) return vec4(0.0);
     float confidence = 1.0;
