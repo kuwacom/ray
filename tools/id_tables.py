@@ -38,6 +38,7 @@ BARS_FIRST = 368
 STAIRS_INNER_FIRST = 384      # 階段の内角 384-391 (上下 x 欠けた象限)
 PANEL_OPEN_FIRST = 302        # 開いたドア・トラップドア 302-305 (板の側 北・東・南・西)
 PANEL_CLOSED_FIRST = 392      # 閉じたドア 392-395 (板の側) と閉じたトラップドア 396 (下) 397 (上)
+PUDDLE_SMALL_PROP = 433      # 水たまりを溜めない小物の描画用 ID (遮蔽は 106 と同じ)
 TRAPDOOR_OPEN_FIRST = 436     # 開いた木のトラップドアの描画用 ID (遮蔽は 302-305 と同じ)
 LIGHT_FACING_STRIDE = 256     # 向きのある光源ブロックの ID = 1000 + 256 x 向き (1 東 2 南 3 西) + 光源インデックス。北は向きなしと同じ ID
 LIGHT_FACING_LAST = LIGHT_ID_BASE + 3 * LIGHT_FACING_STRIDE + LIGHT_BLOCK_LAST
@@ -519,6 +520,7 @@ BLOCK_CONSTS: list[tuple] = [
     ("const", 42, "BLOCK_SHULKER_BOX", 416, "染めていないシュルカーボックス。417-432 は色付き (同順)", True),
     ("const", 42, "BLOCK_DYED_ENTITY_LAST", 432, "", True),
     ("raw", ""),
+    ("const", 42, "BLOCK_PUDDLE_SMALL_PROP", PUDDLE_SMALL_PROP, "水たまりを溜めない小物 (遮蔽は 106 と同じ)", True),
     ("const", 42, "BLOCK_TRAPDOOR_OPEN_FIRST", TRAPDOOR_OPEN_FIRST, "436-439 = 開いた木のトラップドア (板の側)", True),
     ("raw", ""),
     ("const", 40, "BLOCK_LIGHT_BASE", LIGHT_ID_BASE, "1001-1255 が光源 (光源インデックス = id - 1000)", False),

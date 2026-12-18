@@ -38,12 +38,15 @@ int terrainBlockId(int blockId) { return blockId == BLOCK_WATER_FLOWING ? BLOCK_
 
 bool isOpenWoodenTrapdoor(int id) { return uint(id - BLOCK_TRAPDOOR_OPEN_FIRST) < 4u; }
 
-int trapdoorPanelBaseId(int id) {
+int surfaceBlockBaseId(int id) {
+    if (id == BLOCK_PUDDLE_SMALL_PROP) return BLOCK_NON_OCCLUDING;
     return isOpenWoodenTrapdoor(id) ? id - BLOCK_TRAPDOOR_OPEN_FIRST + BLOCK_PANEL_OPEN_FIRST : id;
 }
 
-bool isTrapdoorBlock(int id) {
-    return isOpenWoodenTrapdoor(id) || uint(BLOCK_PANEL_CLOSED_LAST - id) < 2u || reflectorTrapdoorId(id);
+bool excludesPuddle(int id) {
+    return id == BLOCK_PUDDLE_SMALL_PROP || uint(id - BLOCK_CANDLE) <= uint(BLOCK_DYED_LAST - BLOCK_CANDLE)
+        || uint(id - BLOCK_PANEL_OPEN_FIRST) < 4u || uint(id - BLOCK_PANEL_CLOSED_FIRST) <= uint(BLOCK_PANEL_CLOSED_LAST - BLOCK_PANEL_CLOSED_FIRST)
+        || isOpenWoodenTrapdoor(id) || reflectorPanelId(id) || reflectorShape(id) == REFLECTOR_SHAPE_PLATE;
 }
 
 // 光を通さない普通の固体 (未登録 = BLOCK_SOLID と、色の表に載せた 2000 番台)

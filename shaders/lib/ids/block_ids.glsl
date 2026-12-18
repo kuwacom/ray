@@ -11,6 +11,7 @@
  *   200-299  : 半透明 (透過色テーブル index = id - 200)
  *   300-399  : 部分形状 (形状テーブル index = id - 300)
  *   400-432  : 染めたブロックエンティティ (ベッド・シュルカーボックス。blockEntityId でだけ来る)
+ *   433      : 水たまりを溜めない小物の描画用 ID (遮蔽は 106 と同じ)
  *   436-439  : 開いた木のトラップドアの描画用 ID (遮蔽は 302-305 と同じ)
  *   440-499  : 反射する部分形状 (材質と形状の対応は reflector_ids.glsl)
  *   1001-1255: 光源 (光源インデックス = id - 1000, lib/ids/light_ids.glsl)
@@ -95,6 +96,7 @@ const int BLOCK_BED = 400;                // 400-415 ベッド (色の順は BLO
 const int BLOCK_SHULKER_BOX = 416;        // 染めていないシュルカーボックス。417-432 は色付き (同順)
 const int BLOCK_DYED_ENTITY_LAST = 432;
 
+const int BLOCK_PUDDLE_SMALL_PROP = 433;  // 水たまりを溜めない小物 (遮蔽は 106 と同じ)
 const int BLOCK_TRAPDOOR_OPEN_FIRST = 436; // 436-439 = 開いた木のトラップドア (板の側)
 
 const int BLOCK_LIGHT_BASE = 1000;      // 1001-1255 が光源 (光源インデックス = id - 1000)

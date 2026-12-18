@@ -154,7 +154,7 @@ void main() {
     normalPlayer = mat3(shadowModelViewInverse) * normalShadowView;
     int rawBlockId = int(round(mc_Entity.x));
     int surfaceBlockId = stripMetalGate(rawBlockId);
-    blockId = terrainBlockId(trapdoorPanelBaseId(surfaceBlockId));
+    blockId = terrainBlockId(surfaceBlockBaseId(surfaceBlockId));
     // 色付き影はブロックライト (floodfill / 光源シャドウ) と同じ透過色の表を使う
     tintTransmittance = isTintBlock(blockId) ? floodCellTransmittance(blockId) : vec3(1.0);
 
@@ -247,7 +247,7 @@ void main() {
         #endif
         if (puddleReflectWet() && (gl_VertexID & 3) == 0 && normalPlayer.y > 0.95 && candidateSky
             && renderStage != MC_RENDER_STAGE_TERRAIN_TRANSLUCENT && blockId != BLOCK_LEAVES && blockIdToMaterial(blockId) != MAT_SNOW
-            && metalGateOfId(rawBlockId) != METAL_GATE_RAIL && !isTrapdoorBlock(surfaceBlockId)
+            && metalGateOfId(rawBlockId) != METAL_GATE_RAIL && !excludesPuddle(surfaceBlockId)
             && midOffset.y < -0.49 && all(greaterThan(abs(midOffset.xz), vec2(0.49)))) {
             markPuddleReflectCell(terrainCell, blockColorKind(blockId));
         }

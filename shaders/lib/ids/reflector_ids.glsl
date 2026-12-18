@@ -64,8 +64,6 @@ int reflectorPanelBaseId(int id) {
 bool reflectorPanelId(int id) { return uint(id - 440) < 46u; }
 bool reflectorPanelClosed(int id) { return ((uint(id - 440) < 46u) && ((id - 0) & 4) != 0); }
 
-bool reflectorTrapdoorId(int id) { return uint(id - 472) < 6u || uint(id - 480) < 6u; }
-
 bool reflectorInteriorShape(int id) {
     return uint(id - 368) < 16u || uint(id - 440) < 38u || uint(id - 480) < 6u || uint(id - 488) < 4u;
 }
