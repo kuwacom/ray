@@ -153,9 +153,18 @@ void main() {
         #ifdef DOF
         // ぼけが隣の通り道にまたがる範囲では、その幅の粒を一つで代表させる。板の中で本数が変わらないよう中心で決める
         float planeDistance = length(cell);
-        float blur = rainBlurRadius(planeDistance) * (2.0 * planeDistance / (viewHeight * gbufferProjection[1][1]));
+        float blurPx = rainBlurRadius(planeDistance);
+        float blur = blurPx * (2.0 * planeDistance / (viewHeight * gbufferProjection[1][1]));
         float lanes = min(rainPattern.x, max(1.0, floor(span / max(4.0 * blur, EPS))));
-        rainBlurLayout = vec3(blur, rainPattern.x / lanes, rainForegroundDepth());
+        // 至近の大きな錯乱円に、別々の位置と照り返しを持つ雨粒の光をまとめると一粒だけが強く光る
+        // その範囲では代表粒を一粒分に戻し、奥や小さなぼけでは本数を減らした分を補う
+        const vec2 RAIN_ISOLATED_DISTANCE = vec2(1.0, 3.0);
+        const vec2 RAIN_ISOLATED_RADIUS = vec2(3.0, 8.0);
+        float isolated = (1.0 - smoothstep(RAIN_ISOLATED_DISTANCE.x, RAIN_ISOLATED_DISTANCE.y, planeDistance))
+            * smoothstep(RAIN_ISOLATED_RADIUS.x, RAIN_ISOLATED_RADIUS.y, blurPx * REFERENCE_HEIGHT / viewHeight);
+        // 灯りの薄い部分を補う係数も、面積で薄めた後に掛けると光の総量を増やすので上限を相殺する
+        float represented = mix(rainPattern.x / lanes, 1.0 / (1.0 + rainPattern.w), isolated);
+        rainBlurLayout = vec3(blur, represented, rainForegroundDepth());
         rainPattern.x = lanes;
         #endif
         vec2 wind = -precipitationWind() * (trailLength / RAIN_FALL_SPEED);
