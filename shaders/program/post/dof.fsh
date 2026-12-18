@@ -346,8 +346,6 @@ void main() {
     vec3 nearSum = vec3(0.0);
     vec3 nearWeight = vec3(0.0);
 #if defined DOF_TRACE_ACTIVE
-    vec4 restored = vec4(0.0);
-    if (wide > 0.0) restored = sampleDofBackground(gl_FragCoord.xy);
     vec4 uncovered = vec4(0.0);
     vec2 defocusSum = vec2(0.0);
     float entitySum = 0.0;
@@ -356,7 +354,6 @@ void main() {
     vec2 plantShare = vec2(0.0);
     // 中心を覆う前景の標本の前ボケの半径の和と重み
     vec2 nearExtent = vec2(0.0);
-    ivec2 traceLast = (ivec2(viewSize()) - 1) / 2;
     // 単独ならぼかさない半画素以下の焦点ずれで、奥の灯具を前景の口径まで広げない
     const float focusRadius = 0.5;
     float sharpRadius = focusRadius * viewHeight / REFERENCE_HEIGHT;
@@ -395,7 +392,12 @@ void main() {
         vec2 uvS = uv + o * radius * texelSize();
 #if defined DOF_TRACE_ACTIVE
         // 画面の外の標本を捨てると、端に近づくにつれ行や列ごとに標本が 1 個ずつ消え、大きな前ボケに端と平行な縞が出る。端の画素を延ばして読む
-        uvS = clamp(uvS, 0.5 * texelSize(), 1.0 - 0.5 * texelSize());
+        // 前景のない所は縞が目立たないので今までどおり捨て、画面外の読みを増やさない
+        if (wide > 0.0) {
+            uvS = clamp(uvS, 0.5 * texelSize(), 1.0 - 0.5 * texelSize());
+        } else if (any(lessThan(uvS, vec2(0.0))) || any(greaterThan(uvS, vec2(1.0)))) {
+            continue;
+        }
 #else
         // 画面の外は分からないので、前景の不透明度の分母にも数えない (画面の端で前ボケが薄くならない)
         if (any(lessThan(uvS, vec2(0.0))) || any(greaterThan(uvS, vec2(1.0)))) continue;
@@ -471,7 +473,7 @@ void main() {
             vec3 colorN = sanitizeColor(nearS.rgb / nearS.a);
 #if defined DOF_TRACE_ACTIVE
             if (wide > 0.0) {
-                ivec2 q = min(ivec2(uvS * viewSize() * 0.5), traceLast);
+                ivec2 q = min(ivec2(uvS * viewSize() * 0.5), (ivec2(viewSize()) - 1) / 2);
                 traceShare += vec2(hdrFromStore(texelFetch(TEX_DOF_BACKGROUND, q, 0)).a, 1.0) * nearS.a;
             }
             nearExtent += vec2(cocN, 1.0) * (nearS.a * saturate((cocN - rDisc) / spacing + 0.5));
@@ -511,6 +513,9 @@ void main() {
 
     vec3 nearColor = nearSum / max(nearWeight, vec3(1e-8));
 #ifdef DOF_TRACE_ACTIVE
+    // 標本のループの後でしか使わない。先に読むとループの間レジスタを占め、大径の前ボケの集積が遅くなる
+    vec4 restored = vec4(0.0);
+    if (wide > 0.0) restored = sampleDofBackground(gl_FragCoord.xy);
     // ごく近いと 1 テクセルが円盤より大きくなる。背景や被覆率まで同じ幅で均すと合焦した線が欠ける
     const vec2 detailReach = vec2(0.05, 0.14);
     const float detailScale = 2.0;
