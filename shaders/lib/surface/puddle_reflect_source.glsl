@@ -28,7 +28,8 @@ const int PUDDLE_REFLECT_ALLOC = PUDDLE_REFLECT_MASK_START + PUDDLE_REFLECT_MASK
 const int PUDDLE_REFLECT_OFFSET = LIGHT_BINS_LIGHTS_OFFSET + 4 * (LIGHT_BIN_KEYS_ALLOC - PUDDLE_REFLECT_ALLOC);
 // 光源キーを読むパスで同じ可変長配列へ書くと、NVIDIA のリンクが長くなる。番地を保って出射面だけを別のブロックにする
 layout(std430, binding = 3) SSBO_LIGHT_BINS_ACCESS buffer PuddleBinsBuffer {
-    layout(offset = PUDDLE_REFLECT_OFFSET) uint data[];
+    layout(offset = PUDDLE_REFLECT_OFFSET - 4) uint dataPad[1];
+    uint data[];
 } puddleBins;
 #define PUDDLE_REFLECT_ENTRY(index) puddleBins.data[uint(index)]
 #endif

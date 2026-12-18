@@ -47,8 +47,10 @@ layout(std430, binding = 4) SSBO_ENTITY_TRIS_ACCESS buffer EntityTriangleBuffer 
     uvec4 refractDispatch; // バイト 70672: xyz は半解像度の間接 dispatch
     vec4 refractBounds[4]; // 近傍・遠方それぞれの AABB (min/max xyz、min.w = 有効)
     uvec2 refractColumns[WATER_ENTITY_GRID_COLS]; // x = 近傍、y = 遠方 (高さ 32 セルの占有を各 32 bit に詰める)
+#else
+    layout(offset = ENTITY_TRI_DATA_OFFSET - 4) uint refractPad[1];
 #endif
-    layout(offset = ENTITY_TRI_DATA_OFFSET) EntityTriangle tris[]; // 要素数: ENTITY_TRI_MAX
+    EntityTriangle tris[]; // 要素数: ENTITY_TRI_MAX
 } entityTris;
 
 #endif

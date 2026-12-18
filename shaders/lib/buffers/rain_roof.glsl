@@ -29,8 +29,10 @@ const int RAIN_ROOF_Y_BIAS = 32768;
 const float RAIN_ROOF_MIN_SKY = 0.9;
 
 // ガラスのテクスチャ色の表 (glass_atlas.glsl、98304 から 64 バイト) の後ろ。ガラスの設定で番地が動かないよう固定する
+const int RAIN_ROOF_OFFSET = 98368;
 layout(std430, binding = 1) SSBO_RAIN_ROOF_ACCESS buffer RainRoofBuffer {
-    layout(offset = 98368) uint columns[];
+    layout(offset = RAIN_ROOF_OFFSET - 4) uint columnsPad[1];
+    uint columns[];
 } rainRoof;
 
 #ifdef RAIN_ROOF_WIND

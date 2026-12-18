@@ -70,6 +70,9 @@
 #define LIGHT_BIN_LIGHTS 48 // [16 24 32 48 64 96 128] ライトビン (8x8x8 ブロック) 1 つに入る光源数の上限
 #define LIGHT_TRACE_STEPS 96 // [48 64 96 128 192] 光源の影のレイが辿るセル数の上限
 #define LIGHT_SPECULAR_COUNT 2 // [1 2 4 6 8] 鏡面反射を付ける光源数 (照度の大きい順)
+// 関数の引数の配列の大きさに使う。BBS や Iris Uniforms の置き換えの対象から外すため、#if で参照して定数のまま残す (surface.glsl の同じ注記)
+#if defined LIGHT_SPECULAR_COUNT
+#endif
 #define LIGHT_CONTACT_SHADOW_COUNT 2 // [1 2 4 8 16] 接触影を付ける光源数 (寄与の大きい順)
 #define HAND_LIGHT // 手持ち光源
 #define HAND_LIGHT_RAYS // 手持ち光源のレイトレース影
