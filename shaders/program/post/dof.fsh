@@ -393,8 +393,13 @@ void main() {
 
         float rDisc = r * radius;
         vec2 uvS = uv + o * radius * texelSize();
+#if defined DOF_TRACE_ACTIVE
+        // 画面の外の標本を捨てると、端に近づくにつれ行や列ごとに標本が 1 個ずつ消え、大きな前ボケに端と平行な縞が出る。端の画素を延ばして読む
+        uvS = clamp(uvS, 0.5 * texelSize(), 1.0 - 0.5 * texelSize());
+#else
         // 画面の外は分からないので、前景の不透明度の分母にも数えない (画面の端で前ボケが薄くならない)
         if (any(lessThan(uvS, vec2(0.0))) || any(greaterThan(uvS, vec2(1.0)))) continue;
+#endif
         accepted += 1.0;
 
         // 同じミップの箱で、前景の層 (乗算済み) と残りの背景の層に分ける。手の割合は背景にも数えない
