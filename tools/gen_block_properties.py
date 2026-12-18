@@ -33,7 +33,7 @@ from id_tables import (  # noqa: E402
     BARS_FIRST, FACINGS, FENCE_FIRST, WALL_FIRST, LIGHT_ENTITY_FIRST, LIGHT_ENTITY_LAST, LIGHT_FACING_LAST, LIGHT_FACING_STRIDE, LIGHT_ID_BASE, LIGHT_ITEM_FIRST,
     LIGHT_ITEM_LAST, LIGHT_MODEL_STATES, LIGHTS, Light, PANEL_CLOSED_FIRST, PANEL_OPEN_FIRST, STAIRS_FIRST, STAIRS_INNER_FIRST, with_state,
     ENTITY_METAL_BASE, ITEMLESS_METAL_BLOCKS, METAL_ENTITIES, METAL_GATE_STRIDE, METAL_GATES, METAL_ITEMS, METAL_LIGHT_ITEMS,
-    REFLECTORS, Reflector, metal_blocks,
+    REFLECTORS, TRAPDOOR_OPEN_FIRST, Reflector, metal_blocks,
 )
 from lib.color import linear_to_srgb, srgb_to_linear  # noqa: E402
 from lib.generated import check as generated_check  # noqa: E402
@@ -525,6 +525,19 @@ def all_blocks() -> list[Entry]:
     return BLOCKS + light_block_entries()
 
 
+def block_property_entries() -> list[Entry]:
+    entries = []
+    for bid, label, names in all_blocks():
+        if PANEL_OPEN_FIRST <= bid < PANEL_OPEN_FIRST + 4:
+            # 平均色の表ではドアとトラップドアを一緒に扱ってきたので、描画用 ID だけを分ける
+            traps = [n for n in names if n.split(":", 1)[0].endswith("_trapdoor")]
+            entries.append((TRAPDOOR_OPEN_FIRST + bid - PANEL_OPEN_FIRST, label.replace("doors / trapdoors", "trapdoors"), traps))
+            names = [n for n in names if n.split(":", 1)[0].endswith("_door")]
+            label = label.replace("doors / trapdoors", "doors")
+        entries.append((bid, label, names))
+    return entries
+
+
 def item_metal_tables() -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """アイテム側の金属の判定。ブロックの金属は同じ名前のアイテム (手持ち・ドロップ・額縁) も同じ判定にする
     戻り値: (光源アイテムの ID を持つものの判定, 元の ID を持たないアイテムの判定)"""
@@ -567,7 +580,7 @@ def check_tables() -> None:
         if light.index >= LIGHT_ENTITY_FIRST and not light.entities and not light.shader_only:
             raise SystemExit(f"光源 {light.index} ({light.title}): エンティティ光源の帯なのにエンティティが無い")
     ids: dict[int, str] = {}
-    for bid, comment, _ in all_blocks():
+    for bid, comment, _ in block_property_entries():
         if bid in ids:
             raise SystemExit(f"ブロック ID {bid} が重複: {ids[bid]} / {comment}")
         ids[bid] = comment
@@ -722,6 +735,7 @@ def render_block_ids(colored: list[tuple[int, str, list[str]]], masks: dict[str,
         " *   200-299  : 半透明 (透過色テーブル index = id - 200)",
         " *   300-399  : 部分形状 (形状テーブル index = id - 300)",
         " *   400-432  : 染めたブロックエンティティ (ベッド・シュルカーボックス。blockEntityId でだけ来る)",
+        " *   436-439  : 開いた木のトラップドアの描画用 ID (遮蔽は 302-305 と同じ)",
         " *   440-499  : 反射する部分形状 (材質と形状の対応は reflector_ids.glsl)",
         f" *   {LIGHT_ID_BASE + 1}-{LIGHT_ID_BASE + LIGHT_ENTITY_LAST}: 光源 (光源インデックス = id - {LIGHT_ID_BASE}, lib/ids/light_ids.glsl)",
         f" *   {LIGHT_ID_BASE + LIGHT_FACING_STRIDE + 1}-{LIGHT_FACING_LAST}: 光源の東・南・西と吊りランタン (id - {LIGHT_ID_BASE} の下位 8 bit が光源インデックス)",
@@ -1085,6 +1099,8 @@ def render_reflector_ids() -> str:
         f"bool reflectorPanelId(int id) {{ return {panel_span}; }}",
         f"bool reflectorPanelClosed(int id) {{ return {' || '.join(closed_panels) or 'false'}; }}",
         "",
+        f"bool reflectorTrapdoorId(int id) {{ return {ranges([r for r in panels if r.shape == 'trapdoor'])}; }}",
+        "",
         "bool reflectorInteriorShape(int id) {",
         f"    return {ranges(panels + [r for r in REFLECTORS if r.shape in ('plate', 'bars')])};",
         "}",
@@ -1169,7 +1185,7 @@ def generated(shaders: Path = SHADERS) -> dict[Path, str]:
     ids = shaders / "lib" / "ids"
     item_gates, item_metal = item_metal_tables()
     return {
-        shaders / "block.properties": render("block", all_blocks() + colored, metal_blocks()),
+        shaders / "block.properties": render("block", block_property_entries() + colored, metal_blocks()),
         shaders / "item.properties": render("item", light_item_entries(), item_gates, item_metal),
         shaders / "entity.properties": render_entity_properties(),
         ids / "block_albedo.glsl": render_albedo_glsl(colors, tops, palette, palette_top),
