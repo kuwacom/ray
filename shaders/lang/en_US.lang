@@ -115,7 +115,7 @@ value.VOXEL_VOLUME.2=256x128x256
 value.VOXEL_VOLUME.3=384x128x384
 value.VOXEL_VOLUME.4=256x256x256 (cube)
 option.VOXEL_FAR_RANGE=Voxel LOD Range
-option.VOXEL_FAR_RANGE.comment=Keeps a 1-bit voxel per block outside the voxel area, in a square around the camera with this radius in blocks and the full world height. Placed lights out there get traced direct light and shadows, and voxel GI rays keep going, so it reaches the ground when looking down from high up. Out there slabs, colored glass and water let light through and the indirect light is the vanilla light level. The reach is the smallest of this radius, the shadow distance and the render distance. Heavier, since the shadow pass draws the whole range and distant surfaces trace too. Terrain is only loaded within the render distance (at most 32 chunks = 512 blocks), so values above 512 work like 512 (no effect on Distant Horizons style far terrain). Memory: 128 = 3 MB, 192 = 7 MB, 256 = 12 MB, 384 = 27 MB, 512 and above = 48 MB. No effect while Voxel LOD is off. While on, the debug image (debug view 12) is unavailable.
+option.VOXEL_FAR_RANGE.comment=Radius in blocks for traced direct light, shadows from placed lights, and voxel GI beyond the detailed voxel volume. Shadow Distance (including height) and loaded chunks also limit the reach. For example, with 24 chunks of render distance and a Shadow Distance of 256, even 1024 here only reaches 256 blocks. Increase Shadow Distance as well to reach farther. Ray lighting fades near the edge, and block light returns to the vanilla lightmap. The light count limit can also remove direct lights inside the range. Beyond the detailed volume, terrain uses 1 bit per block; slabs, colored glass and water let light through. The lightmap replaces colored floodfill bounce. Values above 512 work like 512 and do not affect Distant Horizons terrain. Increasing the range draws more terrain and traces more rays. Memory: 128 = 3 MB, 192 = 7 MB, 256 = 12 MB, 384 = 27 MB, 512 and above = 48 MB. No effect while Voxel LOD is off. While on, the debug image (debug view 12) is unavailable.
 value.VOXEL_FAR_RANGE.0=Off
 option.VOXEL_FAR_RAY_SCALE=LOD Range Ray Count Divisor
 option.VOXEL_FAR_RAY_SCALE.comment=Divides the number of light shadow and voxel GI rays of surfaces outside the voxel area by this. Lights not traced use the shadowing of the traced ones. Higher is lighter and mixes distant shadows more coarsely. 1 keeps the count.
@@ -241,7 +241,7 @@ value.LIGHT_CULL_MODE.0=Arrival Order
 value.LIGHT_CULL_MODE.1=Nearest
 value.LIGHT_CULL_MODE.2=Brightness x Distance
 option.LIGHT_MAX_COUNT=Total Light Limit
-option.LIGHT_MAX_COUNT.comment=Lights handled as direct light per frame. Lights over the limit are dropped farthest first (their floodfill light stays). Higher costs more binning and tracing candidates. Matters for nether glowstone and light-heavy towns.
+option.LIGHT_MAX_COUNT.comment=Maximum number of lights handled as direct light per frame. Light Selection Over Limit determines which lights are kept. Dropped lights still contribute to floodfill inside the detailed voxel volume. Outside that volume, distance-based culling falls back to the lightmap if Vanilla Block Light is on. Higher values cost more binning and tracing. Matters for nether glowstone and light-heavy towns.
 option.LIGHT_BIN_LIGHTS=Lights per Bin
 option.LIGHT_BIN_LIGHTS.comment=Lights kept in one 8x8x8-block bin. Less important lights drop out beyond it. Higher makes pixels in dense light clusters check more lights. Above 64 uses about 10 MB more VRAM.
 option.LIGHT_TRACE_STEPS=Light Shadow Ray Length
@@ -290,7 +290,7 @@ value.shadowDistance.768.0=768
 value.shadowDistance.1024.0=1024
 value.shadowDistance.1536.0=1536
 value.shadowDistance.2048.0=2048
-option.shadowDistance.comment=Keep this at or above the voxel volume radius (64 / 96 / 128 / 192). Shadows only come from loaded chunks, so values beyond render distance x 16 change nothing. Longer distances draw more terrain in the shadow pass and cost more.
+option.shadowDistance.comment=Sun shadow distance in blocks. It also limits the Voxel LOD Range used for placed lights and voxel GI, vertically as well as horizontally. Keep this at or above the detailed voxel volume radius (64 / 96 / 128 / 192). It cannot extend past loaded chunks. Longer distances draw more terrain in the shadow pass and cost more.
 option.shadowDistanceRenderMul=Shadow Render Optimization
 value.shadowDistanceRenderMul.-1.0=Off
 value.shadowDistanceRenderMul.1.0=On
