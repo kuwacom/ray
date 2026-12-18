@@ -44,7 +44,7 @@
 #define LENS_STARBURST_WIDTH 0.85 // [0.5 0.6 0.7 0.75 0.8 0.85 0.9 0.95 1.0 1.1 1.25 1.5] 光条 (太陽・月と明るい画素) の太さの倍率 (1.0 = 以前の太さ。明るい画素の光条は 0.8 倍くらいまで)
 #define LENS_STARBURST_TAPER 0.4 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9] 光条 (太陽・月と明るい画素) が先端にかけて細くなる割合 (0.0 = 一定の太さで以前と同じ、0.9 = 先端で 1 割の太さ)
 //#define LENS_HALO
-#define LENS_DIRT // レンズの汚れ
+//#define LENS_DIRT // レンズの汚れ
 #define LENS_VEILING_GLARE // ベーリンググレア (フレアによるコントラスト低下)
 #define LENS_POINT_SPREAD_STRENGTH 1.5 // [0.0 0.5 1.0 1.5 2.0 3.0 5.0 8.0] 鏡面の白飛びの点がレンズの点像で滲む強さ (鏡面反射の白飛びが必要)
 #define LENS_POINT_SPREAD_SIZE 2 // [0 1 2 3] 鏡面の白飛びの点の滲みの大きさ 0=小 1=中 2=大 3=特大
