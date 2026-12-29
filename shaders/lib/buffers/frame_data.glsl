@@ -1,6 +1,6 @@
 /*
  * SSBO binding 0: フレーム共有データ (永続)
- * 確保: 10240 バイト、STAR_CATALOG の時は 10752 バイト (shaders.properties の bufferObject.0)
+ * 確保: 10816 バイト、STAR_CATALOG の時は 11328 バイト (shaders.properties の bufferObject.0)
  * レイアウトは使う全プログラムで同一でなければならない (Iris の仕様)。書き込むモジュールをフィールドごとに明記。それ以外は読むだけ
  * 既定は readonly。書くプログラム (setup・begin・prepare・prepare2・deferred・deferred_a・composite21_a・composite25・composite25_a) は include の前に SSBO_FRAME_DATA_WRITE を定義する
  */
@@ -15,7 +15,8 @@
 
 const int FRAME_POST_PARAMS = 13;
 // 1 フレームに描くビーコンの光線の区間 (柱の位置と色ごと) の上限。超えた分は描かない
-const int BEACON_BEAM_MAX = 8;
+// 頂点の処理順は決まっていないため、超えた分のどれが残るかがフレームごとに入れ替わって点滅になる
+const int BEACON_BEAM_MAX = 32;
 const int ENTITY_REFLECTION_MAX = 24;
 const int ENTITY_REFLECTION_WORDS = 256; // グローバル光源 8192 個の印
 layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
@@ -73,7 +74,7 @@ layout(std430, binding = 0) SSBO_FRAME_DATA_ACCESS buffer FrameDataBuffer {
 
 #ifdef STAR_CATALOG
     // sky (prepare1 で書く。lib/sky/planet_ephemeris.glsl): 惑星 (lib/sky/planets.glsl の並び) と木星の 4 衛星。向きは J2000 の赤道座標
-    // 設定で全プログラムに同じく足すので並びは揃う。確保は 10752 バイトに増やす (shaders.properties)
+    // 設定で全プログラムに同じく足すので並びは揃う。確保は 11328 バイトに増やす (shaders.properties)
     vec4 planetDir[7];       // xyz = 地心から見た向き, w = 赤道半径の視半径 (rad)
     vec4 planetSun[7];       // xyz = 惑星から太陽への向き, w = V 等級 0 に対する照度の比 (位相の減光込み。土星は本体だけ)
     vec4 planetColor[7];     // rgb = 色 (輝度 1), a = 陰影の Lommel-Seeliger の割合
